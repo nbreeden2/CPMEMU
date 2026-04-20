@@ -1,0 +1,145 @@
+                    SUTILS - CP/M 2.2 Terminal Utilities
+                           User Manual
+
+                    ================================
+
+
+    1.  INTRODUCTION
+
+    SUTILS is a collection of standalone terminal utility programs
+    for CP/M 2.2 systems equipped with a VT100-compatible terminal.
+    Each utility is a small .COM file that performs a single function
+    and returns to CP/M.
+
+    All utilities require an Intel 8080 or compatible processor and
+    a VT100/ANSI terminal or emulator.
+
+
+    2.  PROGRAMS
+
+    GETSIZE.COM     Detect and display terminal size.
+
+        A>GETSIZE
+        Terminal size: 80 columns x 24 rows
+
+        Moves the cursor to the far corner of the screen, sends
+        a VT100 Device Status Report (ESC[6n), and parses the
+        Cursor Position Report response to determine the terminal
+        dimensions.  The cursor position is saved and restored so
+        the screen is not disturbed.
+
+        If the terminal does not respond to the DSR query, the
+        message "No response from terminal." is displayed.
+
+    COL80.COM       Set terminal to 80-column mode.
+
+        A>COL80
+
+        Sends the VT100 DECCOLM reset sequence (ESC [ ? 3 l) to
+        switch the terminal to 80-column display mode.  The
+        terminal may clear the screen when switching modes (this
+        is normal VT100 behavior).
+
+    COL132.COM      Set terminal to 132-column mode.
+
+        A>COL132
+
+        Sends the VT100 DECCOLM set sequence (ESC [ ? 3 h) to
+        switch the terminal to 132-column display mode.  The
+        terminal may clear the screen when switching modes.
+        Requires a terminal that supports 132-column mode.
+
+    CLS.COM         Clear screen and home cursor.
+
+        A>CLS
+
+        Sends the VT100 erase-screen sequence (ESC [ 2 J) followed
+        by the cursor-home sequence (ESC [ H).
+
+    KEYCODE.COM     Display hex codes for terminal input.
+
+        A>KEYCODE
+        KEYCODE - Raw key byte display
+        Press keys to see hex codes.
+        Press Ctrl-C to exit.
+
+        Displays the hexadecimal value of each byte received from
+        the console.  Uses BDOS direct console I/O (function 6) so
+        that control characters like Ctrl-Q and Ctrl-S are not
+        intercepted by CP/M.  Multi-byte escape sequences (such as
+        arrow keys) are shown as separate bytes.  Useful for
+        diagnosing which codes your terminal sends for special
+        keys.  Press Ctrl-C to exit.
+
+    MEMTEST.COM     TPA memory test.
+
+        A>MEMTEST
+
+        Tests all free RAM from the end of the program to the
+        BDOS entry point.  Writes byte patterns, reads back, and
+        verifies.  Reports errors with address, expected value,
+        actual value, and two additional re-reads of the failing
+        address.
+
+        Test patterns:
+          Pass 1: 00H (all zeros)
+          Pass 2: FFH (all ones)
+          Pass 3: 55H (alternating bits)
+          Pass 4: AAH (alternating bits inverted)
+          Pass 5: Address low byte (unique per location)
+          Pass 6: Walking 1 (01,02,04,...,80 repeating)
+          Pass 7: Alternating AAH/55H by address
+
+        The test loops continuously until Ctrl-C is pressed.
+        After each complete loop, a summary reports PASSED or
+        FAILED with the total error count.
+
+    COLORS.COM      Display ANSI/VT100 color chart.
+
+        A>COLORS
+
+        Displays color names rendered in their respective colors.
+        Shows normal foreground colors (SGR 30-37), bright
+        foreground colors (SGR 90-97), bold+color combinations
+        (SGR 1;30-37), and text attributes (normal, bold, dim,
+        reverse).  Useful for verifying terminal color support.
+
+
+    3.  TERMINAL REQUIREMENTS
+
+    All utilities except MEMTEST require a VT100/ANSI compatible
+    terminal.  The following escape sequences are used:
+
+        ESC [ 2 J           Erase screen (CLS)
+        ESC [ H             Cursor home (CLS)
+        ESC [ ? 3 l         80-column mode (COL80)
+        ESC [ ? 3 h         132-column mode (COL132)
+        ESC [ 999 ; 999 H   Move to far corner (GETSIZE)
+        ESC [ 6 n           Device Status Report (GETSIZE)
+        ESC 7 / ESC 8       Save/restore cursor (GETSIZE)
+        ESC [ Ps m           SGR color attributes (COLORS)
+
+    MEMTEST and KEYCODE use only standard console I/O and do not
+    require any specific terminal type.
+
+
+    4.  BUILDING FROM SOURCE
+
+    The utilities are assembled with Microsoft Macro-80 (M80) and
+    linked with Microsoft Link-80 (L80).  To build all programs:
+
+        A>SUBMIT BUILD
+
+    To build a single program (example):
+
+        A>M80 =CLS
+        A>L80 CLS,CLS/N/E
+
+    To clean intermediate files:
+
+        A>SUBMIT CLEAN
+
+
+                         ================================
+                            End of SUTILS User Manual
+

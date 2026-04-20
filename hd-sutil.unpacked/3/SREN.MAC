@@ -1,0 +1,1283 @@
+	TITLE	'SREN v1.0 - File Rename for CP/M 2.2'
+;
+;========================================================
+; SREN - File Rename/Move Utility for CP/M 2.2
+;
+; Renames files on the same drive. Can change filename,
+; user area, or both. Cross-user rename is done by
+; direct directory sector manipulation via BIOS.
+;
+; Target:    Intel 8080 / CP/M 2.2
+; Assembler: Microsoft M80 Macro Assembler
+; Linker:    Microsoft L80
+;
+; Build:     M80 =SREN
+;            L80 SREN,SREN/N/E
+;========================================================
+;
+;--------------------------------------------------------
+; BDOS Function Codes
+;--------------------------------------------------------
+BOOT	EQU	0
+CONOUT	EQU	2
+PRINT	EQU	9
+SELDSK	EQU	14
+SRCHF	EQU	17
+SRCHN	EQU	18
+RENAME	EQU	23
+CURDSK	EQU	25
+SETDMA	EQU	26
+USRCOD	EQU	32
+;
+;--------------------------------------------------------
+; Constants
+;--------------------------------------------------------
+BDOS	EQU	0005H
+CMDTL	EQU	0080H
+;
+CR	EQU	0DH
+LF	EQU	0AH
+SPC	EQU	20H
+NSPC	EQU	0FFH
+;
+;========================================================
+	ASEG
+	ORG	100H
+;========================================================
+;
+; START - Entry point
+;
+START:
+	LXI	SP,STACK
+	CALL	GSTATE		;Save current drive/user
+	CALL	PARSE		;Parse command line
+	JC	ERRSYN		;Bad syntax
+	CALL	RESOLV		;Validate arguments
+	JC	ERROR		;DE = error message
+	CALL	DORNAM		;Perform rename
+	JMP	EXIT
+;
+;========================================================
+; GSTATE - Save current drive and user area
+;========================================================
+GSTATE:
+	MVI	C,CURDSK
+	CALL	BDOS
+	STA	CDRV
+	MVI	C,USRCOD
+	MVI	E,0FFH
+	CALL	BDOS
+	STA	CUSR
+	RET
+;
+;========================================================
+; SETSRC - Select source drive and user area
+;========================================================
+SETSRC:
+	LDA	SUSR
+	CPI	NSPC
+	JZ	SS$1
+	MVI	C,USRCOD
+	MOV	E,A
+	CALL	BDOS
+SS$1:
+	LDA	SDRV
+	CPI	NSPC
+	JZ	SS$2
+	MVI	C,SELDSK
+	MOV	E,A
+	CALL	BDOS
+SS$2:
+	RET
+;
+;========================================================
+; SETDST - Select destination drive and user area
+;========================================================
+SETDST:
+	LDA	DUSR
+	CPI	NSPC
+	JZ	SD$1
+	MVI	C,USRCOD
+	MOV	E,A
+	CALL	BDOS
+SD$1:
+	LDA	DDRV
+	CPI	NSPC
+	JZ	SD$2
+	MVI	C,SELDSK
+	MOV	E,A
+	CALL	BDOS
+SD$2:
+	RET
+;
+;========================================================
+; RESTOR - Restore original drive and user area
+;========================================================
+RESTOR:
+	LDA	CUSR
+	MVI	C,USRCOD
+	MOV	E,A
+	CALL	BDOS
+	LDA	CDRV
+	MVI	C,SELDSK
+	MOV	E,A
+	CALL	BDOS
+	RET
+;
+;========================================================
+; PARSE - Parse command line (two filespecs)
+; Output: Carry set on syntax error
+;========================================================
+PARSE:
+	LXI	H,CMDTL+1
+	LDA	CMDTL
+	MOV	B,A
+	CALL	SKPSPC
+	SHLD	TXTPT
+	MOV	A,B
+	STA	TXTCNT
+	ORA	A
+	JZ	PSERR		;No arguments
+	;--- Parse source filespec ---
+	LXI	H,SUSR
+	SHLD	TGTPT
+	CALL	PSPEC
+	RC			;Syntax error
+	;Source must have a filename
+	LXI	H,SFN
+	CALL	CHKFN
+	JC	PSERR		;No filename
+	;--- Skip spaces between args ---
+	LHLD	TXTPT
+	LDA	TXTCNT
+	MOV	B,A
+	CALL	SKPSPC
+	SHLD	TXTPT
+	MOV	A,B
+	STA	TXTCNT
+	ORA	A
+	JZ	PSERR		;No second argument
+	;--- Parse destination filespec ---
+	LXI	H,DUSR
+	SHLD	TGTPT
+	CALL	PSPEC
+	RC			;Syntax error
+	ORA	A		;Clear carry
+	RET
+;
+;========================================================
+; PSPEC - Parse [drive][user]:filespec
+; Input:  TXTPT/TXTCNT = input text
+;         TGTPT = output: [user][drive][filename(11)]
+; Output: Carry set on error
+;========================================================
+PSPEC:
+	LHLD	TXTPT
+	LDA	TXTCNT
+	MOV	B,A
+	PUSH	H
+	PUSH	B
+	LHLD	TGTPT
+	MVI	M,NSPC		;User = unspecified
+	INX	H
+	MVI	M,NSPC		;Drive = unspecified
+	INX	H
+	MVI	B,11
+	MVI	A,SPC
+PSIN:
+	MOV	M,A		;Fill filename with spaces
+	INX	H
+	DCR	B
+	JNZ	PSIN
+	POP	B
+	POP	H
+	MOV	A,B
+	ORA	A
+	JZ	PSERR		;Empty input
+	MOV	A,M
+	CPI	'.'
+	JNZ	PS$USR
+	MOV	A,B
+	CPI	1
+	JZ	PS$DOT
+	PUSH	H
+	INX	H
+	MOV	A,M
+	POP	H
+	CPI	SPC
+	JZ	PS$DOT
+	JMP	PS$USR
+PS$DOT:
+	INX	H
+	DCR	B
+	JMP	PSOK
+;
+PS$USR:
+	MOV	A,M
+	CALL	TOUPR
+	CPI	'A'
+	JC	PS$NU		;Not letter, try user#
+	CPI	'P'+1
+	JNC	PS$FN		;Not A-P, must be filename
+	MOV	A,B
+	CPI	2
+	JC	PS$FN		;Only 1 char left
+	PUSH	H
+	INX	H
+	MOV	A,M		;Peek 2nd char
+	POP	H
+	CPI	':'
+	JZ	PS$DRO		;Drive only
+	CPI	'0'
+	JC	PS$FN
+	CPI	'9'+1
+	JNC	PS$FN
+	;Drive + user (e.g. A3:)
+	MOV	A,M
+	CALL	TOUPR
+	SUI	'A'
+	PUSH	H
+	LHLD	TGTPT
+	INX	H
+	MOV	M,A		;Store drive
+	POP	H
+	INX	H
+	DCR	B
+	CALL	PDEC		;Parse user number
+	JC	PSERR
+	CPI	16
+	JNC	PSERR
+	PUSH	H
+	LHLD	TGTPT
+	MOV	M,A		;Store user
+	POP	H
+	MOV	A,M
+	CPI	':'
+	JNZ	PSERR
+	INX	H
+	DCR	B
+	JMP	PS$FN
+;
+PS$DRO:
+	;Drive only (e.g. A:)
+	MOV	A,M
+	CALL	TOUPR
+	SUI	'A'
+	PUSH	H
+	LHLD	TGTPT
+	INX	H
+	MOV	M,A		;Store drive
+	POP	H
+	INX	H
+	INX	H
+	DCR	B
+	DCR	B
+	JMP	PS$FN
+;
+PS$NU:
+	;First char is digit - user number
+	CPI	'0'
+	JC	PS$FN
+	CPI	'9'+1
+	JNC	PS$FN
+	CALL	PDEC
+	JC	PSERR
+	CPI	16
+	JNC	PSERR
+	PUSH	H
+	LHLD	TGTPT
+	MOV	M,A		;Store user
+	POP	H
+	MOV	A,B
+	ORA	A
+	JZ	PSERR		;No ':' after user
+	MOV	A,M
+	CPI	':'
+	JNZ	PSERR
+	INX	H
+	DCR	B
+;
+PS$FN:
+	MOV	A,B
+	ORA	A
+	JZ	PSOK		;No filespec
+	PUSH	H
+	LHLD	TGTPT
+	INX	H
+	INX	H		;Skip user + drive
+	SHLD	FNPTR		;-> filename start
+	POP	H
+	MVI	C,8		;Filename chars
+PS$FN1:
+	MOV	A,B
+	ORA	A
+	JZ	PSOK
+	MOV	A,M
+	CPI	SPC
+	JZ	PSOK
+	CPI	'.'
+	JZ	PS$EXT
+	CPI	'*'
+	JZ	PS$FNW
+	CALL	TOUPR
+	PUSH	H
+	PUSH	D
+	LHLD	FNPTR
+	MOV	M,A
+	INX	H
+	SHLD	FNPTR
+	POP	D
+	POP	H
+	INX	H
+	DCR	B
+	DCR	C
+	JNZ	PS$FN1
+	MOV	A,B
+	ORA	A
+	JZ	PSOK
+	MOV	A,M
+	CPI	'.'
+	JZ	PS$EXT
+	CPI	SPC
+	JZ	PSOK
+	JMP	PSERR
+;
+PS$FNW:
+	;Wildcard * in filename
+	PUSH	H
+	PUSH	D
+	LHLD	FNPTR
+PSFNW1:
+	MOV	A,C
+	ORA	A
+	JZ	PSFNW2
+	MVI	M,'?'
+	INX	H
+	DCR	C
+	JMP	PSFNW1
+PSFNW2:
+	SHLD	FNPTR
+	POP	D
+	POP	H
+	INX	H
+	DCR	B
+	MOV	A,B
+	ORA	A
+	JZ	PSOK
+	MOV	A,M
+	CPI	'.'
+	JZ	PS$EXT
+	CPI	SPC
+	JZ	PSOK
+	JMP	PSOK
+;
+PS$EXT:
+	INX	H
+	DCR	B
+	PUSH	H
+	LHLD	TGTPT
+	LXI	D,10
+	DAD	D
+	SHLD	FNPTR		;-> extension start
+	POP	H
+	MVI	C,3
+PS$EX1:
+	MOV	A,B
+	ORA	A
+	JZ	PSOK
+	MOV	A,M
+	CPI	SPC
+	JZ	PSOK
+	CPI	'*'
+	JZ	PS$EXW
+	CALL	TOUPR
+	PUSH	H
+	PUSH	D
+	LHLD	FNPTR
+	MOV	M,A
+	INX	H
+	SHLD	FNPTR
+	POP	D
+	POP	H
+	INX	H
+	DCR	B
+	DCR	C
+	JNZ	PS$EX1
+	MOV	A,B
+	ORA	A
+	JZ	PSOK
+	MOV	A,M
+	CPI	SPC
+	JZ	PSOK
+	JMP	PSERR
+;
+PS$EXW:
+	;Wildcard * in extension
+	PUSH	H
+	PUSH	D
+	LHLD	FNPTR
+PSEXW1:
+	MOV	A,C
+	ORA	A
+	JZ	PSEXW2
+	MVI	M,'?'
+	INX	H
+	DCR	C
+	JMP	PSEXW1
+PSEXW2:
+	POP	D
+	POP	H
+	INX	H
+	DCR	B
+	JMP	PSOK
+;
+PSOK:
+	SHLD	TXTPT
+	MOV	A,B
+	STA	TXTCNT
+	ORA	A		;Clear carry
+	RET
+PSERR:
+	STC
+	RET
+;
+;========================================================
+; PDEC - Parse 1-2 digit decimal number
+; Input:  HL = text pointer, B = chars remaining
+; Output: A = value, HL/B advanced. Carry on error.
+;========================================================
+PDEC:
+	MOV	A,M
+	CPI	'0'
+	JC	PDECE
+	CPI	'9'+1
+	JNC	PDECE
+	SUI	'0'
+	MOV	C,A
+	INX	H
+	DCR	B
+	JZ	PDECD
+	MOV	A,M
+	CPI	'0'
+	JC	PDECD
+	CPI	'9'+1
+	JNC	PDECD
+	SUI	'0'
+	MOV	D,A
+	MOV	A,C
+	ADD	A		;*2
+	ADD	A		;*4
+	ADD	C		;*5
+	ADD	A		;*10
+	ADD	D		;+units
+	MOV	C,A
+	INX	H
+	DCR	B
+PDECD:
+	MOV	A,C
+	ORA	A		;Clear carry
+	RET
+PDECE:
+	STC
+	RET
+;
+;========================================================
+; TOUPR / SKPSPC / CHKFN
+;========================================================
+TOUPR:
+	CPI	'a'
+	RC
+	CPI	'z'+1
+	RNC
+	SUI	20H
+	RET
+;
+SKPSPC:
+	MOV	A,B
+	ORA	A
+	RZ
+SK$1:
+	MOV	A,M
+	CPI	SPC
+	RNZ
+	INX	H
+	DCR	B
+	JNZ	SK$1
+	XRA	A
+	RET
+;
+CHKFN:
+	MVI	C,11
+CHK$1:
+	MOV	A,M
+	CPI	SPC
+	JNZ	CHK$2
+	INX	H
+	DCR	C
+	JNZ	CHK$1
+	STC			;All spaces = no filename
+	RET
+CHK$2:
+	ORA	A		;Clear carry = filename present
+	RET
+;
+;========================================================
+; RESOLV - Validate arguments
+; Output: Carry set on error, DE = error message
+;========================================================
+RESOLV:
+	;1. Resolve source drive
+	LDA	SDRV
+	CPI	NSPC
+	JNZ	RV$1
+	LDA	CDRV
+	STA	SDRV
+RV$1:
+	;2. Resolve source user
+	LDA	SUSR
+	CPI	NSPC
+	JNZ	RV$2
+	LDA	CUSR
+	STA	SUSR
+RV$2:
+	;3. Resolve dest drive (default = source drive)
+	LDA	DDRV
+	CPI	NSPC
+	JNZ	RV$3
+	LDA	SDRV
+	STA	DDRV
+RV$3:
+	;4. Same drive check
+	LDA	SDRV
+	MOV	B,A
+	LDA	DDRV
+	CMP	B
+	JNZ	RV$EDR
+	;5. Resolve dest user (default = source user)
+	LDA	DUSR
+	CPI	NSPC
+	JNZ	RV$4
+	LDA	SUSR
+	STA	DUSR
+RV$4:
+	;6. Resolve dest filename (default = source name)
+	LXI	H,DFN
+	CALL	CHKFN
+	JNC	RV$5		;Dest has a filename
+	LXI	H,SFN
+	LXI	D,DFN
+	MVI	B,11
+RV$CP:
+	MOV	A,M
+	STAX	D
+	INX	H
+	INX	D
+	DCR	B
+	JNZ	RV$CP
+RV$5:
+	;7. Check source != dest (same user AND same name)
+	LDA	SUSR
+	MOV	B,A
+	LDA	DUSR
+	CMP	B
+	JNZ	RV$6		;Different users, OK
+	;Same user - names must differ
+	LXI	H,SFN
+	LXI	D,DFN
+	MVI	B,11
+RV$CM:
+	LDAX	D
+	CMP	M
+	JNZ	RV$6		;Names differ, OK
+	INX	H
+	INX	D
+	DCR	B
+	JNZ	RV$CM
+	LXI	D,MESAME
+	STC
+	RET
+RV$6:
+	;8. Check no wildcards
+	LXI	H,SFN
+	CALL	CHKWLD
+	JC	RV$EWC
+	LXI	H,DFN
+	CALL	CHKWLD
+	JC	RV$EWC
+	;9. Check source file exists
+	CALL	SETSRC
+	LXI	D,DMABUF
+	MVI	C,SETDMA
+	CALL	BDOS
+	CALL	BLDSFC
+	LXI	D,WRKFCB
+	MVI	C,SRCHF
+	CALL	BDOS
+	CPI	0FFH
+	JZ	RV$ENF
+	;10. Check dest doesn't already exist
+	CALL	SETDST
+	CALL	BLDDFC
+	LXI	D,WRKFCB
+	MVI	C,SRCHF
+	CALL	BDOS
+	CPI	0FFH
+	JNZ	RV$EEX
+	;All OK
+	CALL	RESTOR
+	ORA	A		;Clear carry
+	RET
+;
+RV$EDR:
+	LXI	D,MEDRV
+	STC
+	RET
+RV$EWC:
+	LXI	D,MEWILD
+	STC
+	RET
+RV$ENF:
+	CALL	RESTOR
+	LXI	D,MENOF
+	STC
+	RET
+RV$EEX:
+	CALL	RESTOR
+	LXI	D,MEEXST
+	STC
+	RET
+;
+;========================================================
+; CHKWLD - Check 11-byte name for wildcards
+; Input: HL -> 11-byte name
+; Output: Carry set if '?' found
+;========================================================
+CHKWLD:
+	MVI	B,11
+CW$1:
+	MOV	A,M
+	CPI	'?'
+	JZ	CW$Y
+	INX	H
+	DCR	B
+	JNZ	CW$1
+	ORA	A		;Clear carry
+	RET
+CW$Y:
+	STC
+	RET
+;
+;========================================================
+; BLDSFC / BLDDFC - Build WRKFCB from SFN or DFN
+;========================================================
+BLDSFC:
+	LXI	H,SFN
+	JMP	BLDFCB
+BLDDFC:
+	LXI	H,DFN
+BLDFCB:
+	XRA	A
+	STA	WRKFCB		;Drive = default
+	LXI	D,WRKFCB+1
+	MVI	B,11
+BF$CP:
+	MOV	A,M
+	STAX	D
+	INX	H
+	INX	D
+	DCR	B
+	JNZ	BF$CP
+	MVI	B,24
+	XRA	A
+BF$CL:
+	STAX	D
+	INX	D
+	DCR	B
+	JNZ	BF$CL
+	RET
+;
+;========================================================
+; DORNAM - Dispatch rename
+;========================================================
+DORNAM:
+	LDA	SUSR
+	MOV	B,A
+	LDA	DUSR
+	CMP	B
+	JNZ	XUSRRN		;Cross-user: BIOS path
+	JMP	SAMERN		;Same-user: BDOS 23
+;
+;========================================================
+; SAMERN - Same-user rename via BDOS 23
+; FCB: bytes 0-15 = old name, bytes 16-31 = new name
+;========================================================
+SAMERN:
+	CALL	SETSRC		;Select source drive/user
+	;Build rename FCB: old name
+	XRA	A
+	STA	RNMFCB		;Drive = default
+	LXI	H,SFN
+	LXI	D,RNMFCB+1
+	MVI	B,11
+SR$C1:
+	MOV	A,M
+	STAX	D
+	INX	H
+	INX	D
+	DCR	B
+	JNZ	SR$C1
+	;Clear bytes 12-15
+	MVI	B,4
+	XRA	A
+SR$P1:
+	STAX	D
+	INX	D
+	DCR	B
+	JNZ	SR$P1
+	;New name at FCB+16
+	XRA	A
+	STA	RNMFCB+16	;Drive byte
+	LXI	H,DFN
+	LXI	D,RNMFCB+17
+	MVI	B,11
+SR$C2:
+	MOV	A,M
+	STAX	D
+	INX	H
+	INX	D
+	DCR	B
+	JNZ	SR$C2
+	;Clear bytes 28-31
+	MVI	B,4
+	XRA	A
+SR$P2:
+	STAX	D
+	INX	D
+	DCR	B
+	JNZ	SR$P2
+	;Call BDOS RENAME
+	LXI	D,RNMFCB
+	MVI	C,RENAME
+	CALL	BDOS
+	CPI	0FFH
+	JZ	ERRRNM
+	CALL	PRCONF
+	CALL	RESTOR
+	RET
+;
+;========================================================
+; XUSRRN - Cross-user rename via BIOS directory I/O
+;========================================================
+XUSRRN:
+	CALL	GETBIO		;Set up BIOS base
+	;Select drive via BIOS
+	LDA	SDRV
+	MOV	C,A
+	LXI	D,27		;BIOS SELDSK offset
+	CALL	BIOSCL
+	;HL = DPH (0 on error)
+	MOV	A,H
+	ORA	L
+	JZ	ERRSEL
+	;Extract XLT from DPH+0,1
+	MOV	E,M
+	INX	H
+	MOV	D,M
+	XCHG
+	SHLD	XLTAB
+	XCHG
+	;Extract DPB pointer from DPH+10,11
+	LXI	D,9		;DPH+1 to DPH+10
+	DAD	D
+	MOV	E,M
+	INX	H
+	MOV	D,M
+	XCHG			;HL = DPB
+	;Extract SPT from DPB+0,1
+	MOV	E,M
+	INX	H
+	MOV	D,M
+	XCHG
+	SHLD	BSPT
+	XCHG			;HL = DPB+1
+	;Extract DRM from DPB+7,8
+	LXI	D,6
+	DAD	D		;HL = DPB+7
+	MOV	E,M
+	INX	H
+	MOV	D,M
+	XCHG
+	INX	H		;DRM+1 = entry count
+	SHLD	DIRCNT
+	XCHG			;HL = DPB+8
+	;Extract OFF from DPB+13,14
+	LXI	D,5
+	DAD	D		;HL = DPB+13
+	MOV	E,M
+	INX	H
+	MOV	D,M
+	XCHG
+	SHLD	DOFF
+	;Calculate directory sectors = DIRCNT / 4
+	LHLD	DIRCNT
+	CALL	SHR16
+	CALL	SHR16		;/4
+	SHLD	DIRSEC
+	;Home the disk before scanning
+	LXI	D,24		;BIOS HOME
+	CALL	BIOSCL
+	;Scan all directory sectors
+	XRA	A
+	STA	MODCNT		;Modified entry count
+	LXI	H,0
+	SHLD	CURSEC		;Current sector = 0
+;
+XU$LP:
+	;Check if done: CURSEC >= DIRSEC
+	LHLD	CURSEC
+	XCHG
+	LHLD	DIRSEC
+	MOV	A,E
+	SUB	L
+	MOV	A,D
+	SBB	H
+	JNC	XU$DN		;Done
+	;Compute track = DOFF + CURSEC / SPT
+	;Compute sector_in_track = CURSEC MOD SPT
+	LHLD	CURSEC
+	CALL	DIVMOD		;HL = quotient, DE = remainder
+	PUSH	D		;Save sector-in-track
+	XCHG
+	LHLD	DOFF
+	DAD	D		;HL = track
+	MOV	B,H
+	MOV	C,L
+	LXI	D,30		;BIOS SETTRK
+	CALL	BIOSCL
+	POP	B		;BC = sector-in-track
+	;Translate sector via BIOS SECTRAN
+	;BC = logical sector, DE = XLT (0 if none)
+	PUSH	B		;Save logical sector
+	LHLD	BIOSBA
+	LXI	D,48		;SECTRAN offset
+	DAD	D
+	SHLD	BCTGT+1		;Patch jump target
+	POP	B		;BC = logical sector
+	LHLD	XLTAB
+	XCHG			;DE = XLT (or 0)
+	CALL	BCTGT		;Call SECTRAN
+	;HL = physical sector
+	MOV	B,H
+	MOV	C,L
+	;SETSEC
+	LXI	D,33		;BIOS SETSEC
+	CALL	BIOSCL
+	;SETDMA
+	LXI	B,DIRBUF
+	LXI	D,36		;BIOS SETDMA
+	CALL	BIOSCL
+	;READ
+	LXI	D,39		;BIOS READ
+	CALL	BIOSCL
+	ORA	A
+	JNZ	ERRRIO		;Read error
+	;Scan 4 entries in DIRBUF
+	XRA	A
+	STA	DIRTY		;Not dirty
+	LXI	H,DIRBUF
+	MVI	B,4
+XU$EN:
+	PUSH	H
+	PUSH	B
+	CALL	MATCH		;Check if entry matches
+	POP	B
+	POP	H
+	JNC	XU$NX		;No match
+	;Match: modify entry
+	CALL	MODENT
+	MVI	A,1
+	STA	DIRTY
+	LDA	MODCNT
+	INR	A
+	STA	MODCNT
+XU$NX:
+	LXI	D,32
+	DAD	D		;Next entry
+	DCR	B
+	JNZ	XU$EN
+	;Write back if dirty
+	;Track/sector/DMA unchanged from READ
+	LDA	DIRTY
+	ORA	A
+	JZ	XU$NC
+	MVI	C,0		;Write type 0 = normal
+	LXI	D,42		;BIOS WRITE
+	CALL	BIOSCL
+XU$NC:
+	LHLD	CURSEC
+	INX	H
+	SHLD	CURSEC
+	JMP	XU$LP
+;
+XU$DN:
+	;Verify at least one entry modified
+	LDA	MODCNT
+	ORA	A
+	JZ	ERRNMD
+	CALL	PRCONF
+	CALL	RESTOR
+	RET
+;
+;========================================================
+; MATCH - Check if directory entry matches source
+; Input: HL -> 32-byte directory entry
+; Output: Carry set if match
+;========================================================
+MATCH:
+	;Check user byte = SUSR
+	LDA	SUSR
+	CMP	M
+	JNZ	MA$NO
+	;Compare bytes 1-11 with SFN (mask bit 7)
+	PUSH	H
+	INX	H		;-> filename byte 1
+	LXI	D,SFN
+	MVI	C,11
+MA$CMP:
+	MOV	A,M
+	ANI	7FH		;Mask attribute bit
+	MOV	B,A
+	LDAX	D
+	CMP	B
+	JNZ	MA$NM
+	INX	H
+	INX	D
+	DCR	C
+	JNZ	MA$CMP
+	POP	H
+	STC			;Match
+	RET
+MA$NM:
+	POP	H
+MA$NO:
+	ORA	A		;Clear carry
+	RET
+;
+;========================================================
+; MODENT - Modify matching directory entry
+; Input: HL -> 32-byte directory entry
+; Changes user byte to DUSR, name to DFN if different
+; Preserves attribute bits (bit 7) in filename bytes
+;========================================================
+MODENT:
+	;Set user byte
+	LDA	DUSR
+	MOV	M,A
+	;Check if name change needed
+	PUSH	H
+	LXI	H,SFN
+	LXI	D,DFN
+	MVI	C,11
+MD$CK:
+	LDAX	D
+	CMP	M
+	JNZ	MD$NM		;Names differ
+	INX	H
+	INX	D
+	DCR	C
+	JNZ	MD$CK
+	POP	H		;Same name, done
+	RET
+MD$NM:
+	POP	H		;HL -> entry start
+	INX	H		;HL -> byte 1 (filename)
+	LXI	D,DFN
+	MVI	C,11
+MD$CP:
+	;Preserve attribute bit 7 from original
+	MOV	A,M		;Original byte
+	ANI	80H		;Keep bit 7
+	MOV	B,A
+	LDAX	D		;New name byte
+	ANI	7FH		;Clear bit 7
+	ORA	B		;Merge attribute
+	MOV	M,A
+	INX	H
+	INX	D
+	DCR	C
+	JNZ	MD$CP
+	RET
+;
+;========================================================
+; GETBIO - Get BIOS base address
+;========================================================
+GETBIO:
+	LHLD	0001H		;Warm boot vector
+	DCX	H
+	DCX	H
+	DCX	H		;HL = BIOS base
+	SHLD	BIOSBA
+	RET
+;
+;========================================================
+; BIOSCL - Indirect BIOS call
+; Input: DE = BIOS vector offset
+; Calls BIOS entry at BIOSBA + DE
+;========================================================
+BIOSCL:
+	LHLD	BIOSBA
+	DAD	D
+	SHLD	BCTGT+1		;Patch call target
+BCTGT:
+	JMP	0000H		;Self-modifying jump
+;
+;========================================================
+; DIVMOD - 16-bit divide HL / BSPT
+; Output: HL = quotient, DE = remainder
+;========================================================
+DIVMOD:
+	;Simple repeated subtraction (SPT is small)
+	LXI	D,0		;DE = quotient
+DM$LP:
+	PUSH	H
+	PUSH	D
+	LHLD	BSPT
+	MOV	B,H
+	MOV	C,L		;BC = SPT
+	POP	D
+	POP	H
+	;HL - BC
+	MOV	A,L
+	SUB	C
+	MOV	L,A
+	MOV	A,H
+	SBB	B
+	MOV	H,A
+	JC	DM$DN		;Went negative
+	INX	D		;quotient++
+	JMP	DM$LP
+DM$DN:
+	;Undo last subtraction
+	MOV	A,L
+	ADD	C
+	MOV	L,A
+	MOV	A,H
+	ADC	B
+	MOV	H,A
+	;HL = remainder, DE = quotient
+	XCHG			;HL = quotient, DE = remainder
+	RET
+;
+;========================================================
+; SHR16 - Shift HL right 1 bit (logical)
+;========================================================
+SHR16:
+	ORA	A		;Clear carry
+	MOV	A,H
+	RAR
+	MOV	H,A
+	MOV	A,L
+	RAR
+	MOV	L,A
+	RET
+;
+;========================================================
+; PRCONF - Print confirmation message
+;========================================================
+PRCONF:
+	LXI	D,MEOK1		;"Renamed "
+	CALL	PRMSG
+	LXI	H,SFN
+	CALL	PRFN
+	LXI	D,MEOK2		;" -> "
+	CALL	PRMSG
+	LXI	H,DFN
+	CALL	PRFN
+	JMP	CRLF		;Tail call
+;
+;========================================================
+; PRFN - Print filename in NAME.EXT format
+; Input: HL -> 11-byte filename
+;========================================================
+PRFN:
+	MVI	B,8
+PF$N:
+	MOV	A,M
+	CALL	COUT
+	INX	H
+	DCR	B
+	JNZ	PF$N
+	MVI	A,'.'
+	CALL	COUT
+	MVI	B,3
+PF$E:
+	MOV	A,M
+	CALL	COUT
+	INX	H
+	DCR	B
+	JNZ	PF$E
+	RET
+;
+;========================================================
+; COUT - Console output (preserves all registers)
+;========================================================
+COUT:
+	PUSH	H
+	PUSH	D
+	PUSH	B
+	PUSH	PSW
+	MOV	E,A
+	MVI	C,CONOUT
+	CALL	BDOS
+	POP	PSW
+	POP	B
+	POP	D
+	POP	H
+	RET
+;
+;========================================================
+; CRLF - Print CR/LF
+;========================================================
+CRLF:
+	MVI	A,CR
+	CALL	COUT
+	MVI	A,LF
+	JMP	COUT		;Tail call
+;
+;========================================================
+; PRMSG - Print $-terminated string at DE
+;========================================================
+PRMSG:
+	PUSH	H
+	PUSH	B
+	MVI	C,PRINT
+	CALL	BDOS
+	POP	B
+	POP	H
+	RET
+;
+;========================================================
+; Error Handlers
+;========================================================
+ERRSYN:
+	LXI	D,MESYN
+	JMP	ERROR
+;
+ERRRNM:
+	CALL	RESTOR
+	LXI	D,MERNM
+	JMP	ERROR
+;
+ERRSEL:
+	CALL	RESTOR
+	LXI	D,MESEL
+	JMP	ERROR
+;
+ERRRIO:
+	CALL	RESTOR
+	LXI	D,MERIO
+	JMP	ERROR
+;
+ERRWIO:
+	CALL	RESTOR
+	LXI	D,MEWIO
+	JMP	ERROR
+;
+ERRNMD:
+	CALL	RESTOR
+	LXI	D,MENMD
+	JMP	ERROR
+;
+ERROR:
+	CALL	PRMSG
+	CALL	CRLF
+;
+EXIT:
+	JMP	BOOT
+;
+;========================================================
+; Message Strings
+;========================================================
+MESYN:
+	DB	CR,LF
+	DB	'Syntax: SREN source dest$'
+MENOF:
+	DB	CR,LF
+	DB	'File not found$'
+MEDRV:
+	DB	CR,LF
+	DB	'Cannot rename across drives$'
+MEWILD:
+	DB	CR,LF
+	DB	'Wildcards not supported$'
+MEEXST:
+	DB	CR,LF
+	DB	'Destination file already exists$'
+MESAME:
+	DB	CR,LF
+	DB	'Source and destination are the same$'
+MERNM:
+	DB	CR,LF
+	DB	'Rename failed$'
+MESEL:
+	DB	CR,LF
+	DB	'Drive select error$'
+MERIO:
+	DB	CR,LF
+	DB	'Disk read error$'
+MEWIO:
+	DB	CR,LF
+	DB	'Disk write error$'
+MENMD:
+	DB	CR,LF
+	DB	'No directory entries modified$'
+MEOK1:
+	DB	CR,LF
+	DB	'Renamed $'
+MEOK2:
+	DB	' -> $'
+;
+;========================================================
+; Data Area (initialized)
+;========================================================
+CDRV:	DB	0		;Saved current drive
+CUSR:	DB	0		;Saved current user
+;
+; Source filespec
+SUSR:	DB	NSPC		;Source user
+SDRV:	DB	NSPC		;Source drive
+SFN:	DB	'           '	;Source filename (11 bytes)
+;
+; Destination filespec
+DUSR:	DB	NSPC		;Dest user
+DDRV:	DB	NSPC		;Dest drive
+DFN:	DB	'           '	;Dest filename (11 bytes)
+;
+; Parser working variables
+TXTPT:	DW	0
+TXTCNT:	DB	0
+TGTPT:	DW	0
+FNPTR:	DW	0
+;
+; BIOS variables
+BIOSBA:	DW	0		;BIOS base address
+XLTAB:	DW	0		;Sector translation table
+BSPT:	DW	0		;Sectors per track
+DIRCNT:	DW	0		;Directory entry count (DRM+1)
+DOFF:	DW	0		;Reserved track offset
+DIRSEC:	DW	0		;Directory sector count
+CURSEC:	DW	0		;Current sector being scanned
+MODCNT:	DB	0		;Modified entry count
+DIRTY:	DB	0		;Current sector dirty flag
+;
+;========================================================
+; Uninitialized Data (EQU-based)
+;========================================================
+WRKFCB	EQU	$		;36 bytes - working FCB
+RNMFCB	EQU	WRKFCB+36	;36 bytes - rename FCB
+DMABUF	EQU	RNMFCB+36	;128 bytes - DMA buffer
+DIRBUF	EQU	DMABUF+128	;128 bytes - BIOS sector buffer
+STACK	EQU	DIRBUF+128+64	;Stack
+;
+	END
+

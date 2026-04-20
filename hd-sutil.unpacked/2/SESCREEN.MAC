@@ -1,0 +1,2195 @@
+;============================================================
+; FILE:    SESCREEN.MAC
+; PROJECT: SEDIT - Screen Editor for CP/M 2.2
+; VERSION: 1.0
+; DATE:    1984-01-01
+; AUTHOR: Claude Code and RetroTechReboot
+;------------------------------------------------------------
+; DESCRIPTION:
+;   VT100/ANSI screen management. Handles all terminal I/O:
+;   cursor positioning, SGR attributes, shadow buffer
+;   comparison, full/partial screen redraw, info bar,
+;   tab ruler, separator, and status bar.
+;------------------------------------------------------------
+; REVISION HISTORY:
+;   1.0  1984-01-01  Initial release
+;============================================================
+        INCLUDE SEDIT.INC
+        INCLUDE SECONFIG.INC
+
+        EXTRN   CURBDP          ; current buffer desc ptr
+        EXTRN   INSMODE         ; insert/overwrite mode
+        EXTRN   HSCROL          ; horizontal scroll offset
+        EXTRN   RTXTCL          ; runtime text columns
+        EXTRN   RSCRCL          ; runtime screen columns
+        EXTRN   GBGETLN         ; get ptr to line text
+        EXTRN   GBCURLN         ; get current cursor line (fast)
+        EXTRN   GBCNTLN         ; count lines in buffer
+        EXTRN   VBFLN           ; lines in BEFORE temp (SEVIRTIO)
+        EXTRN   VAFLN           ; lines in AFTER temp (SEVIRTIO)
+        EXTRN   VIMODE          ; virtual buffer mode (SEVIRTIO)
+        EXTRN   GBGAPBG         ; HL = gap start offset
+        EXTRN   GBGAPEN         ; HL = gap end offset
+        EXTRN   GBFNDCS         ; find TOPLN offset via backward scan
+        EXTRN   GBRDLNO         ; read line at given offset
+        EXTRN   REROWS          ; runtime edit rows (replaces EDITROW)
+        EXTRN   RSEPR           ; runtime separator row (replaces SEPRROW)
+        EXTRN   RSTAT           ; runtime status row (replaces STATROW)
+        EXTRN   FILUSR          ; file's user number (FFH=unspecified)
+        EXTRN   COLMOD          ; column mode (0=80, 1=132)
+        EXTRN   RTXTTB          ; runtime TXTCOLS-TABWID
+        EXTRN   INITCOL         ; initial column mode at startup
+        EXTRN   DSROWS          ; detected terminal rows
+        EXTRN   DSCOLS          ; detected terminal columns
+        EXTRN   DSCPBUF         ; DSR collect buffer
+        EXTRN   DSCPWR          ; DSR collect write index
+        EXTRN   DSCPTM          ; DSR temp byte
+        IF SYNHI
+        EXTRN   SYNLINE         ; tokenize line for highlighting
+        EXTRN   SYNATTR         ; per-byte attribute buffer
+        EXTRN   SNCMST          ; comment state (from SESYNTAX)
+        EXTRN   BRDEPTH         ; brace depth (from SESYNTAX)
+        EXTRN   BRPDEP          ; paren depth (from SESYNTAX)
+        EXTRN   SNCMSCAN        ; pre-scan comment state
+        EXTRN   DIRTY           ; screen redraw flag (from SEDIT)
+        ENDIF
+
+        PUBLIC  SCRINIT         ; init/clear screen
+        PUBLIC  SCRDRAW         ; full screen redraw
+        PUBLIC  SCREDLN         ; redraw one edit line
+        PUBLIC  SCREDCL         ; redraw current line only
+        PUBLIC  STATMSG         ; write to status bar
+        PUBLIC  STATCLR         ; clear status bar
+        PUBLIC  INFOBAR         ; update info bar row
+        PUBLIC  CURPOS          ; position HW cursor
+        PUBLIC  OUTCHAR         ; output one character
+        PUBLIC  OUTSTR          ; output $-string
+        PUBLIC  CURGOTO         ; goto row,col
+        PUBLIC  OUTN4DG         ; output 4-digit number
+        PUBLIC  ISLOAD          ; loading flag (for info bar)
+        PUBLIC  DETSIZ          ; terminal size detection (VT100 DSR)
+
+;--- ESC sequence string constants --------------------
+ESCSTR:  DB     ESC,'[','$'     ; ESC [  (CSI intro)
+HOMSTR:  DB     ESC,'[','H','$' ; cursor home
+CLRSTR:  DB     ESC,'[','2','J','$' ; erase screen
+CLREOL:  DB     ESC,'[','K','$' ; erase to end of line
+HIDCUR:  DB     ESC,'[','?','2','5','l','$' ; hide cursor
+SHWCUR:  DB     ESC,'[','?','2','5','h','$' ; show cursor
+SGRRES:  DB     ESC,'[','0','m','$'  ; SGR reset
+SGRBLD:  DB     ESC,'[','0',';','1','m','$'  ; SGR reset+bold
+SGRDIM:  DB     ESC,'[','0',';','2','m','$'  ; SGR reset+dim
+SGRREV:  DB     ESC,'[','0',';','7','m','$'  ; SGR reset+reverse
+        IF COLOR+SYNHI
+SGRMAG:  DB     ESC,'[','0',';','3','5','m','$'  ; SGR reset+magenta
+SGRGRN:  DB     ESC,'[','0',';','3','2','m','$'  ; SGR reset+green
+SGRBLU:  DB     ESC,'[','0',';','9','4','m','$'  ; SGR reset+bright blue
+SGRRED:  DB     ESC,'[','0',';','3','1','m','$'  ; SGR reset+red
+SGRYEL:  DB     ESC,'[','0',';','3','3','m','$'  ; SGR reset+yellow
+SGRCYN:  DB     ESC,'[','0',';','3','6','m','$'  ; SGR reset+cyan
+SGRWHT:  DB     ESC,'[','0',';','3','7','m','$'  ; SGR reset+white
+SGRBYL:  DB     ESC,'[','0',';','9','3','m','$'  ; SGR reset+bright yellow
+SGRBGN:  DB     ESC,'[','0',';','1',';','3','2','m','$'  ; SGR reset+bold+green
+SGRBGRN: DB     ESC,'[','0',';','9','2','m','$'  ; SGR reset+bright green
+SGRBRED: DB     ESC,'[','0',';','9','1','m','$'  ; SGR reset+bright red
+SGRBMG:  DB     ESC,'[','0',';','9','5','m','$'  ; SGR reset+bright magenta
+SGRBCN:  DB     ESC,'[','0',';','9','6','m','$'  ; SGR reset+bright cyan
+SGRBWT:  DB     ESC,'[','0',';','9','7','m','$'  ; SGR reset+bright white
+        ENDIF
+
+;--- Info bar label strings ---------------------------
+IBLNSTR: DB     '   Lines:',' $'
+IBRNSTR: DB     '   Row:',' $'
+IBCNSTR: DB     '   Col:',' $'
+IBWDSTR: DB     '   Len:',' $'
+IBINSTR: DB     '  [INS]','$'
+IBOVSTR: DB     '  [OVR]','$'
+IBFRSTR: DB     '[Free:','$'
+NAMNMST: DB     '[No Name]','$'
+LDNGMST: DB     '[Loading]','$'
+
+;--- Separator strings for virtual mode ---
+SPRUPRA: DB     '^^^ $'
+SPRLIN: DB      ' Lines $'
+SPRABV: DB      ' above$'
+SPREQS: DB      ' === $'
+SPRBLW: DB      ' below$'
+SPRDNA: DB      ' vvv$'
+SPRBLD: DB      ' V1.26 $'
+SPRBLN  EQU     8               ; length of SPRBLD (excluding $)
+
+;=============================================================
+; SCRINIT - Initialize terminal and draw screen chrome.
+; Entry:  (none)
+; Exit:   Screen cleared and chrome drawn; all regs clobbered
+; Calls:  OUTSTR, INFOBAR, RULRDRAW, SEPRDRAW
+;=============================================================
+        CSEG
+
+SCRINIT:
+        LXI     D,HIDCUR        ; hide cursor during init
+        CALL    OUTSTR
+        LXI     D,CLRSTR        ; ESC[2J - clear screen
+        CALL    OUTSTR
+        LXI     D,HOMSTR        ; ESC[H - cursor home
+        CALL    OUTSTR
+        CALL    INFOBAR         ; draw row 1
+        CALL    RULRDRAW        ; draw row 2
+        CALL    SEPRDRAW        ; draw row 23
+        CALL    STATCLR         ; clear row 24
+        LXI     D,SHWCUR
+        JMP     OUTSTR
+
+;=============================================================
+; SCRDRAW - Full redraw of the 20-line edit area.
+; Optimised: finds TOPLN offset via backward scan from cursor
+; (GBFNDCS), then reads lines sequentially via GBRDLNO.
+; Entry:  (none) - uses current buffer via CURBDP
+; Exit:   All edit rows redrawn; all regs clobbered
+;=============================================================
+SCRDRAW:
+        ; --- Read TOPLN for line number gutter ---
+        LHLD    CURBDP
+        MVI     A,BD_TOPLN
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     E,M
+        INX     H
+        MOV     D,M             ; DE = TOPLN
+        LHLD    VBFLN
+        DAD     D               ; HL = VBFLN + TOPLN
+        SHLD    SDTPLN          ; save for line number gutter
+
+        ; --- Find TOPLN offset via backward scan from cursor ---
+        CALL    GBFNDCS         ; HL = offset, NZ=found, sets GFL*
+        SHLD    SDLOFF          ; save scan offset
+        MVI     A,1
+        JNZ     SDRNF
+        XRA     A               ; not found
+SDRNF:  STA     SDFND           ; 1=lines exist, 0=past end
+
+        ; --- Compute highlight range ---
+        ; If MRKBG == FFFF: no highlight
+        ; If MRKEN == FFFF: highlight MRKBG..CSOFF (marking)
+        ; If MRKEN != FFFF: highlight MRKBG..MRKEN (block set)
+        LHLD    CURBDP
+        MVI     A,BD_MRKBG
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     A,M
+        INX     H
+        ANA     M
+        INR     A
+        JZ      SDHLNO          ; MRKBG == FFFF -> no mark
+        ; MRKBG is set. Read it into DE.
+        LHLD    CURBDP
+        MVI     A,BD_MRKBG
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     E,M
+        INX     H
+        MOV     D,M             ; DE = MRKBG
+        ; Check MRKEN
+        LHLD    CURBDP
+        MVI     A,BD_MRKEN
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     A,M
+        INX     H
+        ANA     M
+        INR     A
+        JZ      SDHLMRK         ; MRKEN == FFFF -> use CSOFF
+        ; MRKEN is set: highlight MRKBG..MRKEN
+        LHLD    CURBDP
+        MVI     A,BD_MRKEN
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     C,M
+        INX     H
+        MOV     B,M
+        MOV     H,B
+        MOV     L,C             ; HL = MRKEN
+        JMP     SDHLRNG         ; DE=MRKBG, HL=MRKEN
+SDHLMRK:
+        ; MRKEN not set: highlight MRKBG..CSOFF
+        LHLD    CURBDP
+        MVI     A,BD_CSOFF
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     C,M
+        INX     H
+        MOV     B,M
+        MOV     H,B
+        MOV     L,C             ; HL = CSOFF
+SDHLRNG:
+        ; DE = start (MRKBG), HL = end (CSOFF or MRKEN)
+        ; min/max: SDHLBG = min(HL,DE), SDHLEN = max(HL,DE)
+        MOV     A,H
+        CMP     D
+        JC      SDHLCS          ; CSOFF < MRKBG
+        JNZ     SDHLMK          ; CSOFF > MRKBG
+        MOV     A,L
+        CMP     E
+        JC      SDHLCS          ; CSOFF < MRKBG
+SDHLMK: ; MRKBG <= CSOFF: SDHLBG=MRKBG, SDHLEN=CSOFF
+        XCHG
+        SHLD    SDHLBG          ; MRKBG (was DE, now HL)
+        XCHG
+        SHLD    SDHLEN          ; CSOFF (back in HL)
+        JMP     SDHLOK
+SDHLCS: ; CSOFF < MRKBG: SDHLBG=CSOFF, SDHLEN=MRKBG
+        SHLD    SDHLBG          ; CSOFF (in HL)
+        XCHG
+        SHLD    SDHLEN          ; MRKBG (was DE, now HL)
+SDHLOK: ; Check for zero-length selection
+        LHLD    SDHLBG
+        XCHG
+        LHLD    SDHLEN
+        MOV     A,H
+        CMP     D
+        JNZ     SDHLYS          ; different -> nonzero
+        MOV     A,L
+        CMP     E
+        JZ      SDHLNO          ; equal -> zero-length, no highlight
+SDHLYS: MVI     A,1
+        STA     SDHLMD
+        JMP     SDHLDN
+SDHLNO: XRA     A
+        STA     SDHLMD
+SDHLDN:
+
+        MVI     A,0
+        STA     SDROW           ; row counter
+
+        IF SYNHI
+        ; Pre-scan comment state from file start to TOPLN
+        LHLD    SDLOFF          ; logical offset of TOPLN
+        CALL    SNCMSCAN        ; compute comment+brace state
+        LDA     SNCMST
+        STA     CMLST           ; CMLST[0] = initial state for row 0
+        LDA     BRDEPTH
+        STA     BRLST           ; BRLST[0] = initial brace depth
+        LDA     BRPDEP
+        STA     BRPLST          ; BRPLST[0] = initial paren depth
+        ENDIF
+
+        ; --- Draw each row ---
+SDRWLP: LDA     REROWS
+        MOV     B,A
+        LDA     SDROW
+        CMP     B
+        JNC     SDRWDN          ; done all edit rows
+
+        ; Position cursor at this row
+        ADI     EDITFR          ; terminal row (1-based)
+        MOV     B,A
+        MVI     C,1
+        CALL    CURGOTO
+
+        ; Print 3-digit line number gutter
+        IF COLOR
+        LXI     D,SGRBGN        ; bold green for line numbers
+        CALL    OUTSTR
+        ENDIF
+        LHLD    SDTPLN          ; HL = TOPLN
+        LDA     SDROW
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A             ; HL = TOPLN + row
+        INX     H               ; 1-based for display
+        CALL    OUTN4DG
+        IF COLOR
+        LXI     D,SGRRES        ; reset after gutter
+        CALL    OUTSTR
+        ENDIF
+        MVI     A,' '
+        CALL    OUTCHAR         ; space after gutter
+
+        ; Check if current line exists
+        LDA     SDFND
+        ORA     A
+        JZ      SDCLR           ; past end, clear rest of row
+
+        ; Read line text via GBRDLNO
+        LHLD    SDLOFF
+        SHLD    SDLNST          ; save this line's start for highlight
+        CALL    GBRDLNO         ; HL=next offset, DE=text, NZ=ok
+        SHLD    SDLOFF          ; save next line offset
+        JNZ     SDTEXT          ; line exists, draw it
+
+        ; This line is past end; mark all subsequent as empty
+        XRA     A
+        STA     SDFND
+        JMP     SDCLR
+
+SDTEXT: ; Output text from DE (GGLBUF), NUL-terminated
+        PUSH    D               ; save text pointer across highlight calc
+        ; --- Per-line highlight computation ---
+        LDA     SDHLMD
+        ORA     A
+        JZ      SDHNHL          ; no highlight mode active
+        ; Compute SDHLS = max(0, SDHLBG - SDLNST) clamped 8-bit
+        LHLD    SDHLBG
+        XCHG                    ; DE = SDHLBG
+        LHLD    SDLNST          ; HL = line start
+        MOV     A,E
+        SUB     L
+        MOV     C,A
+        MOV     A,D
+        SBB     H
+        MOV     B,A             ; BC = SDHLBG - SDLNST (signed)
+        JNC     SDHLS1          ; no borrow -> positive
+        MVI     A,0             ; negative -> clamp to 0
+        STA     SDHLS
+        JMP     SDHLEC
+SDHLS1: MOV     A,B             ; high byte
+        ORA     A
+        JNZ     SDHNHL          ; > 255 -> past this line
+        MOV     A,C
+        CPI     MAXCOLS
+        JNC     SDHNHL          ; >= MAXCOLS -> past line
+        STA     SDHLS
+SDHLEC: ; Compute SDHLE = max(0, SDHLEN - SDLNST) clamped 8-bit
+        LHLD    SDHLEN
+        XCHG                    ; DE = SDHLEN
+        LHLD    SDLNST          ; HL = line start
+        MOV     A,E
+        SUB     L
+        MOV     C,A
+        MOV     A,D
+        SBB     H
+        MOV     B,A             ; BC = SDHLEN - SDLNST
+        JNC     SDHLE1          ; positive
+        MVI     A,0             ; negative -> 0 (no highlight)
+        STA     SDHLE
+        JMP     SDHLVL
+SDHLE1: MOV     A,B
+        ORA     A
+        JNZ     SDHEFF          ; > 255 -> clamp to FF
+        MOV     A,C
+        JMP     SDHLE2
+SDHEFF: MVI     A,0FFH          ; clamp (end beyond line)
+SDHLE2: STA     SDHLE
+SDHLVL: ; Validate: start must be < end, start < TXTCOLS
+        LDA     SDHLE
+        MOV     B,A
+        LDA     SDHLS
+        CMP     B
+        JNC     SDHNHL          ; start >= end -> no highlight
+        JMP     SDHSET
+SDHNHL: ; No highlight on this line
+        MVI     A,0FFH
+        STA     SDHLS
+        STA     SDHLE
+SDHSET: POP     D               ; restore text pointer
+        IF SYNHI
+        ; Set comment and brace state from CMLST/BRLST[row]
+        LDA     SDROW
+        LXI     H,CMLST
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     A,M
+        STA     SNCMST
+        LDA     SDROW
+        LXI     H,BRLST
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     A,M
+        STA     BRDEPTH
+        LDA     SDROW
+        LXI     H,BRPLST
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     A,M
+        STA     BRPDEP
+        ; Tokenize line for syntax highlighting
+        PUSH    D               ; save text pointer
+        MVI     B,MAXCOLS
+        CALL    SYNLINE
+        POP     D               ; restore text pointer
+        XRA     A
+        STA     SDCATT          ; reset current syntax attribute
+        ENDIF
+        XRA     A
+        STA     SDHLON          ; not in reverse yet
+        STA     SDBYTI          ; byte index = 0
+        MVI     C,0             ; C = visual column counter
+
+        ; --- Skip phase: advance past HSCROL visual columns ---
+        LDA     HSCROL
+        ORA     A
+        JZ      SDTXLP          ; no scroll, enter output loop
+        STA     SDSKIP          ; save skip target
+SDSKPL: LDAX    D               ; read text byte
+        ORA     A
+        JZ      SDSKDN          ; NUL = end of line
+        CPI     CR
+        JZ      SDSKDN
+        CPI     LF
+        JZ      SDSKDN
+        CPI     TAB
+        JZ      SDSKTB
+        ; Normal char: advance 1 visual column
+        INX     D
+        INR     C               ; visual column++
+        LDA     SDBYTI
+        INR     A
+        STA     SDBYTI          ; byte index++
+        JMP     SDSKCK
+SDSKTB: ; Tab in skip: advance to next tab stop
+        LDA     HSCROL
+        ADD     C               ; A = absolute column (HSCROL + C)
+        ANI     TABWID-1        ; position within tab
+        MOV     B,A
+        MVI     A,TABWID
+        SUB     B               ; spaces to next stop
+        ADD     C               ; A = new visual column
+        MOV     C,A
+        INX     D               ; skip TAB byte
+        LDA     SDBYTI
+        INR     A
+        STA     SDBYTI          ; byte index++
+SDSKCK: LDA     SDSKIP
+        CMP     C               ; skip_target - visual_column
+        JC      SDSKDN          ; target < C, done
+        JZ      SDSKDN          ; target == C, done
+        JMP     SDSKPL          ; target > C, keep skipping
+SDSKDN: ; Skip done. Check if we entered highlight region.
+        LDA     SDHLMD
+        ORA     A
+        JZ      SDSK2           ; no highlight active
+        LDA     SDBYTI
+        MOV     B,A             ; B = current byte index
+        LDA     SDHLS
+        CMP     B
+        JZ      SDSK2           ; at start, will trigger normally
+        JNC     SDSK2           ; before start, no highlight yet
+        ; Past highlight start: check if before end
+        LDA     SDHLE
+        CMP     B
+        JC      SDSK2           ; past end, no highlight
+        JZ      SDSK2           ; at end, no highlight
+        ; Inside highlight region: turn reverse on
+        PUSH    D
+        PUSH    B
+        LXI     D,SGRREV        ; reverse video on
+        CALL    OUTSTR
+        POP     B
+        POP     D
+        MVI     A,1
+        STA     SDHLON
+SDSK2:  MVI     C,0             ; reset screen column for output
+        ; --- Text output loop ---
+SDTXLP: LDA     RTXTCL
+        CMP     C               ; RTXTCL - col: carry if col > limit
+        JC      SDCLR           ; hit screen column limit
+        JZ      SDCLR
+        LDAX    D               ; read text byte
+        ORA     A
+        JZ      SDCLR           ; NUL = end
+        CPI     CR
+        JZ      SDCLR
+        CPI     LF
+        JZ      SDCLR
+        ; --- Highlight transition check ---
+        STA     SDTMPB          ; save text byte
+        LDA     SDBYTI
+        MOV     B,A
+        LDA     SDHLS
+        CMP     B
+        CZ      SDRVON          ; byte index == start -> reverse on
+        LDA     SDHLE
+        CMP     B
+        CZ      SDRVOF          ; byte index == end -> reverse off
+        IF SYNHI
+        ; --- Syntax color (skip if in block highlight) ---
+        LDA     SDHLON
+        ORA     A
+        JNZ     SDSYNS          ; in reverse video, skip syntax
+        PUSH    D               ; save text pointer
+        LDA     SDBYTI
+        MOV     E,A
+        MVI     D,0
+        LXI     H,SYNATTR
+        DAD     D
+        MOV     A,M             ; A = attribute for this byte
+        LXI     H,SDCATT
+        CMP     M               ; same as current?
+        JZ      SDSYN2          ; yes, skip (common case)
+        MOV     M,A             ; update SDCATT
+        PUSH    B
+        CALL    SDSGR           ; emit SGR for attribute A
+        POP     B
+SDSYN2: POP     D               ; restore text pointer
+SDSYNS:
+        ENDIF
+        ; --- Output character ---
+        LDA     SDTMPB          ; reload text byte
+        CPI     TAB
+        JZ      SDTAB
+        PUSH    D               ; protect text ptr (OUTCHAR clobbers E)
+        PUSH    B               ; protect col counter
+        CALL    OUTCHAR
+        POP     B
+        POP     D
+        INX     D
+        INR     C
+        LDA     SDBYTI
+        INR     A
+        STA     SDBYTI
+        JMP     SDTXLP
+
+SDTAB:  ; Expand tab to next tab stop (absolute column)
+        LDA     HSCROL
+        ADD     C               ; A = absolute column
+        ANI     TABWID-1        ; position within tab
+        MOV     B,A
+        MVI     A,TABWID
+        SUB     B               ; spaces to next stop
+        MOV     B,A
+SDTBSP: MVI     A,' '
+        PUSH    D               ; protect text ptr
+        PUSH    B               ; protect B (space count) and C (col)
+        CALL    OUTCHAR
+        POP     B
+        POP     D
+        INR     C
+        LDA     RTXTCL
+        CMP     C               ; RTXTCL - col: carry if col > limit
+        JC      SDCLR
+        JZ      SDCLR
+        DCR     B
+        JNZ     SDTBSP
+        INX     D               ; skip TAB byte
+        LDA     SDBYTI
+        INR     A
+        STA     SDBYTI
+        JMP     SDTXLP
+
+SDCLR:  ; Reset reverse video if active before clearing
+        LDA     SDHLON
+        ORA     A
+        JZ      SDCLR2          ; not in reverse
+        LXI     D,SGRRES
+        CALL    OUTSTR
+        XRA     A
+        STA     SDHLON
+SDCLR2:
+        IF SYNHI
+        ; Reset syntax color if not normal
+        LDA     SDCATT
+        ORA     A
+        JZ      SDCLR3          ; already normal
+        LXI     D,SGRRES
+        CALL    OUTSTR
+        XRA     A
+        STA     SDCATT
+SDCLR3:
+        ENDIF
+        ; Clear rest of line
+        LXI     D,CLREOL
+        CALL    OUTSTR
+
+        ; Advance row counter
+        LDA     SDROW
+        INR     A
+        STA     SDROW
+        IF SYNHI
+        ; Store exit comment and brace state for this row
+        ; SDROW was just incremented, so it = row+1
+        LXI     H,CMLST
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        LDA     SNCMST
+        MOV     M,A             ; CMLST[row+1] = exit comment state
+        LDA     SDROW
+        LXI     H,BRLST
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        LDA     BRDEPTH
+        MOV     M,A             ; BRLST[row+1] = exit brace depth
+        LDA     SDROW
+        LXI     H,BRPLST
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        LDA     BRPDEP
+        MOV     M,A             ; BRPLST[row+1] = exit paren depth
+        ENDIF
+        JMP     SDRWLP
+
+SDRWDN: CALL    RULRDRAW        ; restore tab ruler (row 2)
+        JMP     SEPRDRAW        ; restore separator (row 23)
+        ; Status bar not cleared: last message persists until
+        ; the next STATMSG call overwrites it.
+
+;-------------------------------------------------------------
+; SDRVON - Turn on reverse video for highlight.
+; Called via CZ from text loop. Preserves B,C,D,E.
+;-------------------------------------------------------------
+SDRVON: PUSH    D
+        PUSH    B
+        LXI     D,SGRREV
+        CALL    OUTSTR
+        POP     B
+        POP     D
+        MVI     A,1
+        STA     SDHLON
+        RET
+
+;-------------------------------------------------------------
+; SDRVOF - Turn off reverse video for highlight.
+; Called via CZ from text loop. Preserves B,C,D,E.
+;-------------------------------------------------------------
+SDRVOF: PUSH    D
+        PUSH    B
+        LXI     D,SGRRES
+        CALL    OUTSTR
+        POP     B
+        POP     D
+        XRA     A
+        STA     SDHLON
+        IF SYNHI
+        STA     SDCATT          ; reset syntax attr after reverse off
+        ENDIF
+        RET
+
+        IF SYNHI
+;-------------------------------------------------------------
+; SDSGR - Emit SGR sequence for attribute byte in A.
+; Looks up SGRLUT table (attr, DW string) triplets.
+; Entry:  A = attribute byte
+; Exit:   SGR emitted; DE clobbered
+;-------------------------------------------------------------
+SDSGR:  ORA     A               ; ATTR_NRM (0)?
+        JNZ     SDSGL0          ; no, look up in table
+        LXI     D,SGRWHT        ; yes, emit white (not bright)
+        JMP     SDSGF
+SDSGL0: LXI     H,SGRLUT
+SDSGL:  MOV     B,M             ; table attr byte
+        INX     H
+        MOV     E,M             ; string addr low
+        INX     H
+        MOV     D,M             ; string addr high
+        INX     H
+        MOV     C,A             ; save target attr
+        MOV     A,B
+        ORA     A
+        JZ      SDSGD           ; end of table
+        CMP     C
+        JZ      SDSGF           ; match found
+        MOV     A,C             ; restore target
+        JMP     SDSGL
+SDSGF:  CALL    OUTSTR          ; DE = combined reset+color string
+SDSGD:  RET
+
+;--- SGR lookup table: attribute byte -> string address ------
+; Note: ATTR_NRM (00H) is handled above, not in table
+; (its value 0 conflicts with the end-of-table sentinel).
+SGRLUT: DB      ATTR_BLD
+        DW      SGRBLD
+        DB      ATTR_GRN
+        DW      SGRGRN
+        DB      ATTR_YEL
+        DW      SGRYEL
+        DB      ATTR_CYN
+        DW      SGRCYN
+        DB      ATTR_MAG
+        DW      SGRMAG
+        DB      ATTR_RED
+        DW      SGRRED
+        DB      ATTR_BLU
+        DW      SGRBLU
+        DB      ATTR_BYL
+        DW      SGRBYL
+        DB      ATTR_BGN
+        DW      SGRBGRN
+        DB      ATTR_BBL
+        DW      SGRBLU
+        DB      ATTR_BRD
+        DW      SGRBRED
+        DB      ATTR_BMG
+        DW      SGRBMG
+        DB      ATTR_BCN
+        DW      SGRBCN
+        DB      ATTR_BWT
+        DW      SGRBWT
+        DB      0               ; end sentinel
+        ENDIF
+
+;=============================================================
+; SCREDCL - Redraw only the current cursor line + info bar.
+; Entry:  (none) - reads BD_CSROW from buffer descriptor
+; Exit:   One edit line redrawn; all regs clobbered
+; Calls:  INFOBAR, SCREDLN
+;=============================================================
+SCREDCL:
+        ; Read cursor screen row
+        LHLD    CURBDP
+        MVI     A,BD_CSROW
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     B,M             ; B = cursor screen row (0-based)
+        ; Position terminal cursor at (row+EDITFR, col 1)
+        PUSH    B               ; save row (needed by SLEDRAW)
+        MOV     A,B
+        ADI     EDITFR          ; terminal row (1-based)
+        MOV     B,A
+        MVI     C,1
+        CALL    CURGOTO
+        ; Get current line text: O(line_length) fast path
+        CALL    GBCURLN         ; HL = GGLBUF, A = len, NZ = exists
+        XCHG                    ; DE = text ptr
+        POP     B               ; B = screen row (0-based)
+        JZ      SCRECF          ; no line -> empty buffer fallback
+        IF SYNHI
+        ; Save cursor row and load comment+brace entry state
+        MOV     A,B
+        STA     SCRCSV          ; save screen row
+        LXI     H,CMLST
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     A,M             ; CMLST[row]
+        STA     SNCMST          ; set comment entry state
+        LDA     SCRCSV
+        LXI     H,BRLST
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     A,M             ; BRLST[row]
+        STA     BRDEPTH         ; set brace entry depth
+        LDA     SCRCSV
+        LXI     H,BRPLST
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     A,M             ; BRPLST[row]
+        STA     BRPDEP          ; set paren entry depth
+        ENDIF
+        CALL    SLEDRAW
+        IF SYNHI
+        ; Check if comment or brace state changed -> need full redraw
+        LDA     SCRCSV
+        INR     A               ; row + 1
+        LXI     H,CMLST
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     A,M             ; CMLST[row+1] (old exit state)
+        MOV     B,A
+        LDA     SNCMST          ; new exit state from SYNLINE
+        CMP     B
+        JNZ     SCRECD          ; comment state changed -> dirty
+        ; Check brace depth change
+        LDA     SCRCSV
+        INR     A
+        LXI     H,BRLST
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     A,M             ; BRLST[row+1] (old exit depth)
+        MOV     B,A
+        LDA     BRDEPTH         ; new exit depth
+        CMP     B
+        JNZ     SCRECD          ; brace depth changed -> dirty
+        ; Check paren depth change
+        LDA     SCRCSV
+        INR     A
+        LXI     H,BRPLST
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     A,M             ; BRPLST[row+1] (old exit depth)
+        MOV     B,A
+        LDA     BRPDEP          ; new exit depth
+        CMP     B
+        JZ      SCRECR          ; same -> no action
+SCRECD: MVI     A,1
+        STA     DIRTY           ; force full redraw next cycle
+SCRECR:
+        ENDIF
+        RET
+SCRECF:
+        ; Empty buffer: draw gutter + clear rest of line
+        LHLD    CURBDP
+        MOV     A,L
+        ADI     BD_TOPLN
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     E,M
+        INX     H
+        MOV     D,M             ; DE = TOPLINE
+        MOV     A,E
+        ADD     B
+        MOV     L,A
+        MOV     A,D
+        ACI     0
+        MOV     H,A             ; HL = TOPLINE + row
+        INX     H               ; 1-based
+        IF COLOR
+        PUSH    H
+        LXI     D,SGRGRN
+        CALL    OUTSTR
+        POP     H
+        ENDIF
+        CALL    OUTN4DG
+        IF COLOR
+        LXI     D,SGRRES
+        CALL    OUTSTR
+        ENDIF
+        MVI     A,' '
+        CALL    OUTCHAR
+        LXI     D,CLREOL
+        JMP     OUTSTR
+
+;=============================================================
+; SCREDLN - Draw one edit area line.
+; Entry:  B = screen row offset (0 = first edit row)
+; Exit:   Line drawn on terminal; BC DE HL clobbered
+; Calls:  CURGOTO, OUTN4DG, OUTCHAR, OUTSTR, GBGETLN
+;=============================================================
+SCREDLN:
+        PUSH    B               ; save row offset
+        ; Move to correct terminal row
+        MOV     A,B
+        ADI     EDITFR          ; terminal row (1-based)
+        MOV     B,A             ; B = terminal row
+        MVI     C,1             ; C = column 1
+        CALL    CURGOTO
+
+        ; Calculate file line number = TOPLINE + row offset
+        LHLD    CURBDP
+        MVI     A,BD_TOPLN
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A             ; HL -> BD_TOPLN field
+        MOV     E,M
+        INX     H
+        MOV     D,M             ; DE = TOPLINE (16-bit)
+        POP     B               ; restore row offset
+        PUSH    B
+        MOV     A,E             ; add row offset to DE
+        ADD     B
+        MOV     E,A
+        MVI     A,0
+        ADC     D
+        MOV     D,A             ; DE = file line number
+
+        ; Get pointer to line text: GBGETLN(HL=line#)
+        XCHG                    ; HL = line number
+        CALL    GBGETLN         ; HL = ptr, A=len, Z=EOF
+        XCHG                    ; DE = text ptr, A=len
+        POP     B               ; restore screen row
+
+        JNZ     SLEDRAW         ; NZ = line exists
+
+        ; Line is past end of file - draw blank gutter
+        LHLD    CURBDP
+        MOV     A,L
+        ADI     BD_TOPLN
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     E,M
+        INX     H
+        MOV     D,M             ; DE = TOPLINE
+        MOV     A,E
+        ADD     B
+        MOV     L,A
+        MOV     A,D
+        ACI     0
+        MOV     H,A             ; HL = TOPLINE + row
+        INX     H               ; make 1-based
+        XCHG
+        LHLD    VBFLN
+        DAD     D               ; HL = VBFLN + TOPLINE + row + 1
+        IF COLOR
+        PUSH    H
+        LXI     D,SGRBGN        ; bold green for line numbers
+        CALL    OUTSTR
+        POP     H
+        ENDIF
+        CALL    OUTN4DG         ; print 4-digit number
+        IF COLOR
+        LXI     D,SGRRES        ; reset after gutter
+        CALL    OUTSTR
+        ENDIF
+        MVI     A,' '
+        CALL    OUTCHAR
+        LXI     D,CLREOL        ; clear rest of line
+        JMP     OUTSTR
+
+SLEDRAW:
+        ; DE = pointer to text, A = length (up to 73)
+        ; Draw the line number gutter (columns 1-4)
+        PUSH    D               ; save text pointer
+        PUSH    B               ; save row
+        LHLD    CURBDP
+        MOV     A,L
+        ADI     BD_TOPLN
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     E,M
+        INX     H
+        MOV     D,M             ; DE = TOPLINE
+        POP     B
+        PUSH    B
+        MOV     A,E
+        ADD     B
+        MOV     L,A
+        MOV     A,D
+        ACI     0
+        MOV     H,A             ; HL = TOPLINE + row
+        INX     H               ; make 1-based
+        XCHG
+        LHLD    VBFLN
+        DAD     D               ; HL = VBFLN + TOPLINE + row + 1
+        IF COLOR
+        PUSH    H
+        LXI     D,SGRBGN        ; bold green for line numbers
+        CALL    OUTSTR
+        POP     H
+        ENDIF
+        CALL    OUTN4DG         ; print 4-digit number
+        IF COLOR
+        LXI     D,SGRRES        ; reset after gutter
+        CALL    OUTSTR
+        ENDIF
+        MVI     A,' '           ; column 5 space
+        CALL    OUTCHAR
+        POP     B               ; restore row
+        POP     D               ; restore text pointer
+
+        IF SYNHI
+        ; Tokenize line for syntax highlighting
+        PUSH    D               ; save text pointer
+        MVI     B,MAXCOLS
+        CALL    SYNLINE
+        POP     D               ; restore text pointer
+        XRA     A
+        STA     SDCATT          ; reset syntax attribute
+        STA     SLBYTI          ; byte index = 0
+        ENDIF
+
+        ; Output up to TXTCOLS screen chars of text
+        MVI     C,0             ; C = visual column counter
+
+        ; --- Skip phase: advance past HSCROL visual columns ---
+        LDA     HSCROL
+        ORA     A
+        JZ      SLETXT          ; no scroll, enter output loop
+        STA     SLSKIP          ; save skip target
+SLSKPL: LDAX    D               ; read text byte
+        ORA     A
+        JZ      SLSKDN          ; NUL = end
+        CPI     CR
+        JZ      SLSKDN
+        CPI     LF
+        JZ      SLSKDN
+        CPI     TAB
+        JZ      SLSKTB
+        ; Normal char: advance 1 visual column
+        INX     D
+        INR     C
+        IF SYNHI
+        LDA     SLBYTI
+        INR     A
+        STA     SLBYTI
+        ENDIF
+        JMP     SLSKCK
+SLSKTB: ; Tab in skip: advance to next tab stop
+        LDA     HSCROL
+        ADD     C               ; A = absolute column
+        ANI     TABWID-1
+        MOV     B,A
+        MVI     A,TABWID
+        SUB     B               ; spaces to next stop
+        ADD     C               ; new visual column
+        MOV     C,A
+        INX     D
+        IF SYNHI
+        LDA     SLBYTI
+        INR     A
+        STA     SLBYTI
+        ENDIF
+SLSKCK: LDA     SLSKIP
+        CMP     C               ; skip_target - visual_column
+        JC      SLSKDN          ; target < C, done
+        JZ      SLSKDN          ; target == C, done
+        JMP     SLSKPL          ; target > C, keep skipping
+SLSKDN: MVI     C,0             ; reset screen column for output
+
+SLETXT:
+        LDA     RTXTCL
+        CMP     C               ; RTXTCL - col: carry if col > limit
+        JC      SLEEND          ; hit screen column limit
+        JZ      SLEEND
+        LDAX    D               ; read text byte
+        ORA     A               ; NUL = end
+        JZ      SLEEND
+        CPI     CR              ; CR = end of line
+        JZ      SLEEND
+        CPI     LF              ; LF = end of line
+        JZ      SLEEND
+        CPI     TAB             ; expand tabs
+        JZ      SLETAB
+        IF SYNHI
+        ; Syntax color check
+        PUSH    D               ; save text pointer
+        PUSH    PSW             ; save text byte
+        LDA     SLBYTI
+        MOV     E,A
+        MVI     D,0
+        LXI     H,SYNATTR
+        DAD     D
+        MOV     A,M             ; A = attribute for this byte
+        LXI     H,SDCATT
+        CMP     M               ; same as current?
+        JZ      SLSNS           ; yes, skip
+        MOV     M,A             ; update SDCATT
+        PUSH    B
+        CALL    SDSGR           ; emit SGR for attribute A
+        POP     B
+SLSNS:  POP     PSW             ; restore text byte
+        POP     D               ; restore text pointer
+        ENDIF
+        PUSH    D               ; protect text pointer (OUTCHAR: MOV E,A clobbers E)
+        PUSH    B               ; protect C (column counter) from BDOS
+        CALL    OUTCHAR
+        POP     B
+        POP     D               ; restore text pointer
+        INX     D
+        INR     C
+        IF SYNHI
+        LDA     SLBYTI
+        INR     A
+        STA     SLBYTI
+        ENDIF
+        JMP     SLETXT
+SLETAB:
+        ; Expand tab to next tab stop (absolute column)
+        LDA     HSCROL
+        ADD     C               ; A = absolute column
+        ANI     TABWID-1        ; position within tab
+        MOV     B,A
+        MVI     A,TABWID
+        SUB     B               ; spaces to next stop
+        MOV     B,A
+STABSP: MVI     A,' '
+        PUSH    D               ; protect text pointer (OUTCHAR: MOV E,A clobbers E)
+        PUSH    B               ; protect B (space count) and C (column)
+        CALL    OUTCHAR
+        POP     B
+        POP     D               ; restore text pointer
+        INR     C
+        LDA     RTXTCL
+        CMP     C               ; RTXTCL - col: carry if col > limit
+        JC      SLEEND
+        JZ      SLEEND
+        DCR     B
+        JNZ     STABSP
+        INX     D               ; skip TAB byte
+        IF SYNHI
+        LDA     SLBYTI
+        INR     A
+        STA     SLBYTI
+        ENDIF
+        JMP     SLETXT
+SLEEND:
+        IF SYNHI
+        ; Reset syntax color if not normal
+        LDA     SDCATT
+        ORA     A
+        JZ      SLEND2
+        LXI     D,SGRRES
+        CALL    OUTSTR
+        XRA     A
+        STA     SDCATT
+SLEND2:
+        ENDIF
+        LXI     D,CLREOL        ; erase to end of line
+        JMP     OUTSTR
+
+;=============================================================
+; INFOBAR - Update row 1 info bar with current file info.
+; Entry:  (none)
+; Exit:   Row 1 redrawn; all regs clobbered
+;=============================================================
+INFOBAR:
+        MVI     B,INFOROW       ; row 1
+        MVI     C,1             ; column 1
+        CALL    CURGOTO
+        LXI     D,SGRRES        ; reset attributes
+        CALL    OUTSTR
+        LXI     D,SGRBLD        ; bold for info bar
+        CALL    OUTSTR
+        IF COLOR
+        LXI     D,SGRMAG        ; magenta for filename
+        CALL    OUTSTR
+        ENDIF
+
+        ; Print filename
+        ; BD_FNAME stores drive(1)+name(8)+ext(3)
+        LHLD    CURBDP
+        MVI     A,BD_FNAME
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A             ; HL -> BD_FNAME
+        ; Check if file is loading
+        LDA     ISLOAD
+        ORA     A
+        JNZ     IBLDNG
+        ; Check if name is blank (BD_FNAME+1 == space)
+        INX     H               ; HL -> BD_FNAME+1
+        MOV     A,M
+        ANI     7FH
+        CPI     ' '
+        DCX     H               ; HL -> BD_FNAME
+        JZ      IBNONAME
+        ; Display drive letter from BD_FNAME[0]
+        MOV     A,M             ; A = FCB drive (0=default,1=A,2=B...)
+        ORA     A
+        JNZ     IBDRVOK
+        ; Drive=0: query current disk via BDOS
+        PUSH    H
+        MVI     C,BF_GETDSK
+        CALL    BDOS            ; A = current disk (0=A,1=B...)
+        POP     H
+        INR     A               ; 0-based -> 1-based
+IBDRVOK:
+        DCR     A               ; 1-based -> 0-based
+        ADI     'A'             ; convert to letter
+        PUSH    H               ; save BD_FNAME ptr across OUTCHAR
+        CALL    OUTCHAR
+        ; Show user# after drive letter if specified
+        LDA     FILUSR
+        CPI     0FFH
+        JZ      IBDRCL          ; unspecified, just show colon
+        ; Print user number (0-15)
+        CPI     10
+        JC      IBDR1D          ; single digit
+        ; Two digits: tens + ones
+        SUI     10
+        STA     IBUSRT          ; save ones digit
+        MVI     A,'1'
+        CALL    OUTCHAR
+        LDA     IBUSRT
+        ADI     '0'
+        CALL    OUTCHAR
+        JMP     IBDRCL
+IBDR1D: ADI     '0'
+        CALL    OUTCHAR
+IBDRCL: MVI     A,':'
+        CALL    OUTCHAR
+        POP     H               ; restore BD_FNAME ptr
+        INX     H               ; HL -> BD_FNAME+1 (name start)
+        JMP     IBNAME
+IBLDNG:
+        ; File loading in progress - skip filename, ext, and * indicator
+        PUSH    H
+        LXI     D,LDNGMST       ; "[Loading]"
+        CALL    OUTSTR
+        POP     H
+        JMP     IBLNCT
+IBNONAME:
+        ; No file loaded - print placeholder
+        PUSH    H
+        LXI     D,NAMNMST       ; "[No Name]"
+        CALL    OUTSTR
+        POP     H
+        JMP     IBNMDN
+IBNAME:
+        ; Print 8-char name (BD_FNAME+1..8)
+        MVI     B,8
+IBNMLP: MOV     A,M
+        ANI     7FH             ; strip attribute bit
+        CPI     ' '
+        JZ      IBNMDN
+        PUSH    B               ; protect loop counter from BDOS
+        PUSH    H               ; protect name pointer from BDOS
+        CALL    OUTCHAR
+        POP     H               ; restore name pointer
+        POP     B
+        INX     H
+        DCR     B
+        JNZ     IBNMLP
+        JMP     IBNMDN
+IBNMDN:
+        ; Print extension if present
+        LHLD    CURBDP
+        MVI     A,BD_FNAME+9    ; extension offset (drive+name=9, ext at +9)
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     A,M
+        ANI     7FH
+        CPI     ' '
+        JZ      IBNEXT
+        MVI     A,'.'
+        PUSH    H               ; save extension ptr across OUTCHAR
+        CALL    OUTCHAR
+        POP     H               ; restore extension ptr
+        MVI     B,3
+IBEXTL: MOV     A,M
+        ANI     7FH
+        CPI     ' '
+        JZ      IBNEXT
+        PUSH    B               ; protect loop counter from BDOS
+        PUSH    H               ; protect extension pointer from BDOS
+        CALL    OUTCHAR
+        POP     H               ; restore extension pointer
+        POP     B
+        INX     H
+        DCR     B
+        JNZ     IBEXTL
+IBNEXT:
+        ; Print modified indicator (* after filename)
+        LHLD    CURBDP
+        MVI     A,BD_MODIF
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     A,M
+        ORA     A
+        JZ      IBMOD0
+        IF COLOR
+        LXI     D,SGRYEL        ; bright yellow for *
+        CALL    OUTSTR
+        ENDIF
+        MVI     A,'*'
+        JMP     IBMOD1
+IBMOD0: MVI     A,' '           ; overwrite stale * after save
+IBMOD1: CALL    OUTCHAR
+        IF COLOR
+        LXI     D,SGRRES        ; reset after * indicator
+        CALL    OUTSTR
+        ENDIF
+IBLNCT: ; Print Lines: count
+        IF COLOR
+        LXI     D,SGRBLU        ; blue for stats
+        CALL    OUTSTR
+        ENDIF
+        LXI     D,IBLNSTR
+        CALL    OUTSTR
+        CALL    GBCNTLN         ; HL = line count
+        CALL    OUTHL4          ; print 4-digit count
+
+        ; Print Row: absolute file line = VBFLN + TOPLN + CSROW + 1
+        LXI     D,IBRNSTR
+        CALL    OUTSTR
+        ; Get BD_CSROW
+        LHLD    CURBDP
+        MVI     A,BD_CSROW
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     L,M
+        MVI     H,0             ; HL = cursor screen row
+        INX     H               ; 1-based
+        ; Add BD_TOPLN
+        PUSH    H               ; save CSROW+1
+        LHLD    CURBDP
+        MVI     A,BD_TOPLN
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     E,M
+        INX     H
+        MOV     D,M             ; DE = TOPLN
+        POP     H               ; HL = CSROW+1
+        DAD     D               ; HL = TOPLN + CSROW + 1
+        ; Add VBFLN
+        XCHG                    ; DE = TOPLN + CSROW + 1
+        LHLD    VBFLN
+        DAD     D               ; HL = VBFLN + TOPLN + CSROW + 1
+        CALL    OUTHL4
+
+        ; Print Col: visual cursor col (tabs expanded)
+        LXI     D,IBCNSTR
+        CALL    OUTSTR
+        ; Get byte col from descriptor
+        LHLD    CURBDP
+        MVI     A,BD_CSCOL
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     C,M             ; C = byte col (0-based)
+        ; Scan current line expanding tabs
+        PUSH    B
+        CALL    GBCURLN         ; HL = GGLBUF, A = len
+        POP     B               ; C = byte col
+        MVI     D,0             ; D = visual column
+        MOV     A,C
+        ORA     A
+        JZ      IBCLDN          ; byte col = 0
+        MOV     E,C             ; E = bytes to walk
+IBCLLP: MOV     A,M
+        CPI     TAB
+        JZ      IBCLTB
+        INR     D               ; normal char: visual++
+        JMP     IBCLNX
+IBCLTB: MOV     A,D
+        ANI     TABWID-1
+        MOV     B,A
+        MVI     A,TABWID
+        SUB     B
+        ADD     D
+        MOV     D,A             ; D = next tab stop
+IBCLNX: INX     H
+        DCR     E
+        JNZ     IBCLLP
+IBCLDN: MOV     L,D
+        MVI     H,0
+        INX     H               ; 1-based
+        CALL    OUTHL4
+
+        ; Print Len: current line width
+        LXI     D,IBWDSTR
+        CALL    OUTSTR
+        CALL    GBCURLN         ; A = line length
+        MOV     L,A
+        MVI     H,0
+        CALL    OUTHL4
+
+        ; Print mode indicator
+        LDA     INSMODE
+        ORA     A
+        JNZ     IBOVRMD
+        IF COLOR
+        LXI     D,SGRGRN        ; green for [INS]
+        CALL    OUTSTR
+        ENDIF
+        LXI     D,IBINSTR
+        CALL    OUTSTR
+        JMP     IBVIRT
+IBOVRMD:
+        IF COLOR
+        LXI     D,SGRRED        ; red for [OVR]
+        CALL    OUTSTR
+        ENDIF
+        LXI     D,IBOVSTR
+        CALL    OUTSTR
+
+        ; Print virtual buffer indicator or free memory
+IBVIRT:
+        LDA     VIMODE
+        ORA     A
+        JZ      IBFREE
+        IF COLOR
+        LXI     D,SGRCYN        ; cyan for [V...]
+        CALL    OUTSTR
+        ENDIF
+        MVI     A,'['
+        CALL    OUTCHAR
+        MVI     A,'V'
+        CALL    OUTCHAR
+        ; First line = VBFLN + 1
+        LHLD    VBFLN
+        INX     H
+        CALL    OUTHL4
+        MVI     A,','
+        CALL    OUTCHAR
+        ; Last line = GBCNTLN(total) - VAFLN - (1 if VAFLN>0)
+        ; Subtract extra 1 to exclude phantom empty line after last LF
+        CALL    GBCNTLN         ; HL = total lines (buf+VBFLN+VAFLN)
+        XCHG                    ; DE = total
+        LHLD    VAFLN           ; HL = VAFLN
+        MOV     A,E
+        SUB     L
+        MOV     L,A
+        MOV     A,D
+        SBB     H
+        MOV     H,A             ; HL = total - VAFLN
+        ; If VAFLN > 0, subtract 1 more for phantom line
+        PUSH    H
+        LHLD    VAFLN
+        MOV     A,H
+        ORA     L
+        POP     H
+        JZ      IBVDN           ; VAFLN=0, no phantom
+        DCX     H               ; subtract 1
+IBVDN:
+        CALL    OUTHL4
+        MVI     A,']'
+        CALL    OUTCHAR
+        JMP     IBCLEAR
+
+        ; [Free:nnnnn] - show free gap buffer space
+IBFREE:
+        LXI     D,IBFRSTR       ; "[Free:"
+        CALL    OUTSTR
+        ; Free = GAPEN - GAPBG (gap size)
+        CALL    GBGAPEN         ; HL = GAPEN
+        XCHG                    ; DE = GAPEN
+        CALL    GBGAPBG         ; HL = GAPBG
+        MOV     A,E
+        SUB     L
+        MOV     L,A
+        MOV     A,D
+        SBB     H
+        MOV     H,A             ; HL = GAPEN - GAPBG = free bytes
+        CALL    OUTN5DG         ; print 5-digit decimal
+        MVI     A,']'
+        CALL    OUTCHAR
+
+IBCLEAR:
+        LXI     D,CLREOL        ; clear to end of row
+        CALL    OUTSTR
+        LXI     D,SGRRES
+        JMP     OUTSTR
+
+;=============================================================
+; RULRDRAW - Draw tab ruler on row 2.
+; Entry:  (none)
+; Exit:   Row 2 drawn; regs clobbered
+;=============================================================
+RULRDRAW:
+        MVI     B,RULRROW
+        MVI     C,1
+        CALL    CURGOTO
+        LXI     D,SGRDIM        ; dim for ruler
+        CALL    OUTSTR
+        ; Gutter spaces
+        MVI     B,LNUMWID
+RLGUT:  MVI     A,' '
+        PUSH    B
+        CALL    OUTCHAR
+        POP     B
+        DCR     B
+        JNZ     RLGUT
+        ; Dynamic ruler: ':' every TABWID, else '-'
+        LDA     RTXTCL
+        MOV     B,A             ; B = chars remaining
+        MVI     C,0             ; C = position (0-based)
+RLTXLP: MOV     A,C
+        ANI     TABWID-1        ; mod 4 (0-based)
+        JNZ     RLDASH
+        MVI     A,':'
+        JMP     RLOUT
+RLDASH: MVI     A,'-'
+RLOUT:  PUSH    B
+        CALL    OUTCHAR
+        POP     B
+        INR     C
+        DCR     B
+        JNZ     RLTXLP
+        LXI     D,CLREOL
+        CALL    OUTSTR
+        LXI     D,SGRRES
+        JMP     OUTSTR
+
+;=============================================================
+; SEPRDRAW - Draw '===' separator on row 23.
+; Entry:  (none)
+; Exit:   Row 23 drawn; regs clobbered
+;=============================================================
+SEPRDRAW:
+        LDA     RSEPR
+        MOV     B,A
+        MVI     C,1
+        CALL    CURGOTO
+        LXI     D,SGRDIM
+        CALL    OUTSTR
+        ; Check virtual mode for range display
+        LDA     VIMODE
+        ORA     A
+        JZ      SPRNRM          ; normal mode: plain separator
+
+        ; Virtual mode separator with range info
+        ; Show "^^^ Lines 1-nnnn above" only if VBFLN > 0
+        LHLD    VBFLN
+        MOV     A,H
+        ORA     L
+        JZ      SPRNEQ          ; no BEFORE lines
+        LXI     D,SPRUPRA
+        CALL    OUTSTR
+        LXI     D,SPRLIN
+        CALL    OUTSTR
+        LXI     H,1             ; first line above
+        CALL    OUTN4DG
+        MVI     A,'-'
+        CALL    OUTCHAR
+        LHLD    VBFLN
+        CALL    OUTN4DG
+        LXI     D,SPRABV
+        CALL    OUTSTR
+
+SPRNEQ:
+        ; Middle ===
+        LXI     D,SPREQS
+        CALL    OUTSTR
+
+        ; Show "Lines nnnn-nnnn below vvv" only if VAFLN > 0
+        LHLD    VAFLN
+        MOV     A,H
+        ORA     L
+        JZ      SPRNDN          ; no AFTER lines
+        LXI     D,SPRLIN
+        CALL    OUTSTR
+        ; First line below = GBCNTLN(total) - VAFLN
+        CALL    GBCNTLN         ; HL = total lines
+        XCHG                    ; DE = total
+        LHLD    VAFLN
+        MOV     A,E
+        SUB     L
+        MOV     L,A
+        MOV     A,D
+        SBB     H
+        MOV     H,A             ; HL = total - VAFLN = first AFTER line
+        CALL    OUTN4DG
+        MVI     A,'-'
+        CALL    OUTCHAR
+        ; Last line = total
+        CALL    GBCNTLN
+        CALL    OUTN4DG
+        LXI     D,SPRBLW
+        CALL    OUTSTR
+        LXI     D,SPRDNA
+        CALL    OUTSTR
+
+SPRNDN:
+        ; Clear rest of line
+        LXI     D,CLREOL
+        CALL    OUTSTR
+        LXI     D,SGRRES
+        JMP     OUTSTR
+
+SPRNRM:
+        ; Normal mode: version + build + '=' chars
+        LXI     D,SPRBLD
+        CALL    OUTSTR
+        ; Fill remaining with '='
+        LDA     RSCRCL
+        SUI     SPRBLN          ; subtract build string length
+        MOV     B,A
+SPRLP:  MVI     A,'='
+        PUSH    B
+        CALL    OUTCHAR
+        POP     B
+        DCR     B
+        JNZ     SPRLP
+        LXI     D,SGRRES
+        JMP     OUTSTR
+
+;=============================================================
+; STATMSG - Write message to status bar row 24.
+; Entry:  DE = address of '$'-terminated string
+; Exit:   Message shown on row 24; regs clobbered
+;=============================================================
+STATMSG:
+        PUSH    D               ; save message pointer
+        LDA     RSTAT
+        MOV     B,A
+        MVI     C,1
+        CALL    CURGOTO
+        LXI     D,SGRRES
+        CALL    OUTSTR
+        POP     D               ; restore pointer
+        CALL    OUTSTR
+        LXI     D,CLREOL        ; clear rest of row
+        JMP     OUTSTR
+
+;=============================================================
+; STATCLR - Clear the status bar row 24.
+; Entry:  (none)
+; Exit:   Row 24 blank; regs clobbered
+;=============================================================
+STATCLR:
+        LDA     RSTAT
+        MOV     B,A
+        MVI     C,1
+        CALL    CURGOTO
+        LXI     D,CLREOL
+        JMP     OUTSTR
+
+;=============================================================
+; CURPOS - Place hardware cursor at current edit position.
+; Entry:  (none) - reads BD_CSROW, BD_CSCOL from buffer
+; Exit:   Terminal cursor moved; BC DE HL clobbered
+;=============================================================
+CURPOS:
+        LHLD    CURBDP
+        MVI     A,BD_CSROW
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MOV     B,M             ; B = screen row (0-based)
+        INX     H
+        MOV     C,M             ; C = text col (byte offset, 0-based)
+        ; Terminal row = B + EDITFR (1-based)
+        MOV     A,B
+        ADI     EDITFR
+        MOV     B,A             ; B = terminal row
+        PUSH    B               ; save row and byte col
+        ; Compute visual column by scanning current line for tabs
+        ; Read current line text
+        CALL    GBCURLN         ; HL = GGLBUF, A = len
+        ; Walk C bytes, expanding tabs
+        POP     B               ; B = terminal row, C = byte col
+        PUSH    B               ; re-save
+        MVI     D,0             ; D = visual column counter
+        MOV     A,C
+        ORA     A
+        JZ      CPVDN           ; byte col = 0, visual = 0
+        MOV     E,C             ; E = bytes to walk
+CPVLP:  MOV     A,M
+        CPI     TAB
+        JZ      CPVTAB
+        INR     D               ; normal char: visual++
+        JMP     CPVNXT
+CPVTAB: ; Tab: advance to next tab stop
+        MOV     A,D
+        ANI     TABWID-1
+        MOV     C,A
+        MVI     A,TABWID
+        SUB     C               ; spaces to next stop
+        ADD     D
+        MOV     D,A             ; D = new visual column
+CPVNXT: INX     H
+        DCR     E
+        JNZ     CPVLP
+CPVDN:  POP     B               ; B = terminal row
+        ; D = visual column (0-based)
+        ; Terminal col = D - HSCROL + TXTFCOL (1-based)
+        LDA     HSCROL
+        MOV     C,A
+        MOV     A,D
+        SUB     C               ; A = visual_col - HSCROL
+        ADI     TXTFCOL
+        MOV     C,A             ; C = terminal col
+        JMP     CURGOTO
+
+;=============================================================
+; CURGOTO - Move terminal cursor to row, column.
+; Entry:  B = row (1-based), C = col (1-based)
+; Exit:   ESC[row;colH emitted; AF BC DE HL clobbered
+;=============================================================
+CURGOTO:
+        PUSH    B               ; save row(B) col(C) across OUTSTR
+        LXI     D,ESCSTR        ; output "ESC["
+        CALL    OUTSTR
+        POP     B               ; B=row C=col restored
+        PUSH    B               ; save col(C) across row OUTHL + ';'
+        XRA     A
+        STA     OHLFLAG         ; reset leading-zero flag for row
+        MOV     L,B
+        MVI     H,0
+        CALL    OUTHL           ; print row digits
+        MVI     A,';'
+        CALL    OUTCHAR
+        POP     B               ; C=col restored
+        XRA     A
+        STA     OHLFLAG         ; reset leading-zero flag for col
+        MOV     L,C
+        MVI     H,0
+        CALL    OUTHL           ; print col digits
+        MVI     A,'H'
+        JMP     OUTCHAR
+
+;=============================================================
+; OUTCHAR - Output single character to console.
+; Entry:  A = character
+; Exit:   Character sent; AF BC clobbered
+; Note:   Uses BF_RAWIO to avoid BF_CONOUT Ctrl-S check
+;         which can swallow pending keyboard input.
+;=============================================================
+OUTCHAR:
+        MOV     E,A
+        MVI     C,BF_RAWIO
+        JMP     BDOS
+
+;=============================================================
+; OUTSTR - Output '$'-terminated string to console.
+; Entry:  DE = string address
+; Exit:   String sent; AF BC DE clobbered
+; Note:   Uses BF_RAWIO per-char to avoid BF_PRTSTR
+;         Ctrl-S check which can swallow keyboard input.
+;=============================================================
+OUTSTR:
+        LDAX    D               ; A = next char
+        CPI     '$'
+        RZ                      ; end of string
+        PUSH    D               ; save string pointer
+        MOV     E,A
+        MVI     C,BF_RAWIO
+        CALL    BDOS
+        POP     D               ; restore string pointer
+        INX     D
+        JMP     OUTSTR
+
+;=============================================================
+; OUTN5DG - Output number in HL as 5-digit decimal,
+;           right-justified with leading spaces.
+; Entry:  HL = number (0-65535)
+; Exit:   5 chars output; AF BC DE HL clobbered
+;=============================================================
+OUTN5DG:
+        XRA     A
+        STA     ON4LZF          ; clear leading-digit flag
+        ; --- Ten-thousands digit ---
+        MVI     B,0
+        LXI     D,-10000
+ON5TLP: INR     B
+        DAD     D
+        JC      ON5TLP
+        ; Overshot: add 10000 back
+        LXI     D,10000
+        DAD     D
+        DCR     B               ; B = digit (0-6)
+        MOV     A,B
+        ORA     A
+        JNZ     ON5TPR
+        MVI     A,' '           ; leading space
+        PUSH    H
+        CALL    OUTCHAR
+        POP     H
+        JMP     ON4KDG          ; continue with thousands
+ON5TPR: ADI     '0'
+        PUSH    H
+        CALL    OUTCHAR
+        POP     H
+        MVI     A,1
+        STA     ON4LZF          ; mark digit seen
+        JMP     ON4KDG          ; continue with thousands
+
+;=============================================================
+; OUTN4DG - Output number in HL as 4-digit decimal,
+;           right-justified with leading spaces.
+; Entry:  HL = number (0-9999 expected)
+; Exit:   4 chars output; AF BC DE HL clobbered
+;=============================================================
+OUTN4DG:
+        XRA     A
+        STA     ON4LZF          ; clear leading-digit flag
+ON4KDG: ; --- Thousands digit ---
+        MVI     B,0
+        LXI     D,-1000
+ON4KLP: INR     B
+        DAD     D
+        JC      ON4KLP
+        DCR     B               ; B = thousands digit
+        LXI     D,1000
+        DAD     D               ; HL = remainder 0..999
+        MOV     A,B
+        ORA     A
+        JNZ     ON4KD
+        MVI     A,' '
+        JMP     ON4KO
+ON4KD:  MVI     A,0FFH
+        STA     ON4LZF          ; mark: significant digit seen
+        MOV     A,B
+        ADI     '0'
+ON4KO:  PUSH    H
+        CALL    OUTCHAR
+        POP     H
+        ; --- Hundreds digit ---
+        MVI     B,0
+        LXI     D,-100
+ON4HLP: INR     B
+        DAD     D
+        JC      ON4HLP
+        DCR     B               ; B = hundreds digit
+        LXI     D,100
+        DAD     D               ; HL = remainder 0..99
+        MOV     A,B
+        ORA     A
+        JNZ     ON4HD
+        LDA     ON4LZF
+        ORA     A
+        JZ      ON4HZ           ; still leading -> space
+        MVI     A,'0'
+        JMP     ON4HO
+ON4HD:  MVI     A,0FFH
+        STA     ON4LZF          ; mark: significant digit seen
+        MOV     A,B
+        ADI     '0'
+        JMP     ON4HO
+ON4HZ:  MVI     A,' '
+ON4HO:  PUSH    H
+        CALL    OUTCHAR
+        POP     H
+        ; --- Tens digit ---
+        MVI     B,0
+        LXI     D,-10
+ON4TLP: INR     B
+        DAD     D
+        JC      ON4TLP
+        DCR     B               ; B = tens digit
+        LXI     D,10
+        DAD     D               ; HL = remainder 0..9
+        MOV     A,B
+        ORA     A
+        JNZ     ON4TD
+        LDA     ON4LZF
+        ORA     A
+        JZ      ON4TZ           ; still leading -> space
+        MVI     A,'0'
+        JMP     ON4TO
+ON4TD:  MOV     A,B
+        ADI     '0'
+        JMP     ON4TO
+ON4TZ:  MVI     A,' '
+ON4TO:  PUSH    H
+        CALL    OUTCHAR
+        POP     H
+        ; --- Units digit (always printed) ---
+        MOV     A,L
+        ADI     '0'
+        JMP     OUTCHAR
+
+;=============================================================
+; OUTHL - Output HL as unsigned decimal (no leading zeros).
+; Entry:  HL = number
+; Exit:   Digits output; AF BC DE HL clobbered
+;=============================================================
+OUTHL:
+        LXI     D,10000
+        CALL    OHDGT
+        LXI     D,1000
+        CALL    OHDGT
+        LXI     D,100
+        CALL    OHDGT
+        LXI     D,10
+        CALL    OHDGT
+        MOV     A,L
+        ADI     '0'
+        JMP     OUTCHAR
+
+OHDGT:  ; divide HL by DE, output digit if non-zero
+        ; suppress leading zeros via OHLFLAG
+        MVI     B,0FFH          ; counter (will be 0-9)
+OHDSUB: INR     B
+        MOV     A,L
+        SUB     E
+        MOV     L,A
+        MOV     A,H
+        SBB     D
+        MOV     H,A
+        JNC     OHDSUB
+        ; restore remainder
+        DAD     D
+        ; B = digit (0-9)
+        MOV     A,B
+        ORA     A
+        JNZ     OHDYES
+        LDA     OHLFLAG
+        ORA     A
+        RZ                      ; OHLFLAG=0: leading zero, suppress
+        MVI     A,'0'           ; OHLFLAG!=0: non-leading zero, output '0'
+        PUSH    H               ; preserve remainder across OUTCHAR
+        CALL    OUTCHAR
+        POP     H
+        RET
+OHDYES: STA     OHLFLAG         ; mark non-zero digit seen
+        ADI     '0'
+        PUSH    H               ; preserve remainder across OUTCHAR
+        CALL    OUTCHAR
+        POP     H
+        RET
+
+;=============================================================
+; OUTHL4 - Output HL as 4-digit decimal (leading spaces).
+; Entry:  HL = number (0-9999)
+; Exit:   4 chars output; AF BC DE HL clobbered
+;=============================================================
+OUTHL4:
+        XRA     A
+        STA     OHLFLAG         ; reset leading zero flag
+        JMP     OUTHL
+
+;=============================================================
+; DETSIZ - Detect terminal size via VT100 DSR (ESC[6n).
+; Sends save-cursor + far-corner + DSR as one burst, collects
+; the response into DSCPBUF with timeout, parses offline.
+; On error, leaves 80-col 24-row defaults.
+; Exit:   COLMOD, RTXTCL, RSCRCL, RTXTTB set if 132-col
+;         INITCOL, DSROWS, DSCOLS, REROWS, RSEPR, RSTAT set
+;         All regs clobbered
+;=============================================================
+DETSIZ:
+        ; Phase 1: Send all output
+        LXI     H,DSALL
+        CALL    DTSOUT
+        ; Phase 2: Collect response with timeout
+        XRA     A
+        STA     DSCPWR
+DTCOLL: LXI     B,10000
+DTCOLP: PUSH    B
+        MVI     E,0FFH
+        MVI     C,BF_RAWIO
+        CALL    BDOS
+        POP     B
+        ORA     A
+        JZ      DTCNOB
+        STA     DSCPTM
+        PUSH    B
+        PUSH    H
+        LDA     DSCPWR
+        MOV     L,A
+        MVI     H,0
+        LXI     D,DSCPBUF
+        DAD     D
+        LDA     DSCPTM
+        MOV     M,A
+        LDA     DSCPWR
+        INR     A
+        STA     DSCPWR
+        POP     H
+        POP     B
+        JMP     DTCOLL
+DTCNOB: DCX     B
+        MOV     A,B
+        ORA     C
+        JNZ     DTCOLP
+        ; Phase 3: Parse DSCPBUF for [row;colR
+        LXI     H,DSCPBUF
+        LDA     DSCPWR
+        ORA     A
+        JZ      DTFAIL
+        MOV     B,A
+DTPBRK: MOV     A,M
+        CPI     '['
+        JZ      DTPFND
+        INX     H
+        DCR     B
+        JNZ     DTPBRK
+        JMP     DTFAIL
+DTPFND: INX     H
+        DCR     B
+        JZ      DTFAIL
+        LXI     D,0
+DTPROW: MOV     A,M
+        CPI     ';'
+        JZ      DTPRGOT
+        SUI     '0'
+        MOV     C,A
+        PUSH    H
+        MOV     H,D
+        MOV     L,E
+        PUSH    B
+        MOV     B,H
+        MOV     C,L
+        DAD     H
+        DAD     H
+        DAD     B
+        DAD     H
+        POP     B
+        MVI     B,0
+        DAD     B
+        MOV     D,H
+        MOV     E,L
+        POP     H
+        INX     H
+        DCR     B
+        JNZ     DTPROW
+        JMP     DTFAIL
+DTPRGOT:
+        XCHG
+        SHLD    DSROWS
+        XCHG
+        INX     H
+        DCR     B
+        JZ      DTFAIL
+        LXI     D,0
+DTPCOL: MOV     A,M
+        CPI     'R'
+        JZ      DTPCGOT
+        SUI     '0'
+        MOV     C,A
+        PUSH    H
+        MOV     H,D
+        MOV     L,E
+        PUSH    B
+        MOV     B,H
+        MOV     C,L
+        DAD     H
+        DAD     H
+        DAD     B
+        DAD     H
+        POP     B
+        MVI     B,0
+        DAD     B
+        MOV     D,H
+        MOV     E,L
+        POP     H
+        INX     H
+        DCR     B
+        JNZ     DTPCOL
+        JMP     DTFAIL
+DTPCGOT:
+        XCHG
+        SHLD    DSCOLS
+        ; Phase 4: Restore cursor and set modes
+        LXI     H,DTRST
+        CALL    DTSOUT
+        LHLD    DSCOLS
+        MOV     A,H
+        ORA     A
+        JNZ     DT132
+        MOV     A,L
+        CPI     81
+        JNC     DT132
+        XRA     A
+        STA     INITCOL
+        JMP     DTSETR
+DT132:  MVI     A,1
+        STA     COLMOD
+        STA     INITCOL
+        MVI     A,125
+        STA     RTXTCL
+        MVI     A,132
+        STA     RSCRCL
+        MVI     A,121
+        STA     RTXTTB
+DTSETR: LHLD    DSROWS
+        MOV     A,L
+        CPI     24
+        JNC     DTRMXC
+        MVI     A,24
+        JMP     DTROK
+DTRMXC: CPI     77
+        JC      DTROK
+        MVI     A,76
+DTROK:  STA     RSTAT
+        DCR     A
+        STA     RSEPR
+        LDA     RSTAT
+        SUI     4
+        STA     REROWS
+        RET
+DTFAIL: LXI     H,DTRST
+        CALL    DTSOUT
+        XRA     A
+        STA     INITCOL
+        LXI     H,24
+        SHLD    DSROWS
+        RET
+
+;--- DTSOUT: NUL-terminated string output via BDOS RAWIO ---
+DTSOUT: MOV     A,M
+        ORA     A
+        RZ
+        MOV     E,A
+        PUSH    H
+        MVI     C,BF_RAWIO
+        CALL    BDOS
+        POP     H
+        INX     H
+        JMP     DTSOUT
+
+;--- DETSIZ string constants (NUL-terminated) ---
+DSALL:  DB      ESC,'7'
+        DB      ESC,'[','9','9','9',';','9','9','9','H'
+        DB      ESC,'[','6','n'
+        DB      0
+DTRST:  DB      ESC,'8',0
+
+;--- Data for OUTHL leading-zero suppression ----------
+        DSEG
+OHLFLAG: DB     0               ; non-zero = digit seen
+ON4LZF:  DB     0               ; OUTN4DG: leading-zero flag
+; SCRDRAW working variables
+SDTPLN: DW      0               ; saved TOPLN for gutter numbers
+SDLOFF: DW      0               ; current logical scan offset
+SDFND:  DB      0               ; 1=lines exist, 0=past end
+SDROW:  DB      0               ; current screen row (0-based)
+; Highlight working variables
+SDHLBG: DW      0               ; highlight start (logical offset)
+SDHLEN: DW      0               ; highlight end (logical offset)
+SDHLMD: DB      0               ; highlight mode (0=off, 1=on)
+SDLNST: DW      0               ; current line start offset
+SDHLS:  DB      0               ; per-line: start byte index (FF=none)
+SDHLE:  DB      0               ; per-line: end byte index (FF=none)
+SDHLON: DB      0               ; currently in reverse video
+SDBYTI: DB      0               ; byte index within line
+SDTMPB: DB      0               ; saved text byte across SGR calls
+SDSKIP: DB      0               ; horizontal skip target (HSCROL copy)
+        IF SYNHI
+SDCATT: DB      0               ; current syntax attribute
+SLBYTI: DB      0               ; byte index for SCREDLN
+CMLST:  DS      73              ; per-line comment state (max 72 edit rows + 1)
+BRLST:  DS      73              ; per-line brace depth (max 72 edit rows + 1)
+BRPLST: DS      73              ; per-line paren depth (max 72 edit rows + 1)
+SCRCSV: DB      0               ; saved cursor row for SCREDCL
+        ENDIF
+SLSKIP: DB      0               ; SLEDRAW horizontal skip target
+ISLOAD: DB      0               ; non-zero = file loading in progress
+IBUSRT: DB      0               ; INFOBAR: user# ones digit scratch
+        CSEG
+
+        END
+

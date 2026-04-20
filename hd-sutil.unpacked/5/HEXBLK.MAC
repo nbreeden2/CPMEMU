@@ -1,0 +1,447 @@
+;============================================================
+; FILE:    HEXBLK.MAC
+; PROJECT: HEDIT - Hex Editor for CP/M 2.2
+; VERSION: 1.05
+; DATE:    1984-01-01
+; AUTHOR:  Claude Code and RetroTechReboot
+;------------------------------------------------------------
+; DESCRIPTION:
+;   Block mark, copy, delete, and paste operations.
+;
+;   The block is defined by two logical offsets stored in
+;   the buffer descriptor fields BD_MRKBG and BD_MRKEN.
+;   Both are set to 0FFFFh when no block is marked.
+;
+;   BLMARK  - Toggle block mark: if no mark, set start =
+;             current cursor offset; if start is set but end
+;             is not, set end = current cursor offset
+;             (end >= start enforced); if both set, clear.
+;   BLCOPY  - Copy marked block to clipboard (CLPBUF).
+;   BLDEL   - Delete marked block from buffer.
+;   BLPASTE - Insert clipboard contents at cursor.
+;------------------------------------------------------------
+; REVISION HISTORY:
+;   1.0  1984-01-01  Initial release
+;============================================================
+
+        INCLUDE HEDIT.INC
+
+;--- Imports ----------------------------------------------
+        EXTRN   CURBDP          ; current buffer descriptor
+        EXTRN   DIRTY           ; screen redraw flag
+        EXTRN   GBINSRT         ; insert byte at cursor
+        EXTRN   GBDLFT          ; delete byte left of cursor
+        EXTRN   GBDELRT         ; delete byte right of cursor
+        EXTRN   GBMVTO          ; move cursor to offset HL
+        EXTRN   GBCSOFF         ; get cursor offset -> HL
+        EXTRN   GBLOGRD         ; read byte at logical offset HL
+        EXTRN   GBTXEND         ; get text end -> HL
+        EXTRN   STATMSG         ; status bar message
+
+;--- Exports ----------------------------------------------
+        PUBLIC  BLMARK          ; toggle block mark
+        PUBLIC  BLCOPY          ; copy block to clipboard
+        PUBLIC  BLDEL           ; delete block
+        PUBLIC  BLPASTE         ; paste clipboard at cursor
+
+;=============================================================
+; BLMARK - Toggle block mark at current cursor offset.
+; State machine (stored in BD_MRKBG / BD_MRKEN):
+;   Both = FFFFh     -> set MRKBG = cursor, MRKEN = FFFFh
+;   MRKBG set, MRKEN = FFFFh -> set MRKEN = cursor
+;                                (swap if MRKEN < MRKBG)
+;   Both set         -> clear both to FFFFh
+;=============================================================
+        CSEG
+
+BLMARK:
+        ; Read MRKBG
+        CALL    BLRDMB          ; HL = MRKBG
+        ; Check if MRKBG = 0FFFFh (no mark)
+        MOV     A,H
+        CPI     0FFH
+        JNZ     BLMST2          ; MRKBG already set
+        MOV     A,L
+        CPI     0FFH
+        JNZ     BLMST2
+
+        ; MRKBG = FFFFh -> set MRKBG = cursor offset
+        CALL    BLCUROF         ; HL = cursor offset
+        CALL    BLWRMB          ; MRKBG = HL
+        ; Set MRKEN = FFFFh
+        LXI     H,0FFFFH
+        CALL    BLWRME
+        LXI     D,BM1MSG
+        JMP     STATMSG
+
+BLMST2:
+        ; MRKBG is set; check MRKEN
+        CALL    BLRDME          ; HL = MRKEN
+        MOV     A,H
+        CPI     0FFH
+        JNZ     BLMCLR          ; both set -> clear
+        MOV     A,L
+        CPI     0FFH
+        JNZ     BLMCLR
+
+        ; MRKEN = FFFFh -> set MRKEN = cursor
+        CALL    BLCUROF         ; HL = cursor
+        XCHG                    ; DE = cursor
+        PUSH    D               ; save cursor
+        CALL    BLRDMB          ; HL = MRKBG
+        POP     D               ; DE = cursor restored
+        ; If cursor < MRKBG: swap them
+        MOV     A,D
+        CMP     H
+        JC      BLMSWP          ; cursor.H < MRKBG.H
+        JNZ     BLMSET          ; cursor.H > MRKBG.H
+        MOV     A,E
+        CMP     L
+        JNC     BLMSET          ; cursor >= MRKBG: ok
+
+BLMSWP: ; cursor < MRKBG: swap so MRKBG <= MRKEN
+        ; DE = cursor (new MRKBG), HL = old MRKBG (new MRKEN)
+        PUSH    H               ; save old MRKBG
+        XCHG                    ; HL = cursor
+        CALL    BLWRMB          ; MRKBG = cursor
+        POP     H               ; HL = old MRKBG
+        CALL    BLWRME          ; MRKEN = old MRKBG
+        LXI     D,BM2MSG
+        JMP     STATMSG
+
+BLMSET: ; MRKEN = cursor (DE)
+        XCHG
+        CALL    BLWRME          ; MRKEN = HL (cursor)
+        LXI     D,BM2MSG
+        JMP     STATMSG
+
+BLMCLR: ; Clear both marks
+        LXI     H,0FFFFH
+        CALL    BLWRMB
+        LXI     H,0FFFFH
+        CALL    BLWRME
+        LXI     D,BMCMSG
+        JMP     STATMSG
+
+;=============================================================
+; BLCOPY - Copy marked block to clipboard (CLPBUF).
+; Does nothing if block not fully marked.
+; Reads MRKEN-MRKBG bytes from MRKBG via GBLOGRD.
+;=============================================================
+BLCOPY:
+        CALL    BLCHKMK         ; check block valid; Z = invalid
+        RZ
+
+        ; Init walk position and clipboard pointer
+        LHLD    BLKBG
+        SHLD    BLKPOS          ; walk position = mark start
+        LXI     H,0
+        SHLD    CLPCNT          ; byte count = 0
+        LXI     H,CLPBUF
+        SHLD    CLPPTR          ; clip write pointer
+
+BCCPLP:
+        ; Check BLKPOS <= BLKEN (inclusive end)
+        LHLD    BLKPOS          ; HL = BLKPOS
+        XCHG                    ; DE = BLKPOS
+        LHLD    BLKEN           ; HL = BLKEN
+        MOV     A,H
+        CMP     D
+        JC      BCDON           ; BLKEN.H < BLKPOS.H: done
+        JNZ     BCGBYT          ; BLKEN.H > BLKPOS.H: continue
+        MOV     A,L
+        CMP     E
+        JC      BCDON           ; BLKEN < BLKPOS: done
+
+BCGBYT:
+        ; Read byte at BLKPOS from gap buffer
+        LHLD    BLKPOS
+        CALL    GBLOGRD         ; A = byte, CY = past end
+        JC      BCDON           ; past end of data, stop
+
+        ; Store byte to clipboard via saved pointer
+        LHLD    CLPPTR
+        MOV     M,A
+        INX     H
+        SHLD    CLPPTR          ; advance write pointer
+
+        ; Increment count and check CLIPMAX
+        LHLD    CLPCNT
+        INX     H
+        SHLD    CLPCNT
+        MOV     A,H
+        CPI     HIGH(CLIPMAX)
+        JC      BCNFLL          ; count.H < CLIPMAX.H: not full
+        JNZ     BCDON           ; count.H > CLIPMAX.H: full
+        MOV     A,L
+        CPI     LOW(CLIPMAX)
+        JNC     BCDON           ; count >= CLIPMAX: stop
+
+BCNFLL:
+        ; Advance walk position
+        LHLD    BLKPOS
+        INX     H
+        SHLD    BLKPOS
+        JMP     BCCPLP
+
+BCDON:
+        ; Store clip length
+        LHLD    CLPCNT
+        SHLD    CLPLEN
+
+        LXI     D,BCPMSG
+        JMP     STATMSG
+
+;=============================================================
+; BLDEL - Delete marked block from buffer.
+; Moves cursor to MRKBG, then repeatedly calls GBDELRT.
+;=============================================================
+BLDEL:
+        CALL    BLCHKMK
+        RZ                      ; no block
+
+        ; Navigate to BLKBG
+        LHLD    BLKBG
+        CALL    GBMVTO          ; move cursor to mark start
+
+        ; Delete BLKEN-BLKBG+1 bytes (inclusive end)
+        ; Compute count = BLKEN - BLKBG + 1
+        LHLD    BLKEN
+        XCHG                    ; DE = BLKEN
+        LHLD    BLKBG           ; HL = BLKBG
+        MOV     A,E
+        SUB     L
+        MOV     L,A
+        MOV     A,D
+        SBB     H
+        MOV     H,A             ; HL = BLKEN - BLKBG
+        INX     H               ; HL = count (inclusive)
+        SHLD    BDDCNT          ; save count to memory
+
+BDDELP:
+        LHLD    BDDCNT
+        MOV     A,H
+        ORA     L
+        JZ      BDDON
+        CALL    GBDELRT         ; delete one byte right (clobbers all)
+        LHLD    BDDCNT
+        DCX     H
+        SHLD    BDDCNT
+        JMP     BDDELP
+
+BDDON:
+        ; Clear block marks
+        LXI     H,0FFFFH
+        CALL    BLWRMB
+        LXI     H,0FFFFH
+        CALL    BLWRME
+
+        MVI     A,1
+        STA     DIRTY
+        LXI     D,BDLMSG
+        JMP     STATMSG
+
+;=============================================================
+; BLPASTE - Insert clipboard contents at current cursor.
+; For each byte in CLPBUF[0..CLPLEN-1]: call GBINSRT.
+;=============================================================
+BLPASTE:
+        LHLD    CLPLEN
+        MOV     A,H
+        ORA     L
+        JZ      BPNONE          ; nothing in clipboard
+
+        SHLD    BPCNT           ; count = CLPLEN
+        LXI     H,CLPBUF
+        SHLD    CLPPTR          ; read pointer = CLPBUF
+
+BPLOOP:
+        LHLD    BPCNT
+        MOV     A,H
+        ORA     L
+        JZ      BPDONE
+
+        LHLD    CLPPTR
+        MOV     A,M             ; read byte from clipboard
+        INX     H
+        SHLD    CLPPTR          ; advance and save read pointer
+
+        CALL    GBINSRT         ; insert at cursor (clobbers all regs)
+
+        LHLD    BPCNT
+        DCX     H
+        SHLD    BPCNT           ; decrement count
+        JMP     BPLOOP
+
+BPDONE:
+        MVI     A,1
+        STA     DIRTY
+        LXI     D,BPSMSG
+        JMP     STATMSG
+
+BPNONE:
+        LXI     D,BPEMSG
+        JMP     STATMSG
+
+;=============================================================
+; Internal helpers
+;=============================================================
+
+;------------------------------------------------------------
+; BLCHKMK - Verify block is fully marked.
+; Sets BLKBG and BLKEN from descriptor.
+; Exit: Z = 1 if NOT valid (caller should RZ/return)
+;       Z = 0 if valid
+;------------------------------------------------------------
+BLCHKMK:
+        CALL    BLRDMB          ; HL = MRKBG
+        MOV     A,H
+        CPI     0FFH
+        JZ      BLCKNM          ; might be FFFFh
+        SHLD    BLKBG
+        JMP     BLCKME
+
+BLCKNM: MOV     A,L
+        CPI     0FFH
+        JZ      BLCKNV          ; FFFFh = no mark
+        ; H=FFh but L!=FFh: valid offset
+        LHLD    BLKBG           ; already partially set...
+        CALL    BLRDMB          ; re-read
+        SHLD    BLKBG
+
+BLCKME: CALL    BLRDME          ; HL = MRKEN
+        MOV     A,H
+        CPI     0FFH
+        JZ      BLCKE2
+        SHLD    BLKEN
+        JMP     BLCKGD
+
+BLCKE2: MOV     A,L
+        CPI     0FFH
+        JZ      BLCKNV          ; FFFFh = no mark
+        SHLD    BLKEN
+
+BLCKGD: ; Both set; clear zero flag (valid)
+        MVI     A,1
+        ORA     A               ; NZ
+        RET
+
+BLCKNV:
+        LXI     D,BNMMSG
+        CALL    STATMSG
+        XRA     A               ; Z = invalid
+        RET
+
+;------------------------------------------------------------
+; BLCUROF - Return current cursor offset in HL.
+;------------------------------------------------------------
+BLCUROF:
+        CALL    GBCSOFF         ; HL = cursor offset
+        RET
+
+;------------------------------------------------------------
+; BLRDMB - Read BD_MRKBG from current descriptor into HL.
+;------------------------------------------------------------
+BLRDMB:
+        LHLD    CURBDP
+        MOV     A,L
+        ADI     BD_MRKBG
+        MOV     L,A
+        MOV     A,H
+        ACI     0
+        MOV     H,A
+        MOV     E,M
+        INX     H
+        MOV     D,M
+        XCHG
+        RET
+
+;------------------------------------------------------------
+; BLRDME - Read BD_MRKEN from current descriptor into HL.
+;------------------------------------------------------------
+BLRDME:
+        LHLD    CURBDP
+        MOV     A,L
+        ADI     BD_MRKEN
+        MOV     L,A
+        MOV     A,H
+        ACI     0
+        MOV     H,A
+        MOV     E,M
+        INX     H
+        MOV     D,M
+        XCHG
+        RET
+
+;------------------------------------------------------------
+; BLWRMB - Write HL to BD_MRKBG in current descriptor.
+;------------------------------------------------------------
+BLWRMB:
+        PUSH    H               ; save value
+        LHLD    CURBDP
+        MOV     A,L
+        ADI     BD_MRKBG
+        MOV     L,A
+        MOV     A,H
+        ACI     0
+        MOV     H,A
+        POP     D               ; DE = value to write
+        MOV     M,E
+        INX     H
+        MOV     M,D
+        RET
+
+;------------------------------------------------------------
+; BLWRME - Write HL to BD_MRKEN in current descriptor.
+;------------------------------------------------------------
+BLWRME:
+        PUSH    H
+        LHLD    CURBDP
+        MOV     A,L
+        ADI     BD_MRKEN
+        MOV     L,A
+        MOV     A,H
+        ACI     0
+        MOV     H,A
+        POP     D
+        MOV     M,E
+        INX     H
+        MOV     M,D
+        RET
+
+;=============================================================
+; DATA SEGMENT
+;=============================================================
+        DSEG
+
+; Validated block bounds (set by BLCHKMK)
+BLKBG:  DW      0
+BLKEN:  DW      0
+
+; Delete counter
+BDDCNT: DW      0
+
+; Clipboard buffer
+CLPBUF: DS      CLIPMAX         ; 2048 bytes
+CLPLEN: DW      0               ; clipboard length
+CLPCNT: DW      0               ; temp counter during copy
+
+; BLKPOS for BLCOPY walk
+BLKPOS: DW      0
+; Clipboard read/write pointer (shared by BLCOPY and BLPASTE)
+CLPPTR: DW      0
+; Paste counter
+BPCNT:  DW      0
+
+; Status messages
+BM1MSG:  DB     'Mark start.$'
+BM2MSG:  DB     'Mark end.  $'
+BMCMSG:  DB     'Mark clear.$'
+BNMMSG:  DB     'No block.  $'
+BCPMSG:  DB     'Block copied.$'
+BDLMSG:  DB     'Block deleted.$'
+BPSMSG:  DB     'Pasted.$'
+BPEMSG:  DB     'Clip empty.$'
+
+        END
+

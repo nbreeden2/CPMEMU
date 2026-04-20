@@ -1,0 +1,172 @@
+#include "tty.h"
+#include <stdio.h>
+#include <stdlib.h>
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+/* The emulator runs in two environments:
+ *   1. Interactive — launched in a real CMD window. stdin is a console; we
+ *      put it in raw mode and use ReadConsoleInput for char-at-a-time reads.
+ *   2. Subprocess — stdin/stdout are pipes (Claude driving us). Console APIs
+ *      fail; we read bytes with ReadFile and poll with PeekNamedPipe.
+ *
+ * Init detects which we're in and takes the right path.
+ */
+
+static HANDLE h_in  = INVALID_HANDLE_VALUE;
+static HANDLE h_out = INVALID_HANDLE_VALUE;
+static DWORD  saved_in_mode  = 0;
+static DWORD  saved_out_mode = 0;
+static UINT   saved_in_cp    = 0;
+static UINT   saved_out_cp   = 0;
+static int    in_is_console  = 0;
+static int    out_is_console = 0;
+static int    initialized    = 0;
+static volatile int stop_requested = 0;
+
+/* Simple ring buffer for pushed-back input */
+#define RX_BUFSZ 256
+static uint8_t rx_buf[RX_BUFSZ];
+static int rx_head = 0, rx_tail = 0;
+
+static int rx_empty(void)    { return rx_head == rx_tail; }
+static void rx_put(uint8_t b) {
+    int next = (rx_head + 1) % RX_BUFSZ;
+    if (next == rx_tail) return;
+    rx_buf[rx_head] = b;
+    rx_head = next;
+}
+static uint8_t rx_get(void) {
+    uint8_t b = rx_buf[rx_tail];
+    rx_tail = (rx_tail + 1) % RX_BUFSZ;
+    return b;
+}
+
+/* Push an ANSI/VT100 escape sequence for a non-ASCII key. */
+static void rx_put_str(const char *s) {
+    while (*s) rx_put((uint8_t)*s++);
+}
+
+/* Translate a Windows virtual-key code (no ASCII equivalent) into the
+ * escape sequence that xterm/VT100 would send. Returns 1 if handled. */
+static int push_vk_sequence(WORD vk) {
+    switch (vk) {
+    case VK_UP:     rx_put_str("\x1b[A");    return 1;
+    case VK_DOWN:   rx_put_str("\x1b[B");    return 1;
+    case VK_RIGHT:  rx_put_str("\x1b[C");    return 1;
+    case VK_LEFT:   rx_put_str("\x1b[D");    return 1;
+    case VK_HOME:   rx_put_str("\x1b[H");    return 1;
+    case VK_END:    rx_put_str("\x1b[F");    return 1;
+    case VK_PRIOR:  rx_put_str("\x1b[5~");   return 1;   /* Page Up */
+    case VK_NEXT:   rx_put_str("\x1b[6~");   return 1;   /* Page Down */
+    case VK_INSERT: rx_put_str("\x1b[2~");   return 1;
+    case VK_DELETE: rx_put_str("\x1b[3~");   return 1;
+    case VK_F1:     rx_put_str("\x1bOP");    return 1;
+    case VK_F2:     rx_put_str("\x1bOQ");    return 1;
+    case VK_F3:     rx_put_str("\x1bOR");    return 1;
+    case VK_F4:     rx_put_str("\x1bOS");    return 1;
+    case VK_F5:     rx_put_str("\x1b[15~");  return 1;
+    case VK_F6:     rx_put_str("\x1b[17~");  return 1;
+    case VK_F7:     rx_put_str("\x1b[18~");  return 1;
+    case VK_F8:     rx_put_str("\x1b[19~");  return 1;
+    case VK_F9:     rx_put_str("\x1b[20~");  return 1;
+    case VK_F10:    rx_put_str("\x1b[21~");  return 1;
+    case VK_F11:    rx_put_str("\x1b[23~");  return 1;
+    case VK_F12:    rx_put_str("\x1b[24~");  return 1;
+    }
+    return 0;
+}
+
+/* Pull any available bytes from the input source into rx_buf. Non-blocking. */
+static void pump_input(void) {
+    if (in_is_console) {
+        DWORD n = 0;
+        while (GetNumberOfConsoleInputEvents(h_in, &n) && n > 0) {
+            INPUT_RECORD ir;
+            DWORD r = 0;
+            if (!ReadConsoleInputA(h_in, &ir, 1, &r) || r == 0) break;
+            if (ir.EventType != KEY_EVENT) continue;
+            if (!ir.Event.KeyEvent.bKeyDown) continue;
+            char c = ir.Event.KeyEvent.uChar.AsciiChar;
+            if (c != 0) { rx_put((uint8_t)c); continue; }
+            /* No ASCII equivalent — try to map to a VT100 escape. */
+            push_vk_sequence(ir.Event.KeyEvent.wVirtualKeyCode);
+        }
+    } else {
+        /* Pipe — PeekNamedPipe tells us how many bytes are ready. */
+        DWORD avail = 0;
+        if (!PeekNamedPipe(h_in, NULL, 0, NULL, &avail, NULL)) return;
+        while (avail > 0) {
+            uint8_t buf[64];
+            DWORD want = avail > sizeof buf ? sizeof buf : avail;
+            DWORD got = 0;
+            if (!ReadFile(h_in, buf, want, &got, NULL) || got == 0) break;
+            for (DWORD i = 0; i < got; i++) rx_put(buf[i]);
+            avail -= got;
+        }
+    }
+}
+
+void tty_shutdown(void) {
+    if (!initialized) return;
+    if (in_is_console  && h_in  != INVALID_HANDLE_VALUE) SetConsoleMode(h_in,  saved_in_mode);
+    if (out_is_console && h_out != INVALID_HANDLE_VALUE) SetConsoleMode(h_out, saved_out_mode);
+    if (saved_in_cp)  SetConsoleCP(saved_in_cp);
+    if (saved_out_cp) SetConsoleOutputCP(saved_out_cp);
+    initialized = 0;
+}
+
+int tty_init(void) {
+    h_in  = GetStdHandle(STD_INPUT_HANDLE);
+    h_out = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (h_in == INVALID_HANDLE_VALUE || h_out == INVALID_HANDLE_VALUE) {
+        fprintf(stderr, "tty_init: no std handles\n");
+        return 1;
+    }
+
+    in_is_console  = GetConsoleMode(h_in,  &saved_in_mode)  ? 1 : 0;
+    out_is_console = GetConsoleMode(h_out, &saved_out_mode) ? 1 : 0;
+
+    if (in_is_console) {
+        DWORD m = saved_in_mode;
+        m &= ~(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT);
+        SetConsoleMode(h_in, m);
+    }
+    if (out_is_console) {
+        DWORD m = saved_out_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+        SetConsoleMode(h_out, m);       /* ANSI passthrough */
+        saved_in_cp  = GetConsoleCP();
+        saved_out_cp = GetConsoleOutputCP();
+        SetConsoleCP(437);
+        SetConsoleOutputCP(437);
+    }
+
+    setvbuf(stdout, NULL, _IONBF, 0);
+    atexit(tty_shutdown);
+    initialized = 1;
+    return 0;
+}
+
+int tty_rx_ready(void) {
+    if (!initialized) return 0;
+    if (!rx_empty()) return 1;
+    pump_input();
+    return !rx_empty();
+}
+
+uint8_t tty_rx(void) {
+    while (rx_empty()) {
+        if (stop_requested) return 0;
+        pump_input();
+        if (rx_empty()) Sleep(1);
+    }
+    return rx_get();
+}
+
+void tty_request_stop(void) { stop_requested = 1; }
+
+void tty_tx(uint8_t ch) {
+    DWORD written = 0;
+    WriteFile(h_out, &ch, 1, &written, NULL);
+}

@@ -1,0 +1,28 @@
+#ifndef CPMEMU_TTY_H
+#define CPMEMU_TTY_H
+
+#include <stdint.h>
+
+/* Initialize Windows console: enable raw-mode input, ANSI escape output,
+ * UTF-8 output codepage. Returns 0 on success. Registers atexit cleanup. */
+int tty_init(void);
+
+/* Restore previous console mode. Safe to call multiple times. */
+void tty_shutdown(void);
+
+/* Returns 1 if a character is available to read without blocking, else 0.
+ * Non-blocking; used by the BIOS/monitor's status port. */
+int tty_rx_ready(void);
+
+/* Read one byte from the input queue. Blocks until a byte is available
+ * (or tty_request_stop() is called, in which case returns 0). */
+uint8_t tty_rx(void);
+
+/* Asks any blocking tty_rx to return 0 immediately. Safe to call from a
+ * Windows console-control handler. */
+void tty_request_stop(void);
+
+/* Write one byte to stdout. Always "ready" — no flow control needed. */
+void tty_tx(uint8_t ch);
+
+#endif

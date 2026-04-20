@@ -1,0 +1,166 @@
+                    SUTILS - CP/M 2.2 Terminal Utilities
+               Build Environment and Source Reference
+
+                    ================================
+
+
+    1.  OVERVIEW
+
+    SUTILS is a collection of standalone utility programs for
+    CP/M 2.2, written in Intel 8080 assembly language.  Each
+    program is assembled with Microsoft Macro-80 (M80) and linked
+    with Microsoft Link-80 (L80).  Each utility is a single source
+    file that produces a single .COM executable.
+
+
+    2.  SOURCE FILES
+
+    File             Lines  Description
+    -------          -----  -----------
+    GETSIZE.MAC       ~270  Terminal size detection.  Moves cursor
+                            to far corner, sends VT100 DSR (ESC[6n),
+                            parses CPR response (ESC[row;colR).
+                            Includes decimal print routine (PRTHL).
+
+    COL80.MAC          ~36  Set 80-column mode.  Sends VT100 DECCOLM
+                            reset sequence (ESC [ ? 3 l).
+
+    COL132.MAC         ~36  Set 132-column mode.  Sends VT100 DECCOLM
+                            set sequence (ESC [ ? 3 h).
+
+    CLS.MAC            ~37  Clear screen.  Sends VT100 erase screen
+                            (ESC[2J) and cursor home (ESC[H).
+
+    KEYCODE.MAC       ~123  Raw key byte display.  Polls BDOS
+                            function 6 for input, displays each byte
+                            as a 0xNN hex value.  Ctrl-C exits.
+
+    MEMTEST.MAC       ~628  TPA memory test.  Tests free RAM from
+                            end of program to BDOS.  Seven passes:
+                            00H, FFH, 55H, AAH, address-low, walking
+                            1, alternating AA/55.  Reports errors
+                            with address, expected, actual, and two
+                            re-reads.  Loops until Ctrl-C.
+
+    COLORS.MAC        ~214  ANSI color chart.  Displays color names
+                            in their own colors: normal (SGR 30-37),
+                            bright (SGR 90-97), bold+color
+                            (SGR 1;30-37), and attributes (bold,
+                            dim, reverse).
+
+
+    3.  BUILD SYSTEM
+
+    3.1  Tools Required
+
+        M80.COM         Microsoft Macro-80 assembler
+        L80.COM         Microsoft Link-80 linker
+        SUBMIT.COM      CP/M batch processor (for .SUB files)
+
+    3.2  Build Commands
+
+    BUILD.SUB assembles and links all programs:
+
+        M80 =GETSIZE
+        L80 GETSIZE,GETSIZE/N/E
+        M80 =COL80
+        L80 COL80,COL80/N/E
+        M80 =COL132
+        L80 COL132,COL132/N/E
+        M80 =CLS
+        L80 CLS,CLS/N/E
+        M80 =KEYCODE
+        L80 KEYCODE,KEYCODE/N/E
+        M80 =MEMTEST
+        L80 MEMTEST,MEMTEST/N/E
+        M80 =COLORS
+        L80 COLORS,COLORS/N/E
+
+    L80 switches:
+        /N    No list file
+        /E    Execute (produce .COM output and exit)
+
+    3.3  Clean
+
+    CLEAN.SUB removes intermediate .REL files:
+
+        ERA *.REL
+
+
+    4.  PROGRAM STRUCTURE
+
+    4.1  Simple Utilities (COL80, COL132, CLS)
+
+    These are minimal programs: load DE with a string pointer,
+    call BDOS function 9 (print string), and RET to CP/M.  Each
+    is under 40 lines of source.
+
+    4.2  GETSIZE
+
+    Uses BDOS function 6 (direct console I/O) for both output and
+    input to avoid CP/M interpreting control characters.  Workflow:
+      1. Save cursor position (ESC 7)
+      2. Move cursor to row 999, col 999 (clamps to actual size)
+      3. Send Device Status Report (ESC[6n)
+      4. Parse response (ESC[row;colR) with polling loop
+      5. Restore cursor position (ESC 8)
+      6. Print result as decimal
+
+    Includes a general-purpose 16-bit decimal print routine (PRTHL)
+    using successive subtraction by powers of 10.
+
+    4.3  KEYCODE
+
+    Main loop polls BDOS function 6 for input.  Each received byte
+    is printed as "0xNN" followed by CR/LF.  The hex display uses
+    a nybble-print routine (PRNNYB).  All output uses BDOS
+    function 6 (not function 2) to avoid CP/M interpreting control
+    characters on output.
+
+    4.4  MEMTEST
+
+    Uses separate CSEG and DSEG.  L80 places DSEG before CSEG, so
+    the test range marker (DATEND) is placed in CSEG to ensure
+    the test does not overwrite the program's own code.
+
+    Test range: from DATEND to (BDOS entry - 1), read from
+    location 0006H.  Each test pass writes a pattern across the
+    full range, then reads back and compares.
+
+    Error reporting includes two additional re-reads of the failing
+    address to help distinguish transient (single-event) errors
+    from hard failures.
+
+    The walking-1 and alternating-AA/55 verify phases recompute
+    the expected value from the address offset rather than carrying
+    it in a register, since BDOS calls during error reporting can
+    corrupt register contents.
+
+    4.5  COLORS
+
+    Table-driven: each color entry is a complete $-terminated
+    string containing the SGR escape sequence, the color name,
+    a reset sequence, and CR/LF.  A single SHOWCOL routine prints
+    any entry.  No computation is needed at runtime.
+
+
+    5.  BDOS FUNCTIONS USED
+
+    Function  Name               Used By
+    --------  ----               -------
+    2         Console output     MEMTEST
+    6         Direct console I/O GETSIZE, KEYCODE, MEMTEST
+    9         Print string       All programs
+
+
+    6.  MEMORY MAP (typical 64K system)
+
+    0000-00FF   CP/M zero page (warm boot, BDOS entry, etc.)
+    0100-xxxx   Program code and data (.COM loaded here)
+    xxxx-BDOS   Free TPA (MEMTEST tests this region)
+    BDOS-FFFF   CP/M BDOS and BIOS
+
+
+                         ================================
+                          End of SUTILS Technical Manual
+

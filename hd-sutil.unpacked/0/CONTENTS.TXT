@@ -1,0 +1,19 @@
+SUTIL HDD Image Contents
+
+USER  Contents
+====  ==============================================================
+   0  General information
+   1  SCOPY utility, source, documentation and build tools
+   2  SEDIT utilities, source, documentation and build tools
+   3  SDIR & SREN utilities, source, documentation and build tools
+   4  Utility programs, source, documentation and build tools
+   5  HEDIT utility, source, documentation and build tools
+
+   In each user space you will find the programs, their source code and
+   one or more .SUB file. You can run a .SUB file with   SUBMIT <name>
+   Examples:
+     CLEAN.SUB  - Delete temporary files
+     SEDIT.SUB  - Builds the default version of SEDIT.COM
+     SEVT52.SUB - Example of a specific submit file
+
+   Please review the TECH.DOC file for build details.

@@ -1,0 +1,813 @@
+
+
+                      SEDIT v1.26 Technical Manual
+                  Build Environment and Source Reference
+
+                    ================================
+
+
+    1.  OVERVIEW
+
+    SEDIT is a modular full-screen editor for CP/M 2.2, written
+    entirely in Intel 8080 assembly language.  It is assembled with
+    Microsoft Macro-80 (M80) and linked with Microsoft Link-80 (L80).
+    The source is organized into 12 separately assembled modules plus
+    a shared include file.
+
+    Total source: approximately 15,000 lines across all modules.
+    Binary size: approximately 23-27 KB depending on variant.
+
+
+    2.  SOURCE FILES
+
+    2.1  Linked Modules (in link order)
+
+    Module          Lines  Purpose
+    -------         -----  -------
+    SEDIT.MAC       ~1060  Entry point, main loop, action dispatch,
+                           TPA detection, command-line parsing,
+                           buffer descriptor, dirty
+                           flag management
+    SESCREEN.MAC    ~2200  Terminal I/O, screen rendering (SCRDRAW,
+                           SCREDCL), info bar, cursor positioning,
+                           VT100 escape sequence output, SGR color,
+                           terminal size detection (DETSIZ)
+    SEKEY.MAC        ~470  Keyboard input, VT100/VT52 escape sequence
+                           decoding, key type/action classification
+    SEGAPBUF.MAC    ~3160  Gap buffer text engine: insert, delete,
+                           cursor movement, line operations, word
+                           movement, page up/down, line counting
+    SEFILEIO.MAC    ~1500  File load (FIOPEN) and save (FISAVE),
+                           FCB management, .BAK file handling,
+                           user area switching (FISWUSR/FIRSTUSR),
+                           overflow to virtual buffer (FIOVFL)
+    SEMENU.MAC       ~690  ESC menu overlay, 9 menu options with
+                           handlers, column mode toggle, about box
+    SESEARCH.MAC    ~1260  Find, find-next, find-and-replace,
+                           case-insensitive search, brace matching
+    SEBLOCK.MAC      ~545  Block mark, copy, delete, paste with
+                           2048-byte clipboard buffer
+    SESYNTAX.MAC    ~1800  Syntax highlighting tokenizers (ASM + C),
+                           keyword/register/directive tables,
+                           multi-line comment pre-scan
+    SEKEYBND.MAC     ~375  Key binding initialization, SEDIT.KEY
+                           file parser (current drive then A0:)
+    SEVIRTIO.MAC    ~1440  Virtual buffer I/O for files larger than
+                           TPA: temp file management, VIGOTO merge-
+                           split, three-phase save (VISAVALL)
+    SEHELP.MAC       ~265  Help screen overlay, BMDATEND marker
+                           (must be linked last)
+
+    2.2  Include File
+
+    SEDIT.INC              Shared equates: BDOS function numbers,
+                           ASCII codes, screen layout constants,
+                           buffer descriptor field offsets, key
+                           action codes, conditional assembly flags
+
+    2.3  Standalone Utility
+
+    SEPATCH.COM      ~330  Patch SECONFIG.INC for variant builds
+
+
+    2.3a Alternate Terminal Drivers
+
+    SEADM31.MAC     ~1500  ADM-31 terminal driver (replaces
+                           SESCREEN.MAC in link command)
+    SEADM31K.MAC     ~445  ADM-31 key decoder (replaces
+                           SEKEY.MAC in link command)
+    SEVT52.MAC      ~1500  VT52 terminal driver (replaces
+                           SESCREEN.MAC in link command)
+    SEMENVT.MAC      ~520  VT52 menu module (replaces
+                           SEMENU.MAC in link command)
+    SEHELVT.MAC      ~255  VT52 help screen (replaces
+                           SEHELP.MAC in link command; linked last)
+    SEC3102.MAC     ~1440  Cromemco 3102 terminal driver (replaces
+                           SESCREEN.MAC in link command)
+    SEC3102K.MAC     ~455  Cromemco 3102 key decoder (replaces
+                           SEKEY.MAC in link command)
+
+    2.4  Build Scripts and Tools
+
+    SEDIT.SUB              Mono build (SUBMIT SEDIT)
+    SEDITCL.SUB            Color build (SUBMIT SEDITCL)
+    SEDITA.SUB             ASM highlight build (SUBMIT SEDITA)
+    SEDITC.SUB             C highlight build (SUBMIT SEDITC)
+    SEADM31.SUB            CP/M ADM-31 variant build
+    SEC3102.SUB            CP/M Cromemco 3102 variant build
+    SEVT52.SUB             CP/M VT52 variant build
+    SEPATCH.SUB            CP/M SEPATCH utility build
+
+
+    3.  BUILD PROCESS
+
+    3.1  Prerequisites
+
+    Prerequisites:
+      - M80.COM (Microsoft Macro-80 assembler)
+      - L80.COM (Microsoft Link-80 linker)
+      - SUBMIT.COM (for .SUB build scripts) or manual commands
+
+
+    3.2  Assembly
+
+    Each module is assembled separately to produce a .REL
+    (relocatable object) file:
+
+        M80 =SEDIT
+        M80 =SESCREEN
+        M80 =SEKEY
+        M80 =SEGAPBUF
+        M80 =SEFILEIO
+        M80 =SEMENU
+        M80 =SESEARCH
+        M80 =SEBLOCK
+        M80 =SESYNTAX
+        M80 =SEKEYBND
+        M80 =SEVIRTIO
+        M80 =SEHELP
+
+    The "=filename" syntax tells M80 to read filename.MAC and
+    produce filename.REL.
+
+    3.3  Linking
+
+        L80 SEDIT,SESCREEN,SEKEY,SEGAPBUF,SEFILEIO,SEMENU,...
+            SESEARCH,SEBLOCK,SESYNTAX,SEKEYBND,SEVIRTIO,...
+            SEHELP,SEDIT-A/N/E
+
+    The .SUB files handle SEPATCH, assembly, and linking with
+    the correct output filename automatically (see section 2.4).
+
+    The /N flag suppresses the symbol table listing.  The /E flag
+    tells L80 to produce the .COM file and exit.  The last argument
+    before /N/E is the output filename (SEDIT.COM).
+
+    CRITICAL: SEHELP must be the LAST module in the link order.
+    See section 5.3 for the reason.
+
+    3.4  Quick Build
+
+    Each variant has its own .SUB file.  For example:
+
+        SUBMIT SEDIT
+
+    This runs SEPATCH to configure SECONFIG.INC, assembles all
+    modules with M80, and links with L80.  Source files
+    must have correct CP/M format (CR+LF line endings, Ctrl-Z EOF).
+
+    3.5  Building Variants
+
+    The COLOR and SYNHI EQU values in SECONFIG.INC must be
+    set before each variant build.  Use SEPATCH on CP/M:
+    
+        SEPATCH <color> <synhi>
+
+    Arguments:
+      color  0 = monochrome (no SGR color sequences)
+             1 = color (VT100/ANSI SGR color enabled)
+      synhi  0 = no syntax highlighting
+             1 = ASM highlighting (.MAC, .ASM, .INC files)
+             2 = C highlighting (.C, .H files)
+
+    Note: synhi 1 or 2 requires color 1.  SEPATCH will reject
+    combinations like SEPATCH 0 1 (highlighting without color).
+    
+    Or edit SECONFIG.INC directly with SEDIT.
+
+    For each variant, run SEPATCH:
+
+    SEDIT.COM (Mono):        SEPATCH 0 0
+
+    SEDIT-CL.COM (Color):    SEPATCH 1 0
+
+    SEDIT-A.COM (ASM):       SEPATCH 1 1
+
+    SEDIT-C.COM (C):         SEPATCH 1 2
+
+    After editing, reassemble the two changed modules and re-link:
+
+        M80 =SESCREEN
+        M80 =SESYNTAX
+        L80 SEDIT,SESCREEN,SEKEY,SEGAPBUF,SEFILEIO,SEMENU,...
+            SESEARCH,SEBLOCK,SESYNTAX,SEKEYBND,SEVIRTIO,...
+            SEHELP,SEDIT-A/N/E
+
+    The .SUB files handle SEPATCH, assembly, and linking with
+    the correct output filename automatically (see section 2.4).
+
+
+
+    The remaining 10 modules do not depend on COLOR or SYNHI and
+    do not need to be reassembled between variants.
+
+
+    4.  CONDITIONAL ASSEMBLY OPTIONS
+
+    Two equates control compile-time features.  Both are defined
+
+    in SECONFIG.INC (patched by SEPATCH or edited directly).
+
+
+
+    4.1  COLOR
+
+        COLOR   EQU   1        ; 1 = color, 0 = monochrome
+
+    Controls whether SGR color escape sequences (foreground colors)
+    are included in the binary.  Set to 0 for monochrome terminals
+    that do not support ANSI color.  When COLOR=0, the color escape
+    sequence strings (SGRMAG, SGRGRN, etc.) are omitted, saving
+    space and avoiding garbled output on non-color terminals.
+
+    Bold (SGR 1), dim (SGR 2), and reverse video (SGR 7) are always
+    available regardless of the COLOR setting.
+
+    4.2  SYNHI
+
+        SYNHI   EQU   0        ; 0=none, 1=ASM, 2=C
+
+    Controls syntax highlighting at compile time:
+
+      0  No syntax highlighting (smallest binary)
+      1  8080/Z80 assembly language highlighting
+      2  C language highlighting (includes ASM support)
+
+    When SYNHI=0, all tokenizer code and per-byte attribute
+    rendering in SESYNTAX.MAC and SESCREEN.MAC are excluded via
+    conditional assembly (IF SYNHI ... ENDIF).
+
+    When SYNHI=2, the C tokenizer (SNC_LP), keyword table
+    (CKWTBL), pre-scan function (SNCMSCAN), and multi-line
+    comment state tracking (CMLST array) are included in addition
+    to the ASM tokenizer.  Runtime dispatch selects the appropriate
+    tokenizer based on BD_SYNMD (set by SYNINIT from the file
+    extension).
+
+    IMPORTANT: SYNHI must be set to the same value in both
+    SESCREEN.MAC and SESYNTAX.MAC.  The SYNHI EQU in SESYNTAX.MAC
+    is defined after the INCLUDE SEDIT.INC directive (not inside
+    SEDIT.INC itself) because IF SYNHI guards appear in the
+    EXTRN/PUBLIC declarations.
+
+    Note: Syntax mode detection (SYNINIT) always runs regardless
+    of the SYNHI setting; it sets BD_SYNMD based on file extension
+    but the value is only acted upon if SYNHI is nonzero.
+
+
+    5.  MEMORY LAYOUT
+
+    5.1  CP/M Memory Map
+
+        0000H-00FFH     CP/M page zero (warm boot, BDOS entry,
+                        default FCB at 005CH, command tail at 0080H)
+        0100H           Program load address (START entry point)
+        0100H-xxxx      SEDIT code and data (DSEG + CSEG per module)
+        BMDATEND        End of static code/data; start of gap buffer
+        ....            Gap buffer (grows toward TPATOP)
+        TPATOP          Top of TPA (read from CP/M page zero at 0006H)
+        TPATOP+         BDOS, BIOS (not available to SEDIT)
+
+    5.2  L80 Segment Layout
+
+    L80 lays out memory in link order.  For each module, it places
+    the module's DSEG first, then CSEG:
+
+        [SEDIT DSEG][SEDIT CSEG]
+        [SESCREEN DSEG][SESCREEN CSEG]
+        [SEKEY DSEG][SEKEY CSEG]
+        ...
+        [SEHELP DSEG][SEHELP CSEG]
+
+    L80 generates a 3-byte JMP instruction at 0100H that jumps past
+    the first module's DSEG to reach the CSEG entry point.
+
+    5.3  BMDATEND and Link Order
+
+    BMDATEND is defined as EQU $ (current address) at the end of
+    SEHELP.MAC's CSEG section, after all help strings and pointer
+    tables.  Because SEHELP is linked last, BMDATEND captures the
+    true end of all code and data across all modules.
+
+    SEDIT.MAC reads BMDATEND at startup to calculate available
+    buffer space:
+
+        Buffer size = TPATOP - BMDATEND
+
+    If BMDATEND is wrong (e.g. because SEHELP is not linked last),
+    the gap buffer will start inside code/data and overwrite it,
+    causing crashes.
+
+    BMDATEND MUST be in CSEG (not DSEG) because L80 places DSEG
+    before CSEG for each module.  If it were in DSEG, it would miss
+    the module's own CSEG content.
+
+    5.4  Gap Buffer
+
+    The gap buffer occupies all memory from BMDATEND to TPATOP:
+
+        [Text before cursor (R1)] [---GAP---] [Text after cursor (R2)]
+        BMDATEND                  GAPBG GAPEN                   TPATOP
+
+    Insertion writes at GAPBG and advances it.  Deletion adjusts
+    gap boundaries.  Cursor movement copies bytes across the gap.
+    This gives O(1) insert/delete at the cursor position.
+
+    Line delimiter in the buffer is LF (0AH).  Files are stored on
+    disk as CR+LF; the CR is inserted on save and stripped on load.
+
+    5.5  Buffer Descriptor
+
+    A 34-byte structure (BDESC0 in SEDIT.MAC DSEG) holds all state
+    for the current buffer.  CURBDP points to it.  Fields:
+
+        Offset  Size  Name       Description
+        0       2     BD_BSTAR   Buffer base address
+        2       2     BD_BSIZE   Buffer capacity (bytes)
+        4       2     BD_GAPBG   Gap start offset
+        6       2     BD_GAPEN   Gap end offset
+        8       2     BD_TXEND   Logical text length
+        10      2     BD_TOPLN   Top visible line number
+        12      1     BD_CSROW   Cursor screen row (0-based)
+        13      1     BD_CSCOL   Cursor text column (0-based)
+        14      2     BD_CSOFF   Cursor byte offset
+        16      2     BD_MRKBG   Block mark start (FFFFH=unset)
+        18      2     BD_MRKEN   Block mark end (FFFFH=unset)
+        20      1     BD_MODIF   Modified flag
+        21      1     BD_SYNMD   Syntax mode (0=none, 1=ASM, 2=C)
+        22      12    BD_FNAME   Filename (drive + 8-char name + 3-char ext)
+
+
+    6.  MODULE REFERENCE
+
+    6.1  SEDIT.MAC - Main Module
+
+    Entry point: START (at 0100H via L80 JMP)
+
+    Initialization sequence:
+      1. Save incoming stack pointer
+      2. Save current user number (BDOS 32)
+      3. Set stack to private STKTOP
+      4. Read TPATOP from CP/M page zero (0006H)
+      5. Calculate buffer size, check minimum (9 KB)
+      6. Initialize gap buffer (GBINIT)
+      7. Initialize key bindings (KBINIT)
+      8. Initialize screen (SCRINIT)
+      9. Parse command tail for filename and temp drive (CLPARSE)
+      10. Initialize virtual I/O (VIINIT)
+      11. Load file if present (FIOPEN, with user area switch)
+      12. Enter main loop (MAINLP)
+
+    Main loop (MAINLP):
+      1. Auto-scroll if cursor outside visible columns
+      2. Check DIRTY flag -> full redraw (SCRDRAW)
+      3. Check DRTLINE flag -> current line redraw (SCREDCL)
+      4. Update info bar (INFOBAR)
+      5. Position hardware cursor (CURPOS)
+      6. Wait for key (GETKEY, blocking)
+      7. Dispatch: KT_CHAR -> insert/overwrite character
+                   KT_ACT  -> jump via ACTTBL[action * 2]
+      8. Loop
+
+    Key exports: INSMODE, DIRTY, DRTLINE, CURBDP, TPATOP, DOEXIT
+
+    6.2  SESCREEN.MAC - Screen Rendering
+
+    All terminal output goes through this module.  VT100 escape
+    sequences are emitted as $-terminated strings via BDOS function
+    9 (print string) or character-by-character via BDOS function 6
+    (direct console I/O).
+
+    Key functions:
+      SCRINIT   Initialize terminal (hide cursor, clear, draw chrome)
+      SCRDRAW   Full 20-line redraw with line number gutter
+      SCREDCL   Redraw current line only (performance optimization)
+      INFOBAR   Update row 1 with file statistics
+      CURPOS    Position hardware cursor via ESC[row;colH
+      STATMSG   Display message on row 24
+      OUTSTR    Output $-terminated string
+      OUTCHAR   Output single character
+
+    6.3  SEKEY.MAC - Keyboard Input
+
+    GETKEY reads one logical keystroke and classifies it:
+      B = KT_NONE (0): no key available
+      B = KT_ACT  (1): C = action code (1-31)
+      B = KT_CHAR (2): C = printable ASCII character
+
+    Escape sequence decoding handles:
+      CSI sequences (ESC [ ...): arrow keys, Home, End, PgUp, PgDn,
+                                 Insert, Delete
+      SS3 sequences (ESC O ...): F1-F4
+      Bare ESC (no following sequence within timeout): menu action
+
+    Two-key prefix sequences:
+      Ctrl-K followed by a letter -> block/file operations
+      Ctrl-Q followed by a letter -> navigation/find operations
+
+    6.4  SEGAPBUF.MAC - Gap Buffer Engine
+
+    Core text storage and manipulation.  All buffer operations work
+    through the buffer descriptor pointed to by CURBDP.
+
+    Key exports:
+      GBINIT    Initialize buffer (set gap = entire buffer)
+      GBINSRT   Insert byte at cursor (returns FFH if full)
+      GBDLFT    Delete left (backspace); auto-absorbs CR before LF
+      GBDELRT   Delete right
+      GBMVUP/DN/LT/RT  Cursor movement (copy bytes across gap)
+      GBPGUP/DN Page up/down (move by EDITROW lines)
+      GBMLNS/E  Move to line start/end
+      GBMVTOP   Move to file top
+      GBMVEND   Move to file end
+      GBDLLN    Delete entire current line
+      GBWRDPV/NX  Word left/right
+      GBGETLN   Get current line text into LINEBUF
+      GBCNTLN   Count total lines in buffer
+      GBCURLN   Find start of current line (O(line_length))
+      GBFNDCS   Find cursor screen position
+      GBRDLNO   Read line number at offset
+
+    6.5  SEFILEIO.MAC - File I/O
+
+    Uses CP/M FCB-based file operations (BDOS functions 15-26).
+
+    FIOPEN: Opens and loads a file into the gap buffer.  If the file
+    is too large, triggers FIOVFL which switches to virtual buffer
+    mode and writes remaining data to the AFTER temp file.
+
+    FISAVE: Saves buffer to disk.  In virtual mode, delegates to
+    VISAVALL (three-phase save).  In normal mode, writes directly.
+    Always creates a .BAK backup of the original file first.
+
+    6.6  SEVIRTIO.MAC - Virtual Buffer I/O
+
+    Manages disk-backed temp files for files larger than TPA.
+
+    Three-region model:
+      BEFORE temp (SEDIT00B.TMP) - lines above the buffer
+      Gap buffer in TPA           - currently editable portion
+      AFTER temp  (SEDIT00A.TMP) - lines below the buffer
+
+    VIGOTO: Merge-split operation for crossing buffer boundaries.
+      Phase 0: Write all three regions to MERGE temp
+      Phase 1: Re-read MERGE, split at target line
+      Phase 2: Cleanup, position cursor
+
+    VISAVALL: Three-phase save for virtual mode.
+      Phase 1: Copy BEFORE temp to output file
+      Phase 2: Write gap buffer contents to output file
+      Phase 3: Copy AFTER temp to output file
+      Then flush, close, and delete temp files.
+
+    6.7  SESYNTAX.MAC - Syntax Highlighting
+
+    Per-line tokenizer for 8080/Z80 assembly and C language.
+    SYNLINE fills a per-byte attribute buffer (SYNATTR[MAXCOLS]).
+    SESCREEN reads SYNATTR during rendering to select SGR
+    attributes for each character.
+
+    SYNLINE dispatches to the appropriate tokenizer at runtime
+    based on BD_SYNMD:
+
+      SYN_ASM (SNASM):  8080/Z80 assembly tokenizer
+        Labels at column 1    -> ATTR_YEL
+        Opcodes               -> ATTR_BYL (bright yellow)
+        Registers             -> ATTR_CYN
+        Numbers               -> ATTR_BLU
+        Strings               -> ATTR_MAG
+        Comments (after ;)    -> ATTR_GRN
+        Directives            -> ATTR_BLU
+
+      SYN_C (SNC_LP):  C language tokenizer
+        Keywords              -> ATTR_BYL (bright yellow)
+        Preprocessor (#)      -> ATTR_MAG
+        Strings / char lits   -> ATTR_YEL
+        Numbers               -> ATTR_BLU
+        Block comments /* */  -> ATTR_GRN
+        Line comments //      -> ATTR_GRN
+
+    The C tokenizer supports multi-line block comments via
+    SNCMSCAN, which pre-scans the file from byte 0 to the top
+    visible line using GBLOGRD, tracking /* */ state through
+    strings and char literals.  Per-line comment entry/exit
+    states are stored in CMLST[EDITROW+1] in SESCREEN.MAC.
+
+    SYNINIT detects file extension:
+      .MAC, .ASM, .INC      -> SYN_ASM
+      .C, .H                -> SYN_C
+      anything else          -> SYN_NONE
+
+    SNISKW checks identifiers against CKWTBL (32 ANSI C keywords,
+    case-sensitive, length-prefixed format matching REGTBL/DIRTBL).
+
+    6.8  SEHELP.MAC - Help Screen and BMDATEND
+
+    HLPSHOW displays a two-column key reference overlay using
+    pointer tables (HLPLTBL, HLPRTBL) for the left and right
+    column text.  Waits for any keypress, then returns.
+
+    Contains BMDATEND EQU $ at the end of CSEG - the critical
+    end-of-code marker.  See section 5.3.
+
+    6.9  Other Modules
+
+    SEMENU.MAC:    ESC menu overlay with 9 options and handlers.
+    SESEARCH.MAC:  Case-insensitive forward search through the gap
+                   buffer.  Handles gap crossing transparently.
+    SEBLOCK.MAC:   Block mark, copy (to CLIPBUF), delete, paste.
+    SEKEYBND.MAC:  Reads SEDIT.KEY at startup to customize Ctrl-key
+                   bindings.  Falls back to compiled-in defaults.
+
+
+    7.  ADAPTING FOR DIFFERENT TERMINALS
+
+    7.1  Escape Sequences (Output)
+
+    All terminal escape sequences are defined as $-terminated string
+    constants in SESCREEN.MAC DSEG:
+
+        ESCSTR  ESC [           CSI introducer
+        HOMSTR  ESC [ H         Cursor home
+        CLRSTR  ESC [ 2 J       Clear screen
+        CLREOL  ESC [ K         Erase to end of line
+        HIDCUR  ESC [ ? 25 l    Hide cursor
+        SHWCUR  ESC [ ? 25 h    Show cursor
+        SGRRES  ESC [ 0 m       Reset attributes
+        SGRBLD  ESC [ 1 m       Bold
+        SGRDIM  ESC [ 2 m       Dim
+        SGRREV  ESC [ 7 m       Reverse video
+
+    Color strings (conditional on COLOR+SYNHI):
+        SGRMAG  ESC [ 3 5 m     Magenta foreground
+        SGRGRN  ESC [ 3 2 m     Green foreground
+        SGRBLU  ESC [ 9 4 m     Bright blue foreground
+        SGRRED  ESC [ 3 1 m     Red foreground
+        SGRYEL  ESC [ 3 3 m     Yellow foreground
+        SGRCYN  ESC [ 3 6 m     Cyan foreground
+        SGRWHT  ESC [ 0 ; 3 7 m Reset + white
+
+    To adapt for a non-VT100 terminal, replace these string constants
+    with the equivalent sequences for your terminal.  The strings are
+    all in the DSEG section of SESCREEN.MAC and are easy to locate.
+
+    Cursor positioning (CURGOTO) builds the sequence ESC[row;colH
+    dynamically.  For terminals that use a different cursor
+    addressing scheme, modify the CURGOTO routine.
+
+    Column mode toggle sequences are in SEMENU.MAC:
+        DCWIDE  ESC [ ? 3 h     Set 132 columns (DECCOLM)
+        DCNORM  ESC [ ? 3 l     Set 80 columns (DECCOLM)
+
+    If your terminal does not support column mode switching, the
+    80/132 toggle menu option can be left as-is (it will simply
+    have no effect) or the menu handler can be modified.
+
+    7.2  Escape Sequences (Input)
+
+    Key input decoding is in SEKEY.MAC.  The escape sequence tables
+    are:
+
+    CSITBL: CSI (ESC [) sequences
+      Maps final byte -> action code.  Entries for A-F (arrows,
+      Home, End) and tilde sequences (1~..6~ for Home, Ins, Del,
+      End, PgUp, PgDn).
+
+    SS3TBL: SS3 (ESC O) sequences
+      Maps P/Q/R/S -> F1/F2/F3/F4 actions.
+
+    To add keys for a different terminal, add entries to these
+    tables following the existing pattern.  Each entry is a byte
+    pair: (character, action_code).  Tables are terminated by a
+    zero byte.
+
+    7.3  Screen Dimensions (Dynamic)
+
+    Screen size constants are in SEDIT.INC:
+r
+    These are compile-time defaults.  At startup, DETSIZ queries
+    the terminal via VT100 DSR and computes runtime variables:
+    REROWS (edit rows), RSEPR (separator row), RSTAT (status row).
+    EDITFR (3), INFOROW (1), RULRROW (2) remain fixed.
+
+        SCRROWS  EQU  24       Terminal rows
+        SCRCOLS  EQU  80       Terminal columns
+        EDITROW  EQU  20       Number of edit area rows
+        EDITFR   EQU  3        First edit row (1-based)
+        SEPRROW  EQU  23       Separator row
+        STATROW  EQU  24       Status line row
+
+    To adapt for a different screen size (e.g. 25 rows), adjust
+    these constants.  EDITROW controls how many text lines are
+    displayed; increase it by the number of added rows.
+
+    Note: EDITROW affects the size of several arrays (e.g. the
+    CMLST comment state array in SESCREEN.MAC when syntax
+    highlighting is enabled).  Search for EDITROW references
+    when changing this value.
+
+    7.4  Monochrome Terminals
+
+    Set COLOR EQU 0 in SECONFIG.INC (use SEPATCH or
+    edit directly).  This eliminates all SGR color
+    sequences.  Bold, dim, and reverse video are still used for
+    the info bar, ruler, and separator.
+
+    For terminals that do not support even bold/dim/reverse, replace
+    the SGR strings with empty sequences (just "$" terminators).
+
+    7.5  Single-Byte Key Codes
+
+    SEKEY.MAC includes a table (SBYTBL) for terminals that send
+    single high-byte codes (>= 80H) for special keys instead of
+    escape sequences:
+
+        0EDH -> Cursor up       0ECH -> Cursor down
+        0EBH -> Cursor left     0EAH -> Cursor right
+        0EFH -> Page up         0EEH -> Page down
+        0F3H -> Insert toggle   0F2H -> Delete right
+        0F1H -> Home            0F0H -> End
+
+    Modify this table for terminals with different high-byte key
+    encodings.
+
+
+    8.  CODING CONVENTIONS
+
+    8.1  Register Usage
+
+    BDOS calls (CALL 0005H) clobber ALL registers.  Any value
+    needed after a BDOS call must be saved to memory (STA) or
+    the stack (PUSH) beforehand.
+
+    Gap buffer accessor functions (GBBASE, GBBSIZ, GBGAPEN, etc.)
+    clobber register A.  Save A before calling if needed.
+
+    GBBASE and GBBSIZ return results in DE and clobber A and HL.
+    All other accessors return results in HL.
+
+    8.2  Buffer Descriptor Access Pattern
+
+        LHLD    CURBDP          ; HL = descriptor base
+        MVI     A,BD_field      ; A = field offset
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A             ; HL -> field
+        MOV     E,M             ; read low byte
+        INX     H
+        MOV     D,M             ; read high byte (for word fields)
+
+    8.3  Dirty Flag Protocol
+
+        MVI     A,1
+        STA     DIRTY           ; request full screen redraw
+        ; or
+        STA     DRTLINE         ; request current line redraw only
+
+    The main loop checks DIRTY first (full redraw), then DRTLINE
+    (line redraw), then does nothing (cursor-only update).
+
+    8.4  No Z80 Instructions
+
+    SEDIT must run on an Intel 8080.  Do not use any Z80-only
+    instructions including but not limited to: EX, DJNZ, JR,
+    LDIR, IX, IY, or alternate register sets.
+
+    8.5  SEDIT.INC and M80 INCLUDE
+
+
+
+    Each .MAC file includes SEDIT.INC via the M80 INCLUDE pseudo-op.
+
+    .INC files must NOT have a Ctrl-Z EOF marker, so M80 can
+
+    return to the parent .MAC file after processing the include.
+
+
+
+    Editing SEDIT.INC automatically affects all modules on the
+
+    next assembly.  No manual propagation is needed.
+
+    In practice, the constants that differ between modules are
+    COLOR and SYNHI (only used by SESCREEN.MAC and SESYNTAX.MAC).
+    Most other constants are used by all modules identically.
+
+
+    9.  BUILD TROUBLESHOOTING
+
+    9.1  Unresolved External
+
+    If L80 reports an unresolved external symbol, check:
+      - The symbol is declared PUBLIC in the providing module
+      - The symbol is declared EXTRN in the consuming module
+      - The providing module is included in the L80 link command
+      - The symbol spelling matches exactly (M80 is case-insensitive
+        but L80 may preserve case in error messages)
+
+    9.2  Assembly Errors After Editing
+
+    If M80 reports errors after editing a .MAC file:
+      - Verify file has CR+LF line endings
+      - Check that the Ctrl-Z EOF marker is present (.MAC files
+        require it; .INC files must NOT have it)
+      - Check that line endings are CR+LF
+
+    9.3  BMDATEND Wrong / Buffer Overwrites Code
+
+    If the editor crashes or displays corrupted help text:
+      - Verify SEHELP is the last module in the L80 link command
+      - Verify BMDATEND EQU $ is in CSEG (not DSEG) in SEHELP.MAC
+      - Verify no other module defines code or data after SEHELP
+
+    9.4  DSEG Variable Placement
+
+    M80 may fail to resolve labels defined after large DS or DW
+    blocks in DSEG.  Define labels near the top of each module's
+    DSEG section, before large tables or buffers.
+
+
+    10. REVISION HISTORY
+
+    v1.26   SEDIT.KEY search: current drive/user then A0:
+            fallback.  Per-variant .SUB build scripts with
+            SEPATCH.  L80 hyphen workaround for SEDIT-A/C/CL.
+            Comprehensive SEDIT.DOC and TECH.DOC updates.
+    v1.25   VT52 terminal driver (SEVT52.MAC, SEMENVT.MAC,
+            SEHELVT.MAC).  DETSIZ moved from SEDIT.MAC to
+            terminal driver modules.  VT52 arrow keys
+            (ESC A/B/C/D) in SEKEY.MAC.  User number
+            display added to ADM-31 and 3102 drivers.
+    v1.24   CP/M user area support: d[u]: prefix on command
+            line and Save As (drive letter + user number 0-15).
+            FIPARSN extended for user number parsing.
+            FISWUSR/FIRSTUSR bracket file I/O with BDOS 32
+            user area switches.  Info bar shows user number.
+            Command tail parsed directly (not via CCP FCB).
+    v1.23   Find and replace (^QA): interactive Y/N/A/Esc
+            per match with reverse-video highlight.  Delete
+            word right (^T).
+    v1.19   Auto-detect terminal width (80/132) and row count
+            (24-30+) at startup via VT100 DSR.  Dynamic edit
+            area rows (REROWS/RSEPR/RSTAT runtime variables
+            replace compile-time EDITROW/SEPRROW/STATROW).
+            Restore initial column mode on exit.  Collect-then-
+            parse DSR response handling.  GETSIZE.MAC utility.
+            Clear stale status messages.  Cromemco 3102 driver.
+    v1.18   Virtual buffer post-load rebalance (VIGOTO line 1
+            after overflow).  Sticky column for cursor up/down.
+            Help screen footer cleared on dismiss.  Rainbow
+            brace coloring for C syntax (red/green/blue by
+            depth).  Auto-indent on Enter.  Author attribution.
+    v1.17   Fix block delete (GBDELRT clobbered BC count
+            register via BDOS). Low memory warning fix.
+            Version string on separator row. Fix GBCURLN
+            ORI 1 corrupting LEN display.
+    v1.16   Free memory indicator [Free:nnnnn] on info bar.
+            Low memory warning at < 256 bytes free. Block
+            highlight persists after Mark end. Status messages
+            persist on row 24. ADM-31 terminal driver
+            (SEADM31.MAC). Fix GBCURLN ORI 1 corrupting LEN
+            display. Virtual buffer repositioned message.
+    v1.15   VTMPDRV command line switch for temp file drive.
+    v1.14   Performance optimizations: column-limit check
+            simplification in rendering loops, combined SGR
+            reset+color strings, bulk copy bottom-test loops,
+            GBMVRT/GBMVLT accessor caching, 62 tail-call
+            eliminations, dead code removal. ~160 bytes smaller,
+            ~17% faster page navigation, ~30 cycles/char saved
+            in screen rendering.
+    v1.13   Fix syntax tokenizer address carry bug (comments
+            past ~column 24 never colored). Fix tab cursor
+            positioning, Col: display, and auto-scroll to use
+            visual columns with tab expansion. Bold green line
+            numbers. Goto-line clamped to file size.
+    v1.12   Fix syntax comment coloring (SNFILL overflow at
+            SYNLIM=255). Bright yellow opcodes. Expanded
+            directive table. Row 23 virtual range display.
+            Modified indicator * after filename. Menu exit
+            shortcut changed to E.
+    v1.11   C language syntax highlighting with multi-line block
+            comment tracking.  Four build variants (mono, color,
+            ASM highlight, C highlight).  SEPATCH utility and
+            SEPATCH for variant configuration.  Removed
+            Z80 IX/IY from ASM register highlight table.
+    v1.10   Virtual buffer mode for files larger than TPA.
+            SEVIRTIO.MAC module added.  FIOVFL overflow handler in
+            SEFILEIO.MAC.  Three-phase save (VISAVALL).  VIGOTO
+            merge-split for cross-boundary navigation.
+    v1.09   Exit on file-too-large error at startup.
+    v1.08   80/132 column toggle.  GBCURLN and SCREDCL bug fixes.
+    v1.03   Multiple bug fixes: backspace CR orphan, filename/drive
+            display, string highlight ordering, GBMVLT register
+            clobber, BMDATEND DSEG/CSEG placement.
+    v1.02   TPATOP address fix (0006H).  SCREDCL performance fix
+            (O(line_length) via GBCURLN instead of O(line_number)).
+    v1.0    Initial release.
+
+
+                         ================================
+                              End of TECH.DOC
+

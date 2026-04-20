@@ -1,0 +1,692 @@
+;============================================================
+; FILE:    SEMENU.MAC
+; PROJECT: SEDIT - Screen Editor for CP/M 2.2
+; VERSION: 1.0
+; DATE:    1984-01-01
+; AUTHOR: Claude Code and RetroTechReboot
+;------------------------------------------------------------
+; DESCRIPTION:
+;   ESC menu overlay. Draws a bordered menu box in the
+;   centre of the screen, navigates with arrow keys,
+;   and dispatches the selected item action on Enter.
+;   Menu is dismissed without action on ESC or 'Q'.
+;
+;   Menu items (9 total):
+;     1. Open File
+;     2. Save File
+;     3. Save As
+;     4. Switch Buffer
+;     5. Find text
+;     6. Go To Line
+;     7. Help
+;     8. About
+;     9. Exit
+;------------------------------------------------------------
+; REVISION HISTORY:
+;   1.0  1984-01-01  Initial release
+;============================================================
+        INCLUDE SEDIT.INC
+
+
+;--- Imports ----------------------------------------------
+        EXTRN   GETKEY          ; read next key (unified decoder)
+        EXTRN   CURBDP          ; active buffer descriptor ptr
+        EXTRN   DIRTY           ; screen redraw flag
+        EXTRN   DOEXIT          ; exit handler (save prompt)
+        EXTRN   FIOPEN          ; open file
+        EXTRN   FISAVE          ; save file
+        EXTRN   FIPROMPT        ; prompt for filename
+        EXTRN   SRFIND          ; find (always prompt)
+        EXTRN   HLPSHOW         ; help screen
+        EXTRN   CURGOTO         ; position hw cursor (B=row,C=col)
+        EXTRN   OUTSTR          ; write $-string
+        EXTRN   OUTCHAR         ; write single char
+        EXTRN   STATMSG         ; status bar message
+        EXTRN   STATCLR         ; clear status line
+        EXTRN   SAVWMSG         ; "Saving file" message
+        EXTRN   SYNINIT         ; detect syntax mode from filename
+        EXTRN   COLMOD          ; column mode (0=80, 1=132)
+        EXTRN   RTXTCL          ; runtime text columns
+        EXTRN   RSCRCL          ; runtime screen columns
+        EXTRN   RTXTTB          ; runtime TXTCOLS-TABWID
+        EXTRN   HSCROL          ; horizontal scroll offset
+        EXTRN   SCRINIT         ; screen init
+        EXTRN   RSTAT           ; runtime status row
+
+;--- Exports ----------------------------------------------
+        PUBLIC  MNUSHOW         ; show menu and process
+
+;--- Menu geometry ----------------------------------------
+; Box occupies rows MNUROW1..MNUROW2, cols MNUCOL1..MNUCOL2
+MNUROW1 EQU     6               ; top border row (1-based)
+MNUROW2 EQU     17              ; bottom border row
+MNUCOL1 EQU     28              ; left border col
+MNUCOL2 EQU     54              ; right border col
+MNUITMS EQU     9               ; number of menu items
+MNUFROW EQU     MNUROW1+2       ; first item row
+MNUTCOL EQU     MNUCOL1+2       ; text start column
+
+;=============================================================
+; MNUSHOW - Display menu, handle navigation, dispatch action.
+; Entry:  (none)
+; Exit:   Selected action performed or cancelled.
+;         Screen dirty flag set.
+;         Regs: all clobbered.
+;=============================================================
+        CSEG
+
+MNUSHOW:
+        ; Draw the menu box
+        CALL    MNUDRAW
+
+        ; Initialise selection to first item
+        MVI     A,0
+        STA     MNUSEL
+
+MNULP:
+        ; Highlight current selection
+        CALL    MNUHIL
+
+        ; Read a key via unified decoder (handles all terminals)
+        CALL    GETKEY          ; B=type, C=code/char
+        MOV     A,B
+        ORA     A
+        JZ      MNULP           ; KT_NONE, try again
+
+        CPI     KT_ACT
+        JZ      MNUACD          ; action code -> check actions
+
+        ; KT_CHAR: check printable characters
+        MOV     A,C
+        CPI     CR
+        JZ      MNUACT          ; Enter = select
+        CPI     'K'
+        JZ      MNUUP
+        CPI     'k'
+        JZ      MNUUP
+        CPI     'J'
+        JZ      MNUDN
+        CPI     'j'
+        JZ      MNUDN
+
+        ; Digit shortcut 1-9
+        CPI     '1'
+        JC      MNULSC          ; below '1', check letters
+        CPI     '9'+1
+        JNC     MNULSC          ; above '9', check letters
+        SUI     '1'             ; 0-based index
+        STA     MNUSEL
+        JMP     MNUACT
+
+        ; Letter shortcuts (case-insensitive)
+MNULSC: ORI     20H             ; force lowercase
+        CPI     'o'
+        MVI     B,0             ; Open
+        JZ      MNULSL
+        CPI     's'
+        MVI     B,1             ; Save
+        JZ      MNULSL
+        CPI     'a'
+        MVI     B,2             ; Save As
+        JZ      MNULSL
+        CPI     'f'
+        MVI     B,3             ; Find
+        JZ      MNULSL
+        CPI     'g'
+        MVI     B,4             ; Go To Line
+        JZ      MNULSL
+        CPI     'h'
+        MVI     B,5             ; Help
+        JZ      MNULSL
+        CPI     'b'
+        MVI     B,6             ; About
+        JZ      MNULSL
+        CPI     't'
+        MVI     B,7             ; Toggle columns
+        JZ      MNULSL
+        CPI     'x'
+        MVI     B,8             ; Exit
+        JZ      MNULSL
+        CPI     'e'
+        MVI     B,8             ; Exit
+        JZ      MNULSL
+        JMP     MNULP           ; unrecognised, ignore
+
+MNULSL: MOV     A,B
+        STA     MNUSEL
+        JMP     MNUACT
+
+MNUACD: ; Action code in C
+        MOV     A,C
+        CPI     ACT_CURUP
+        JZ      MNUUP
+        CPI     ACT_CURDN
+        JZ      MNUDN
+        CPI     ACT_MENU
+        JZ      MNUCNC          ; ESC = cancel
+        CPI     ACT_INSNL
+        JZ      MNUACT          ; Enter = select
+        JMP     MNULP           ; ignore other actions
+
+MNUUP:  LDA     MNUSEL
+        ORA     A
+        JZ      MNULP           ; already at top
+        DCR     A
+        STA     MNUSEL
+        JMP     MNULP
+
+MNUDN:  LDA     MNUSEL
+        CPI     MNUITMS-1
+        JZ      MNULP           ; already at bottom
+        INR     A
+        STA     MNUSEL
+        JMP     MNULP
+
+MNUCNC: ; Cancel: restore screen
+        JMP     MNUCLR
+
+MNUACT: ; Dispatch selected item
+        CALL    MNUCLR          ; remove menu overlay
+
+        LDA     MNUSEL          ; 0-based index
+        MOV     L,A
+        MVI     H,0
+        DAD     H               ; *2 for word table
+        LXI     D,MNUTBL
+        DAD     D
+        MOV     E,M
+        INX     H
+        MOV     D,M             ; DE = handler address
+        XCHG
+        PCHL                    ; jump to handler
+
+;=============================================================
+; Menu item handlers
+;=============================================================
+
+;--- Open File --------------------------------------------
+MNOPEN:
+        LXI     D,OPNPMT
+        CALL    FIPROMPT        ; prompts and fills WRKFCB
+        JZ      MNODNE          ; cancelled
+        LXI     D,0             ; FIOPEN uses WRKFCB internally
+        CALL    FIOPEN
+        MVI     A,1
+        STA     DIRTY
+MNODNE: RET
+
+;--- Save File --------------------------------------------
+MNSAVE:
+        ; Check if filename exists (BD_FNAME[1] != space)
+        LHLD    CURBDP
+        MVI     A,BD_FNAME+1
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A             ; HL -> BD_FNAME
+        MOV     A,M
+        ANI     7FH
+        CPI     ' '
+        JNZ     MNSVGO          ; has name, save directly
+        ; No name - prompt for one (same as Save As)
+        LXI     D,SVAPMT
+        CALL    FIPROMPT
+        JZ      MNSVDN          ; cancelled
+        CALL    FISAVFN2        ; copy WRKFCB name to BD_FNAME
+        CALL    SYNINIT         ; update syntax mode for new ext
+MNSVGO: LXI     D,SAVWMSG
+        CALL    STATMSG
+        CALL    FISAVE
+MNSVDN: JMP     STATCLR         ; clear leftover prompt
+
+;--- Save As ----------------------------------------------
+MNSVAS:
+        LXI     D,SVAPMT
+        CALL    FIPROMPT
+        JZ      MNSADN          ; cancelled
+        ; Update filename in descriptor then save
+        CALL    FISAVFN2        ; copy WRKFCB name to BD_FNAME
+        CALL    SYNINIT         ; update syntax mode for new ext
+        ; Force modified flag so FISAVE always writes for Save As
+        LHLD    CURBDP
+        MVI     A,BD_MODIF
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        MVI     M,1             ; BD_MODIF = 1
+        LXI     D,SAVWMSG
+        CALL    STATMSG
+        CALL    FISAVE
+MNSADN: JMP     STATCLR         ; clear leftover prompt
+
+;--- Find text -------------------------------------------
+MNFIND:
+        CALL    SRFIND
+        MVI     A,1
+        STA     DIRTY
+        RET
+
+;--- Go To Line ------------------------------------------
+MNGOTO:
+        ; Position cursor at status bar for prompt
+        LDA     RSTAT
+        MOV     B,A
+        MVI     C,1
+        CALL    CURGOTO
+        LXI     D,GTOPMT
+        CALL    OUTSTR
+        ; Read line number via BF_RDLINE
+        LXI     D,GTOBUF
+        MVI     C,BF_RDLINE
+        CALL    BDOS
+        ; Parse decimal number from GTOBUF+2
+        LDA     GTOBUF+1        ; length
+        ORA     A
+        JZ      MNGDNE
+        CALL    MGPARSE         ; returns HL = line number
+        ; Clamp to >= 1
+        MOV     A,H
+        ORA     L
+        JZ      MNGDNE          ; 0 entered, do nothing
+        CALL    GBGOTOL         ; fast navigate to that line
+        MVI     A,1
+        STA     DIRTY
+MNGDNE: RET
+
+;--- Help ------------------------------------------------
+MNHELP:
+        CALL    HLPSHOW
+        MVI     A,1
+        STA     DIRTY
+        RET
+
+;--- About -----------------------------------------------
+MNABUT:
+        LXI     D,ABTMSG
+        CALL    STATMSG
+        ; Drain buffered input then wait for fresh key
+MNADRN: MVI     E,0FFH
+        MVI     C,BF_RAWIO
+        CALL    BDOS
+        ORA     A
+        JNZ     MNADRN
+MNAKEY: MVI     E,0FFH
+        MVI     C,BF_RAWIO
+        CALL    BDOS
+        ORA     A
+        JZ      MNAKEY
+        RET
+
+;--- Toggle 80/132 column mode ---------------------------
+MNTGCL:
+        LDA     COLMOD
+        ORA     A
+        JNZ     MNTG80          ; currently 132, switch to 80
+        ; Switch to 132-col mode
+        MVI     A,1
+        STA     COLMOD
+        MVI     A,125           ; 132 - LNUMWID(5) - 2
+        STA     RTXTCL
+        MVI     A,132
+        STA     RSCRCL
+        MVI     A,121           ; 125 - TABWID(4)
+        STA     RTXTTB
+        LXI     D,DCWIDE        ; ESC[?3h
+        CALL    OUTSTR
+        JMP     MNTGDN
+MNTG80: ; Switch to 80-col mode
+        XRA     A
+        STA     COLMOD
+        MVI     A,TXTCOLS       ; 73
+        STA     RTXTCL
+        MVI     A,SCRCOLS       ; 80
+        STA     RSCRCL
+        MVI     A,TXTCOLS-TABWID ; 69
+        STA     RTXTTB
+        LXI     D,DCNORM        ; ESC[?3l
+        CALL    OUTSTR
+MNTGDN: ; DECCOLM clears screen on real VT100, full redraw
+        XRA     A
+        STA     HSCROL          ; reset horizontal scroll
+        CALL    SCRINIT         ; re-init screen (clear + chrome)
+        MVI     A,1
+        STA     DIRTY           ; force full content redraw
+        RET
+
+;--- Exit ------------------------------------------------
+MNQUIT:
+        JMP     DOEXIT          ; prompts to save, exits or cancels
+
+;=============================================================
+; MNUDRAW - Draw the menu box and all items.
+;=============================================================
+MNUDRAW:
+        ; Top border line
+        MVI     B,MNUROW1
+        MVI     C,MNUCOL1
+        CALL    CURGOTO
+        LXI     D,MNUTOP
+        CALL    OUTSTR
+
+        ; Title row
+        MVI     B,MNUROW1+1
+        MVI     C,MNUCOL1
+        CALL    CURGOTO
+        LXI     D,MNUTIT
+        CALL    OUTSTR
+
+        ; Draw each item row
+        XRA     A
+        STA     MNUIDX          ; item index = 0
+MNUDRW:
+        LDA     MNUIDX
+        CPI     MNUITMS
+        JZ      MNUDRB          ; done items
+
+        ; Row for item: MNUFROW + index
+        ADI     MNUFROW
+        MOV     B,A
+        MVI     C,MNUCOL1
+        CALL    CURGOTO
+
+        ; Left border
+        LXI     D,MNULFT
+        CALL    OUTSTR
+
+        ; Item text: index into MNUTXP table (word per item)
+        LDA     MNUIDX
+        MOV     L,A
+        MVI     H,0
+        DAD     H               ; *2
+        LXI     D,MNUTXP
+        DAD     D
+        MOV     E,M
+        INX     H
+        MOV     D,M             ; DE = item text
+        CALL    OUTSTR
+
+        ; Right border
+        LXI     D,MNURGT
+        CALL    OUTSTR
+
+        LDA     MNUIDX
+        INR     A
+        STA     MNUIDX
+        JMP     MNUDRW
+
+MNUDRB:
+        ; Bottom border
+        LDA     MNUIDX
+        ADI     MNUFROW
+        MOV     B,A
+        MVI     C,MNUCOL1
+        CALL    CURGOTO
+        LXI     D,MNUBOT
+        JMP     OUTSTR
+
+; MOUTSTR2 - local helper: OUTSTR with HL instead of DE
+MOUTSTR2:
+        XCHG
+        CALL    OUTSTR
+        XCHG
+        RET
+
+;=============================================================
+; MNUHIL - Highlight the currently selected item.
+; Redraws all items in normal/reverse video as appropriate.
+;=============================================================
+MNUHIL:
+        MVI     A,0
+        STA     MNUIDX          ; current item = 0
+MNUHLP:
+        LDA     MNUIDX
+        CPI     MNUITMS
+        RZ
+
+        ; Compute row
+        ADI     MNUFROW
+        MOV     B,A
+
+        ; Position at text column
+        MVI     C,MNUTCOL
+        CALL    CURGOTO
+
+        ; Set attribute: reverse if selected, normal otherwise
+        LDA     MNUIDX
+        MOV     B,A             ; B = current item
+        LDA     MNUSEL
+        CMP     B               ; selected == current?
+        JNZ     MNUHNR          ; not selected
+        LXI     D,ATTRREV
+        CALL    OUTSTR
+        JMP     MNUHTS
+
+MNUHNR: LXI     D,ATTRNRM
+        CALL    OUTSTR
+
+MNUHTS:
+        ; Print item text (24 chars wide)
+        LDA     MNUIDX
+        MOV     L,A
+        MVI     H,0
+        DAD     H
+        LXI     D,MNUTXP
+        DAD     D
+        MOV     E,M
+        INX     H
+        MOV     D,M
+        CALL    OUTSTR
+
+        ; Reset attribute
+        LXI     D,ATTRNRM
+        CALL    OUTSTR
+
+        LDA     MNUIDX
+        INR     A
+        STA     MNUIDX
+        JMP     MNUHLP
+
+;=============================================================
+; MNUCLR - Clear the menu area (restore edit screen).
+; Redraws each row occupied by the menu with spaces.
+;=============================================================
+MNUCLR:
+        MVI     A,MNUROW1
+        STA     MNUIDX          ; row counter
+
+MNUCLP:
+        LDA     MNUIDX
+        CPI     MNUROW2+1
+        JZ      MNUCDN
+
+        MOV     B,A
+        MVI     C,MNUCOL1
+        CALL    CURGOTO
+
+        ; Emit MNUCOL2-MNUCOL1+1 spaces
+        MVI     B,MNUCOL2-MNUCOL1+1
+MNUCSP: MVI     A,' '
+        PUSH    B               ; save space counter
+        CALL    OUTCHAR
+        POP     B
+        DCR     B
+        JNZ     MNUCSP
+
+        LDA     MNUIDX
+        INR     A
+        STA     MNUIDX
+        JMP     MNUCLP
+
+MNUCDN: ; Set DIRTY so main loop redraws edit area
+        MVI     A,1
+        STA     DIRTY
+        RET
+
+;=============================================================
+; MGPARSE - Parse decimal ASCII from GTOBUF+2.
+; Uses MGPVAL in memory as accumulator to avoid register
+; conflicts between source pointer and multiplication.
+; Exit:  HL = parsed number (0 if invalid)
+;=============================================================
+MGPARSE:
+        LXI     H,0
+        SHLD    MGPVAL          ; accumulator = 0
+        LDA     GTOBUF+1        ; length
+        ORA     A
+        RZ                      ; empty, return 0
+        MOV     B,A             ; B = char count
+        LXI     H,GTOBUF+2      ; HL = source pointer
+MGPLP:  MOV     A,M             ; read char
+        CPI     '0'
+        JC      MGPDN
+        CPI     '9'+1
+        JNC     MGPDN
+        SUI     '0'             ; A = digit value
+        STA     MGPDGT          ; save digit
+        INX     H               ; advance source
+        PUSH    H               ; save source pointer
+        PUSH    B               ; save count
+        ; val = val * 10 + digit
+        LHLD    MGPVAL
+        DAD     H               ; *2
+        MOV     D,H
+        MOV     E,L             ; DE = val*2
+        DAD     H               ; *4
+        DAD     H               ; *8
+        DAD     D               ; *10
+        LDA     MGPDGT
+        MOV     E,A
+        MVI     D,0
+        DAD     D               ; + digit
+        SHLD    MGPVAL
+        POP     B               ; restore count
+        POP     H               ; restore source pointer
+        DCR     B
+        JNZ     MGPLP
+MGPDN:  LHLD    MGPVAL          ; return result in HL
+        RET
+
+;--- MGOTOL removed: MNGOTO now calls GBGOTOL directly ---
+        EXTRN   GBGOTOL
+
+;=============================================================
+; FISAVFN2 - Copy WRKFCB drive+name+ext to BD_FNAME.
+; (Used by Save As to update stored filename.)
+;=============================================================
+FISAVFN2:
+        LHLD    CURBDP
+        MOV     A,L
+        ADI     BD_FNAME
+        MOV     L,A
+        MOV     A,H
+        ACI     0
+        MOV     H,A             ; HL = &desc.BD_FNAME
+        LXI     D,WRKFCB+FCB_DR
+        MVI     B,12
+FS2LP:  LDAX    D
+        MOV     M,A
+        INX     H
+        INX     D
+        DCR     B
+        JNZ     FS2LP
+        RET
+
+;--- WRKFCB reference (defined in SEFILEIO) ---------------
+        EXTRN   WRKFCB
+
+;=============================================================
+; String constants
+;=============================================================
+
+; VT100 SGR: reverse video on / off
+ATTRREV: DB     ESC,'[7m$'
+ATTRNRM: DB     ESC,'[0m$'
+
+; (CTRUP/CTRDW removed - menu now uses GETKEY action codes)
+
+; Menu box borders ($ terminated)
+MNUTOP: DB      ESC,'[',MNUROW1+'0',';'
+        DB      MNUCOL1/10+'0',MNUCOL1 MOD 10+'0','H'
+        DB      '+','-','-','-','-','-','-','-','-','-'
+        DB      '-','-','-','-','-','-','-','-','-','-'
+        DB      '-','-','-','-','-','+','$'
+
+MNUTIT: DB      ESC,'[',MNUROW1+1+'0',';'
+        DB      MNUCOL1/10+'0',MNUCOL1 MOD 10+'0','H'
+        DB      '|',' ','S','E','D','I','T',' ','M','E'
+        DB      'N','U',' ',' ',' ',' ',' ',' ',' ',' '
+        DB      ' ',' ',' ',' ',' ','|','$'
+
+MNULFT: DB      '|',' ','$'
+MNURGT: DB      ' ','|','$'
+
+MNUBOT: DB      '+','-','-','-','-','-','-','-','-','-'
+        DB      '-','-','-','-','-','-','-','-','-','-'
+        DB      '-','-','-','-','-','+','$'
+
+; Item text strings (padded to 22 chars for uniform highlight)
+MNTX1:  DB      '1. ',ESC,'[1m','O',ESC,'[0m','pen File          $'
+MNTX2:  DB      '2. ',ESC,'[1m','S',ESC,'[0m','ave File          $'
+MNTX3:  DB      '3. Save ',ESC,'[1m','A',ESC,'[0m','s...         $'
+MNTX4:  DB      '4. ',ESC,'[1m','F',ESC,'[0m','ind text...       $'
+MNTX5:  DB      '5. ',ESC,'[1m','G',ESC,'[0m','o To Line...      $'
+MNTX6:  DB      '6. ',ESC,'[1m','H',ESC,'[0m','elp               $'
+MNTX7:  DB      '7. A',ESC,'[1m','b',ESC,'[0m','out              $'
+MNTX8:  DB      '8. ',ESC,'[1m','T',ESC,'[0m','oggle 80/132 col  $'
+MNTX9:  DB      '9. ',ESC,'[1m','E',ESC,'[0m','xit               $'
+
+; Prompt strings
+OPNPMT: DB      'Open file: $'
+SVAPMT: DB      'Save as:   $'
+GTOPMT: DB      'Go to line: $'
+ABTMSG: DB      'SEDIT v1.26 CP/M Screen Editor  (any key)$'
+DCWIDE: DB      ESC,'[','?','3','h','$'    ; DECCOLM: 132 columns
+DCNORM: DB      ESC,'[','?','3','l','$'    ; DECCOLM: 80 columns
+
+; Dispatch table in CSEG: immune to DSEG corruption.
+; Order matches MNUITMS item order above.
+MNUTBL:
+        DW      MNOPEN          ; 0 Open File
+        DW      MNSAVE          ; 1 Save File
+        DW      MNSVAS          ; 2 Save As
+        DW      MNFIND          ; 3 Find text
+        DW      MNGOTO          ; 4 Go To Line
+        DW      MNHELP          ; 5 Help
+        DW      MNABUT          ; 6 About
+        DW      MNTGCL          ; 7 Toggle 80/132 col
+        DW      MNQUIT          ; 8 Exit
+
+; Item text pointer table in CSEG
+MNUTXP:
+        DW      MNTX1
+        DW      MNTX2
+        DW      MNTX3
+        DW      MNTX4
+        DW      MNTX5
+        DW      MNTX6
+        DW      MNTX7
+        DW      MNTX8
+        DW      MNTX9
+
+;=============================================================
+; DATA SEGMENT
+;=============================================================
+        DSEG
+
+MNUSEL: DB      0               ; current selection (0-based)
+MNUIDX: DB      0               ; loop index (shared by MNUDRAW/MNUHIL/MNUCLR)
+
+; Go-to-line input buffer
+GTOBUF: DB      8               ; max length
+        DB      0               ; actual length
+        DS      10              ; input chars
+
+; MGPARSE working variables
+MGPVAL: DW      0               ; accumulator
+MGPDGT: DB      0               ; current digit value
+
+        END
+

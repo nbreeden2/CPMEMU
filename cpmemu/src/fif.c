@@ -1,0 +1,406 @@
+#include "fif.h"
+#include "memory.h"
+#include "trace.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* winsock2.h must come before windows.h to avoid winsock.h collision */
+#include <winsock2.h>
+#include <ws2tcpip.h>
+
+/* ====================================================================== */
+/* Wire protocol constants (from fdcServer's fdc/transport/protocol.py)    */
+/* ====================================================================== */
+
+#define FRAME_CMD   '&'
+#define FRAME_ERR   '#'
+#define FRAME_BAD   '*'
+#define FRAME_IGN   '@'
+#define FRAME_INIT  '^'
+#define FRAME_MGT   '?'
+#define FRAME_END   '\n'
+
+#define FIF_SECTOR_SIZE 128
+
+/* Result codes */
+#define FIF_OK          0x01
+#define FIF_IGNORED     0x00
+#define FIF_NOT_READY   0xA1   /* returned when we can't reach fdcServer */
+
+/* FIF DD layout in CP/M's RAM (bytes at DD address) */
+#define DD_CMD   0   /* unit nibble + command nibble (high) */
+#define DD_RES   1   /* result byte (we write here on response) */
+#define DD_HTRK  2   /* track high (not used on wire) */
+#define DD_LTRK  3   /* track low */
+#define DD_SEC   4   /* sector */
+#define DD_DMAL  5   /* DMA low */
+#define DD_DMAH  6   /* DMA high */
+#define DD_LEN   7
+
+#define CMD_WRITE 0x1
+#define CMD_READ  0x2
+
+/* ====================================================================== */
+/* State                                                                   */
+/* ====================================================================== */
+
+static SOCKET     sock = INVALID_SOCKET;
+static int        wsa_started = 0;
+static char       host_name[128];
+static int        host_port = 13740;
+
+/* Port FDh setup state machine: a 3-byte sequence (10, lo, hi) registers
+ * the DD address, then a 0-byte executes. */
+enum { ST_IDLE = 0, ST_WANT_LO, ST_WANT_HI };
+static int      setup_state = ST_IDLE;
+static uint16_t dd_addr = 0;
+
+/* Receive buffer for readline()-style framing. */
+static char     rx_buf[512];
+static size_t   rx_len = 0;
+
+/* ====================================================================== */
+/* CRC16 / IBM 3740 (poly 0x1021, init 0xFFFF, no refin/refout, xorout 0)  */
+/* ====================================================================== */
+static uint16_t crc16(const uint8_t *data, size_t len) {
+    uint16_t c = 0xFFFF;
+    for (size_t i = 0; i < len; i++) {
+        c ^= ((uint16_t)data[i]) << 8;
+        for (int b = 0; b < 8; b++) {
+            c = (c & 0x8000) ? (uint16_t)((c << 1) ^ 0x1021) : (uint16_t)(c << 1);
+        }
+    }
+    return c;
+}
+
+/* ====================================================================== */
+/* Base64                                                                  */
+/* ====================================================================== */
+static const char B64E[] =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+static size_t b64_encode(const uint8_t *in, size_t in_len, char *out) {
+    size_t o = 0;
+    for (size_t i = 0; i < in_len; i += 3) {
+        uint32_t v = (uint32_t)in[i] << 16;
+        int have = (in_len - i >= 3) ? 3 : (int)(in_len - i);
+        if (have >= 2) v |= (uint32_t)in[i + 1] << 8;
+        if (have >= 3) v |= (uint32_t)in[i + 2];
+        out[o++] = B64E[(v >> 18) & 63];
+        out[o++] = B64E[(v >> 12) & 63];
+        out[o++] = have >= 2 ? B64E[(v >> 6) & 63] : '=';
+        out[o++] = have >= 3 ? B64E[v & 63]        : '=';
+    }
+    out[o] = 0;
+    return o;
+}
+
+static int b64_val(char c) {
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    if (c == '+') return 62;
+    if (c == '/') return 63;
+    return -1;
+}
+
+/* Returns decoded length, or -1 on error. */
+static int b64_decode(const char *in, size_t in_len, uint8_t *out) {
+    size_t o = 0;
+    int chunk[4];
+    int n = 0;
+    for (size_t i = 0; i < in_len; i++) {
+        char c = in[i];
+        if (c == '=' || c == 0) break;
+        int v = b64_val(c);
+        if (v < 0) {
+            /* ignore stray CR/LF/spaces */
+            if (c == '\r' || c == '\n' || c == ' ' || c == '\t') continue;
+            return -1;
+        }
+        chunk[n++] = v;
+        if (n == 4) {
+            out[o++] = (uint8_t)((chunk[0] << 2) | (chunk[1] >> 4));
+            out[o++] = (uint8_t)((chunk[1] << 4) | (chunk[2] >> 2));
+            out[o++] = (uint8_t)((chunk[2] << 6) | chunk[3]);
+            n = 0;
+        }
+    }
+    if (n >= 2) out[o++] = (uint8_t)((chunk[0] << 2) | (chunk[1] >> 4));
+    if (n >= 3) out[o++] = (uint8_t)((chunk[1] << 4) | (chunk[2] >> 2));
+    return (int)o;
+}
+
+/* ====================================================================== */
+/* Socket helpers                                                          */
+/* ====================================================================== */
+
+static void sock_close(void) {
+    if (sock != INVALID_SOCKET) {
+        closesocket(sock);
+        sock = INVALID_SOCKET;
+    }
+    rx_len = 0;
+}
+
+/* Send all bytes, retrying on partial send. Returns 0 on success. */
+static int sock_send_all(const void *buf, size_t len) {
+    const char *p = (const char *)buf;
+    size_t remaining = len;
+    while (remaining > 0) {
+        int n = send(sock, p, (int)remaining, 0);
+        if (n <= 0) return -1;
+        p += n;
+        remaining -= (size_t)n;
+    }
+    return 0;
+}
+
+/* Read one line (up to and including '\n'); strip trailing '\n' and '\r'.
+ * Returns line length on success, -1 on error/timeout/disconnect. */
+static int sock_read_line(char *out, size_t maxlen) {
+    size_t olen = 0;
+    for (;;) {
+        /* scan existing buffer for newline */
+        for (size_t i = 0; i < rx_len; i++) {
+            if (rx_buf[i] == '\n') {
+                size_t line_len = i;
+                if (line_len > 0 && rx_buf[line_len - 1] == '\r') line_len--;
+                if (line_len > maxlen - 1) line_len = maxlen - 1;
+                memcpy(out, rx_buf, line_len);
+                out[line_len] = 0;
+                /* shift remainder down */
+                memmove(rx_buf, rx_buf + i + 1, rx_len - (i + 1));
+                rx_len -= (i + 1);
+                return (int)line_len;
+            }
+        }
+        /* Not yet; read more. */
+        if (rx_len >= sizeof rx_buf) return -1;   /* line too long */
+        int n = recv(sock, rx_buf + rx_len, (int)(sizeof rx_buf - rx_len), 0);
+        if (n <= 0) return -1;
+        rx_len += (size_t)n;
+        (void)olen;
+    }
+}
+
+/* ====================================================================== */
+/* Connection                                                              */
+/* ====================================================================== */
+
+static int do_connect(void) {
+    sock_close();
+
+    sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (sock == INVALID_SOCKET) return -1;
+
+    /* 5-second recv timeout so a dead server doesn't freeze the emulator */
+    DWORD tmo = 5000;
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, (const char *)&tmo, sizeof tmo);
+    setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, (const char *)&tmo, sizeof tmo);
+
+    struct sockaddr_in sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sin_family = AF_INET;
+    sa.sin_port   = htons((unsigned short)host_port);
+
+    struct addrinfo hints = {0};
+    hints.ai_family   = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    struct addrinfo *ai = NULL;
+    char portstr[16];
+    snprintf(portstr, sizeof portstr, "%d", host_port);
+    if (getaddrinfo(host_name, portstr, &hints, &ai) != 0 || ai == NULL) {
+        sock_close();
+        return -1;
+    }
+    int rc = connect(sock, ai->ai_addr, (int)ai->ai_addrlen);
+    freeaddrinfo(ai);
+    if (rc != 0) { sock_close(); return -1; }
+
+    /* Disable Nagle for lower per-frame latency */
+    BOOL nodelay = TRUE;
+    setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, (const char *)&nodelay, sizeof nodelay);
+
+    /* Handshake: send ^\n, expect ^\n back */
+    char init[2] = { FRAME_INIT, FRAME_END };
+    if (sock_send_all(init, 2) != 0) { sock_close(); return -1; }
+
+    char line[64];
+    int n = sock_read_line(line, sizeof line);
+    if (n < 1 || line[0] != FRAME_INIT) { sock_close(); return -1; }
+
+    return 0;
+}
+
+static int ensure_connected(void) {
+    if (sock != INVALID_SOCKET) return 0;
+    return do_connect();
+}
+
+/* ====================================================================== */
+/* Execute a registered DD: wrap it as a frame, send, decode response.     */
+/* Writes DDRES and (for READ) the sector bytes back to emulated RAM.      */
+/* ====================================================================== */
+static void execute_dd(void) {
+    if (ensure_connected() != 0) {
+        mem_write((uint16_t)(dd_addr + DD_RES), FIF_NOT_READY);
+        return;
+    }
+
+    uint8_t dd[DD_LEN];
+    for (int i = 0; i < DD_LEN; i++) dd[i] = mem_read((uint16_t)(dd_addr + i));
+
+    uint8_t cmd = (uint8_t)(dd[DD_CMD] >> 4);
+    uint8_t unit = (uint8_t)(dd[DD_CMD] & 0x0F);
+    uint16_t dma = (uint16_t)(dd[DD_DMAL] | ((uint16_t)dd[DD_DMAH] << 8));
+
+    if (TRACE_ON()) {
+        const char *cmdname = (cmd == CMD_READ) ? "READ" :
+                              (cmd == CMD_WRITE) ? "WRITE" : "?";
+        trace_printf("FIF> %s unit=%u track=%u sector=%u dma=%04X",
+                     cmdname, unit, dd[DD_LTRK], dd[DD_SEC], dma);
+    }
+
+    /* Build payload: 7 DD bytes, plus 128 data bytes for WRITE */
+    uint8_t payload[DD_LEN + FIF_SECTOR_SIZE + 2];
+    size_t plen = DD_LEN;
+    memcpy(payload, dd, DD_LEN);
+    if (cmd == CMD_WRITE) {
+        for (int i = 0; i < FIF_SECTOR_SIZE; i++) payload[DD_LEN + i] = mem_read((uint16_t)(dma + i));
+        plen += FIF_SECTOR_SIZE;
+    }
+
+    /* Append CRC16 big-endian to the payload */
+    uint16_t c = crc16(payload, plen);
+    payload[plen++] = (uint8_t)(c >> 8);
+    payload[plen++] = (uint8_t)c;
+
+    /* Base64-encode and send framed */
+    char out[1 + 256 + 2];
+    out[0] = FRAME_CMD;
+    size_t enc_len = b64_encode(payload, plen, out + 1);
+    out[1 + enc_len]     = FRAME_END;
+    size_t total = 1 + enc_len + 1;
+
+    if (sock_send_all(out, total) != 0) {
+        sock_close();
+        mem_write((uint16_t)(dd_addr + DD_RES), FIF_NOT_READY);
+        trace_printf("FIF< DISCONNECT (send failed)");
+        return;
+    }
+
+    /* Read response line */
+    char line[512];
+    int n = sock_read_line(line, sizeof line);
+    if (n < 1) {
+        sock_close();
+        mem_write((uint16_t)(dd_addr + DD_RES), FIF_NOT_READY);
+        trace_printf("FIF< DISCONNECT (recv failed/timeout)");
+        return;
+    }
+
+    char type = line[0];
+
+    if (type == FRAME_CMD) {
+        /* OK. Payload is empty for WRITE, 128 bytes + CRC for READ. */
+        if (n == 1) {
+            mem_write((uint16_t)(dd_addr + DD_RES), FIF_OK);
+            trace_printf("FIF< OK");
+            return;
+        }
+        uint8_t dec[256];
+        int dlen = b64_decode(line + 1, (size_t)(n - 1), dec);
+        if (dlen < 2) {
+            mem_write((uint16_t)(dd_addr + DD_RES), FIF_NOT_READY);
+            trace_printf("FIF< BAD (b64 decode failed)");
+            return;
+        }
+        /* CRC check: CRC over full dec buffer (including trailing CRC) must be 0. */
+        if (crc16(dec, (size_t)dlen) != 0) {
+            mem_write((uint16_t)(dd_addr + DD_RES), FIF_NOT_READY);
+            trace_printf("FIF< BAD (CRC mismatch)");
+            return;
+        }
+        int data_len = dlen - 2;   /* strip trailing CRC */
+        if (cmd == CMD_READ && data_len == FIF_SECTOR_SIZE) {
+            for (int i = 0; i < FIF_SECTOR_SIZE; i++) {
+                mem_write((uint16_t)(dma + i), dec[i]);
+            }
+        }
+        mem_write((uint16_t)(dd_addr + DD_RES), FIF_OK);
+        trace_printf("FIF< OK (%d data bytes)", data_len);
+    } else if (type == FRAME_ERR) {
+        /* Error frame: byte after '#' is the result code. */
+        uint8_t r = (n >= 2) ? (uint8_t)line[1] : FIF_NOT_READY;
+        mem_write((uint16_t)(dd_addr + DD_RES), r);
+        trace_printf("FIF< ERR %02X", r);
+    } else if (type == FRAME_IGN) {
+        mem_write((uint16_t)(dd_addr + DD_RES), FIF_IGNORED);
+        trace_printf("FIF< IGNORED");
+    } else {
+        /* FRAME_BAD or unexpected — treat as not-ready */
+        mem_write((uint16_t)(dd_addr + DD_RES), FIF_NOT_READY);
+        trace_printf("FIF< BAD frame type=0x%02X", (unsigned)type);
+    }
+}
+
+/* ====================================================================== */
+/* Public API                                                              */
+/* ====================================================================== */
+
+int fif_init(const char *host, int port) {
+    if (!wsa_started) {
+        WSADATA wsa;
+        if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+            fprintf(stderr, "fif_init: WSAStartup failed\n");
+            return 1;
+        }
+        wsa_started = 1;
+        atexit(fif_shutdown);
+    }
+    strncpy(host_name, host, sizeof host_name - 1);
+    host_name[sizeof host_name - 1] = 0;
+    host_port = port;
+
+    /* Best-effort initial connect; ok if it fails, we retry lazily. */
+    if (do_connect() != 0) {
+        fprintf(stderr, "fif: cannot reach fdcServer at %s:%d (will retry on first disk access)\n",
+                host, port);
+        return 2;
+    }
+    return 0;
+}
+
+void fif_shutdown(void) {
+    sock_close();
+    if (wsa_started) {
+        WSACleanup();
+        wsa_started = 0;
+    }
+}
+
+void fif_port_out(uint8_t value) {
+    switch (setup_state) {
+    case ST_IDLE:
+        if (value == 0x10) setup_state = ST_WANT_LO;
+        else if (value == 0x00) execute_dd();
+        /* any other value: ignore (matches FIF behavior for unrecognized setup) */
+        break;
+    case ST_WANT_LO:
+        dd_addr = (uint16_t)((dd_addr & 0xFF00) | value);
+        setup_state = ST_WANT_HI;
+        break;
+    case ST_WANT_HI:
+        dd_addr = (uint16_t)((dd_addr & 0x00FF) | ((uint16_t)value << 8));
+        setup_state = ST_IDLE;
+        break;
+    }
+}
+
+uint8_t fif_port_in(void) {
+    /* The BIOS doesn't read port FDh in normal operation; return idle 0xFF. */
+    return 0xFF;
+}

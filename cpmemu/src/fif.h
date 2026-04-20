@@ -1,0 +1,22 @@
+#ifndef CPMEMU_FIF_H
+#define CPMEMU_FIF_H
+
+#include <stdint.h>
+
+/* FIF FDC emulation: state machine on port FDh that tunnels disk I/O through
+ * fdcServer's TCP protocol. */
+
+/* Initialize the FIF module: winsock startup + initial connect attempt.
+ * Returns 0 on success (connected and handshaked) or non-zero on failure.
+ * Non-fatal — emulation continues and port FDh returns 0xA1 until a later
+ * lazy reconnect attempt succeeds. */
+int fif_init(const char *host, int port);
+
+/* Shut down: close socket, cleanup winsock. */
+void fif_shutdown(void);
+
+/* Port FDh dispatch. */
+void    fif_port_out(uint8_t value);
+uint8_t fif_port_in (void);
+
+#endif
