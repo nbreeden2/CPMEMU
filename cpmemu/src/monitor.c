@@ -279,6 +279,39 @@ static void cmd_deposit(const char *p) {
     trace_printf("MON: D %04X..%04X (%d bytes)", write_addr, cur_addr, count);
 }
 
+/* Decode F into the standard 8-letter Z80 flag display: SZ5H3PNC where
+ * each slot is the letter if the bit is set or '-' if clear. Writes 9
+ * chars (8 letters + NUL) to out. */
+static void decode_flags(uint8_t f, char *out) {
+    static const char names[8] = "SZ5H3PNC";
+    for (int i = 0; i < 8; i++) {
+        uint8_t bit = (uint8_t)(0x80u >> i);
+        out[i] = (f & bit) ? names[i] : '-';
+    }
+    out[8] = 0;
+}
+
+static void cmd_regs(void) {
+    char flags[9];
+    decode_flags(cpu.f, flags);
+
+    uint16_t bc = (uint16_t)((cpu.b << 8) | cpu.c);
+    uint16_t de = (uint16_t)((cpu.d << 8) | cpu.e);
+    uint16_t hl = (uint16_t)((cpu.h << 8) | cpu.l);
+    uint16_t af2 = (uint16_t)((cpu.a_ << 8) | cpu.f_);
+    uint16_t bc2 = (uint16_t)((cpu.b_ << 8) | cpu.c_);
+    uint16_t de2 = (uint16_t)((cpu.d_ << 8) | cpu.e_);
+    uint16_t hl2 = (uint16_t)((cpu.h_ << 8) | cpu.l_);
+
+    mon_printf("PC=%04X SP=%04X  A=%02X F=%02X(%s)  BC=%04X DE=%04X HL=%04X\r\n",
+        cpu.pc, cpu.sp, cpu.a, cpu.f, flags, bc, de, hl);
+    mon_printf("IX=%04X IY=%04X  AF'=%04X BC'=%04X DE'=%04X HL'=%04X\r\n",
+        cpu.ix, cpu.iy, af2, bc2, de2, hl2);
+    mon_printf("I=%02X R=%02X IM=%d IFF1=%d IFF2=%d%s\r\n",
+        cpu.i, cpu.r, cpu.im, cpu.iff1, cpu.iff2,
+        cpu.halted ? "  [HALTED]" : "");
+}
+
 static void cmd_help(void) {
     mon_puts("Commands:\r\n");
     mon_puts("  G xxxx      run from hex address xxxx\r\n");
@@ -292,6 +325,7 @@ static void cmd_help(void) {
     mon_puts("  E ssss eeee dump inclusive range ssss..eeee\r\n");
     mon_puts("  D xxxx vv.. deposit bytes at xxxx (3-4 digit addr)\r\n");
     mon_puts("  D vv ..     deposit bytes at current+1 (1-2 digit)\r\n");
+    mon_puts("  X           show CPU registers\r\n");
     mon_puts("  ?           this help\r\n");
 }
 
@@ -400,6 +434,12 @@ void monitor_enter(void) {
         }
         if (cmd == 'D') {
             cmd_deposit(p);
+            continue;
+        }
+        if (cmd == 'X') {
+            while (*p == ' ' || *p == '\t') p++;
+            if (*p != 0) { mon_puts("?\r\n"); continue; }
+            cmd_regs();
             continue;
         }
         if (cmd == '?') {
