@@ -4,6 +4,7 @@
 #include "tty.h"
 #include "fif.h"
 #include "trace.h"
+#include "monitor.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,7 +42,12 @@ static void usage(const char *argv0) {
         "  --trace FILE   write opcode + FIF trace to FILE (phase 3)\n"
         "  --host H       fdcServer host (default 127.0.0.1; phase 2)\n"
         "  --port N       fdcServer port (default 13740; phase 2)\n"
-        "  --help         this message\n",
+        "  --help         this message\n"
+        "\n"
+        "Runtime keys:\n"
+        "  Ctrl-\\         break into front-panel monitor\n"
+        "  Ctrl-Break     exit emulator\n"
+        "Monitor commands: G xxxx (run at hex addr), G (resume), R (reset)\n",
         argv0);
 }
 
@@ -126,11 +132,17 @@ int main(int argc, char **argv) {
 
     cpu_reset(start_pc);
 
-    /* Main loop — step until Ctrl-C. Use a large batch count to reduce
-     * the per-iteration overhead of checking stop_flag. */
+    /* Main loop — step until Ctrl-Break. Large batch amortizes the stop_flag
+     * and monitor-request checks. HALT short-circuits cpu_step (returns 4
+     * cycles without fetching), so a halted CPU burns no real work while
+     * waiting for the batch boundary. Ctrl-\ asks the monitor to take over. */
     const int batch = 4096;
     while (!stop_flag) {
         for (int i = 0; i < batch; i++) cpu_step();
+        if (cpu.halted || tty_monitor_requested()) {
+            tty_clear_monitor_request();
+            monitor_enter();
+        }
     }
 
     fif_shutdown();

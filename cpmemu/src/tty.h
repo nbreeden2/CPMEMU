@@ -22,6 +22,12 @@ uint8_t tty_rx(void);
  * Windows console-control handler. */
 void tty_request_stop(void);
 
+/* Break-to-monitor: set when the user presses Ctrl-\ (0x1C). The byte is
+ * swallowed and never delivered to the emulated CP/M. The main loop polls
+ * tty_monitor_requested() and hands control to the monitor when set. */
+int  tty_monitor_requested(void);
+void tty_clear_monitor_request(void);
+
 /* Write one byte to stdout. Always "ready" — no flow control needed. */
 void tty_tx(uint8_t ch);
 

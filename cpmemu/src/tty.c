@@ -24,6 +24,13 @@ static int    in_is_console  = 0;
 static int    out_is_console = 0;
 static int    initialized    = 0;
 static volatile int stop_requested = 0;
+static volatile int monitor_requested = 0;
+
+/* The front-panel "break" key. When seen in the raw input stream it is not
+ * forwarded to CP/M — it flips monitor_requested so the main loop can drop
+ * into the monitor at the next batch boundary. Ctrl-\ (0x1C) is the Unix
+ * convention for "quit to debugger" and is not used by CP/M apps. */
+#define TTY_BREAK_KEY 0x1C
 
 /* Simple ring buffer for pushed-back input */
 #define RX_BUFSZ 256
@@ -89,7 +96,11 @@ static void pump_input(void) {
             if (ir.EventType != KEY_EVENT) continue;
             if (!ir.Event.KeyEvent.bKeyDown) continue;
             char c = ir.Event.KeyEvent.uChar.AsciiChar;
-            if (c != 0) { rx_put((uint8_t)c); continue; }
+            if (c != 0) {
+                if ((uint8_t)c == TTY_BREAK_KEY) { monitor_requested = 1; continue; }
+                rx_put((uint8_t)c);
+                continue;
+            }
             /* No ASCII equivalent — try to map to a VT100 escape. */
             push_vk_sequence(ir.Event.KeyEvent.wVirtualKeyCode);
         }
@@ -102,7 +113,10 @@ static void pump_input(void) {
             DWORD want = avail > sizeof buf ? sizeof buf : avail;
             DWORD got = 0;
             if (!ReadFile(h_in, buf, want, &got, NULL) || got == 0) break;
-            for (DWORD i = 0; i < got; i++) rx_put(buf[i]);
+            for (DWORD i = 0; i < got; i++) {
+                if (buf[i] == TTY_BREAK_KEY) { monitor_requested = 1; continue; }
+                rx_put(buf[i]);
+            }
             avail -= got;
         }
     }
@@ -165,6 +179,9 @@ uint8_t tty_rx(void) {
 }
 
 void tty_request_stop(void) { stop_requested = 1; }
+
+int  tty_monitor_requested(void)    { return monitor_requested; }
+void tty_clear_monitor_request(void) { monitor_requested = 0; }
 
 void tty_tx(uint8_t ch) {
     DWORD written = 0;
