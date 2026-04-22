@@ -3,6 +3,7 @@
 #include "tty.h"
 #include "trace.h"
 #include "hex.h"
+#include "memory.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -85,6 +86,126 @@ static int parse_hex4(const char *s, uint16_t *out) {
     if (ndig == 0) return 0;
     *out = (uint16_t)v;
     return 1;
+}
+
+/* Parse a hex prefix: skip leading whitespace, consume 1..4 hex digits,
+ * return a pointer just past the last digit. Unlike parse_hex4 it tolerates
+ * trailing characters — the caller inspects them. Returns NULL if no
+ * digits were found or the value exceeds FFFF. */
+static const char *parse_hex_prefix(const char *s, uint16_t *out) {
+    while (*s == ' ' || *s == '\t') s++;
+    uint32_t v = 0;
+    int ndig = 0;
+    while (*s) {
+        int d;
+        if (*s >= '0' && *s <= '9')       d = *s - '0';
+        else if (*s >= 'A' && *s <= 'F')  d = *s - 'A' + 10;
+        else if (*s >= 'a' && *s <= 'f')  d = *s - 'a' + 10;
+        else break;
+        v = (v << 4) | (uint32_t)d;
+        if (v > 0xFFFF) return NULL;
+        ndig++;
+        s++;
+    }
+    if (ndig == 0) return NULL;
+    *out = (uint16_t)v;
+    return s;
+}
+
+/* Front-panel "current address" register. Persists across monitor
+ * entries. `E xxxx` sets it; bare `E` advances by 1 (saturating at FFFF);
+ * `E +xx` dumps xx bytes and leaves it at the last-shown address. */
+static uint16_t cur_addr = 0;
+
+static void show_byte_at(uint16_t a) {
+    mon_printf("%04X: %02X\r\n", (unsigned)a, (unsigned)mem_read(a));
+}
+
+/* Classic hex dump: 16 bytes per row, aligned to a 16-byte boundary.
+ * Cells outside [start, start+count) are blanked so partial rows at the
+ * ends show just the requested bytes. */
+static void dump_range(uint16_t start, uint32_t count) {
+    uint32_t end = (uint32_t)start + count;   /* exclusive, may be 0x10000 */
+    uint32_t row_base = (uint32_t)start & ~0xFu;
+    while (row_base < end) {
+        mon_printf("%04X:", (unsigned)(row_base & 0xFFFF));
+        char ascii[16];
+        for (int i = 0; i < 16; i++) {
+            if (i == 8) tty_tx(' ');            /* extra mid-row gap */
+            uint32_t a = row_base + (uint32_t)i;
+            if (a < (uint32_t)start || a >= end) {
+                mon_puts("   ");
+                ascii[i] = ' ';
+            } else {
+                uint8_t b = mem_read((uint16_t)a);
+                mon_printf(" %02X", (unsigned)b);
+                ascii[i] = (b >= 0x20 && b < 0x7F) ? (char)b : '.';
+            }
+        }
+        mon_puts("  ");
+        for (int i = 0; i < 16; i++) tty_tx((uint8_t)ascii[i]);
+        mon_puts("\r\n");
+        row_base += 16;
+    }
+}
+
+/* Four syntactic forms:
+ *   E                — advance current by 1 (saturates at FFFF), show byte
+ *   E xxxx           — set current=xxxx, show byte there
+ *   E +xx            — dump xx bytes from current; advance to last-shown
+ *   E xxxx +yy       — set current=xxxx, dump yy bytes, advance
+ * Counts are hex 1..FFFF; ranges past FFFF stop there rather than wrap. */
+static void cmd_examine(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+
+    if (*p == 0) {
+        if (cur_addr < 0xFFFF) cur_addr++;
+        show_byte_at(cur_addr);
+        return;
+    }
+
+    if (*p != '+') {
+        uint16_t addr;
+        const char *after = parse_hex_prefix(p, &addr);
+        if (!after) { mon_puts("?\r\n"); return; }
+        cur_addr = addr;
+        p = after;
+        while (*p == ' ' || *p == '\t') p++;
+    }
+
+    if (*p == 0) {
+        show_byte_at(cur_addr);
+        return;
+    }
+
+    if (*p != '+') { mon_puts("?\r\n"); return; }
+    p++;
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p == 0) { mon_puts("?\r\n"); return; }   /* "E +" with no count */
+
+    uint16_t count;
+    const char *after = parse_hex_prefix(p, &count);
+    if (!after) { mon_puts("?\r\n"); return; }
+    while (*after == ' ' || *after == '\t') after++;
+    if (*after != 0 || count == 0) { mon_puts("?\r\n"); return; }
+
+    uint32_t end = (uint32_t)cur_addr + (uint32_t)count;
+    if (end > 0x10000) end = 0x10000;
+    dump_range(cur_addr, end - (uint32_t)cur_addr);
+    cur_addr = (uint16_t)(end - 1);
+}
+
+static void cmd_help(void) {
+    mon_puts("Commands:\r\n");
+    mon_puts("  G xxxx      run from hex address xxxx\r\n");
+    mon_puts("  G           resume CPU from current PC\r\n");
+    mon_puts("  R           reset (PC=0000)\r\n");
+    mon_puts("  L <file>    load Intel HEX file into RAM\r\n");
+    mon_puts("  E xxxx      examine byte at xxxx\r\n");
+    mon_puts("  E           examine next byte\r\n");
+    mon_puts("  E +xx       dump xx (hex) bytes from current\r\n");
+    mon_puts("  E xxxx +yy  dump yy bytes from xxxx\r\n");
+    mon_puts("  ?           this help\r\n");
 }
 
 /* Full system reset. Drives the Z80 RESET line (PC=0, IFF cleared, IM 0).
@@ -184,6 +305,16 @@ void monitor_enter(void) {
             /* Filename is the rest of the line, preserved verbatim so
              * mixed-case paths survive. Empty filename → error. */
             cmd_load(p);
+            continue;
+        }
+        if (cmd == 'E') {
+            cmd_examine(p);
+            continue;
+        }
+        if (cmd == '?') {
+            while (*p == ' ' || *p == '\t') p++;
+            if (*p != 0) { mon_puts("?\r\n"); continue; }
+            cmd_help();
             continue;
         }
         if (cmd == 0) continue;                 /* blank line */
