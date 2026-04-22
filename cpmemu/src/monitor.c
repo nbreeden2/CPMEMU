@@ -212,6 +212,73 @@ static void cmd_examine(const char *p) {
     cur_addr = end_addr;
 }
 
+/* Deposit bytes into memory.
+ *   D xxxx vv [vv...]  — write bytes starting at xxxx; current := last-written
+ *   D vv [vv...]       — advance current by 1, write vv, continue advancing
+ * First token is treated as an address if it has 3-4 hex digits, as a
+ * byte value if 1-2. Byte values must fit in 0..FF. ROM addresses are
+ * silently skipped by mem_write; a trailing warning reports the count.
+ * Writes past FFFF are rejected (no partial writes). */
+static void cmd_deposit(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p == 0) { mon_puts("?\r\n"); return; }
+
+    const char *tok = p;
+    uint16_t first;
+    const char *after = parse_hex_prefix(p, &first);
+    if (!after) { mon_puts("?\r\n"); return; }
+    int first_digits = (int)(after - tok);
+
+    uint16_t write_addr;
+    uint8_t  buf[64];
+    int      count = 0;
+
+    if (first_digits >= 3) {
+        /* Address form. */
+        write_addr = first;
+        p = after;
+    } else {
+        /* Value form: first token is a byte, lands at cur_addr+1. */
+        if (cur_addr >= 0xFFFF) { mon_puts("? overflow\r\n"); return; }
+        write_addr = (uint16_t)(cur_addr + 1);
+        buf[count++] = (uint8_t)first;
+        p = after;
+    }
+
+    /* Parse remaining byte values. */
+    for (;;) {
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == 0) break;
+        const char *btok = p;
+        uint16_t bv;
+        const char *ba = parse_hex_prefix(p, &bv);
+        if (!ba) { mon_puts("?\r\n"); return; }
+        if (bv > 0xFF || (ba - btok) > 2) { mon_puts("?\r\n"); return; }
+        if (count >= (int)sizeof buf) { mon_puts("? too many\r\n"); return; }
+        buf[count++] = (uint8_t)bv;
+        p = ba;
+    }
+
+    if (count == 0) { mon_puts("?\r\n"); return; }
+
+    if ((uint32_t)write_addr + (uint32_t)count - 1u > 0xFFFF) {
+        mon_puts("? overflow\r\n");
+        return;
+    }
+
+    int rom_skipped = 0;
+    for (int i = 0; i < count; i++) {
+        uint16_t a = (uint16_t)(write_addr + i);
+        if (mem_is_rom(a)) rom_skipped++;
+        mem_write(a, buf[i]);
+    }
+    cur_addr = (uint16_t)(write_addr + count - 1);
+    if (rom_skipped > 0) {
+        mon_printf("? %d bytes skipped (ROM protected)\r\n", rom_skipped);
+    }
+    trace_printf("MON: D %04X..%04X (%d bytes)", write_addr, cur_addr, count);
+}
+
 static void cmd_help(void) {
     mon_puts("Commands:\r\n");
     mon_puts("  G xxxx      run from hex address xxxx\r\n");
@@ -223,6 +290,8 @@ static void cmd_help(void) {
     mon_puts("  E +xx       dump xx (hex) bytes from current\r\n");
     mon_puts("  E xxxx +yy  dump yy bytes from xxxx\r\n");
     mon_puts("  E ssss eeee dump inclusive range ssss..eeee\r\n");
+    mon_puts("  D xxxx vv.. deposit bytes at xxxx (3-4 digit addr)\r\n");
+    mon_puts("  D vv ..     deposit bytes at current+1 (1-2 digit)\r\n");
     mon_puts("  ?           this help\r\n");
 }
 
@@ -327,6 +396,10 @@ void monitor_enter(void) {
         }
         if (cmd == 'E') {
             cmd_examine(p);
+            continue;
+        }
+        if (cmd == 'D') {
+            cmd_deposit(p);
             continue;
         }
         if (cmd == '?') {
