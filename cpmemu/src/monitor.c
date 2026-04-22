@@ -6,6 +6,9 @@
 #include "memory.h"
 #include "bp.h"
 
+/* Defined in main.c. Asks the outer run loop to shut down. */
+extern void emulator_request_exit(void);
+
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -423,7 +426,8 @@ static void cmd_help(void) {
     mon_puts("  B xxxx      set breakpoint at xxxx\r\n");
     mon_puts("  B -xxxx     clear breakpoint at xxxx\r\n");
     mon_puts("  B -         clear all breakpoints\r\n");
-    mon_puts("  ?           this help\r\n");
+    mon_puts("  Q           quit emulator\r\n");
+    mon_puts("  ? or H      this help\r\n");
 }
 
 /* Full system reset. Drives the Z80 RESET line (PC=0, IFF cleared, IM 0).
@@ -547,11 +551,19 @@ void monitor_enter(void) {
             cmd_bp(p);
             continue;
         }
-        if (cmd == '?') {
+        if (cmd == '?' || cmd == 'H') {
             while (*p == ' ' || *p == '\t') p++;
             if (*p != 0) { mon_puts("?\r\n"); continue; }
             cmd_help();
             continue;
+        }
+        if (cmd == 'Q') {
+            while (*p == ' ' || *p == '\t') p++;
+            if (*p != 0) { mon_puts("?\r\n"); continue; }
+            mon_puts("goodbye\r\n");
+            trace_printf("MON: Q quit requested");
+            emulator_request_exit();
+            return;
         }
         if (cmd == 0) continue;                 /* blank line */
         mon_puts("?\r\n");

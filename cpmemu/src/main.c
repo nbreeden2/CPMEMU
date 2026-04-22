@@ -24,6 +24,12 @@ static int         no_config    = 0;
 
 static volatile int stop_flag = 0;
 
+/* Called by the monitor's Q command. Sets the main-loop exit flag; the
+ * monitor returns normally and the outer loop tears down on next check. */
+void emulator_request_exit(void) {
+    stop_flag = 1;
+}
+
 static BOOL WINAPI console_ctrl(DWORD ctrl) {
     /* Ctrl-Break/close: exit the emulator. Ctrl-C is disabled at console
      * level while in raw mode and is passed through to CP/M. Monitor
