@@ -1,0 +1,34 @@
+#ifndef CPMEMU_CONFIG_H
+#define CPMEMU_CONFIG_H
+
+#include <stdint.h>
+
+/* Parsed CPMEMU.CNF. Fields are populated by config_load; consumers read
+ * them directly. rom_path is non-NULL iff the CNF supplied a ROM= entry.
+ * rom_path is an absolute path when the CNF value was relative, resolved
+ * against the CNF file's own directory. has_autostart distinguishes
+ * "AUTOSTART=0000" from "no AUTOSTART key". */
+typedef struct {
+    char     *rom_path;
+    int       has_autostart;
+    uint16_t  autostart;
+} cpmemu_config_t;
+
+extern cpmemu_config_t g_config;
+
+/* Return values:
+ *    0 — config file loaded and parsed.
+ *    1 — config file not present at path (defaults remain in effect).
+ *   -1 — config file present but a line failed to parse (message on stderr).
+ * On success or not-found, g_config is left populated as zero/NULL except
+ * for any fields the file actually set. */
+int config_load(const char *path);
+
+/* Fill absolute path to CPMEMU.CNF next to the running exe. Returns 0 on
+ * success, non-zero if the exe path could not be determined or the buffer
+ * is too small. */
+int config_path_next_to_exe(char *buf, unsigned bufsz);
+
+void config_free(void);
+
+#endif

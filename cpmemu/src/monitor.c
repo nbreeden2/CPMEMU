@@ -2,9 +2,12 @@
 #include "cpu.h"
 #include "tty.h"
 #include "trace.h"
+#include "hex.h"
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdarg.h>
 #include <ctype.h>
 
 static void mon_puts(const char *s) {
@@ -17,6 +20,19 @@ static void mon_hex4(uint16_t v) {
     tty_tx((uint8_t)hex[(v >>  8) & 0xF]);
     tty_tx((uint8_t)hex[(v >>  4) & 0xF]);
     tty_tx((uint8_t)hex[(v >>  0) & 0xF]);
+}
+
+/* printf-like, routed through tty_tx so output stays on the same stream
+ * as the monitor prompt and doesn't fight with the CP/M VT100 state. */
+static void mon_printf(const char *fmt, ...) {
+    char buf[160];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    if (n < 0) return;
+    if ((size_t)n > sizeof buf - 1) n = (int)sizeof buf - 1;
+    for (int i = 0; i < n; i++) tty_tx((uint8_t)buf[i]);
 }
 
 /* Read one line with minimal editing. Returns bytes written (excluding NUL).
@@ -72,10 +88,44 @@ static int parse_hex4(const char *s, uint16_t *out) {
 }
 
 /* Full system reset. Drives the Z80 RESET line (PC=0, IFF cleared, IM 0).
- * Additional device resets will be hooked in here as they are implemented. */
+ * Additional device resets will be hooked in here as they are implemented.
+ * Note: RESET does NOT clear RAM or ROM contents — a real S-100 RESET
+ * switch only pulses the CPU's RESET line. */
 static void system_reset(void) {
     cpu_reset(0x0000);
     trace_printf("MON: system reset, PC=0000");
+}
+
+/* Load a HEX file into RAM (paper-tape style). Filename is taken as-is
+ * from the command line with no case folding — mixed-case paths work. */
+static void cmd_load(const char *fname) {
+    while (*fname == ' ' || *fname == '\t') fname++;
+    if (*fname == 0) { mon_puts("?\r\n"); return; }
+
+    hex_result_t r;
+    uint16_t start = 0;
+    int rc = hex_load(fname, HEX_MODE_RAM, &start, &r);
+    if (rc != 0) {
+        /* hex_load already emitted a reason on stderr, but stderr is the
+         * host console — echo a short confirmation to the emulated TTY so
+         * the user sees something at the monitor prompt. */
+        mon_puts("? load failed\r\n");
+        trace_printf("MON: L %s failed", fname);
+        return;
+    }
+    if (!r.any_loaded) {
+        mon_puts("? empty hex\r\n");
+        trace_printf("MON: L %s — empty", fname);
+        return;
+    }
+    mon_printf("Loaded %04X-%04X, %u bytes\r\n",
+               r.first_addr, r.last_addr, (unsigned)r.bytes_loaded);
+    if (r.skipped_rom) {
+        mon_printf("? %u bytes skipped (ROM protected)\r\n",
+                   (unsigned)r.skipped_rom);
+    }
+    trace_printf("MON: L %s loaded=%u skipped_rom=%u",
+                 fname, (unsigned)r.bytes_loaded, (unsigned)r.skipped_rom);
 }
 
 void monitor_enter(void) {
@@ -129,6 +179,12 @@ void monitor_enter(void) {
             if (*p != 0) { mon_puts("?\r\n"); continue; }
             system_reset();
             return;
+        }
+        if (cmd == 'L') {
+            /* Filename is the rest of the line, preserved verbatim so
+             * mixed-case paths survive. Empty filename → error. */
+            cmd_load(p);
+            continue;
         }
         if (cmd == 0) continue;                 /* blank line */
         mon_puts("?\r\n");

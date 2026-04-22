@@ -1,0 +1,24 @@
+# CPMEMU configuration file.
+# The emulator looks for this file next to cpmemu.exe at startup. Missing
+# file is fine — defaults are "no ROM, 64K RAM, start in the monitor".
+# Command-line --no-config ignores this file entirely.
+# Lines starting with # or ; are comments. Keys are case-insensitive.
+#
+# build.bat copies this file to build\CPMEMU.CNF on first build (never
+# overwriting an existing one), so the paths below are written relative
+# to that install location (cpmemu\build\).
+
+# ROM = path\to\rom.hex
+#   Intel HEX file loaded at the addresses it specifies. Those addresses
+#   become read-only ROM; everything else is RAM. Relative paths are
+#   resolved against this CNF file's directory.
+#
+#   --rom on the command line overrides this entry.
+ROM = ..\..\rom\memon80.hex
+
+# AUTOSTART = xxxx
+#   If present, the CPU is released at this hex address at power-on (no
+#   monitor prompt). Commented out here so the system powers up in the
+#   monitor like a real S-100 box — type "G F800" at the MON> prompt to
+#   launch MEMON/80.
+# AUTOSTART = F800

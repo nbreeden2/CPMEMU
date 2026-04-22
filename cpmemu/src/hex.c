@@ -1,4 +1,6 @@
 #include "hex.h"
+#include "memory.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,7 +20,22 @@ static int read_byte(const char *p) {
     return (hi << 4) | lo;
 }
 
-int hex_load(const char *path, uint8_t *mem64k, uint16_t *start_addr) {
+static void note_byte(hex_result_t *r, uint16_t addr) {
+    if (!r) return;
+    if (!r->any_loaded) {
+        r->first_addr = r->last_addr = addr;
+        r->any_loaded = 1;
+    } else {
+        if (addr < r->first_addr) r->first_addr = addr;
+        if (addr > r->last_addr)  r->last_addr  = addr;
+    }
+    r->bytes_loaded++;
+}
+
+int hex_load(const char *path, hex_mode_t mode,
+             uint16_t *start_addr, hex_result_t *result) {
+    if (result) memset(result, 0, sizeof *result);
+
     FILE *f = fopen(path, "r");
     if (!f) {
         fprintf(stderr, "hex_load: cannot open '%s'\n", path);
@@ -89,8 +106,18 @@ int hex_load(const char *path, uint8_t *mem64k, uint16_t *start_addr) {
         case 0x00: { /* data */
             uint32_t full = seg_base + linear_base + addr;
             for (int i = 0; i < count; i++) {
-                uint32_t a = (full + i) & 0xFFFF;
-                mem64k[a] = data[i];
+                uint16_t a = (uint16_t)((full + i) & 0xFFFF);
+                if (mode == HEX_MODE_ROM) {
+                    mem_rom_store(a, data[i]);
+                    note_byte(result, a);
+                } else {
+                    if (mem_is_rom(a)) {
+                        if (result) result->skipped_rom++;
+                    } else {
+                        mem_write(a, data[i]);
+                        note_byte(result, a);
+                    }
+                }
             }
             break;
         }

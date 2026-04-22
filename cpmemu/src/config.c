@@ -1,0 +1,150 @@
+#include "config.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+cpmemu_config_t g_config;
+
+static char *dup_str(const char *s) {
+    size_t n = strlen(s);
+    char *p = (char *)malloc(n + 1);
+    if (p) memcpy(p, s, n + 1);
+    return p;
+}
+
+/* Strip leading/trailing whitespace in place. Returns the (possibly moved)
+ * pointer into the original buffer. */
+static char *trim(char *s) {
+    while (*s == ' ' || *s == '\t') s++;
+    size_t n = strlen(s);
+    while (n && (s[n-1] == ' ' || s[n-1] == '\t' ||
+                 s[n-1] == '\r' || s[n-1] == '\n')) {
+        s[--n] = 0;
+    }
+    return s;
+}
+
+static int ieq(const char *a, const char *b) {
+    while (*a && *b) {
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return 0;
+        a++; b++;
+    }
+    return *a == 0 && *b == 0;
+}
+
+static int is_abs_path(const char *p) {
+    if (!p || !*p) return 0;
+    if (p[0] == '\\' || p[0] == '/') return 1;
+    if (((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) &&
+        p[1] == ':') return 1;
+    return 0;
+}
+
+/* Return a newly-allocated absolute path. If `val` is already absolute we
+ * just dup it; otherwise it's resolved against the directory portion of
+ * `cnf_path` so relative ROM= paths work regardless of CWD. */
+static char *resolve_path(const char *cnf_path, const char *val) {
+    if (is_abs_path(val)) return dup_str(val);
+
+    const char *sep = NULL;
+    for (const char *p = cnf_path; *p; p++) {
+        if (*p == '\\' || *p == '/') sep = p;
+    }
+    if (!sep) return dup_str(val);          /* cnf has no dir component */
+
+    size_t dirlen = (size_t)(sep - cnf_path) + 1;
+    size_t vlen = strlen(val);
+    char *out = (char *)malloc(dirlen + vlen + 1);
+    if (!out) return NULL;
+    memcpy(out, cnf_path, dirlen);
+    memcpy(out + dirlen, val, vlen + 1);
+    return out;
+}
+
+static int parse_hex16(const char *s, uint16_t *out) {
+    /* Accept plain 1-4 hex digits, optional 0x prefix. */
+    if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) s += 2;
+    uint32_t v = 0;
+    int ndig = 0;
+    while (*s) {
+        int d;
+        if (*s >= '0' && *s <= '9')      d = *s - '0';
+        else if (*s >= 'A' && *s <= 'F') d = *s - 'A' + 10;
+        else if (*s >= 'a' && *s <= 'f') d = *s - 'a' + 10;
+        else return 0;
+        v = (v << 4) | (uint32_t)d;
+        if (v > 0xFFFF) return 0;
+        ndig++;
+        s++;
+    }
+    if (ndig == 0) return 0;
+    *out = (uint16_t)v;
+    return 1;
+}
+
+int config_path_next_to_exe(char *buf, unsigned bufsz) {
+    DWORD n = GetModuleFileNameA(NULL, buf, bufsz);
+    if (n == 0 || n >= bufsz) return 1;
+    /* Find last separator and replace the exe filename with CPMEMU.CNF. */
+    char *sep = NULL;
+    for (char *p = buf; *p; p++) if (*p == '\\' || *p == '/') sep = p;
+    if (!sep) return 1;
+    const char *tail = "CPMEMU.CNF";
+    size_t dirlen = (size_t)(sep - buf) + 1;
+    if (dirlen + strlen(tail) + 1 > bufsz) return 1;
+    strcpy(sep + 1, tail);
+    return 0;
+}
+
+void config_free(void) {
+    free(g_config.rom_path);
+    memset(&g_config, 0, sizeof g_config);
+}
+
+int config_load(const char *path) {
+    FILE *f = fopen(path, "r");
+    if (!f) return 1;
+
+    char line[1024];
+    int lineno = 0;
+    int had_error = 0;
+
+    while (fgets(line, sizeof line, f)) {
+        lineno++;
+        char *s = trim(line);
+        if (*s == 0 || *s == '#' || *s == ';') continue;
+
+        char *eq = strchr(s, '=');
+        if (!eq) {
+            fprintf(stderr, "CPMEMU.CNF line %d: no '='\n", lineno);
+            had_error = 1; continue;
+        }
+        *eq = 0;
+        char *key = trim(s);
+        char *val = trim(eq + 1);
+
+        if (ieq(key, "ROM")) {
+            free(g_config.rom_path);
+            g_config.rom_path = resolve_path(path, val);
+        } else if (ieq(key, "AUTOSTART")) {
+            uint16_t a;
+            if (!parse_hex16(val, &a)) {
+                fprintf(stderr, "CPMEMU.CNF line %d: bad AUTOSTART value '%s'\n", lineno, val);
+                had_error = 1; continue;
+            }
+            g_config.autostart = a;
+            g_config.has_autostart = 1;
+        } else {
+            fprintf(stderr, "CPMEMU.CNF line %d: unknown key '%s'\n", lineno, key);
+            had_error = 1;
+        }
+    }
+
+    fclose(f);
+    return had_error ? -1 : 0;
+}
