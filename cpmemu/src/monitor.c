@@ -353,6 +353,189 @@ static void cmd_step(const char *p) {
     }
 }
 
+/* Parse a byte value (1-2 hex digits). *after is left pointing past the
+ * digits. Returns 1 on success, 0 on failure (bad digits, value > FF, or
+ * more than two digits written). Does NOT skip trailing whitespace. */
+static int parse_byte(const char *p, uint8_t *out, const char **after) {
+    const char *tok = p;
+    uint16_t v;
+    const char *end = parse_hex_prefix(p, &v);
+    if (!end) return 0;
+    if (v > 0xFF || (end - tok) > 2) return 0;
+    *out = (uint8_t)v;
+    *after = end;
+    return 1;
+}
+
+/* Fill ssss..eeee inclusive with byte vv. */
+static void cmd_fill(const char *p) {
+    uint16_t start, end;
+    uint8_t val;
+    const char *q;
+
+    while (*p == ' ' || *p == '\t') p++;
+    q = parse_hex_prefix(p, &start);
+    if (!q) { mon_puts("?\r\n"); return; }
+    p = q; while (*p == ' ' || *p == '\t') p++;
+    q = parse_hex_prefix(p, &end);
+    if (!q) { mon_puts("?\r\n"); return; }
+    p = q; while (*p == ' ' || *p == '\t') p++;
+    if (!parse_byte(p, &val, &q)) { mon_puts("?\r\n"); return; }
+    while (*q == ' ' || *q == '\t') q++;
+    if (*q != 0) { mon_puts("?\r\n"); return; }
+    if (end < start) { mon_puts("?\r\n"); return; }
+
+    int rom_skipped = 0;
+    for (uint32_t a = start; a <= end; a++) {
+        if (mem_is_rom((uint16_t)a)) rom_skipped++;
+        mem_write((uint16_t)a, val);
+    }
+    uint32_t count = (uint32_t)end - (uint32_t)start + 1;
+    mon_printf("Filled %04X-%04X, %u byte%s",
+        (unsigned)start, (unsigned)end, (unsigned)count, count == 1 ? "" : "s");
+    if (rom_skipped > 0) mon_printf(", %d ROM protected", rom_skipped);
+    mon_puts("\r\n");
+    trace_printf("MON: F %04X..%04X=%02X skipped_rom=%d",
+        start, end, val, rom_skipped);
+}
+
+/* Copy ssss..eeee to dddd. memmove-style: reverses direction when the
+ * destination overlaps the source's tail, so self-overlap is safe. */
+static void cmd_copy(const char *p) {
+    uint16_t s, e, d;
+    const char *q;
+
+    while (*p == ' ' || *p == '\t') p++;
+    q = parse_hex_prefix(p, &s); if (!q) { mon_puts("?\r\n"); return; }
+    p = q; while (*p == ' ' || *p == '\t') p++;
+    q = parse_hex_prefix(p, &e); if (!q) { mon_puts("?\r\n"); return; }
+    p = q; while (*p == ' ' || *p == '\t') p++;
+    q = parse_hex_prefix(p, &d); if (!q) { mon_puts("?\r\n"); return; }
+    while (*q == ' ' || *q == '\t') q++;
+    if (*q != 0) { mon_puts("?\r\n"); return; }
+    if (e < s) { mon_puts("?\r\n"); return; }
+
+    uint32_t len = (uint32_t)e - (uint32_t)s + 1;
+    if ((uint32_t)d + len - 1 > 0xFFFF) { mon_puts("? overflow\r\n"); return; }
+
+    int rom_skipped = 0;
+    if (d > s && d <= e) {
+        for (uint32_t i = len; i > 0; i--) {
+            uint16_t sa = (uint16_t)(s + i - 1);
+            uint16_t da = (uint16_t)(d + i - 1);
+            if (mem_is_rom(da)) rom_skipped++;
+            mem_write(da, mem_read(sa));
+        }
+    } else {
+        for (uint32_t i = 0; i < len; i++) {
+            uint16_t sa = (uint16_t)(s + i);
+            uint16_t da = (uint16_t)(d + i);
+            if (mem_is_rom(da)) rom_skipped++;
+            mem_write(da, mem_read(sa));
+        }
+    }
+    mon_printf("Copied %04X-%04X to %04X-%04X, %u byte%s",
+        (unsigned)s, (unsigned)e, (unsigned)d,
+        (unsigned)(d + len - 1), (unsigned)len, len == 1 ? "" : "s");
+    if (rom_skipped > 0) mon_printf(", %d ROM protected", rom_skipped);
+    mon_puts("\r\n");
+    trace_printf("MON: C %04X..%04X -> %04X skipped_rom=%d",
+        s, e, d, rom_skipped);
+}
+
+/* Search ssss..eeee for a byte pattern. Prints matching start addresses
+ * (8 per line) followed by a count. A match is the first byte of a
+ * pattern that fits entirely within the range. */
+static void cmd_search(const char *p) {
+    uint16_t start, end;
+    const char *q;
+
+    while (*p == ' ' || *p == '\t') p++;
+    q = parse_hex_prefix(p, &start); if (!q) { mon_puts("?\r\n"); return; }
+    p = q; while (*p == ' ' || *p == '\t') p++;
+    q = parse_hex_prefix(p, &end);   if (!q) { mon_puts("?\r\n"); return; }
+    p = q;
+
+    uint8_t pat[64];
+    int pn = 0;
+    for (;;) {
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == 0) break;
+        uint8_t b;
+        if (!parse_byte(p, &b, &q)) { mon_puts("?\r\n"); return; }
+        if (pn >= (int)sizeof pat) { mon_puts("? too many\r\n"); return; }
+        pat[pn++] = b;
+        p = q;
+    }
+    if (pn == 0) { mon_puts("?\r\n"); return; }
+    if (end < start) { mon_puts("?\r\n"); return; }
+    if ((uint32_t)(end - start + 1) < (uint32_t)pn) {
+        mon_puts("not found\r\n");
+        return;
+    }
+
+    int found = 0, per_line = 0;
+    uint32_t last = (uint32_t)end - (uint32_t)pn + 1;
+    for (uint32_t a = start; a <= last; a++) {
+        int ok = 1;
+        for (int i = 0; i < pn; i++) {
+            if (mem_read((uint16_t)(a + i)) != pat[i]) { ok = 0; break; }
+        }
+        if (!ok) continue;
+        mon_printf("%04X%s", (unsigned)a, (per_line == 7) ? "\r\n" : " ");
+        per_line = (per_line == 7) ? 0 : per_line + 1;
+        found++;
+    }
+    if (per_line > 0) mon_puts("\r\n");
+    if (found == 0) mon_puts("not found\r\n");
+    else mon_printf("%d match%s\r\n", found, found == 1 ? "" : "es");
+}
+
+/* Write ssss..eeee to an Intel HEX file. Uses 16-byte type-00 records
+ * and a final type-01 EOF record. fopen with "w" so \n becomes \r\n on
+ * Windows; the resulting file is standard DOS-style hex. */
+static void cmd_write_hex(const char *p) {
+    uint16_t start, end;
+    const char *q;
+
+    while (*p == ' ' || *p == '\t') p++;
+    q = parse_hex_prefix(p, &start); if (!q) { mon_puts("?\r\n"); return; }
+    p = q; while (*p == ' ' || *p == '\t') p++;
+    q = parse_hex_prefix(p, &end);   if (!q) { mon_puts("?\r\n"); return; }
+    p = q; while (*p == ' ' || *p == '\t') p++;
+    if (*p == 0) { mon_puts("?\r\n"); return; }
+    if (end < start) { mon_puts("?\r\n"); return; }
+
+    const char *fname = p;
+    FILE *f = fopen(fname, "w");
+    if (!f) { mon_puts("? cannot open file\r\n"); return; }
+
+    uint32_t a = start;
+    while (a <= end) {
+        uint32_t left = end - a + 1;
+        int count = left > 16 ? 16 : (int)left;
+        int sum = count + ((int)(a >> 8) & 0xFF) + ((int)a & 0xFF) + 0;
+        fprintf(f, ":%02X%04X00", count, (unsigned)a);
+        for (int i = 0; i < count; i++) {
+            uint8_t b = mem_read((uint16_t)(a + i));
+            fprintf(f, "%02X", b);
+            sum += b;
+        }
+        int cksum = (-sum) & 0xFF;
+        fprintf(f, "%02X\n", cksum);
+        a += (uint32_t)count;
+    }
+    fprintf(f, ":00000001FF\n");
+    int err = ferror(f);
+    fclose(f);
+    if (err) { mon_puts("? write error\r\n"); return; }
+
+    uint32_t total = (uint32_t)end - (uint32_t)start + 1;
+    mon_printf("Wrote %04X-%04X (%u bytes) to %s\r\n",
+        (unsigned)start, (unsigned)end, (unsigned)total, fname);
+    trace_printf("MON: W %04X..%04X -> %s", start, end, fname);
+}
+
 static void bp_list_cb(uint16_t addr) {
     mon_printf("  %04X\r\n", (unsigned)addr);
 }
@@ -426,6 +609,10 @@ static void cmd_help(void) {
     mon_puts("  B xxxx      set breakpoint at xxxx\r\n");
     mon_puts("  B -xxxx     clear breakpoint at xxxx\r\n");
     mon_puts("  B -         clear all breakpoints\r\n");
+    mon_puts("  F ssss eeee vv     fill range with byte\r\n");
+    mon_puts("  C ssss eeee dddd   copy range to dddd\r\n");
+    mon_puts("  S ssss eeee v..    search range for byte pattern\r\n");
+    mon_puts("  W ssss eeee file   write range to Intel HEX\r\n");
     mon_puts("  Q           quit emulator\r\n");
     mon_puts("  ? or H      this help\r\n");
 }
@@ -549,6 +736,22 @@ void monitor_enter(void) {
         }
         if (cmd == 'B') {
             cmd_bp(p);
+            continue;
+        }
+        if (cmd == 'F') {
+            cmd_fill(p);
+            continue;
+        }
+        if (cmd == 'C') {
+            cmd_copy(p);
+            continue;
+        }
+        if (cmd == 'S') {
+            cmd_search(p);
+            continue;
+        }
+        if (cmd == 'W') {
+            cmd_write_hex(p);
             continue;
         }
         if (cmd == '?' || cmd == 'H') {
