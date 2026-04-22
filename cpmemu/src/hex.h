@@ -14,11 +14,11 @@ typedef enum {
 } hex_mode_t;
 
 /* Populated by hex_load. Addresses are only meaningful when any_loaded is
- * nonzero. skipped_rom counts bytes that were discarded because their
- * target address was already ROM (HEX_MODE_RAM only). */
+ * nonzero. skipped counts bytes discarded because their target address
+ * is ROM or write-protected (HEX_MODE_RAM only). */
 typedef struct {
     uint32_t bytes_loaded;
-    uint32_t skipped_rom;
+    uint32_t skipped;
     uint16_t first_addr;
     uint16_t last_addr;
     int      any_loaded;

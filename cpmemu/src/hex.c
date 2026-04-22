@@ -111,11 +111,10 @@ int hex_load(const char *path, hex_mode_t mode,
                     mem_rom_store(a, data[i]);
                     note_byte(result, a);
                 } else {
-                    if (mem_is_rom(a)) {
-                        if (result) result->skipped_rom++;
-                    } else {
-                        mem_write(a, data[i]);
+                    if (mem_write(a, data[i])) {
                         note_byte(result, a);
+                    } else if (result) {
+                        result->skipped++;
                     }
                 }
             }

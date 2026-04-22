@@ -5,6 +5,7 @@
 #include "hex.h"
 #include "memory.h"
 #include "bp.h"
+#include "io.h"
 
 /* Defined in main.c. Asks the outer run loop to shut down. */
 extern void emulator_request_exit(void);
@@ -270,15 +271,14 @@ static void cmd_deposit(const char *p) {
         return;
     }
 
-    int rom_skipped = 0;
+    int skipped = 0;
     for (int i = 0; i < count; i++) {
         uint16_t a = (uint16_t)(write_addr + i);
-        if (mem_is_rom(a)) rom_skipped++;
-        mem_write(a, buf[i]);
+        if (!mem_write(a, buf[i])) skipped++;
     }
     cur_addr = (uint16_t)(write_addr + count - 1);
-    if (rom_skipped > 0) {
-        mon_printf("? %d bytes skipped (ROM protected)\r\n", rom_skipped);
+    if (skipped > 0) {
+        mon_printf("? %d bytes skipped (protected)\r\n", skipped);
     }
     trace_printf("MON: D %04X..%04X (%d bytes)", write_addr, cur_addr, count);
 }
@@ -353,10 +353,11 @@ static void cmd_step(const char *p) {
     }
 }
 
-/* Parse a byte value (1-2 hex digits). *after is left pointing past the
- * digits. Returns 1 on success, 0 on failure (bad digits, value > FF, or
- * more than two digits written). Does NOT skip trailing whitespace. */
+/* Parse a byte value (1-2 hex digits). Skips leading whitespace internally;
+ * *after is left pointing past the digits. Returns 1 on success, 0 on
+ * failure (bad digits, value > FF, or more than two digits). */
 static int parse_byte(const char *p, uint8_t *out, const char **after) {
+    while (*p == ' ' || *p == '\t') p++;
     const char *tok = p;
     uint16_t v;
     const char *end = parse_hex_prefix(p, &v);
@@ -385,18 +386,17 @@ static void cmd_fill(const char *p) {
     if (*q != 0) { mon_puts("?\r\n"); return; }
     if (end < start) { mon_puts("?\r\n"); return; }
 
-    int rom_skipped = 0;
+    int skipped = 0;
     for (uint32_t a = start; a <= end; a++) {
-        if (mem_is_rom((uint16_t)a)) rom_skipped++;
-        mem_write((uint16_t)a, val);
+        if (!mem_write((uint16_t)a, val)) skipped++;
     }
     uint32_t count = (uint32_t)end - (uint32_t)start + 1;
     mon_printf("Filled %04X-%04X, %u byte%s",
         (unsigned)start, (unsigned)end, (unsigned)count, count == 1 ? "" : "s");
-    if (rom_skipped > 0) mon_printf(", %d ROM protected", rom_skipped);
+    if (skipped > 0) mon_printf(", %d protected", skipped);
     mon_puts("\r\n");
-    trace_printf("MON: F %04X..%04X=%02X skipped_rom=%d",
-        start, end, val, rom_skipped);
+    trace_printf("MON: F %04X..%04X=%02X skipped=%d",
+        start, end, val, skipped);
 }
 
 /* Copy ssss..eeee to dddd. memmove-style: reverses direction when the
@@ -418,29 +418,27 @@ static void cmd_copy(const char *p) {
     uint32_t len = (uint32_t)e - (uint32_t)s + 1;
     if ((uint32_t)d + len - 1 > 0xFFFF) { mon_puts("? overflow\r\n"); return; }
 
-    int rom_skipped = 0;
+    int skipped = 0;
     if (d > s && d <= e) {
         for (uint32_t i = len; i > 0; i--) {
             uint16_t sa = (uint16_t)(s + i - 1);
             uint16_t da = (uint16_t)(d + i - 1);
-            if (mem_is_rom(da)) rom_skipped++;
-            mem_write(da, mem_read(sa));
+            if (!mem_write(da, mem_read(sa))) skipped++;
         }
     } else {
         for (uint32_t i = 0; i < len; i++) {
             uint16_t sa = (uint16_t)(s + i);
             uint16_t da = (uint16_t)(d + i);
-            if (mem_is_rom(da)) rom_skipped++;
-            mem_write(da, mem_read(sa));
+            if (!mem_write(da, mem_read(sa))) skipped++;
         }
     }
     mon_printf("Copied %04X-%04X to %04X-%04X, %u byte%s",
         (unsigned)s, (unsigned)e, (unsigned)d,
         (unsigned)(d + len - 1), (unsigned)len, len == 1 ? "" : "s");
-    if (rom_skipped > 0) mon_printf(", %d ROM protected", rom_skipped);
+    if (skipped > 0) mon_printf(", %d protected", skipped);
     mon_puts("\r\n");
-    trace_printf("MON: C %04X..%04X -> %04X skipped_rom=%d",
-        s, e, d, rom_skipped);
+    trace_printf("MON: C %04X..%04X -> %04X skipped=%d",
+        s, e, d, skipped);
 }
 
 /* Search ssss..eeee for a byte pattern. Prints matching start addresses
@@ -536,6 +534,86 @@ static void cmd_write_hex(const char *p) {
     trace_printf("MON: W %04X..%04X -> %s", start, end, fname);
 }
 
+/* Input a byte from an I/O port and display it. Reads are real — they
+ * go through io_in and may have side effects (e.g. consuming a TTY byte). */
+static void cmd_port_in(const char *p) {
+    uint8_t port;
+    const char *q;
+    if (!parse_byte(p, &port, &q)) { mon_puts("?\r\n"); return; }
+    while (*q == ' ' || *q == '\t') q++;
+    if (*q != 0) { mon_puts("?\r\n"); return; }
+    uint8_t v = io_in(port);
+    mon_printf("port %02X -> %02X\r\n", (unsigned)port, (unsigned)v);
+    trace_printf("MON: I %02X = %02X", port, v);
+}
+
+/* Output a byte to an I/O port. */
+static void cmd_port_out(const char *p) {
+    uint8_t port, val;
+    const char *q;
+    if (!parse_byte(p, &port, &q)) { mon_puts("?\r\n"); return; }
+    if (!parse_byte(q, &val,  &q)) { mon_puts("?\r\n"); return; }
+    while (*q == ' ' || *q == '\t') q++;
+    if (*q != 0) { mon_puts("?\r\n"); return; }
+    io_out(port, val);
+    mon_printf("port %02X <- %02X\r\n", (unsigned)port, (unsigned)val);
+    trace_printf("MON: O %02X = %02X", port, val);
+}
+
+/* Write-protect 1K blocks, mirroring the IMSAI CP-A's PROTECT switch.
+ *   P           list protected blocks
+ *   P xxxx      protect the 1K block containing xxxx
+ *   P -xxxx     unprotect
+ *   P -         unprotect all
+ * Protection is enforced by mem_write alongside ROM marks. RESET does
+ * NOT clear protect bits — a real CP-A holds them across reset too. */
+static void cmd_protect(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+
+    if (*p == 0) {
+        int found = 0;
+        for (uint32_t b = 0; b < 0x10000u; b += 0x400) {
+            if (!mem_prot_1k_is_set((uint16_t)b)) continue;
+            if (found == 0) mon_puts("protected blocks:\r\n");
+            mon_printf("  %04X-%04X\r\n",
+                (unsigned)b, (unsigned)(b + 0x3FF));
+            found++;
+        }
+        if (found == 0) mon_puts("no protected blocks\r\n");
+        return;
+    }
+
+    if (*p == '-') {
+        p++;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == 0) {
+            int n = 0;
+            for (uint32_t b = 0; b < 0x10000u; b += 0x400) {
+                if (mem_prot_1k_is_set((uint16_t)b)) n++;
+            }
+            if (n == 0) { mon_puts("no protected blocks\r\n"); return; }
+            mem_prot_clear_all();
+            mon_printf("cleared %d block%s\r\n", n, n == 1 ? "" : "s");
+            return;
+        }
+        uint16_t addr;
+        const char *after = parse_hex_prefix(p, &addr);
+        if (!after) { mon_puts("?\r\n"); return; }
+        while (*after == ' ' || *after == '\t') after++;
+        if (*after != 0) { mon_puts("?\r\n"); return; }
+        if (!mem_prot_1k_is_set(addr)) { mon_puts("? not protected\r\n"); return; }
+        mem_prot_clear_1k(addr);
+        return;
+    }
+
+    uint16_t addr;
+    const char *after = parse_hex_prefix(p, &addr);
+    if (!after) { mon_puts("?\r\n"); return; }
+    while (*after == ' ' || *after == '\t') after++;
+    if (*after != 0) { mon_puts("?\r\n"); return; }
+    mem_prot_set_1k(addr);
+}
+
 static void bp_list_cb(uint16_t addr) {
     mon_printf("  %04X\r\n", (unsigned)addr);
 }
@@ -613,6 +691,12 @@ static void cmd_help(void) {
     mon_puts("  C ssss eeee dddd   copy range to dddd\r\n");
     mon_puts("  S ssss eeee v..    search range for byte pattern\r\n");
     mon_puts("  W ssss eeee file   write range to Intel HEX\r\n");
+    mon_puts("  I pp        input from port pp, show value\r\n");
+    mon_puts("  O pp vv     output vv to port pp\r\n");
+    mon_puts("  P           list protected 1K blocks\r\n");
+    mon_puts("  P xxxx      protect 1K block containing xxxx\r\n");
+    mon_puts("  P -xxxx     unprotect block\r\n");
+    mon_puts("  P -         unprotect all blocks\r\n");
     mon_puts("  Q           quit emulator\r\n");
     mon_puts("  ? or H      this help\r\n");
 }
@@ -650,12 +734,12 @@ static void cmd_load(const char *fname) {
     }
     mon_printf("Loaded %04X-%04X, %u bytes\r\n",
                r.first_addr, r.last_addr, (unsigned)r.bytes_loaded);
-    if (r.skipped_rom) {
-        mon_printf("? %u bytes skipped (ROM protected)\r\n",
-                   (unsigned)r.skipped_rom);
+    if (r.skipped) {
+        mon_printf("? %u bytes skipped (protected)\r\n",
+                   (unsigned)r.skipped);
     }
-    trace_printf("MON: L %s loaded=%u skipped_rom=%u",
-                 fname, (unsigned)r.bytes_loaded, (unsigned)r.skipped_rom);
+    trace_printf("MON: L %s loaded=%u skipped=%u",
+                 fname, (unsigned)r.bytes_loaded, (unsigned)r.skipped);
 }
 
 void monitor_enter(void) {
@@ -752,6 +836,18 @@ void monitor_enter(void) {
         }
         if (cmd == 'W') {
             cmd_write_hex(p);
+            continue;
+        }
+        if (cmd == 'I') {
+            cmd_port_in(p);
+            continue;
+        }
+        if (cmd == 'O') {
+            cmd_port_out(p);
+            continue;
+        }
+        if (cmd == 'P') {
+            cmd_protect(p);
             continue;
         }
         if (cmd == '?' || cmd == 'H') {

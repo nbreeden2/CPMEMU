@@ -2,7 +2,8 @@
 #include <string.h>
 
 uint8_t g_mem[MEM_SIZE];
-uint8_t g_rom_bits[MEM_SIZE / 8];
+uint8_t g_rom_bits [MEM_SIZE / 8];
+uint8_t g_prot_bits[MEM_SIZE / 8];
 
 void mem_rom_clear(void) {
     memset(g_rom_bits, 0, sizeof g_rom_bits);
@@ -11,4 +12,25 @@ void mem_rom_clear(void) {
 void mem_rom_store(uint16_t addr, uint8_t val) {
     g_mem[addr] = val;
     g_rom_bits[addr >> 3] |= (uint8_t)(1u << (addr & 7));
+}
+
+/* 1K block = 0x400 addresses = 0x80 bitmap bytes. We flip whole bytes of
+ * the bitmap since every set spans an aligned 1K block. */
+void mem_prot_set_1k(uint16_t addr) {
+    uint16_t base = (uint16_t)(addr & 0xFC00);
+    memset(&g_prot_bits[base >> 3], 0xFF, 0x80);
+}
+
+void mem_prot_clear_1k(uint16_t addr) {
+    uint16_t base = (uint16_t)(addr & 0xFC00);
+    memset(&g_prot_bits[base >> 3], 0x00, 0x80);
+}
+
+void mem_prot_clear_all(void) {
+    memset(g_prot_bits, 0, sizeof g_prot_bits);
+}
+
+int mem_prot_1k_is_set(uint16_t addr) {
+    uint16_t base = (uint16_t)(addr & 0xFC00);
+    return (g_prot_bits[base >> 3] & 0x01) != 0;
 }
