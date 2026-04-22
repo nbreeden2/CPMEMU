@@ -4,6 +4,7 @@
 #include "trace.h"
 #include "hex.h"
 #include "memory.h"
+#include "bp.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -349,6 +350,59 @@ static void cmd_step(const char *p) {
     }
 }
 
+static void bp_list_cb(uint16_t addr) {
+    mon_printf("  %04X\r\n", (unsigned)addr);
+}
+
+/* Breakpoints:
+ *   B           list
+ *   B xxxx      set at xxxx
+ *   B -xxxx     clear the BP at xxxx
+ *   B -         clear all
+ * The main loop checks bp_is_set(cpu.pc) BEFORE fetching the instruction,
+ * so the user sees the breakpoint PC in its pre-execution state. G from a
+ * breakpointed PC steps past it once; continuing after that re-arms. */
+static void cmd_bp(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+
+    if (*p == 0) {
+        if (g_bp_count == 0) {
+            mon_puts("no breakpoints\r\n");
+        } else {
+            mon_printf("breakpoints (%d):\r\n", g_bp_count);
+            bp_foreach(bp_list_cb);
+        }
+        return;
+    }
+
+    if (*p == '-') {
+        p++;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == 0) {
+            if (g_bp_count == 0) { mon_puts("no breakpoints\r\n"); return; }
+            int n = g_bp_count;
+            bp_clear_all();
+            mon_printf("cleared %d breakpoint%s\r\n", n, n == 1 ? "" : "s");
+            return;
+        }
+        uint16_t addr;
+        const char *after = parse_hex_prefix(p, &addr);
+        if (!after) { mon_puts("?\r\n"); return; }
+        while (*after == ' ' || *after == '\t') after++;
+        if (*after != 0) { mon_puts("?\r\n"); return; }
+        if (!bp_is_set(addr)) { mon_puts("? no bp\r\n"); return; }
+        bp_clear(addr);
+        return;
+    }
+
+    uint16_t addr;
+    const char *after = parse_hex_prefix(p, &addr);
+    if (!after) { mon_puts("?\r\n"); return; }
+    while (*after == ' ' || *after == '\t') after++;
+    if (*after != 0) { mon_puts("?\r\n"); return; }
+    bp_set(addr);
+}
+
 static void cmd_help(void) {
     mon_puts("Commands:\r\n");
     mon_puts("  G xxxx      run from hex address xxxx\r\n");
@@ -365,6 +419,10 @@ static void cmd_help(void) {
     mon_puts("  X           show CPU registers\r\n");
     mon_puts("  T           single-step one instruction\r\n");
     mon_puts("  T nn        single-step nn (hex) instructions\r\n");
+    mon_puts("  B           list breakpoints\r\n");
+    mon_puts("  B xxxx      set breakpoint at xxxx\r\n");
+    mon_puts("  B -xxxx     clear breakpoint at xxxx\r\n");
+    mon_puts("  B -         clear all breakpoints\r\n");
     mon_puts("  ?           this help\r\n");
 }
 
@@ -483,6 +541,10 @@ void monitor_enter(void) {
         }
         if (cmd == 'T') {
             cmd_step(p);
+            continue;
+        }
+        if (cmd == 'B') {
+            cmd_bp(p);
             continue;
         }
         if (cmd == '?') {

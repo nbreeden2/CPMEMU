@@ -6,6 +6,7 @@
 #include "trace.h"
 #include "monitor.h"
 #include "config.h"
+#include "bp.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -145,13 +146,27 @@ int main(int argc, char **argv) {
     /* Main loop — step until Ctrl-Break. Large batch amortizes the stop_flag
      * and monitor-request checks. HALT short-circuits cpu_step (returns 4
      * cycles without fetching), so a halted CPU burns no real work while
-     * waiting for the batch boundary. Ctrl-\ asks the monitor to take over. */
+     * waiting for the batch boundary. Ctrl-\ asks the monitor to take over.
+     *
+     * Breakpoints are checked before each cpu_step. skip_bp_once is set
+     * whenever the monitor returns control so G from a BP'd address can
+     * step past the instruction without immediately re-triggering. */
     const int batch = 4096;
+    int hit_bp = 0;
+    int skip_bp_once = 0;
     while (!stop_flag) {
-        for (int i = 0; i < batch; i++) cpu_step();
-        if (cpu.halted || tty_monitor_requested()) {
+        for (int i = 0; i < batch; i++) {
+            int should_check = (g_bp_count > 0) && !skip_bp_once;
+            skip_bp_once = 0;
+            if (should_check && bp_is_set(cpu.pc)) { hit_bp = 1; break; }
+            cpu_step();
+            if (cpu.halted) break;
+        }
+        if (hit_bp || cpu.halted || tty_monitor_requested()) {
             tty_clear_monitor_request();
             monitor_enter();
+            hit_bp = 0;
+            skip_bp_once = 1;
         }
     }
 
