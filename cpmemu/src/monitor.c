@@ -6,6 +6,7 @@
 #include "memory.h"
 #include "bp.h"
 #include "io.h"
+#include "disasm.h"
 
 /* Defined in main.c. Asks the outer run loop to shut down. */
 extern void emulator_request_exit(void);
@@ -334,18 +335,16 @@ static void cmd_step(const char *p) {
     }
 
     char flags[9];
+    char mnemonic[48];
     for (uint32_t i = 0; i < n; i++) {
         uint16_t old_pc = cpu.pc;
-        uint8_t b0 = mem_read((uint16_t)(old_pc + 0));
-        uint8_t b1 = mem_read((uint16_t)(old_pc + 1));
-        uint8_t b2 = mem_read((uint16_t)(old_pc + 2));
-        uint8_t b3 = mem_read((uint16_t)(old_pc + 3));
+        disasm_one(old_pc, mnemonic, sizeof mnemonic);
 
         cpu_step();
 
         decode_flags(cpu.f, flags);
-        mon_printf("PC=%04X: %02X %02X %02X %02X -> PC=%04X  A=%02X F=%02X(%s)%s\r\n",
-            (unsigned)old_pc, b0, b1, b2, b3,
+        mon_printf("%04X  %-16s  PC=%04X A=%02X F=%02X(%s)%s\r\n",
+            (unsigned)old_pc, mnemonic,
             (unsigned)cpu.pc, cpu.a, cpu.f, flags,
             cpu.halted ? " [HALTED]" : "");
 
@@ -534,6 +533,85 @@ static void cmd_write_hex(const char *p) {
     trace_printf("MON: W %04X..%04X -> %s", start, end, fname);
 }
 
+/* Disassembly cursor — separate from cur_addr (byte cursor) because U
+ * advances by instruction length, not by 1. */
+static uint16_t dis_addr = 0;
+
+/* Print one line: "AAAA  BB BB BB BB  MNEMONIC". Returns instruction
+ * length so the caller can advance the cursor. */
+static int disasm_line(uint16_t addr) {
+    char mnemonic[48];
+    int n = disasm_one(addr, mnemonic, sizeof mnemonic);
+    char bytes[16];
+    int off = 0;
+    for (int i = 0; i < n; i++) {
+        off += snprintf(bytes + off, sizeof bytes - off, "%s%02X",
+                        i > 0 ? " " : "",
+                        (unsigned)mem_read((uint16_t)(addr + i)));
+    }
+    mon_printf("%04X  %-11s  %s\r\n", (unsigned)addr, bytes, mnemonic);
+    return n;
+}
+
+/* Four syntactic forms, matching E:
+ *   U            — disassemble one instruction at dis_addr, advance
+ *   U xxxx       — set dis_addr=xxxx, disassemble one, advance
+ *   U +nn        — disassemble nn (hex) instructions, advance
+ *   U xxxx +nn   — set dis_addr=xxxx, disassemble nn, advance
+ *   U ssss eeee  — disassemble every instruction whose start is in
+ *                  ssss..eeee; the last may extend past eeee. */
+static void cmd_unasm(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+
+    if (*p != '+' && *p != 0) {
+        uint16_t addr;
+        const char *after = parse_hex_prefix(p, &addr);
+        if (!after) { mon_puts("?\r\n"); return; }
+        dis_addr = addr;
+        p = after;
+        while (*p == ' ' || *p == '\t') p++;
+    }
+
+    uint32_t pos = dis_addr;
+
+    if (*p == 0) {
+        pos += disasm_line((uint16_t)pos);
+        dis_addr = pos > 0xFFFF ? 0xFFFF : (uint16_t)pos;
+        return;
+    }
+
+    if (*p == '+') {
+        p++;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == 0) { mon_puts("?\r\n"); return; }
+        uint16_t count;
+        const char *after = parse_hex_prefix(p, &count);
+        if (!after) { mon_puts("?\r\n"); return; }
+        while (*after == ' ' || *after == '\t') after++;
+        if (*after != 0 || count == 0) { mon_puts("?\r\n"); return; }
+        for (uint16_t i = 0; i < count; i++) {
+            if (pos > 0xFFFF) break;
+            pos += disasm_line((uint16_t)pos);
+        }
+        dis_addr = pos > 0xFFFF ? 0xFFFF : (uint16_t)pos;
+        return;
+    }
+
+    /* Range form: dis_addr was just set to ssss above; now parse eeee. */
+    uint16_t end;
+    const char *after = parse_hex_prefix(p, &end);
+    if (!after) { mon_puts("?\r\n"); return; }
+    while (*after == ' ' || *after == '\t') after++;
+    if (*after != 0) { mon_puts("?\r\n"); return; }
+    if (end < dis_addr) { mon_puts("?\r\n"); return; }
+
+    while (pos <= (uint32_t)end) {
+        pos += disasm_line((uint16_t)pos);
+        if (pos > 0xFFFF) break;
+    }
+    dis_addr = pos > 0xFFFF ? 0xFFFF : (uint16_t)pos;
+}
+
 /* Input a byte from an I/O port and display it. Reads are real — they
  * go through io_in and may have side effects (e.g. consuming a TTY byte). */
 static void cmd_port_in(const char *p) {
@@ -697,6 +775,10 @@ static void cmd_help(void) {
     mon_puts("  P xxxx      protect 1K block containing xxxx\r\n");
     mon_puts("  P -xxxx     unprotect block\r\n");
     mon_puts("  P -         unprotect all blocks\r\n");
+    mon_puts("  U xxxx      disassemble one instruction at xxxx\r\n");
+    mon_puts("  U           disassemble next instruction\r\n");
+    mon_puts("  U +nn       disassemble nn instructions\r\n");
+    mon_puts("  U ssss eeee disassemble inclusive range\r\n");
     mon_puts("  Q           quit emulator\r\n");
     mon_puts("  ? or H      this help\r\n");
 }
@@ -848,6 +930,10 @@ void monitor_enter(void) {
         }
         if (cmd == 'P') {
             cmd_protect(p);
+            continue;
+        }
+        if (cmd == 'U') {
+            cmd_unasm(p);
             continue;
         }
         if (cmd == '?' || cmd == 'H') {
