@@ -312,6 +312,43 @@ static void cmd_regs(void) {
         cpu.halted ? "  [HALTED]" : "");
 }
 
+/* Single-step one or more instructions. After each step print a compact
+ * trace line showing the pre-step PC, four bytes at that address, the
+ * post-step PC, and A/F (the registers that change most often). Full
+ * state is a follow-up X command away. Stops early if the CPU halts. */
+static void cmd_step(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+
+    uint32_t n = 1;
+    if (*p) {
+        uint16_t v;
+        const char *after = parse_hex_prefix(p, &v);
+        if (!after) { mon_puts("?\r\n"); return; }
+        while (*after == ' ' || *after == '\t') after++;
+        if (*after != 0 || v == 0) { mon_puts("?\r\n"); return; }
+        n = v;
+    }
+
+    char flags[9];
+    for (uint32_t i = 0; i < n; i++) {
+        uint16_t old_pc = cpu.pc;
+        uint8_t b0 = mem_read((uint16_t)(old_pc + 0));
+        uint8_t b1 = mem_read((uint16_t)(old_pc + 1));
+        uint8_t b2 = mem_read((uint16_t)(old_pc + 2));
+        uint8_t b3 = mem_read((uint16_t)(old_pc + 3));
+
+        cpu_step();
+
+        decode_flags(cpu.f, flags);
+        mon_printf("PC=%04X: %02X %02X %02X %02X -> PC=%04X  A=%02X F=%02X(%s)%s\r\n",
+            (unsigned)old_pc, b0, b1, b2, b3,
+            (unsigned)cpu.pc, cpu.a, cpu.f, flags,
+            cpu.halted ? " [HALTED]" : "");
+
+        if (cpu.halted) break;
+    }
+}
+
 static void cmd_help(void) {
     mon_puts("Commands:\r\n");
     mon_puts("  G xxxx      run from hex address xxxx\r\n");
@@ -326,6 +363,8 @@ static void cmd_help(void) {
     mon_puts("  D xxxx vv.. deposit bytes at xxxx (3-4 digit addr)\r\n");
     mon_puts("  D vv ..     deposit bytes at current+1 (1-2 digit)\r\n");
     mon_puts("  X           show CPU registers\r\n");
+    mon_puts("  T           single-step one instruction\r\n");
+    mon_puts("  T nn        single-step nn (hex) instructions\r\n");
     mon_puts("  ?           this help\r\n");
 }
 
@@ -440,6 +479,10 @@ void monitor_enter(void) {
             while (*p == ' ' || *p == '\t') p++;
             if (*p != 0) { mon_puts("?\r\n"); continue; }
             cmd_regs();
+            continue;
+        }
+        if (cmd == 'T') {
+            cmd_step(p);
             continue;
         }
         if (cmd == '?') {
