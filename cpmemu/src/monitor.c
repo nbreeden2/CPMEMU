@@ -149,12 +149,15 @@ static void dump_range(uint16_t start, uint32_t count) {
     }
 }
 
-/* Four syntactic forms:
+/* Six syntactic forms:
  *   E                — advance current by 1 (saturates at FFFF), show byte
  *   E xxxx           — set current=xxxx, show byte there
  *   E +xx            — dump xx bytes from current; advance to last-shown
  *   E xxxx +yy       — set current=xxxx, dump yy bytes, advance
- * Counts are hex 1..FFFF; ranges past FFFF stop there rather than wrap. */
+ *   E ssss eeee      — dump inclusive range ssss..eeee, advance to eeee
+ *   (the xxxx form alone with no second token and no + is just "show one")
+ * Counts are hex 1..FFFF; ranges past FFFF stop there rather than wrap.
+ * Ranges with eeee < ssss are rejected. */
 static void cmd_examine(const char *p) {
     while (*p == ' ' || *p == '\t') p++;
 
@@ -178,21 +181,35 @@ static void cmd_examine(const char *p) {
         return;
     }
 
-    if (*p != '+') { mon_puts("?\r\n"); return; }
-    p++;
-    while (*p == ' ' || *p == '\t') p++;
-    if (*p == 0) { mon_puts("?\r\n"); return; }   /* "E +" with no count */
+    if (*p == '+') {
+        p++;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == 0) { mon_puts("?\r\n"); return; }   /* "E +" with no count */
 
-    uint16_t count;
-    const char *after = parse_hex_prefix(p, &count);
+        uint16_t count;
+        const char *after = parse_hex_prefix(p, &count);
+        if (!after) { mon_puts("?\r\n"); return; }
+        while (*after == ' ' || *after == '\t') after++;
+        if (*after != 0 || count == 0) { mon_puts("?\r\n"); return; }
+
+        uint32_t end = (uint32_t)cur_addr + (uint32_t)count;
+        if (end > 0x10000) end = 0x10000;
+        dump_range(cur_addr, end - (uint32_t)cur_addr);
+        cur_addr = (uint16_t)(end - 1);
+        return;
+    }
+
+    /* Range form: E ssss eeee. The first hex already set cur_addr = ssss. */
+    uint16_t end_addr;
+    const char *after = parse_hex_prefix(p, &end_addr);
     if (!after) { mon_puts("?\r\n"); return; }
     while (*after == ' ' || *after == '\t') after++;
-    if (*after != 0 || count == 0) { mon_puts("?\r\n"); return; }
+    if (*after != 0) { mon_puts("?\r\n"); return; }
+    if (end_addr < cur_addr) { mon_puts("?\r\n"); return; }
 
-    uint32_t end = (uint32_t)cur_addr + (uint32_t)count;
-    if (end > 0x10000) end = 0x10000;
-    dump_range(cur_addr, end - (uint32_t)cur_addr);
-    cur_addr = (uint16_t)(end - 1);
+    uint32_t count = (uint32_t)end_addr - (uint32_t)cur_addr + 1;
+    dump_range(cur_addr, count);
+    cur_addr = end_addr;
 }
 
 static void cmd_help(void) {
@@ -205,6 +222,7 @@ static void cmd_help(void) {
     mon_puts("  E           examine next byte\r\n");
     mon_puts("  E +xx       dump xx (hex) bytes from current\r\n");
     mon_puts("  E xxxx +yy  dump yy bytes from xxxx\r\n");
+    mon_puts("  E ssss eeee dump inclusive range ssss..eeee\r\n");
     mon_puts("  ?           this help\r\n");
 }
 
