@@ -16,12 +16,24 @@
  *   F6h IMSAI PTR-300 printer
  *   F7h 8259 PIC
  *   FDh FIF FDC                    (phase 2 — stubbed here)
- *   FFh programmed-output LEDs
+ *   FFh CP-A front panel — DATA switches (in), LED latch (out)
  *
  * For phase 1 all SIO data/status ports are tied to one TTY (the host console).
  * Status ports return bit0 = TX ready (always 1), bit1 = RX ready (from TTY).
  * Other ports are stubs: reads return 0xFF, writes are silently ignored.
  */
+
+/* CP-A DATA switches. Default 0x00 (all down). The monitor's K command
+ * sets this; IN A,(FF) reads it. Independent of the LED output latch. */
+static uint8_t g_switches = 0x00;
+
+uint8_t io_get_switches(void)        { return g_switches; }
+void    io_set_switches(uint8_t v)   { g_switches = v; }
+
+/* ANSI red for lit LEDs, reset for dim. Requires ENABLE_VIRTUAL_TERMINAL_
+ * PROCESSING on the stderr handle — tty_init sets that up. */
+#define ANSI_RED    "\033[31m"
+#define ANSI_RESET  "\033[0m"
 
 static int is_sio_data(uint8_t p) {
     return p == 0x02 || p == 0x04 || p == 0x22 || p == 0x24;
@@ -43,6 +55,7 @@ uint8_t io_in(uint8_t port) {
         return s;
     }
     if (port == 0xFD) return fif_port_in();
+    if (port == 0xFF) return g_switches;     /* CP-A DATA switches */
     /* Unmapped ports: float-high like an undriven bus. */
     return 0xFF;
 }
@@ -61,8 +74,16 @@ void io_out(uint8_t port, uint8_t value) {
         return;
     }
     if (port == 0xFF) {
-        /* LEDs: inverted bits on real hardware; log for visibility. */
-        fprintf(stderr, "[LEDs %02X]\n", (unsigned)(~value & 0xFF));
+        /* CP-A Programmed Output LEDs. Active-low on real hardware: a
+         * bit written as 0 lights the LED. We flip to "lit bitmap" for
+         * display so hex and visuals match what you'd see physically. */
+        uint8_t lit = (uint8_t)(~value & 0xFF);
+        fputs("[LEDs ", stderr);
+        for (int b = 7; b >= 0; b--) {
+            if ((lit >> b) & 1) fputs(ANSI_RED   "\xFE", stderr);
+            else                fputs(ANSI_RESET "\xF9", stderr);
+        }
+        fprintf(stderr, ANSI_RESET "][%02X]\n", lit);
         return;
     }
     /* Everything else silently discarded. */

@@ -412,9 +412,10 @@ static void cmd_regs(const char *p) {
     show_regs();
 }
 
-/* disasm_line is defined further down (next to the U command's helpers);
- * forward-declared here so N's interactive step can use it. */
+/* disasm_line and parse_byte are defined further down; forward-declared
+ * here so N's interactive step can use them. */
 static int disasm_line(uint16_t addr);
+static int parse_byte(const char *p, uint8_t *out, const char **after);
 
 /* Compact one-line register snapshot: PC/SP/A/F(flags)/BC/DE/HL. Used
  * by N interactive single-step. IX/IY/shadow are dropped to keep the
@@ -453,11 +454,11 @@ static void cmd_nstep(const char *p) {
         return;
     }
 
-    mon_puts("Single-step: SPACE = next, ESC = exit\r\n");
+    mon_puts("Single-step: SPACE = next, K = set switches, ESC = exit\r\n");
     disasm_line(cpu.pc);
 
     for (;;) {
-        /* Wait for SPACE or ESC. Ignore everything else. Multi-byte
+        /* Wait for SPACE, K, or ESC. Ignore everything else. Multi-byte
          * escape sequences (arrow keys) start with 0x1B followed by
          * more bytes already queued; peek and drain so a stray arrow
          * doesn't exit the mode. */
@@ -473,6 +474,28 @@ static void cmd_nstep(const char *p) {
                 return;                                 /* bare ESC */
             }
             if (c == ' ') break;
+            if (c == 'K' || c == 'k') {
+                /* Inline switch-set without leaving step mode. */
+                char sline[8];
+                mon_puts("\r\nswitches (hex): ");
+                size_t n2 = mon_readline(sline, sizeof sline);
+                if (n2 > 0) {
+                    const char *q = sline;
+                    uint8_t val;
+                    const char *after;
+                    while (*q == ' ' || *q == '\t') q++;
+                    if (parse_byte(q, &val, &after)) {
+                        while (*after == ' ' || *after == '\t') after++;
+                        if (*after == 0) {
+                            io_set_switches(val);
+                            trace_printf("MON: N/K switches=%02X", val);
+                        } else mon_puts("?\r\n");
+                    } else mon_puts("?\r\n");
+                }
+                /* Re-show the instruction for context. */
+                disasm_line(cpu.pc);
+                continue;
+            }
         }
 
         cpu_step();
@@ -781,6 +804,39 @@ static void cmd_unasm(const char *p) {
     dis_addr = pos > 0xFFFF ? 0xFFFF : (uint16_t)pos;
 }
 
+/* Render the 8-bit value as the LED/switch visual: ■ for set bits
+ * (in ANSI red), · for unset. Uses CP437 0xFE and 0xF9 characters so
+ * it works without UTF-8 console support. Caller prints the
+ * surrounding label and hex. */
+static void render_bits(uint8_t v) {
+    for (int b = 7; b >= 0; b--) {
+        if ((v >> b) & 1) mon_puts("\033[31m\xFE");
+        else              mon_puts("\033[0m\xF9");
+    }
+    mon_puts("\033[0m");
+}
+
+/* CP-A DATA switches (input port FF).
+ *   K          show current switch state
+ *   K vv       set switches to vv (0..FF) */
+static void cmd_switches(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p == 0) {
+        uint8_t v = io_get_switches();
+        mon_puts("switches ");
+        render_bits(v);
+        mon_printf(" (%02X)\r\n", v);
+        return;
+    }
+    uint8_t val;
+    const char *after;
+    if (!parse_byte(p, &val, &after)) { mon_puts("?\r\n"); return; }
+    while (*after == ' ' || *after == '\t') after++;
+    if (*after != 0) { mon_puts("?\r\n"); return; }
+    io_set_switches(val);
+    trace_printf("MON: K switches=%02X", val);
+}
+
 /* Input a byte from an I/O port and display it. Reads are real — they
  * go through io_in and may have side effects (e.g. consuming a TTY byte). */
 static void cmd_port_in(const char *p) {
@@ -980,6 +1036,8 @@ static void cmd_help(void) {
     mon_puts("  W ssss eeee file   write range to Intel HEX\r\n");
     mon_puts("  I pp        input from port pp, show value\r\n");
     mon_puts("  O pp vv     output vv to port pp\r\n");
+    mon_puts("  K           show CP-A DATA switches (port FF input)\r\n");
+    mon_puts("  K vv        set DATA switches to vv\r\n");
     mon_puts("  P           list protected 1K blocks\r\n");
     mon_puts("  P xxxx      protect 1K block containing xxxx\r\n");
     mon_puts("  P -xxxx     unprotect block\r\n");
@@ -1150,6 +1208,10 @@ void monitor_enter(void) {
         }
         if (cmd == 'O') {
             cmd_port_out(p);
+            continue;
+        }
+        if (cmd == 'K') {
+            cmd_switches(p);
             continue;
         }
         if (cmd == 'P') {

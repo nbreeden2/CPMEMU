@@ -155,6 +155,15 @@ int tty_init(void) {
         SetConsoleCP(437);
         SetConsoleOutputCP(437);
     }
+    /* Also enable ANSI VT on stderr so emulator-generated messages
+     * (e.g. the [LEDs ...] display from OUT (FF),A) can use color. */
+    {
+        HANDLE h_err = GetStdHandle(STD_ERROR_HANDLE);
+        DWORD  em    = 0;
+        if (h_err != INVALID_HANDLE_VALUE && GetConsoleMode(h_err, &em)) {
+            SetConsoleMode(h_err, em | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+        }
+    }
 
     setvbuf(stdout, NULL, _IONBF, 0);
     atexit(tty_shutdown);
