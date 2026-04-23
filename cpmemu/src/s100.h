@@ -1,0 +1,65 @@
+#ifndef CPMEMU_S100_H
+#define CPMEMU_S100_H
+
+#include <stdint.h>
+
+/* S-100 card registry.
+ *
+ * A "card" in this emulator is any device that wants to claim one or
+ * more I/O ports and/or a range of memory addresses. Cards are
+ * registered at startup via s100_register; after that the CPU's I/O
+ * and memory paths dispatch to them automatically.
+ *
+ * Callbacks a card may supply (any may be NULL):
+ *   reset      — called on system RESET (R command or power-on)
+ *   shutdown   — called at emulator exit (after cpu stops)
+ *   port_in    — read the named port. Required if any port claimed.
+ *   port_out   — write the named port. Required if any port claimed.
+ *   mem_write  — called when an address in the card's watched range is
+ *                written. Required if mem_size > 0 at registration.
+ *
+ * Cards do not see memory READS — the CPU reads directly from g_mem,
+ * matching real DMA behavior where the card pulls RAM at its own
+ * clock. Cards that need to present their own read-only region
+ * (e.g. a ROM card) should do so by loading their bytes into g_mem
+ * and marking them via the ROM bitmap in memory.h.
+ */
+typedef struct s100_card {
+    const char *name;
+    void    (*reset)    (void);
+    void    (*shutdown) (void);
+    uint8_t (*port_in)  (uint8_t port);
+    void    (*port_out) (uint8_t port, uint8_t val);
+    void    (*mem_write)(uint16_t addr, uint8_t val);
+} s100_card_t;
+
+/* Prepare the registry. Called once at startup before any cards. */
+void s100_init(void);
+
+/* Register a card. ports is an array of port numbers claimed by this
+ * card (may be NULL if nports==0). mem_base/mem_size describes a
+ * memory range to watch for writes (may be 0/0 to opt out). Later
+ * registrations silently overwrite earlier port claims — last writer
+ * wins. */
+void s100_register(s100_card_t *card,
+                   const uint8_t *ports, int nports,
+                   uint16_t mem_base, uint16_t mem_size);
+
+/* Broadcast reset / shutdown to every registered card, in
+ * registration order. */
+void s100_reset_all   (void);
+void s100_shutdown_all(void);
+
+/* CPU I/O entry points — used by io.c's io_in/io_out. Unmapped ports
+ * read as 0xFF and discard writes. */
+uint8_t s100_port_in (uint8_t port);
+void    s100_port_out(uint8_t port, uint8_t val);
+
+/* mem_write's slow path calls this when g_watch_bits marks the address.
+ * Iterates registered watchers and dispatches to whichever cards claim
+ * the address. Declared here for convenience; also re-declared in
+ * memory.h so the inline mem_write can call it without pulling in
+ * this whole header. */
+void s100_mem_write_notify(uint16_t addr, uint8_t val);
+
+#endif

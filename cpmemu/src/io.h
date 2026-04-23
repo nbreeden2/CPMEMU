@@ -3,6 +3,11 @@
 
 #include <stdint.h>
 
+/* Register the emulator's built-in cards (SIO, FIF, CP-A) with the
+ * S-100 card registry. Must be called after s100_init() and before
+ * any CPU I/O happens. */
+void    io_init(void);
+
 uint8_t io_in (uint8_t port);
 void    io_out(uint8_t port, uint8_t value);
 

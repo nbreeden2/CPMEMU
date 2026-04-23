@@ -3,10 +3,12 @@
 #include "hex.h"
 #include "tty.h"
 #include "fif.h"
+#include "io.h"
 #include "trace.h"
 #include "monitor.h"
 #include "config.h"
 #include "bp.h"
+#include "s100.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -133,6 +135,13 @@ int main(int argc, char **argv) {
     if (tty_init() != 0) return 3;
     SetConsoleCtrlHandler(console_ctrl, TRUE);
 
+    /* S-100 card registry: set up the dispatch tables, then register
+     * the emulator's built-in cards (SIO, FIF, CP-A). Card-specific
+     * backends that need their own setup (e.g. FIF's socket connect)
+     * are still called separately below. */
+    s100_init();
+    io_init();
+
     /* fdcServer may not be up yet — connect attempt is best-effort; the
      * FIF module will lazily retry on the next disk access. */
     (void)fif_init(fdc_host, fdc_port);
@@ -176,6 +185,7 @@ int main(int argc, char **argv) {
         }
     }
 
+    s100_shutdown_all();
     fif_shutdown();
     trace_close();
     config_free();
