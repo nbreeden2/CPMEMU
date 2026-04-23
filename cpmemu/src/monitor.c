@@ -432,10 +432,21 @@ static void show_regs_compact(void) {
 /* Interactive single-step. Shows the instruction about to execute,
  * waits for SPACE (step) or ESC (exit). After each step, a compact
  * register line reports the post-step state (i.e. the result of the
- * instruction that just ran), then the next instruction is shown. */
+ * instruction that just ran), then the next instruction is shown.
+ *
+ *   N          start stepping from current PC
+ *   N xxxx     set PC=xxxx, then start stepping (also clears HALT) */
 static void cmd_nstep(const char *p) {
     while (*p == ' ' || *p == '\t') p++;
-    if (*p != 0) { mon_puts("?\r\n"); return; }
+    if (*p != 0) {
+        uint16_t addr;
+        const char *after = parse_hex_prefix(p, &addr);
+        if (!after) { mon_puts("?\r\n"); return; }
+        while (*after == ' ' || *after == '\t') after++;
+        if (*after != 0) { mon_puts("?\r\n"); return; }
+        cpu.pc = addr;
+        cpu.halted = 0;  /* same convention as G xxxx */
+    }
 
     if (cpu.halted) {
         mon_puts("CPU halted - use R or G xxxx first\r\n");
@@ -958,6 +969,7 @@ static void cmd_help(void) {
     mon_puts("  T           single-step one instruction\r\n");
     mon_puts("  T nn        single-step nn (hex) instructions\r\n");
     mon_puts("  N           interactive step (SPACE=next, ESC=exit)\r\n");
+    mon_puts("  N xxxx      set PC=xxxx, then interactive step\r\n");
     mon_puts("  B           list breakpoints\r\n");
     mon_puts("  B xxxx      set breakpoint at xxxx\r\n");
     mon_puts("  B -xxxx     clear breakpoint at xxxx\r\n");
