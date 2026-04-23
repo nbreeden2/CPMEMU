@@ -22,6 +22,11 @@ uint8_t tty_rx(void);
  * Windows console-control handler. */
 void tty_request_stop(void);
 
+/* True iff tty_request_stop() has been called since startup. Consumers
+ * that distinguish a shutdown-triggered zero from an ordinary empty
+ * input (e.g. the monitor telling CR from Ctrl-Break) check this. */
+int  tty_stop_requested(void);
+
 /* Break-to-monitor: set when the user presses Ctrl-\ (0x1C). The byte is
  * swallowed and never delivered to the emulated CP/M. The main loop polls
  * tty_monitor_requested() and hands control to the monitor when set. */

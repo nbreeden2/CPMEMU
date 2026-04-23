@@ -978,11 +978,12 @@ void monitor_enter(void) {
         mon_puts("MON> ");
         size_t n = mon_readline(line, sizeof line);
         if (n == 0 && line[0] == 0) {
-            /* Empty line OR shutdown signal. mon_readline returns 0 for both;
-             * distinguish by checking whether any chars were echoed — on an
-             * empty CR we still saw at least the prompt cycle, on shutdown
-             * tty_rx returned 0 immediately. Either way, looping re-prompts
-             * is fine; the main loop's stop_flag will pull us out. */
+            /* mon_readline returns 0 for an empty CR AND for a shutdown
+             * signal (tty_rx returned 0 because tty_request_stop fired).
+             * Distinguish: on shutdown, return from the monitor so main's
+             * outer loop sees stop_flag and tears down cleanly. Otherwise
+             * the empty line just re-prompts. */
+            if (tty_stop_requested()) return;
             continue;
         }
 

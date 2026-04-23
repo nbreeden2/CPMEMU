@@ -179,6 +179,7 @@ uint8_t tty_rx(void) {
 }
 
 void tty_request_stop(void) { stop_requested = 1; }
+int  tty_stop_requested(void) { return stop_requested; }
 
 int  tty_monitor_requested(void)    { return monitor_requested; }
 void tty_clear_monitor_request(void) { monitor_requested = 0; }
