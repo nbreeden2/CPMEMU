@@ -13,21 +13,22 @@ and setting, trace-to-file.
 ## Contents
 
 1. [Starting the emulator](#1-starting-the-emulator)
-2. [Entering the monitor](#2-entering-the-monitor)
-3. [The prompt and the banner](#3-the-prompt-and-the-banner)
-4. [Concepts: three cursors, two bitmaps](#4-concepts)
-5. Commands
-   1. [Execution — G, R, T, N](#51-execution)
-   2. [Memory inspection — E, U](#52-memory-inspection)
-   3. [Memory modification — D, F, C](#53-memory-modification)
-   4. [Search, paper-tape I/O — S, L, W](#54-search-paper-tape-io)
-   5. [CPU state — X](#55-cpu-state)
-   6. [Breakpoints — B](#56-breakpoints)
-   7. [I/O and front panel — I, O, K, P](#57-io-and-front-panel)
-   8. [Tracing — Y](#58-tracing)
-   9. [Admin — Q, H, ?](#59-admin)
-6. [Walkthroughs](#6-walkthroughs)
-7. [Reference](#7-reference)
+2. [The fdcServer disk service](#2-the-fdcserver-disk-service)
+3. [Entering the monitor](#3-entering-the-monitor)
+4. [The prompt and the banner](#4-the-prompt-and-the-banner)
+5. [Concepts: three cursors, two bitmaps](#5-concepts)
+6. Commands
+   1. [Execution — G, R, T, N](#61-execution)
+   2. [Memory inspection — E, U](#62-memory-inspection)
+   3. [Memory modification — D, F, C](#63-memory-modification)
+   4. [Search, paper-tape I/O — S, L, W](#64-search-paper-tape-io)
+   5. [CPU state — X](#65-cpu-state)
+   6. [Breakpoints — B](#66-breakpoints)
+   7. [I/O and front panel — I, O, K, P](#67-io-and-front-panel)
+   8. [Tracing — Y](#68-tracing)
+   9. [Admin — Q, H, ?](#69-admin)
+7. [Walkthroughs](#7-walkthroughs)
+8. [Reference](#8-reference)
 
 ---
 
@@ -73,7 +74,95 @@ MON>
 
 ---
 
-## 2. Entering the monitor
+## 2. The fdcServer disk service
+
+CPMEMU's disk I/O is handled by a separate, tightly coupled program
+called **fdcServer**, developed and distributed by
+[The High Nibble](https://thehighnibble.com/). The emulator talks to
+fdcServer over a TCP socket; every disk read and write the emulated
+CP/M BIOS issues is forwarded there, and fdcServer manages the backing
+disk-image files (`.DSK` floppies, `.HDD` hard disks).
+
+**The emulator is tightly coupled to fdcServer and requires it for any
+disk access.** If the service isn't running, the CPU still executes —
+monitor commands, memory examination, and programs that live entirely
+in RAM work normally — but the moment CP/M touches a drive, the FIF
+interface will return errors as if the drives were offline.
+
+### Getting fdcServer
+
+fdcServer is being released by The High Nibble. See their site for the
+current distribution, documentation, and licensing:
+
+- https://thehighnibble.com/
+
+### Launching
+
+The supplied `start.bat` is the easiest path. It checks whether
+fdcServer is already running, starts it in the background if not, then
+launches the emulator:
+
+```
+> start.bat
+Starting fdcServer in background...
+Starting cpmemu...
+config: loaded D:\VisualStudio\CPMEMU\cpmemu\build\CPMEMU.CNF
+ROM: ..\..\rom\memon80.hex  F800-FEDB (1756 bytes)
+
+*** MONITOR ***
+Z80 STOPPED at PC=0000
+0000  00           NOP
+MON>
+```
+
+fdcServer persists across emulator restarts, so you can quit and
+re-launch `cpmemu.exe` repeatedly without cycling the disk service.
+To shut fdcServer down manually when you're done:
+
+```
+> taskkill /F /IM fdcServer.exe
+```
+
+You can also run fdcServer in its own window — useful if you want to
+watch its log output as CP/M reads and writes sectors.
+
+### How the emulator connects
+
+`cpmemu` connects to fdcServer at `127.0.0.1:13740` by default. The
+connection attempt at startup is **best-effort**: if fdcServer isn't
+reachable, the emulator continues anyway and retries on the first
+disk access. You'll see this on stderr when that happens:
+
+```
+fif: cannot reach fdcServer at 127.0.0.1:13740 (will retry on first disk access)
+```
+
+Use `--host` / `--port` to point at a non-default address — e.g.
+running fdcServer on another machine, or on a different port to avoid
+colliding with a second copy:
+
+```
+cpmemu.exe --host 192.168.1.10 --port 13741
+```
+
+### Disk configuration
+
+Disk images are mounted on fdcServer's side, not the emulator's. The
+emulator neither knows nor cares which image is where — it just
+forwards FIF requests. A typical setup maps:
+
+- **A:** to a bootable CP/M 2.2 floppy (`cpm22d01.dsk`)
+- **B:** to a data floppy or a utility disk
+- **C:** to a hard-disk image (`hd-sutil.hdd`)
+
+fdcServer provides a web UI at `http://localhost:8000` for switching
+disk images while the emulator is running — the software equivalent
+of swapping a floppy in the drive. See the fdcServer documentation
+for the full configuration model.
+
+---
+
+## 3. Entering the monitor
 
 The monitor is entered automatically in four situations:
 
@@ -103,7 +192,7 @@ physical terminal.
 
 ---
 
-## 3. The prompt and the banner
+## 4. The prompt and the banner
 
 Every command is typed at the `MON>` prompt. Input is line-editing with
 **Backspace/Delete** only; no history. Commands are one letter (or a
@@ -127,7 +216,7 @@ MON> D 0100 3E 42 C9     deposit three bytes at 0100
 
 ---
 
-## 4. Concepts
+## 5. Concepts
 
 ### Three cursors
 
@@ -170,9 +259,9 @@ display described under the `O` command below).
 
 ---
 
-## 5. Commands
+## 6. Commands
 
-### 5.1 Execution
+### 6.1 Execution
 
 #### `G` — run / resume
 
@@ -269,7 +358,7 @@ lines. Full state including IX/IY/shadow is one ESC + `X` away.
 
 ---
 
-### 5.2 Memory inspection
+### 6.2 Memory inspection
 
 #### `E` — examine memory
 
@@ -363,7 +452,7 @@ MON> U 0200 +6
 
 ---
 
-### 5.3 Memory modification
+### 6.3 Memory modification
 
 #### `D` — deposit
 
@@ -450,7 +539,7 @@ MON> C 0100 01FF FF00
 
 ---
 
-### 5.4 Search, paper-tape I/O
+### 6.4 Search, paper-tape I/O
 
 #### `S` — search
 
@@ -535,7 +624,7 @@ Filename is the rest-of-line, so paths may contain spaces.
 
 ---
 
-### 5.5 CPU state
+### 6.5 CPU state
 
 #### `X` — registers
 
@@ -596,7 +685,7 @@ MON> X FOO 12                  ← not a register
 
 ---
 
-### 5.6 Breakpoints
+### 6.6 Breakpoints
 
 ```
 B               list set breakpoints
@@ -639,7 +728,7 @@ Notes:
 
 ---
 
-### 5.7 I/O and front panel
+### 6.7 I/O and front panel
 
 #### `I` — input from port
 
@@ -766,7 +855,7 @@ clear ROM marks — those are permanent for the program's lifetime.
 
 ---
 
-### 5.8 Tracing
+### 6.8 Tracing
 
 ```
 Y               show trace status
@@ -807,7 +896,7 @@ file is closed).
 
 ---
 
-### 5.9 Admin
+### 6.9 Admin
 
 #### `Q` — quit
 
@@ -830,9 +919,9 @@ reminder when you've forgotten a letter.
 
 ---
 
-## 6. Walkthroughs
+## 7. Walkthroughs
 
-### 6.1 Boot CP/M
+### 7.1 Boot CP/M
 
 The emulator ships configured to load MEMON/80 at F800. From a fresh
 start:
@@ -854,7 +943,7 @@ To auto-boot on start, add to CPMEMU.CNF:
 AUTOSTART = F800
 ```
 
-### 6.2 Deposit a tiny program and step it
+### 7.2 Deposit a tiny program and step it
 
 A CP/M TPA program that loads 0x42, increments it, writes to the LEDs,
 and halts:
@@ -885,7 +974,7 @@ At the `OUT` step you can see the LED bar update: `43` = `01000011`
 binary, so the LEDs *dark* are bits 6, 1, 0 and the *lit* LEDs are
 everything else.
 
-### 6.3 Find every `CALL F91E` in MEMON/80 and break on the first
+### 7.3 Find every `CALL F91E` in MEMON/80 and break on the first
 
 ```
 MON> S F800 FEDB CD 1E F9
@@ -905,7 +994,7 @@ F844  CD 1E F9     CALL F91E  PC=F91E A=00 F=44(-Z---P--)
 MON> G                        ← finish execution
 ```
 
-### 6.4 Save a chunk of RAM to a HEX file and reload it
+### 7.4 Save a chunk of RAM to a HEX file and reload it
 
 ```
 MON> F 2000 20FF A5           ← pattern-fill 256 bytes
@@ -920,7 +1009,7 @@ MON> E 2000 +10
 2000: A5 A5 A5 A5 A5 A5 A5 A5  A5 A5 A5 A5 A5 A5 A5 A5  ................
 ```
 
-### 6.5 Protect a region while debugging
+### 7.5 Protect a region while debugging
 
 If a piece of code is mis-writing into your data area, make the area
 read-only to catch the culprit:
@@ -939,7 +1028,7 @@ The write is silently dropped — the LEDs won't flicker, but the data
 stays intact. When you break back in and dump the region, the values
 will still be `5A`.
 
-### 6.6 Poke the DATA switches from a debugger stop
+### 7.6 Poke the DATA switches from a debugger stop
 
 A CP/M program is stuck in a `JR NZ,LOOP; IN A,(FF); CP 42; JR NZ,LOOP`
 waiting for switch value `42`. Break in, set switches, continue:
@@ -956,9 +1045,9 @@ MON> G
 
 ---
 
-## 7. Reference
+## 8. Reference
 
-### 7.1 Command summary
+### 8.1 Command summary
 
 | Cmd | Forms | Purpose |
 |---|---|---|
@@ -984,7 +1073,7 @@ MON> G
 | `Q` |  | Quit emulator |
 | `H`, `?` |  | Help |
 
-### 7.2 Keys
+### 8.2 Keys
 
 | Key | Where | Effect |
 |---|---|---|
@@ -997,7 +1086,7 @@ MON> G
 | K | in `N` | Inline prompt: set switches |
 | ESC | in `N` | Return to `MON>` |
 
-### 7.3 Number format
+### 8.3 Number format
 
 | Token | Meaning | Range |
 |---|---|---|
@@ -1007,7 +1096,7 @@ MON> G
 
 All numbers are hex; leading zeros optional.
 
-### 7.4 Error messages
+### 8.4 Error messages
 
 | Message | Meaning |
 |---|---|
