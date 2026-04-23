@@ -9,6 +9,7 @@
 #include "config.h"
 #include "bp.h"
 #include "s100.h"
+#include "dazzler.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -142,6 +143,11 @@ int main(int argc, char **argv) {
     s100_init();
     io_init();
 
+    /* DAZZLER graphics card. Always registered so ports 0E/0F respond
+     * to CP/M programs; external display streaming is gated on a
+     * DAZZLER_DISPLAY = host:port entry in CPMEMU.CNF. */
+    dazzler_init(g_config.dazzler_host, g_config.dazzler_port);
+
     /* fdcServer may not be up yet — connect attempt is best-effort; the
      * FIF module will lazily retry on the next disk access. */
     (void)fif_init(fdc_host, fdc_port);
@@ -183,6 +189,11 @@ int main(int argc, char **argv) {
             hit_bp = 0;
             skip_bp_once = 1;
         }
+        /* Cards that pace themselves (DAZZLER frames, reconnect timers)
+         * tick once per batch. Intentionally not called while the monitor
+         * owns the foreground — display stays on its last frame, matching
+         * the user-visible "CPU paused" state. */
+        s100_tick_all();
     }
 
     s100_shutdown_all();

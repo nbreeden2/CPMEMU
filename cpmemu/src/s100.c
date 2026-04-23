@@ -81,6 +81,12 @@ void s100_shutdown_all(void) {
     }
 }
 
+void s100_tick_all(void) {
+    for (int i = 0; i < all_count; i++) {
+        if (all_cards[i]->tick) all_cards[i]->tick();
+    }
+}
+
 uint8_t s100_port_in(uint8_t port) {
     s100_card_t *c = port_cards[port];
     if (c && c->port_in) return c->port_in(port);

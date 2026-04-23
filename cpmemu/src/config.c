@@ -103,6 +103,7 @@ int config_path_next_to_exe(char *buf, unsigned bufsz) {
 
 void config_free(void) {
     free(g_config.rom_path);
+    free(g_config.dazzler_host);
     memset(&g_config, 0, sizeof g_config);
 }
 
@@ -139,6 +140,22 @@ int config_load(const char *path) {
             }
             g_config.autostart = a;
             g_config.has_autostart = 1;
+        } else if (ieq(key, "DAZZLER_DISPLAY")) {
+            /* Format: host:port (IPv4 host, decimal port). */
+            char *colon = strrchr(val, ':');
+            if (!colon || colon == val) {
+                fprintf(stderr, "CPMEMU.CNF line %d: DAZZLER_DISPLAY must be host:port\n", lineno);
+                had_error = 1; continue;
+            }
+            *colon = 0;
+            int portnum = atoi(colon + 1);
+            if (portnum <= 0 || portnum > 65535) {
+                fprintf(stderr, "CPMEMU.CNF line %d: bad port '%s'\n", lineno, colon + 1);
+                had_error = 1; continue;
+            }
+            free(g_config.dazzler_host);
+            g_config.dazzler_host = dup_str(val);
+            g_config.dazzler_port = (uint16_t)portnum;
         } else {
             fprintf(stderr, "CPMEMU.CNF line %d: unknown key '%s'\n", lineno, key);
             had_error = 1;

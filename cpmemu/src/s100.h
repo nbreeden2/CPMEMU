@@ -31,6 +31,13 @@ typedef struct s100_card {
     uint8_t (*port_in)  (uint8_t port);
     void    (*port_out) (uint8_t port, uint8_t val);
     void    (*mem_write)(uint16_t addr, uint8_t val);
+    /* Periodic callback invoked from the main run loop. Called
+     * roughly once per CPU batch (~1ms at typical speeds). Cards that
+     * need their own pacing (DAZZLER's 30Hz frame emit, retry timers,
+     * etc.) check wall time inside and decide whether to do work. Not
+     * called while the monitor is active — the display stays static,
+     * matching a paused CPU. */
+    void    (*tick)     (void);
 } s100_card_t;
 
 /* Prepare the registry. Called once at startup before any cards. */
@@ -45,10 +52,11 @@ void s100_register(s100_card_t *card,
                    const uint8_t *ports, int nports,
                    uint16_t mem_base, uint16_t mem_size);
 
-/* Broadcast reset / shutdown to every registered card, in
+/* Broadcast reset / shutdown / tick to every registered card, in
  * registration order. */
 void s100_reset_all   (void);
 void s100_shutdown_all(void);
+void s100_tick_all    (void);
 
 /* CPU I/O entry points — used by io.c's io_in/io_out. Unmapped ports
  * read as 0xFF and discard writes. */

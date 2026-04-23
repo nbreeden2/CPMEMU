@@ -12,6 +12,12 @@ typedef struct {
     char     *rom_path;
     int       has_autostart;
     uint16_t  autostart;
+    /* DAZZLER display program location. dazzler_host is non-NULL iff the
+     * CNF had a DAZZLER_DISPLAY = host:port entry. The DAZZLER card is
+     * registered unconditionally; this only controls whether the card
+     * tries to stream frames to an external display. */
+    char     *dazzler_host;
+    uint16_t  dazzler_port;
 } cpmemu_config_t;
 
 extern cpmemu_config_t g_config;

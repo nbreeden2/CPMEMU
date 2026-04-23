@@ -22,3 +22,12 @@ ROM = ..\..\rom\memon80.hex
 #   monitor like a real S-100 box — type "G F800" at the MON> prompt to
 #   launch MEMON/80.
 # AUTOSTART = F800
+
+# DAZZLER_DISPLAY = host:port
+#   Enables the Cromemco DAZZLER graphics card's external display.
+#   Emulator streams 2K framebuffers at ~30Hz over TCP to a separate
+#   dazzler-display program (see CPMEMU\dazzler-display\). The DAZZLER
+#   card itself (ports 0E/0F) is always registered; this key only
+#   controls whether frames are sent out.
+#   Host must be a dotted-quad IPv4 address (no DNS yet).
+# DAZZLER_DISPLAY = 127.0.0.1:13750
