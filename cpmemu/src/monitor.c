@@ -412,6 +412,69 @@ static void cmd_regs(const char *p) {
     show_regs();
 }
 
+/* disasm_line is defined further down (next to the U command's helpers);
+ * forward-declared here so N's interactive step can use it. */
+static int disasm_line(uint16_t addr);
+
+/* Compact one-line register snapshot: PC/SP/A/F(flags)/BC/DE/HL. Used
+ * by N interactive single-step. IX/IY/shadow are dropped to keep the
+ * line under ~60 chars; full state is an ESC + X away. */
+static void show_regs_compact(void) {
+    char flags[9];
+    decode_flags(cpu.f, flags);
+    uint16_t bc = (uint16_t)((cpu.b << 8) | cpu.c);
+    uint16_t de = (uint16_t)((cpu.d << 8) | cpu.e);
+    uint16_t hl = (uint16_t)((cpu.h << 8) | cpu.l);
+    mon_printf("  PC=%04X SP=%04X A=%02X F=%02X(%s) BC=%04X DE=%04X HL=%04X\r\n",
+        cpu.pc, cpu.sp, cpu.a, cpu.f, flags, bc, de, hl);
+}
+
+/* Interactive single-step. Shows the instruction about to execute,
+ * waits for SPACE (step) or ESC (exit). After each step, a compact
+ * register line reports the post-step state (i.e. the result of the
+ * instruction that just ran), then the next instruction is shown. */
+static void cmd_nstep(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != 0) { mon_puts("?\r\n"); return; }
+
+    if (cpu.halted) {
+        mon_puts("CPU halted - use R or G xxxx first\r\n");
+        return;
+    }
+
+    mon_puts("Single-step: SPACE = next, ESC = exit\r\n");
+    disasm_line(cpu.pc);
+
+    for (;;) {
+        /* Wait for SPACE or ESC. Ignore everything else. Multi-byte
+         * escape sequences (arrow keys) start with 0x1B followed by
+         * more bytes already queued; peek and drain so a stray arrow
+         * doesn't exit the mode. */
+        uint8_t c;
+        for (;;) {
+            c = tty_rx();
+            if (c == 0) return;                         /* shutdown */
+            if (c == 0x1B) {
+                if (tty_rx_ready()) {
+                    while (tty_rx_ready()) (void)tty_rx();
+                    continue;
+                }
+                return;                                 /* bare ESC */
+            }
+            if (c == ' ') break;
+        }
+
+        cpu_step();
+        show_regs_compact();
+
+        if (cpu.halted) {
+            mon_puts("[HALTED]\r\n");
+            return;
+        }
+        disasm_line(cpu.pc);
+    }
+}
+
 /* Single-step one or more instructions. After each step print a compact
  * trace line showing the pre-step PC, four bytes at that address, the
  * post-step PC, and A/F (the registers that change most often). Full
@@ -894,6 +957,7 @@ static void cmd_help(void) {
     mon_puts("  X reg val   set register (A, BC, IX, IM, A', AF', ...)\r\n");
     mon_puts("  T           single-step one instruction\r\n");
     mon_puts("  T nn        single-step nn (hex) instructions\r\n");
+    mon_puts("  N           interactive step (SPACE=next, ESC=exit)\r\n");
     mon_puts("  B           list breakpoints\r\n");
     mon_puts("  B xxxx      set breakpoint at xxxx\r\n");
     mon_puts("  B -xxxx     clear breakpoint at xxxx\r\n");
@@ -1042,6 +1106,10 @@ void monitor_enter(void) {
         }
         if (cmd == 'T') {
             cmd_step(p);
+            continue;
+        }
+        if (cmd == 'N') {
+            cmd_nstep(p);
             continue;
         }
         if (cmd == 'B') {
