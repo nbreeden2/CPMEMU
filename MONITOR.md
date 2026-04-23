@@ -1,0 +1,1028 @@
+# CPMEMU Monitor — User Manual
+
+The CPMEMU monitor is a small interactive front panel and debugger that
+lives inside the IMSAI 8080 emulator. It models the Altair/IMSAI CP-A
+front panel (RESET, RUN, EXAMINE, DEPOSIT, PROTECT, data switches,
+LEDs) and adds the kind of debugger affordances that a 1977 operator
+would have bolted on if they'd had the chance: breakpoints,
+single-step with disassembly, memory dump and search, register display
+and setting, trace-to-file.
+
+---
+
+## Contents
+
+1. [Starting the emulator](#1-starting-the-emulator)
+2. [Entering the monitor](#2-entering-the-monitor)
+3. [The prompt and the banner](#3-the-prompt-and-the-banner)
+4. [Concepts: three cursors, two bitmaps](#4-concepts)
+5. Commands
+   1. [Execution — G, R, T, N](#51-execution)
+   2. [Memory inspection — E, U](#52-memory-inspection)
+   3. [Memory modification — D, F, C](#53-memory-modification)
+   4. [Search, paper-tape I/O — S, L, W](#54-search-paper-tape-io)
+   5. [CPU state — X](#55-cpu-state)
+   6. [Breakpoints — B](#56-breakpoints)
+   7. [I/O and front panel — I, O, K, P](#57-io-and-front-panel)
+   8. [Tracing — Y](#58-tracing)
+   9. [Admin — Q, H, ?](#59-admin)
+6. [Walkthroughs](#6-walkthroughs)
+7. [Reference](#7-reference)
+
+---
+
+## 1. Starting the emulator
+
+`cpmemu.exe` is launched directly, or via the provided `start.bat` which
+also brings up `fdcServer` for disk access.
+
+```
+cpmemu.exe [options]
+  --rom PATH     Intel HEX file to load as ROM (overrides CNF ROM=)
+  --no-config    ignore CPMEMU.CNF; start with 64K RAM, no autostart
+  --trace FILE   write framework-event trace to FILE
+  --host H       fdcServer host (default 127.0.0.1)
+  --port N       fdcServer port (default 13740)
+  --help         show this
+```
+
+At startup `cpmemu` looks for a `CPMEMU.CNF` file **next to the exe**
+(typically `cpmemu\build\CPMEMU.CNF`). Recognized keys:
+
+```
+# lines starting with # or ; are comments, keys case-insensitive
+ROM = ..\..\rom\memon80.hex     # ROM image; its addresses become ROM
+AUTOSTART = F800                # optional: release CPU here on boot
+```
+
+If `AUTOSTART` is present, the CPU runs from that address at boot. If
+not, the emulator powers up **into the monitor** — the same way you'd
+walk up to an IMSAI that was plugged in but hadn't been `RUN` yet.
+
+Typical power-on output:
+
+```
+config: loaded D:\VisualStudio\CPMEMU\cpmemu\build\CPMEMU.CNF
+ROM: ..\..\rom\memon80.hex  F800-FEDB (1756 bytes)
+
+*** MONITOR ***
+Z80 STOPPED at PC=0000
+0000  00           NOP
+MON>
+```
+
+---
+
+## 2. Entering the monitor
+
+The monitor is entered automatically in four situations:
+
+| Trigger | Meaning |
+|---|---|
+| **Power-on** (no `AUTOSTART`) | Fresh boot, CPU hasn't run yet |
+| **`HALT` instruction** | The emulated Z80 executed `HALT` |
+| **Ctrl-\\** at any time | User-initiated break from a running CP/M session |
+| **Breakpoint hit** | PC reached an address set with `B` |
+
+In every case the monitor prints:
+
+```
+*** MONITOR ***
+Z80 STOPPED at PC=nnnn        (or "Z80 HALTED at PC=nnnn")
+nnnn  bb bb bb ...  MNEMONIC
+MON>
+```
+
+The third line is a disassembly of the instruction at the current PC —
+the instruction that *would* execute next if you typed `G`, or the
+`HALT` that just stopped you.
+
+**Ctrl-Break** (Ctrl-ScrollLock on most Windows keyboards) exits the
+emulator cleanly. **Ctrl-C** is passed through to CP/M, same as a
+physical terminal.
+
+---
+
+## 3. The prompt and the banner
+
+Every command is typed at the `MON>` prompt. Input is line-editing with
+**Backspace/Delete** only; no history. Commands are one letter (or a
+short word for a few special ones) followed by arguments:
+
+```
+MON> G F800              run from F800
+MON> E 0100 +20          dump 32 bytes from 0100
+MON> D 0100 3E 42 C9     deposit three bytes at 0100
+```
+
+**All numbers are hex.** Addresses are 4 digits (0000..FFFF), bytes are
+1-2 digits (00..FF). Leading zeros are optional. Commands are
+**case-insensitive**; filenames and register names preserve their case.
+
+**Errors** print `?` on a line by itself. More specific variants:
+
+- `? value` — a byte value was >FF, or an IM value was >2
+- `? overflow` — a write would run past FFFF
+- `? no bp`, `? not protected`, `? cannot open file`, etc.
+
+---
+
+## 4. Concepts
+
+### Three cursors
+
+Several commands track their own position between invocations:
+
+| Cursor | Used by | Represents |
+|---|---|---|
+| `cur_addr` | `E`, `D` | Last byte examined / deposited |
+| `dis_addr` | `U` | Next instruction to disassemble |
+| `cpu.pc` | `G`, `R`, `T`, `N`, the CPU | The real Z80 program counter |
+
+`E` and `U` are inspection cursors — they move only when you use those
+commands. `cpu.pc` is the actual CPU program counter — changed only by
+`G`, `R`, `N xxxx`, `X PC xxxx`, or the CPU itself during execution.
+
+### ROM and write protection
+
+Each of the 64K addresses is writable, ROM, or user-protected:
+
+- **ROM** — bytes loaded via `ROM=` in the CNF (or `--rom`). Marked
+  at startup and cannot be cleared. Writes are silently dropped.
+- **Protected** — 1K blocks marked by the `P` command. Writes
+  dropped the same way. Can be unprotected with `P -`.
+- **RAM** — everything else; freely writable.
+
+Any command that writes memory (`D`, `F`, `C`, `L`) counts how many
+bytes it couldn't store and reports `? N bytes skipped (protected)`.
+
+### Port FF — LEDs and switches
+
+Port `FF` on the IMSAI CP-A is **two independent latches**:
+
+- **Output** (`OUT (FF),A`) drives the 8 red Programmed Output LEDs.
+  LEDs are active-low: bit = 0 lights the LED, bit = 1 darkens it.
+- **Input** (`IN A,(FF)`) reads the 8 DATA/SENSE switches.
+
+The emulator holds them separately. The monitor's `K` command sets the
+switch state; `O FF vv` drives the LEDs (and produces the `[LEDs ...]`
+display described under the `O` command below).
+
+---
+
+## 5. Commands
+
+### 5.1 Execution
+
+#### `G` — run / resume
+
+```
+G          resume CPU from current PC
+G xxxx     set PC=xxxx, clear HALT, run
+```
+
+`G` is the S-100 `RUN` switch. The CPU executes until it hits a
+breakpoint, a `HALT`, or the user presses Ctrl-\\.
+
+```
+MON> G F800                ← boot MEMON/80 (for example)
+... CP/M runs ...
+                           ← user presses Ctrl-\
+
+*** MONITOR ***
+Z80 STOPPED at PC=FB42
+FB42  CD 1E F9     CALL F91E
+MON> G                     ← resume where we left off
+```
+
+#### `R` — reset
+
+```
+R          drive the Z80 RESET line (PC=0000, IM=0, IFF cleared)
+```
+
+Same as the CP-A `RESET` switch. RAM contents and protect bits are not
+touched — just the CPU. Does not return control to the `MON>` prompt;
+it falls through into the run loop.
+
+```
+MON> R
+    (CPU begins running from 0000)
+```
+
+#### `T` — single-step (non-interactive)
+
+```
+T          step one instruction
+T nn       step nn (hex) instructions, up to FFFF
+```
+
+Runs `nn` instructions one at a time, printing a compact trace line
+after each. Breakpoints are ignored during `T` — single-step always
+makes progress. Stops early on `HALT`.
+
+```
+MON> D 0100 3E 42 3C 76
+MON> X PC 100
+MON> T 4
+0100  3E 42        LD A,42           PC=0102 A=42 F=00(--------)
+0102  3C           INC A             PC=0103 A=43 F=00(--------)
+0103  76           HALT              PC=0103 A=43 F=00(--------) [HALTED]
+```
+
+The third step hits `HALT` and the loop exits early, even though we
+asked for 4.
+
+#### `N` — interactive single-step
+
+```
+N          start stepping from current PC
+N xxxx     set PC=xxxx, clear HALT, then step
+```
+
+Enters an interactive mode: the upcoming instruction is shown, you
+press a key to control what happens:
+
+- **SPACE** — execute this instruction, show result, show next one
+- **K** — prompt for a new switch value, then keep stepping
+- **ESC** — return to `MON>`
+
+After each `SPACE`, a compact register line reports the post-step state
+(the result of the instruction that just ran), then the next
+instruction is shown.
+
+```
+MON> N 0100
+Single-step: SPACE = next, K = set switches, ESC = exit
+0100  3E 42        LD A,42
+  PC=0102 SP=FFFF A=42 F=00(--------) BC=0000 DE=0000 HL=0000
+0102  3C           INC A
+  PC=0103 SP=FFFF A=43 F=00(--------) BC=0000 DE=0000 HL=0000
+0103  76           HALT
+  PC=0103 SP=FFFF A=43 F=00(--------) BC=0000 DE=0000 HL=0000
+[HALTED]
+MON>
+```
+
+The reg line is compact (PC/SP/A/F/BC/DE/HL) to keep each step on two
+lines. Full state including IX/IY/shadow is one ESC + `X` away.
+
+---
+
+### 5.2 Memory inspection
+
+#### `E` — examine memory
+
+```
+E xxxx          examine byte at xxxx
+E               examine next byte (advance cur_addr by 1)
+E +xx           dump xx (hex) bytes from cur_addr
+E xxxx +yy      dump yy bytes starting at xxxx
+E ssss eeee     dump inclusive range ssss..eeee
+```
+
+`E` is the CP-A `EXAMINE` and `EXAMINE NEXT` switches, expanded with
+bulk-dump forms. All forms advance `cur_addr` so successive commands
+continue naturally.
+
+**Single-byte examine** — shows one byte:
+
+```
+MON> E 0100
+0100: 3E
+MON> E              ← bare E: advance and show
+0101: 42
+```
+
+**Dump N bytes** — the count is hex:
+
+```
+MON> E 0100 +20
+0100: 3E 42 3C 76 00 00 00 00  00 00 00 00 00 00 00 00  >B<v............
+0110: 00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  ................
+```
+
+**Dump inclusive range**:
+
+```
+MON> E 0100 0107
+0100: 3E 42 3C 76 00 00 00 00                           >B<v....
+```
+
+**Zero count and `E +` alone are errors** — the monitor is strict about
+requiring an explicit count:
+
+```
+MON> E +
+?
+MON> E +0
+?
+```
+
+Ranges past FFFF stop at FFFF rather than wrapping. The byte cursor is
+left at the last address shown, so a subsequent `E` reads the next
+byte after the dump.
+
+#### `U` — unassemble (disassemble)
+
+```
+U xxxx          disassemble one instruction at xxxx
+U               disassemble next instruction (from dis_addr)
+U +nn           disassemble nn instructions
+U xxxx +nn      disassemble nn instructions from xxxx
+U ssss eeee     disassemble every instruction whose start is in
+                ssss..eeee (the last may extend past eeee)
+```
+
+`U` has its own cursor (`dis_addr`) separate from `E`'s byte cursor.
+The disassembler handles the full documented Z80 set plus SLL,
+IXH/IXL/IYH/IYL halves, and the DDCB/FDCB result-register forms.
+
+```
+MON> U F800 +6
+F800  F3           DI
+F801  AF           XOR A
+F802  57           LD D,A
+F803  C3 1F F8     JP F81F
+F806  C3 DF FD     JP FDDF
+F809  C3 D4 FD     JP FDD4
+```
+
+Index-register forms with displacement:
+
+```
+MON> D 0200 DD 21 00 80 DD 7E 05 DD 36 10 55 FD 21 00 90 CB 27 ED B0
+MON> U 0200 +6
+0200  DD 21 00 80  LD IX,8000
+0204  DD 7E 05     LD A,(IX+05)
+0207  DD 36 10 55  LD (IX+10),55
+020B  FD 21 00 90  LD IY,9000
+020F  CB 27        SLA A
+0211  ED B0        LDIR
+```
+
+---
+
+### 5.3 Memory modification
+
+#### `D` — deposit
+
+```
+D xxxx vv [vv...]    write bytes starting at xxxx
+D vv [vv...]         deposit-next: advance cur_addr by 1, then write
+```
+
+This is the CP-A `DEPOSIT` / `DEPOSIT NEXT`. Disambiguation is by the
+**digit count of the first token**:
+
+- 3–4 hex digits → address (e.g. `0100`, `F800`, `1234`)
+- 1–2 hex digits → byte value (e.g. `00`, `FF`, `42`)
+
+```
+MON> D 0100 3E 42 3C 76       ← deposit 4 bytes at 0100
+MON> E 0100 +4
+0100: 3E 42 3C 76                                       >B<v
+
+MON> D 11 22 33               ← continuing (cur_addr was 0103)
+MON> E 0104 +3
+0104: 11 22 33                                          ."3
+```
+
+Errors and edge cases:
+
+```
+MON> D                        ← no args
+?
+MON> D 1000                   ← address with no values
+?
+MON> D 1234 FFF               ← FFF is 3 digits — not a byte
+?
+MON> D FFFE 11 22 33          ← would run past FFFF
+? overflow
+MON> D F800 55                ← F800 is in ROM
+? 1 bytes skipped (protected)
+```
+
+Writes are **all-or-nothing**: if any target would fall past FFFF, the
+whole command is rejected and nothing is written.
+
+#### `F` — fill
+
+```
+F ssss eeee vv        fill inclusive range with byte
+```
+
+```
+MON> F 0100 01FF 00           ← zero a page
+Filled 0100-01FF, 256 bytes
+
+MON> F F800 F80F 00           ← try to zero part of ROM
+Filled F800-F80F, 16 bytes, 16 protected
+```
+
+The "N protected" suffix is a count of bytes that hit ROM or a
+protected block and were dropped.
+
+#### `C` — copy
+
+```
+C ssss eeee dddd      copy ssss..eeee to dddd (memmove-safe)
+```
+
+Copy direction is chosen automatically so overlapping regions work
+without self-corruption:
+
+```
+MON> D 0100 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F
+MON> C 0100 010F 0108         ← dst overlaps source tail
+Copied 0100-010F to 0108-0117, 16 bytes
+MON> E 0100 0117
+0100: 00 01 02 03 04 05 06 07  00 01 02 03 04 05 06 07  ................
+0110: 08 09 0A 0B 0C 0D 0E 0F                           ........
+```
+
+Destination overflow past FFFF is rejected:
+
+```
+MON> C 0100 01FF FF00
+? overflow
+```
+
+---
+
+### 5.4 Search, paper-tape I/O
+
+#### `S` — search
+
+```
+S ssss eeee v [v...]  search range for a byte pattern (1..64 bytes)
+```
+
+Prints matching **start** addresses, 8 per line, followed by a count.
+
+```
+MON> S F800 FEDB C3           ← find every JP opcode in MEMON/80
+F803 F806 F809 F80C F80F F812 F815 F81C
+F82A F83F F84C ...
+27 matches
+```
+
+Multi-byte patterns let you find specific sequences:
+
+```
+MON> S F800 FEDB CD 1E F9     ← "CALL F91E" (little-endian)
+F844 F9A1
+2 matches
+```
+
+#### `L` — load (paper-tape read)
+
+```
+L <file>              load Intel HEX file into RAM
+```
+
+Emulates punching a paper tape in and running it through the reader.
+The HEX file's own addresses decide where bytes land. ROM-protected
+addresses are skipped with a warning.
+
+```
+MON> L ..\rom\xybasic.hex
+Loaded 0100-04FF, 1024 bytes
+MON> G 0100
+                          ← XYBASIC boots...
+```
+
+`L` does **not** change PC. To run what you loaded, follow with `G xxxx`
+(where `xxxx` is the entry point). Many Intel HEX files include an
+entry-point record, but the monitor doesn't currently honor it — you
+pick the address yourself.
+
+#### `W` — write (paper-tape punch)
+
+```
+W ssss eeee file      write memory range to Intel HEX file
+```
+
+Inverse of `L`. Produces standard Intel HEX with 16-byte type-00
+records and a type-01 EOF:
+
+```
+MON> F 0100 010F AB
+Filled 0100-010F, 16 bytes
+MON> W 0100 010F test.hex
+Wrote 0100-010F (16 bytes) to test.hex
+```
+
+The resulting file:
+
+```
+:10010000ABABABABABABABABABABABABABABABAB3F
+:00000001FF
+```
+
+Round-trips through `L`:
+
+```
+MON> F 0100 010F 00           ← clear it
+Filled 0100-010F, 16 bytes
+MON> L test.hex
+Loaded 0100-010F, 16 bytes
+MON> E 0100 +10
+0100: AB AB AB AB AB AB AB AB  AB AB AB AB AB AB AB AB  ................
+```
+
+Filename is the rest-of-line, so paths may contain spaces.
+
+---
+
+### 5.5 CPU state
+
+#### `X` — registers
+
+```
+X               show all registers
+X reg val       set a register (full state re-shown)
+```
+
+**Display:**
+
+```
+MON> X
+PC=F822 SP=FFFF  A=00 F=44(-Z---P--)  BC=0000 DE=0000 HL=FE1B
+IX=0000 IY=0000  AF'=0000 BC'=0000 DE'=0000 HL'=0000
+I=00 R=03 IM=0 IFF1=0 IFF2=0
+```
+
+The flags field shows both hex and decoded letters. Each slot is the
+Z80 flag letter if set, `-` if clear: `S Z 5 H 3 P N C`. When the CPU
+is halted the third line ends with `[HALTED]`.
+
+**Set a register.** The table covers the complete register file —
+main, index, control, flags, and the shadow set:
+
+| Kind | Names accepted |
+|---|---|
+| 8-bit main | `A`, `F`, `B`, `C`, `D`, `E`, `H`, `L` |
+| 16-bit main | `AF`, `BC`, `DE`, `HL` |
+| Index / pointer | `IX`, `IY`, `SP`, `PC` |
+| Interrupt control | `I`, `R`, `IM` (0..2), `IFF1`, `IFF2` (0..1) |
+| Shadow 8-bit | `A'`, `F'`, `B'`, `C'`, `D'`, `E'`, `H'`, `L'` |
+| Shadow 16-bit | `AF'`, `BC'`, `DE'`, `HL'` |
+
+Names are case-insensitive.
+
+```
+MON> X A 42
+PC=F822 SP=FFFF  A=42 F=44(-Z---P--)  BC=0000 DE=0000 HL=FE1B
+IX=0000 IY=0000  AF'=0000 BC'=0000 DE'=0000 HL'=0000
+I=00 R=03 IM=0 IFF1=0 IFF2=0
+
+MON> X HL 1234
+MON> X IX FFFF
+MON> X AF' DEAD
+MON> X IM 2
+```
+
+Value range is checked:
+
+```
+MON> X A 100                   ← too big for a byte
+? value
+MON> X IM 5                    ← valid IM is 0, 1, or 2
+? value
+MON> X FOO 12                  ← not a register
+?
+```
+
+---
+
+### 5.6 Breakpoints
+
+```
+B               list set breakpoints
+B xxxx          set a breakpoint at xxxx
+B -xxxx         clear one
+B -             clear all
+```
+
+Up to 65536 breakpoints (one per address) are supported via a bitmap.
+Overhead is zero when none are set (the run loop fast-paths the check).
+
+```
+MON> B F800                   ← stop right before MEMON/80 starts
+MON> B FB42
+MON> B
+breakpoints (2):
+  F800
+  FB42
+MON> G                        ← run, but stop at F800
+*** MONITOR ***
+Z80 STOPPED at PC=F800
+F800  F3           DI
+MON> G                        ← resume past the BP; stops at FB42
+*** MONITOR ***
+Z80 STOPPED at PC=FB42
+FB42  CD 1E F9     CALL F91E
+MON> B -FB42                  ← drop the inner BP
+MON> B -                      ← clear everything
+cleared 1 breakpoint
+```
+
+Notes:
+
+- Breakpoints trigger **before** the instruction at that address
+  executes — the banner shows "about to run", not "just ran".
+- Hitting `G` from a BP'd PC **steps past** the instruction once
+  before re-arming, so you don't get trapped in a loop.
+- `T` and `N` single-step bypass breakpoints entirely — stepping
+  always makes progress.
+
+---
+
+### 5.7 I/O and front panel
+
+#### `I` — input from port
+
+```
+I pp            read port pp, show value
+```
+
+Reads go through `io_in` — they are **real** and may have side effects
+(e.g. consuming a queued TTY byte).
+
+```
+MON> I 03                     ← TTY status port
+port 03 -> 01
+```
+
+#### `O` — output to port
+
+```
+O pp vv         write vv to port pp
+```
+
+Equivalent to the CPU executing `OUT (pp),vv`. Write-and-forget —
+nothing is latched by the emulator itself except as the receiving
+device dictates (e.g. port FF drives the LED display; port FD is
+the FIF disk controller).
+
+```
+MON> O FF 00                  ← light all 8 LEDs
+[LEDs ########][00]
+```
+
+#### `K` — CP-A DATA switches
+
+```
+K               show switch state
+K vv            set the 8 DATA switches to vv
+```
+
+The 8 DATA switches on the CP-A live at port FF's *input* side. The
+emulator boots with all switches down (00). Setting them with `K` is
+"flipping the physical switches":
+
+```
+MON> K
+switches ........ (00)
+
+MON> K 9F
+MON> K
+switches #..##### (9F)        ← # = red ■ in the actual display
+```
+
+Once set, a CPU `IN A,(FF)` reads them:
+
+```
+MON> D 0100 DB FF 76          ← IN A,(FF) / HALT
+MON> G 0100
+*** MONITOR ***
+Z80 HALTED at PC=0102
+0102  76           HALT
+MON> X
+PC=0102 ...  A=9F ...
+```
+
+**During `N` interactive step**, press **K** to change switches
+without leaving step mode:
+
+```
+0000  DB FF        IN A,(FF)     ← press SPACE here
+  PC=0002 ... A=9F ...
+K<enter>
+switches (hex): A5<enter>
+0002  D3 FF        OUT (FF),A    ← stepping continues
+```
+
+#### The LED display
+
+Any write to port FF (whether from CP/M code or from an `O FF vv`
+monitor command) prints a decorated bar like this:
+
+```
+[LEDs ·■·■■·■·][A5]
+```
+
+- The **visual** shows the physical LED state: `■` lit (red in the
+  actual terminal), `·` dark. LEDs are active-low on real hardware
+  so what's on is the bitwise inverse of what was written.
+- The **hex** is the byte the CPU wrote — your program's output. The
+  two pieces are complementary: visual = what you'd see on the
+  panel, hex = what your program put there.
+
+Quick sanity check: `O FF 00` → all 8 lit, `[LEDs ########][00]`;
+`O FF FF` → all dark, `[LEDs ........][FF]`.
+
+#### `P` — 1K write protect
+
+```
+P               list protected blocks
+P xxxx          protect the 1K block containing xxxx
+P -xxxx         unprotect that block
+P -             unprotect all blocks
+```
+
+The CP-A's PROTECT switch, on a per-1K-block basis. The block base is
+`xxxx & 0xFC00`, so `P 0200` and `P 03FF` protect the same block
+(`0000-03FF`... actually `0000-03FF` if xxxx was in that range —
+`P 0400` covers `0400-07FF`).
+
+```
+MON> P 0400
+MON> P 8000
+MON> P
+protected blocks:
+  0400-07FF
+  8000-83FF
+
+MON> D 0400 FF
+? 1 bytes skipped (protected)
+MON> P -0400
+MON> D 0400 FF                ← now writable
+```
+
+Protect and ROM are independent. `P -` clears protect but does **not**
+clear ROM marks — those are permanent for the program's lifetime.
+
+---
+
+### 5.8 Tracing
+
+```
+Y               show trace status
+Y file          start tracing to file
+Y -             stop tracing
+```
+
+Trace is a lightweight append-to-file log of framework events (monitor
+commands, FIF disk controller chatter, startup info, unknown opcodes).
+It does **not** log every CPU instruction — if you need that, use
+`T` or `N` single-step, which print one line per instruction executed.
+
+```
+MON> Y
+trace OFF
+MON> Y session.log
+tracing to session.log
+MON> B F800
+MON> G
+*** MONITOR ***
+Z80 STOPPED at PC=F800
+F800  F3           DI
+MON> Y -
+```
+
+`session.log` will contain the monitor actions:
+
+```
+MON: Y session.log starting trace
+MON: B set F800
+MON: G (resume at PC=0000)
+MON: entered at PC=F800 halted=0
+MON: Y - stopping trace
+```
+
+Starting a trace while one is already open replaces it (the previous
+file is closed).
+
+---
+
+### 5.9 Admin
+
+#### `Q` — quit
+
+```
+Q
+```
+
+Exits the emulator cleanly (FIF disconnect, trace flushed, console
+restored). Ctrl-Break at any time does the same thing.
+
+#### `H` or `?` — help
+
+```
+H
+?
+```
+
+Lists every command with a one-line description. Good for a quick
+reminder when you've forgotten a letter.
+
+---
+
+## 6. Walkthroughs
+
+### 6.1 Boot CP/M
+
+The emulator ships configured to load MEMON/80 at F800. From a fresh
+start:
+
+```
+*** MONITOR ***
+Z80 STOPPED at PC=0000
+0000  00           NOP
+MON> G F800
+IMSAI 8080 MEMON/80 2.2
+MEMON/80> B              ← MEMON's boot command
+... CP/M loads ...
+A>
+```
+
+To auto-boot on start, add to CPMEMU.CNF:
+
+```
+AUTOSTART = F800
+```
+
+### 6.2 Deposit a tiny program and step it
+
+A CP/M TPA program that loads 0x42, increments it, writes to the LEDs,
+and halts:
+
+```
+MON> D 0100 3E 42 3C D3 FF 76
+MON> U 0100 +4
+0100  3E 42        LD A,42
+0102  3C           INC A
+0103  D3 FF        OUT (FF),A
+0105  76           HALT
+MON> N 0100
+Single-step: SPACE = next, K = set switches, ESC = exit
+0100  3E 42        LD A,42
+  PC=0102 SP=FFFF A=42 F=00(--------) BC=0000 DE=0000 HL=0000
+0102  3C           INC A
+  PC=0103 SP=FFFF A=43 F=00(--------) BC=0000 DE=0000 HL=0000
+0103  D3 FF        OUT (FF),A
+[LEDs ·■·····■·][43]
+  PC=0105 SP=FFFF A=43 F=00(--------) BC=0000 DE=0000 HL=0000
+0105  76           HALT
+  PC=0105 SP=FFFF A=43 F=00(--------) BC=0000 DE=0000 HL=0000
+[HALTED]
+MON>
+```
+
+At the `OUT` step you can see the LED bar update: `43` = `01000011`
+binary, so the LEDs *dark* are bits 6, 1, 0 and the *lit* LEDs are
+everything else.
+
+### 6.3 Find every `CALL F91E` in MEMON/80 and break on the first
+
+```
+MON> S F800 FEDB CD 1E F9
+F844 F9A1
+2 matches
+MON> B F844
+MON> G F800
+*** MONITOR ***
+Z80 STOPPED at PC=F844
+F844  CD 1E F9     CALL F91E
+MON> X
+PC=F844 SP=FF9E  A=00 F=44(-Z---P--)  BC=0000 DE=FE3A HL=FE1B
+IX=0000 IY=0000  AF'=0000 BC'=0000 DE'=0000 HL'=0000
+I=00 R=05 IM=0 IFF1=0 IFF2=0
+MON> T                        ← step into the call
+F844  CD 1E F9     CALL F91E  PC=F91E A=00 F=44(-Z---P--)
+MON> G                        ← finish execution
+```
+
+### 6.4 Save a chunk of RAM to a HEX file and reload it
+
+```
+MON> F 2000 20FF A5           ← pattern-fill 256 bytes
+Filled 2000-20FF, 256 bytes
+MON> W 2000 20FF pattern.hex
+Wrote 2000-20FF (256 bytes) to pattern.hex
+MON> F 2000 20FF 00           ← wipe
+Filled 2000-20FF, 256 bytes
+MON> L pattern.hex
+Loaded 2000-20FF, 256 bytes
+MON> E 2000 +10
+2000: A5 A5 A5 A5 A5 A5 A5 A5  A5 A5 A5 A5 A5 A5 A5 A5  ................
+```
+
+### 6.5 Protect a region while debugging
+
+If a piece of code is mis-writing into your data area, make the area
+read-only to catch the culprit:
+
+```
+MON> F 3000 33FF 5A           ← seed known values
+MON> P 3000                   ← 3000-33FF now protected
+MON> P
+protected blocks:
+  3000-33FF
+MON> G F800
+                              ← runaway code hits a protected byte
+```
+
+The write is silently dropped — the LEDs won't flicker, but the data
+stays intact. When you break back in and dump the region, the values
+will still be `5A`.
+
+### 6.6 Poke the DATA switches from a debugger stop
+
+A CP/M program is stuck in a `JR NZ,LOOP; IN A,(FF); CP 42; JR NZ,LOOP`
+waiting for switch value `42`. Break in, set switches, continue:
+
+```
+MON>                          ← user pressed Ctrl-\ during run
+*** MONITOR ***
+Z80 STOPPED at PC=1208
+1208  DB FF        IN A,(FF)
+MON> K 42
+MON> G
+                              ← program moves past the poll
+```
+
+---
+
+## 7. Reference
+
+### 7.1 Command summary
+
+| Cmd | Forms | Purpose |
+|---|---|---|
+| `G` | `G`, `G xxxx` | Run / resume CPU |
+| `R` |  | Reset |
+| `T` | `T`, `T nn` | Step nn instructions (non-interactive) |
+| `N` | `N`, `N xxxx` | Interactive single-step |
+| `E` | `E`, `E xxxx`, `E +nn`, `E xxxx +nn`, `E ssss eeee` | Examine byte / dump memory |
+| `D` | `D xxxx vv...`, `D vv...` | Deposit bytes |
+| `F` | `F ssss eeee vv` | Fill range |
+| `C` | `C ssss eeee dddd` | Copy range (memmove-safe) |
+| `S` | `S ssss eeee v...` | Search for byte pattern |
+| `U` | `U`, `U xxxx`, `U +nn`, `U xxxx +nn`, `U ssss eeee` | Disassemble |
+| `X` | `X`, `X reg val` | Show / set registers |
+| `B` | `B`, `B xxxx`, `B -xxxx`, `B -` | Breakpoints |
+| `L` | `L file` | Load Intel HEX into RAM |
+| `W` | `W ssss eeee file` | Write Intel HEX from memory |
+| `I` | `I pp` | Input from I/O port |
+| `O` | `O pp vv` | Output to I/O port |
+| `K` | `K`, `K vv` | CP-A DATA switches |
+| `P` | `P`, `P xxxx`, `P -xxxx`, `P -` | 1K write protect |
+| `Y` | `Y`, `Y file`, `Y -` | Trace on/off |
+| `Q` |  | Quit emulator |
+| `H`, `?` |  | Help |
+
+### 7.2 Keys
+
+| Key | Where | Effect |
+|---|---|---|
+| Ctrl-\\ | any time | Enter monitor (break CP/M) |
+| Ctrl-Break | any time | Exit emulator |
+| Ctrl-C | running CP/M | Passed through to CP/M |
+| Backspace / Delete | `MON>` prompt | Erase one char |
+| Enter | `MON>` prompt | Submit command |
+| SPACE | in `N` | Step one instruction |
+| K | in `N` | Inline prompt: set switches |
+| ESC | in `N` | Return to `MON>` |
+
+### 7.3 Number format
+
+| Token | Meaning | Range |
+|---|---|---|
+| `xxxx`, `ssss`, `eeee`, `dddd`, `addr` | 16-bit address, hex | 0000..FFFF |
+| `vv`, `pp` | 8-bit value, hex | 00..FF |
+| `nn`, `yy` (counts) | hex count | 0001..FFFF |
+
+All numbers are hex; leading zeros optional.
+
+### 7.4 Error messages
+
+| Message | Meaning |
+|---|---|
+| `?` | Syntax error, unknown register, or unparseable token |
+| `? value` | Byte too big for target, IM out of 0..2, IFF not 0/1 |
+| `? overflow` | Operation would run past address FFFF |
+| `? no bp` | `B -xxxx` where no breakpoint was set |
+| `? not protected` | `P -xxxx` where no protect was active |
+| `? cannot open file` | `L`/`W`/`Y` couldn't fopen the path |
+| `? load failed` | HEX parse error in `L` (details on stderr) |
+| `? empty hex` | `L` loaded zero bytes |
+| `? write error` | `W` failed mid-write |
+| `? too many` | Deposit/search list exceeded buffer (64 items) |
+| `? N bytes skipped (protected)` | `D`/`F`/`C`/`L` hit ROM or protected bytes |
+
+---
+
+*CPMEMU monitor — Neil Breeden, 2026.*
