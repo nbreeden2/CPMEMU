@@ -74,16 +74,18 @@ void io_out(uint8_t port, uint8_t value) {
         return;
     }
     if (port == 0xFF) {
-        /* CP-A Programmed Output LEDs. Active-low on real hardware: a
-         * bit written as 0 lights the LED. We flip to "lit bitmap" for
-         * display so hex and visuals match what you'd see physically. */
+        /* CP-A Programmed Output LEDs. Active-low on real hardware:
+         * bit=0 lights the LED. Visual shows the physical state (what
+         * you'd see on the panel); the hex after shows the raw byte
+         * the CPU wrote, so the two pieces of the display are
+         * complementary rather than redundant. */
         uint8_t lit = (uint8_t)(~value & 0xFF);
         fputs("[LEDs ", stderr);
         for (int b = 7; b >= 0; b--) {
             if ((lit >> b) & 1) fputs(ANSI_RED   "\xFE", stderr);
             else                fputs(ANSI_RESET "\xF9", stderr);
         }
-        fprintf(stderr, ANSI_RESET "][%02X]\n", lit);
+        fprintf(stderr, ANSI_RESET "][%02X]\n", value);
         return;
     }
     /* Everything else silently discarded. */
