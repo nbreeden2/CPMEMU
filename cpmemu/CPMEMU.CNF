@@ -31,3 +31,11 @@ ROM = ..\..\rom\memon80.hex
 #   controls whether frames are sent out.
 #   Host must be a dotted-quad IPv4 address (no DNS yet).
 # DAZZLER_DISPLAY = 127.0.0.1:13750
+
+# CPU_SPEED = n
+#   Emulated 8080/Z80 clock speed in MHz. 0 (default) lets the CPU run
+#   at host speed — fine for benchmarks, but makes graphical programs
+#   like Tetris animate unplayably fast. Set to 2 for a period-
+#   authentic IMSAI, 4 for later Z80 systems. Runtime-adjustable via
+#   the monitor's V command.
+# CPU_SPEED = 2

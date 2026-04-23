@@ -169,8 +169,11 @@ static void try_connect(void) {
 
     dz.connected = 1;
     dz.warned_unreach = 0;
-    fprintf(stderr, "dazzler: connected to display at %s:%d\n",
-            dz.host, dz.port_tcp);
+    /* Stay quiet on success — connection typically happens after the
+     * monitor banner has already printed, and the "connected..." line
+     * scribbles on top of the user's MON> prompt. The dazzler-display
+     * window's title is the authoritative connection indicator. The
+     * trace log records it for debugging. */
     trace_printf("DAZZLER: connected to %s:%d", dz.host, dz.port_tcp);
 }
 

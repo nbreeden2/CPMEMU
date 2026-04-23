@@ -18,6 +18,10 @@ typedef struct {
      * tries to stream frames to an external display. */
     char     *dazzler_host;
     uint16_t  dazzler_port;
+    /* Emulated CPU clock speed in MHz. 0 = unlimited (run at host
+     * speed). main.c throttles the run loop to this rate via Sleep
+     * when non-zero. Runtime-adjustable via the monitor's V command. */
+    int       cpu_speed_mhz;
 } cpmemu_config_t;
 
 extern cpmemu_config_t g_config;

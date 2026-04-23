@@ -18,6 +18,7 @@
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <mmsystem.h>   /* timeBeginPeriod for ms-precision Sleep */
 
 static const char *rom_path_cli   = NULL;   /* --rom overrides CNF ROM= */
 static const char *trace_path_cli = NULL;   /* --trace FILE from the CLI */
@@ -31,6 +32,49 @@ static volatile int stop_flag = 0;
  * monitor returns normally and the outer loop tears down on next check. */
 void emulator_request_exit(void) {
     stop_flag = 1;
+}
+
+/* --- CPU speed throttling --------------------------------------------------
+ *
+ * When g_config.cpu_speed_mhz is nonzero, we pace the run loop to match
+ * that emulated clock rate. The measurement window is a "session" that
+ * starts fresh whenever the monitor yields control back — otherwise
+ * time spent at the MON> prompt would count as "CPU ran nothing while
+ * wall time passed" and the emulator would catch up at full speed when
+ * execution resumed.
+ *
+ * speed_session_reset() marks the next throttle call as the start of a
+ * new window. The monitor's V command and monitor_enter both trigger it.
+ */
+static DWORD    speed_start_ms     = 0;
+static uint64_t speed_start_cycles = 0;
+static int      speed_session_start_pending = 1;
+
+void speed_session_reset(void) {
+    speed_session_start_pending = 1;
+}
+
+static void speed_throttle(void) {
+    if (g_config.cpu_speed_mhz <= 0) return;
+    if (speed_session_start_pending) {
+        speed_start_ms     = GetTickCount();
+        speed_start_cycles = cpu.cycles;
+        speed_session_start_pending = 0;
+        return;
+    }
+    uint64_t elapsed_cycles = cpu.cycles - speed_start_cycles;
+    uint64_t expected_ms = elapsed_cycles /
+                           ((uint64_t)g_config.cpu_speed_mhz * 1000u);
+    DWORD    actual_ms   = GetTickCount() - speed_start_ms;
+    if (expected_ms <= (uint64_t)actual_ms) return;
+    DWORD behind_ms = (DWORD)(expected_ms - (uint64_t)actual_ms);
+    /* If we're absurdly far ahead (clock jumped, or the system hibernated,
+     * or a bug) just restart the window rather than sleeping for minutes. */
+    if (behind_ms > 2000) {
+        speed_session_start_pending = 1;
+        return;
+    }
+    Sleep(behind_ms);
 }
 
 static BOOL WINAPI console_ctrl(DWORD ctrl) {
@@ -136,6 +180,12 @@ int main(int argc, char **argv) {
     if (tty_init() != 0) return 3;
     SetConsoleCtrlHandler(console_ctrl, TRUE);
 
+    /* Bring Sleep up to 1 ms resolution so CPU_SPEED throttling is
+     * accurate. Without this, Sleep(1) can take ~15 ms on Windows,
+     * which limits the achievable emulated MHz badly. Matched with
+     * timeEndPeriod on the way out. Harmless when throttling is off. */
+    timeBeginPeriod(1);
+
     /* S-100 card registry: set up the dispatch tables, then register
      * the emulator's built-in cards (SIO, FIF, CP-A). Card-specific
      * backends that need their own setup (e.g. FIF's socket connect)
@@ -195,18 +245,24 @@ int main(int argc, char **argv) {
             monitor_enter();
             hit_bp = 0;
             skip_bp_once = 1;
+            /* Wall time passed in the monitor while cpu.cycles didn't
+             * advance — forget that window so the throttle doesn't try
+             * to sprint to catch up when execution resumes. */
+            speed_session_reset();
         }
         /* Cards that pace themselves (DAZZLER frames, reconnect timers)
          * tick once per batch. Intentionally not called while the monitor
          * owns the foreground — display stays on its last frame, matching
          * the user-visible "CPU paused" state. */
         s100_tick_all();
+        speed_throttle();
     }
 
     s100_shutdown_all();
     fif_shutdown();
     trace_close();
     config_free();
+    timeEndPeriod(1);
     /* tty_shutdown runs via atexit */
     return 0;
 }

@@ -140,6 +140,18 @@ int config_load(const char *path) {
             }
             g_config.autostart = a;
             g_config.has_autostart = 1;
+        } else if (ieq(key, "CPU_SPEED")) {
+            /* Integer MHz, 0 = unlimited. */
+            char *end;
+            long n = strtol(val, &end, 10);
+            while (*end == ' ' || *end == '\t') end++;
+            if (*end != 0 || n < 0 || n > 1000) {
+                fprintf(stderr, "CPMEMU.CNF line %d: bad CPU_SPEED '%s' "
+                                "(use 0=unlimited, else MHz 1-1000)\n",
+                        lineno, val);
+                had_error = 1; continue;
+            }
+            g_config.cpu_speed_mhz = (int)n;
         } else if (ieq(key, "DAZZLER_DISPLAY")) {
             /* Format: host:port (IPv4 host, decimal port). */
             char *colon = strrchr(val, ':');

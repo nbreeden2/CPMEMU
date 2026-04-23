@@ -7,9 +7,14 @@
 #include "bp.h"
 #include "io.h"
 #include "disasm.h"
+#include "config.h"
 
 /* Defined in main.c. Asks the outer run loop to shut down. */
 extern void emulator_request_exit(void);
+
+/* Defined in main.c. Restarts the CPU-speed throttle's measurement
+ * window so a speed change (or monitor exit) takes effect cleanly. */
+extern void speed_session_reset(void);
 
 #include <stddef.h>
 #include <stdint.h>
@@ -917,6 +922,34 @@ static void cmd_protect(const char *p) {
     mem_prot_set_1k(addr);
 }
 
+/* CPU speed (throttle rate).
+ *   V           show current speed
+ *   V 0         unlimited (run at host speed)
+ *   V n         throttle to n MHz (1..1000) */
+static void cmd_speed(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p == 0) {
+        if (g_config.cpu_speed_mhz <= 0) mon_puts("CPU speed: unlimited\r\n");
+        else mon_printf("CPU speed: %d MHz\r\n", g_config.cpu_speed_mhz);
+        return;
+    }
+    /* parse integer */
+    int n = 0, d = 0;
+    while (*p >= '0' && *p <= '9') {
+        n = n * 10 + (*p - '0');
+        if (n > 1000) { mon_puts("?\r\n"); return; }
+        p++; d++;
+    }
+    if (!d) { mon_puts("?\r\n"); return; }
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != 0) { mon_puts("?\r\n"); return; }
+    g_config.cpu_speed_mhz = n;
+    speed_session_reset();
+    trace_printf("MON: V cpu_speed=%d", n);
+    if (n == 0) mon_puts("CPU speed: unlimited\r\n");
+    else mon_printf("CPU speed: %d MHz\r\n", n);
+}
+
 /* Runtime trace toggle. Tracing is a lightweight append-to-file log of
  * framework events (FIF, monitor actions, unknown opcodes). No CPU
  * per-instruction trace today — that would require adding hooks to
@@ -1049,6 +1082,8 @@ static void cmd_help(void) {
     mon_puts("  Y           show trace status\r\n");
     mon_puts("  Y file      start tracing to file\r\n");
     mon_puts("  Y -         stop tracing\r\n");
+    mon_puts("  V           show CPU clock speed\r\n");
+    mon_puts("  V n         throttle CPU to n MHz (0 = unlimited)\r\n");
     mon_puts("  Q           quit emulator\r\n");
     mon_puts("  ? or H      this help\r\n");
 }
@@ -1172,6 +1207,10 @@ void monitor_enter(void) {
         }
         if (cmd == 'Y') {
             cmd_trace(p);
+            continue;
+        }
+        if (cmd == 'V') {
+            cmd_speed(p);
             continue;
         }
         if (cmd == 'T') {

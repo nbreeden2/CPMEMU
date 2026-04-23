@@ -1070,6 +1070,7 @@ MON> G
 | `K` | `K`, `K vv` | CP-A DATA switches |
 | `P` | `P`, `P xxxx`, `P -xxxx`, `P -` | 1K write protect |
 | `Y` | `Y`, `Y file`, `Y -` | Trace on/off |
+| `V` | `V`, `V n` | Show / set CPU clock (n in **decimal** MHz; 0 = unlimited) |
 | `Q` |  | Quit emulator |
 | `H`, `?` |  | Help |
 
