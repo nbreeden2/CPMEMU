@@ -25,6 +25,7 @@ static int    out_is_console = 0;
 static int    initialized    = 0;
 static volatile int stop_requested = 0;
 static volatile int monitor_requested = 0;
+static tty_idle_hook_t idle_hook = NULL;
 
 /* The front-panel "break" key. When seen in the raw input stream it is not
  * forwarded to CP/M — it flips monitor_requested so the main loop can drop
@@ -182,7 +183,10 @@ uint8_t tty_rx(void) {
     while (rx_empty()) {
         if (stop_requested) return 0;
         pump_input();
-        if (rx_empty()) Sleep(1);
+        if (rx_empty()) {
+            if (idle_hook) idle_hook();
+            Sleep(1);
+        }
     }
     return rx_get();
 }
@@ -192,6 +196,8 @@ int  tty_stop_requested(void) { return stop_requested; }
 
 int  tty_monitor_requested(void)    { return monitor_requested; }
 void tty_clear_monitor_request(void) { monitor_requested = 0; }
+
+void tty_set_idle_hook(tty_idle_hook_t hook) { idle_hook = hook; }
 
 void tty_tx(uint8_t ch) {
     DWORD written = 0;

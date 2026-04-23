@@ -27,6 +27,14 @@ void tty_request_stop(void);
  * input (e.g. the monitor telling CR from Ctrl-Break) check this. */
 int  tty_stop_requested(void);
 
+/* Optional callback invoked while tty_rx is idle-waiting for input.
+ * Used by the main program to keep s100 cards (e.g. DAZZLER's display
+ * connection and frame emission) ticking even while the user is sitting
+ * at the monitor prompt or CP/M is blocked on a console read. Pass NULL
+ * to clear. */
+typedef void (*tty_idle_hook_t)(void);
+void tty_set_idle_hook(tty_idle_hook_t hook);
+
 /* Break-to-monitor: set when the user presses Ctrl-\ (0x1C). The byte is
  * swallowed and never delivered to the emulated CP/M. The main loop polls
  * tty_monitor_requested() and hands control to the monitor when set. */

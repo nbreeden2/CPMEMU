@@ -4,3 +4,6 @@ build/
 *.ilk
 *.exe
 *.dll
+
+# SDL3 SDK — user's local install, not part of this repo
+SDL3-*/

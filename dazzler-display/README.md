@@ -1,6 +1,6 @@
 # dazzler-display
 
-SDL2 display program for the Cromemco DAZZLER card emulated by `cpmemu`.
+SDL3 display program for the Cromemco DAZZLER card emulated by `cpmemu`.
 
 Opens a window, listens on a TCP port for `cpmemu` to connect, and
 renders each 2K framebuffer it receives as a 64×64 16-color image
@@ -8,32 +8,35 @@ scaled up to a more visible size.
 
 ---
 
-## Install SDL2
+## Install SDL3
 
-Download the SDL2 Windows development package from
-[libsdl.org](https://libsdl.org/) — the file named something like
-`SDL2-devel-2.30.0-VC.zip` — and extract it anywhere.
+Download the SDL3 Windows development package from
+[libsdl.org](https://libsdl.org/) — typically named
+`SDL3-devel-X.X.X-VC.zip` or `SDL3-X.X.X-win32-x64.zip` — and extract
+it anywhere.
 
-Set `SDL2_DIR` to the extracted folder. The build expects this
-layout:
+Point the `SDL2_DIR` environment variable (name kept from the
+original SDL2 plan for continuity — yes, it points at SDL3) at the
+extracted folder. The build expects this layout:
 
 ```
 %SDL2_DIR%\
   include\
-    SDL.h
-    ... (SDL2 headers)
+    SDL.h                  (forwarding shim)
+    SDL3\
+      SDL.h
+      ... (all SDL3 headers)
   lib\
     x64\
-      SDL2.lib
-      SDL2main.lib
-      SDL2.dll
+      SDL3.lib
+      SDL3.dll
 ```
 
 Set the environment variable permanently (System → Environment
-Variables → New) or per-session:
+Variables → New) or edit `build.bat` to hard-code it:
 
 ```
-> set SDL2_DIR=C:\libs\SDL2-2.30.0
+set SDL2_DIR=D:\VisualStudio\CPMEMU\dazzler-display\SDL3-3.4.4
 ```
 
 ---
@@ -48,7 +51,7 @@ From a cmd prompt in this directory:
 
 `build.bat` auto-locates your Visual Studio install via `vswhere`, so
 no "x64 Native Tools" prompt is needed. The output lands in
-`build\dazzler-display.exe` alongside a copy of `SDL2.dll`.
+`build\dazzler-display.exe` alongside a copy of `SDL3.dll`.
 
 ---
 
@@ -128,8 +131,9 @@ rendered yet — the display decodes every frame as if it were 64×64
 - **IPv4 localhost.** The emulator side currently requires a
   dotted-quad IPv4 in `DAZZLER_DISPLAY`; hostname/DNS support isn't
   implemented yet.
-- **No CRT-effect rendering.** Flat nearest-neighbor pixels. A
-  shader-based scanline/phosphor effect would be a future project.
+- **No CRT-effect rendering.** `SDL_LOGICAL_PRESENTATION_INTEGER_SCALE`
+  with nearest-neighbor gives pixel-perfect chunky pixels. A shader
+  pass for phosphor/scanline effects could be a future project.
 
 ---
 

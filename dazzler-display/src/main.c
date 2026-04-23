@@ -1,5 +1,5 @@
 /*
- * dazzler-display — SDL2 renderer for the Cromemco DAZZLER emulation.
+ * dazzler-display — SDL3 renderer for the Cromemco DAZZLER emulation.
  *
  * Listens on a TCP port (default 13750). When cpmemu connects, it
  * streams fixed-size 2054-byte packets describing the DAZZLER card's
@@ -15,8 +15,9 @@
  *   bytes 4-5   FBBASE, little-endian (informational)
  *   bytes 6-2053  framebuffer (2048 bytes)
  *
- * Build: see build.bat. Requires SDL2 dev package; set SDL2_DIR to its
- * root before running the build script.
+ * Build: see build.bat. Requires SDL3 dev package; set SDL2_DIR (kept
+ * that name for continuity with earlier versions) to its root before
+ * running the build script.
  */
 
 #define WIN32_LEAN_AND_MEAN
@@ -24,7 +25,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 
-#include <SDL.h>
+#include <SDL3/SDL.h>
 
 #include <stdio.h>
 #include <stdint.h>
@@ -134,14 +135,13 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;
     }
 
     SDL_Window *win = SDL_CreateWindow(
         "DAZZLER - waiting for emulator",
-        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
         FB_W * WIN_SCALE, FB_H * WIN_SCALE,
         SDL_WINDOW_RESIZABLE);
     if (!win) {
@@ -149,17 +149,19 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    SDL_Renderer *ren = SDL_CreateRenderer(
-        win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    SDL_Renderer *ren = SDL_CreateRenderer(win, NULL);
     if (!ren) {
         fprintf(stderr, "SDL_CreateRenderer: %s\n", SDL_GetError());
         return 1;
     }
+    SDL_SetRenderVSync(ren, 1);
 
-    /* 64x64 streaming texture; SDL scales it up to window size via
-     * SDL_RenderCopy with NULL rects. Nearest-neighbor scaling is the
-     * default and is what we want for a pixel-art display. */
-    SDL_RenderSetLogicalSize(ren, FB_W, FB_H);
+    /* 64x64 streaming texture; SDL scales via SDL_RenderTexture with
+     * NULL dst rect. INTEGER_SCALE gives pixel-perfect scaling — what
+     * we want for authentic chunky pixels. */
+    SDL_SetRenderLogicalPresentation(
+        ren, FB_W, FB_H, SDL_LOGICAL_PRESENTATION_INTEGER_SCALE);
+
     SDL_Texture *tex = SDL_CreateTexture(
         ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
         FB_W, FB_H);
@@ -167,6 +169,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "SDL_CreateTexture: %s\n", SDL_GetError());
         return 1;
     }
+    SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
 
     SOCKET lsock = listener_open(port);
     if (lsock == INVALID_SOCKET) return 2;
@@ -184,9 +187,9 @@ int main(int argc, char **argv) {
         /* SDL event pump — essential for the window to stay responsive. */
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
-            if (ev.type == SDL_QUIT) running = 0;
-            else if (ev.type == SDL_KEYDOWN &&
-                     ev.key.keysym.sym == SDLK_ESCAPE) running = 0;
+            if (ev.type == SDL_EVENT_QUIT) running = 0;
+            else if (ev.type == SDL_EVENT_KEY_DOWN &&
+                     ev.key.key == SDLK_ESCAPE) running = 0;
         }
 
         /* Accept one client at a time. */
@@ -249,9 +252,9 @@ int main(int argc, char **argv) {
             }
         }
 
-        /* Repaint. RENDERER_PRESENTVSYNC caps us to monitor refresh. */
+        /* Repaint. VSync-capped by SDL_SetRenderVSync above. */
         SDL_RenderClear(ren);
-        SDL_RenderCopy(ren, tex, NULL, NULL);
+        SDL_RenderTexture(ren, tex, NULL, NULL);
         SDL_RenderPresent(ren);
     }
 

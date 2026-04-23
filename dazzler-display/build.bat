@@ -1,19 +1,21 @@
 @echo off
 setlocal enableextensions
 
+set SDL2_DIR=D:\VisualStudio\CPMEMU\dazzler-display\SDL3-3.4.4
+
 rem ----------------------------------------------------------------------
-rem Build dazzler-display.exe using SDL2.
+rem Build dazzler-display.exe using SDL3.
 rem
-rem Requires SDL2_DIR to point at an SDL2 development package with the
-rem standard Windows VC layout:
+rem Requires SDL2_DIR (legacy env var name kept for continuity) to point
+rem at an SDL3 development package with the standard Windows VC layout:
 rem
-rem   %SDL2_DIR%\include\SDL.h          (and the rest of the SDL2 headers)
-rem   %SDL2_DIR%\lib\x64\SDL2.lib
-rem   %SDL2_DIR%\lib\x64\SDL2main.lib
-rem   %SDL2_DIR%\lib\x64\SDL2.dll
+rem   %SDL2_DIR%\include\SDL3\SDL.h     (and the rest of the SDL3 headers)
+rem   %SDL2_DIR%\lib\x64\SDL3.lib
+rem   %SDL2_DIR%\lib\x64\SDL3.dll
 rem
-rem Get the dev package from https://libsdl.org/ (SDL2-devel-X.X.X-VC.zip)
-rem and set SDL2_DIR to where you extracted it. See README.md.
+rem Get SDL3 from https://libsdl.org/ (SDL3-X.X.X-win32-x64.zip dev
+rem package or SDL3-devel-X.X.X-VC.zip) and point SDL2_DIR at the
+rem extracted folder. See README.md.
 rem ----------------------------------------------------------------------
 
 if not defined SDL2_DIR (
@@ -28,9 +30,9 @@ if not defined SDL2_DIR (
     exit /b 1
 )
 
-if not exist "%SDL2_DIR%\include\SDL.h" (
-    echo ERROR: SDL.h not found at "%SDL2_DIR%\include\SDL.h".
-    echo SDL2_DIR does not appear to point at an SDL2 dev package.
+if not exist "%SDL2_DIR%\include\SDL3\SDL.h" (
+    echo ERROR: SDL.h not found at "%SDL2_DIR%\include\SDL3\SDL.h".
+    echo SDL2_DIR does not appear to point at an SDL3 dev package.
     exit /b 1
 )
 
@@ -63,15 +65,15 @@ cl /nologo /W3 /O2 /D_CRT_SECURE_NO_WARNINGS ^
    src\main.c ^
    /link /SUBSYSTEM:CONSOLE ^
    /LIBPATH:"%SDL2_DIR%\lib\x64" ^
-   SDL2.lib SDL2main.lib ^
+   SDL3.lib ^
    ws2_32.lib user32.lib kernel32.lib shell32.lib
 
 set RC=%ERRORLEVEL%
 
-rem Copy SDL2.dll next to the exe so it can load without SDL2_DIR on PATH.
+rem Copy SDL3.dll next to the exe so it can load without SDL2_DIR on PATH.
 if %RC% equ 0 (
-    if exist "%SDL2_DIR%\lib\x64\SDL2.dll" (
-        copy /Y "%SDL2_DIR%\lib\x64\SDL2.dll" build\SDL2.dll >NUL
+    if exist "%SDL2_DIR%\lib\x64\SDL3.dll" (
+        copy /Y "%SDL2_DIR%\lib\x64\SDL3.dll" build\SDL3.dll >NUL
     )
 )
 

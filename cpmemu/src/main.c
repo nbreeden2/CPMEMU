@@ -143,6 +143,13 @@ int main(int argc, char **argv) {
     s100_init();
     io_init();
 
+    /* Keep card ticks (DAZZLER reconnect, frame emit) firing even when
+     * tty_rx is blocked waiting for user input at the MON> prompt or
+     * for a CP/M console read. Without this hook the initial power-on
+     * monitor would hold forever and DAZZLER would never get to
+     * connect to its display. */
+    tty_set_idle_hook(s100_tick_all);
+
     /* DAZZLER graphics card. Always registered so ports 0E/0F respond
      * to CP/M programs; external display streaming is gated on a
      * DAZZLER_DISPLAY = host:port entry in CPMEMU.CNF. */
