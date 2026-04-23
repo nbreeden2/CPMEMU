@@ -4,7 +4,7 @@ The CPMEMU monitor is a small interactive front panel and debugger that
 lives inside the IMSAI 8080 emulator. It models the Altair/IMSAI CP-A
 front panel (RESET, RUN, EXAMINE, DEPOSIT, PROTECT, data switches,
 LEDs) and adds the kind of debugger affordances that a 1977 operator
-would have bolted on if they'd had the chance: breakpoints,
+would have wired in if they'd had the chance: breakpoints,
 single-step with disassembly, memory dump and search, register display
 and setting, trace-to-file.
 
