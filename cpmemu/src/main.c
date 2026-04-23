@@ -16,9 +16,9 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
-static const char *rom_path_cli = NULL;   /* --rom overrides CNF ROM= */
-static const char *trace_path   = NULL;
-static const char *fdc_host     = "127.0.0.1";
+static const char *rom_path_cli   = NULL;   /* --rom overrides CNF ROM= */
+static const char *trace_path_cli = NULL;   /* --trace FILE from the CLI */
+static const char *fdc_host       = "127.0.0.1";
 static int         fdc_port     = 13740;
 static int         no_config    = 0;
 
@@ -68,7 +68,7 @@ static int parse_args(int argc, char **argv) {
         } else if (strcmp(argv[i], "--no-config") == 0) {
             no_config = 1;
         } else if (strcmp(argv[i], "--trace") == 0 && i + 1 < argc) {
-            trace_path = argv[++i];
+            trace_path_cli = argv[++i];
         } else if (strcmp(argv[i], "--host") == 0 && i + 1 < argc) {
             fdc_host = argv[++i];
         } else if (strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
@@ -124,8 +124,8 @@ int main(int argc, char **argv) {
         fprintf(stderr, "ROM: (none) — 64K RAM\n");
     }
 
-    if (trace_path) {
-        if (trace_open(trace_path) != 0) return 4;
+    if (trace_path_cli) {
+        if (trace_open(trace_path_cli) != 0) return 4;
         trace_printf("cpmemu starting; rom=%s fdc=%s:%d",
                      rom_path ? rom_path : "(none)", fdc_host, fdc_port);
     }

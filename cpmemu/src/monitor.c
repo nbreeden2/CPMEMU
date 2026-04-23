@@ -296,7 +296,7 @@ static void decode_flags(uint8_t f, char *out) {
     out[8] = 0;
 }
 
-static void cmd_regs(void) {
+static void show_regs(void) {
     char flags[9];
     decode_flags(cpu.f, flags);
 
@@ -315,6 +315,101 @@ static void cmd_regs(void) {
     mon_printf("I=%02X R=%02X IM=%d IFF1=%d IFF2=%d%s\r\n",
         cpu.i, cpu.r, cpu.im, cpu.iff1, cpu.iff2,
         cpu.halted ? "  [HALTED]" : "");
+}
+
+/* Register setters — one trivial function per name. Macros keep the
+ * boilerplate manageable. Return 1 on success, 0 if value out of range. */
+#define R8_SETTER(nm, field)                                            \
+    static int set_##nm(uint16_t v) {                                   \
+        if (v > 0xFF) return 0;                                         \
+        cpu.field = (uint8_t)v;                                         \
+        return 1;                                                       \
+    }
+#define R16P_SETTER(nm, hi, lo)                                         \
+    static int set_##nm(uint16_t v) {                                   \
+        cpu.hi = (uint8_t)(v >> 8);                                     \
+        cpu.lo = (uint8_t)v;                                            \
+        return 1;                                                       \
+    }
+#define R16_SETTER(nm, field)                                           \
+    static int set_##nm(uint16_t v) { cpu.field = v; return 1; }
+
+R8_SETTER (A,  a)  R8_SETTER (F,  f)  R8_SETTER (B,  b)  R8_SETTER (C,  c)
+R8_SETTER (D,  d)  R8_SETTER (E,  e)  R8_SETTER (H,  h)  R8_SETTER (L,  l)
+R8_SETTER (I,  i)  R8_SETTER (R,  r)
+R16P_SETTER(AF, a, f) R16P_SETTER(BC, b, c)
+R16P_SETTER(DE, d, e) R16P_SETTER(HL, h, l)
+R16_SETTER (IX, ix) R16_SETTER (IY, iy) R16_SETTER (SP, sp) R16_SETTER (PC, pc)
+R8_SETTER (A2, a_) R8_SETTER (F2, f_) R8_SETTER (B2, b_) R8_SETTER (C2, c_)
+R8_SETTER (D2, d_) R8_SETTER (E2, e_) R8_SETTER (H2, h_) R8_SETTER (L2, l_)
+R16P_SETTER(AF2, a_, f_) R16P_SETTER(BC2, b_, c_)
+R16P_SETTER(DE2, d_, e_) R16P_SETTER(HL2, h_, l_)
+
+static int set_IM  (uint16_t v) { if (v > 2) return 0; cpu.im   = (uint8_t)v; return 1; }
+static int set_IFF1(uint16_t v) { if (v > 1) return 0; cpu.iff1 = (uint8_t)v; return 1; }
+static int set_IFF2(uint16_t v) { if (v > 1) return 0; cpu.iff2 = (uint8_t)v; return 1; }
+
+static const struct {
+    const char *name;
+    int (*setter)(uint16_t);
+} REG_TABLE[] = {
+    {"A", set_A}, {"F", set_F}, {"B", set_B}, {"C", set_C},
+    {"D", set_D}, {"E", set_E}, {"H", set_H}, {"L", set_L},
+    {"I", set_I}, {"R", set_R},
+    {"AF", set_AF}, {"BC", set_BC}, {"DE", set_DE}, {"HL", set_HL},
+    {"IX", set_IX}, {"IY", set_IY}, {"SP", set_SP}, {"PC", set_PC},
+    {"IM", set_IM}, {"IFF1", set_IFF1}, {"IFF2", set_IFF2},
+    {"A'", set_A2}, {"F'", set_F2}, {"B'", set_B2}, {"C'", set_C2},
+    {"D'", set_D2}, {"E'", set_E2}, {"H'", set_H2}, {"L'", set_L2},
+    {"AF'", set_AF2}, {"BC'", set_BC2}, {"DE'", set_DE2}, {"HL'", set_HL2},
+    {NULL, NULL}
+};
+
+static int reg_name_eq(const char *a, const char *b) {
+    while (*a && *b) {
+        int ca = toupper((unsigned char)*a);
+        int cb = toupper((unsigned char)*b);
+        if (ca != cb) return 0;
+        a++; b++;
+    }
+    return *a == 0 && *b == 0;
+}
+
+/*   X           — show all registers
+ *   X reg val   — set reg to val (hex), then show all
+ * Register names are case-insensitive; shadow set uses apostrophe
+ * (A', F', ..., HL'). IM accepts 0..2; IFF1/IFF2 accept 0..1. */
+static void cmd_regs(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p == 0) { show_regs(); return; }
+
+    /* Parse register name token (up to next whitespace). */
+    char name[8];
+    size_t nlen = 0;
+    while (*p && *p != ' ' && *p != '\t') {
+        if (nlen + 1 >= sizeof name) { mon_puts("?\r\n"); return; }
+        name[nlen++] = *p++;
+    }
+    name[nlen] = 0;
+
+    int (*setter)(uint16_t) = NULL;
+    for (int i = 0; REG_TABLE[i].name; i++) {
+        if (reg_name_eq(name, REG_TABLE[i].name)) { setter = REG_TABLE[i].setter; break; }
+    }
+    if (!setter) { mon_puts("?\r\n"); return; }
+
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p == 0) { mon_puts("?\r\n"); return; }
+
+    uint16_t val;
+    const char *after = parse_hex_prefix(p, &val);
+    if (!after) { mon_puts("?\r\n"); return; }
+    while (*after == ' ' || *after == '\t') after++;
+    if (*after != 0) { mon_puts("?\r\n"); return; }
+
+    if (!setter(val)) { mon_puts("? value\r\n"); return; }
+    trace_printf("MON: X %s=%04X", name, val);
+    show_regs();
 }
 
 /* Single-step one or more instructions. After each step print a compact
@@ -692,6 +787,43 @@ static void cmd_protect(const char *p) {
     mem_prot_set_1k(addr);
 }
 
+/* Runtime trace toggle. Tracing is a lightweight append-to-file log of
+ * framework events (FIF, monitor actions, unknown opcodes). No CPU
+ * per-instruction trace today — that would require adding hooks to
+ * cpu_step.
+ *   Y           show status (ON/OFF, path if ON)
+ *   Y file      start / replace: close any open trace and open `file`
+ *   Y -         stop tracing */
+static void cmd_trace(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+
+    if (*p == 0) {
+        const char *path = trace_path();
+        if (path) mon_printf("trace ON: %s\r\n", path);
+        else      mon_puts("trace OFF\r\n");
+        return;
+    }
+
+    if (*p == '-') {
+        p++;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p != 0) { mon_puts("?\r\n"); return; }
+        if (!trace_path()) { mon_puts("trace not active\r\n"); return; }
+        trace_printf("MON: Y - stopping trace");
+        trace_close();
+        return;
+    }
+
+    /* Rest of line is filename, verbatim (matches L/W convention). */
+    const char *fname = p;
+    if (trace_open(fname) != 0) {
+        mon_puts("? cannot open trace file\r\n");
+        return;
+    }
+    trace_printf("MON: Y %s starting trace", fname);
+    mon_printf("tracing to %s\r\n", fname);
+}
+
 static void bp_list_cb(uint16_t addr) {
     mon_printf("  %04X\r\n", (unsigned)addr);
 }
@@ -759,6 +891,7 @@ static void cmd_help(void) {
     mon_puts("  D xxxx vv.. deposit bytes at xxxx (3-4 digit addr)\r\n");
     mon_puts("  D vv ..     deposit bytes at current+1 (1-2 digit)\r\n");
     mon_puts("  X           show CPU registers\r\n");
+    mon_puts("  X reg val   set register (A, BC, IX, IM, A', AF', ...)\r\n");
     mon_puts("  T           single-step one instruction\r\n");
     mon_puts("  T nn        single-step nn (hex) instructions\r\n");
     mon_puts("  B           list breakpoints\r\n");
@@ -779,6 +912,9 @@ static void cmd_help(void) {
     mon_puts("  U           disassemble next instruction\r\n");
     mon_puts("  U +nn       disassemble nn instructions\r\n");
     mon_puts("  U ssss eeee disassemble inclusive range\r\n");
+    mon_puts("  Y           show trace status\r\n");
+    mon_puts("  Y file      start tracing to file\r\n");
+    mon_puts("  Y -         stop tracing\r\n");
     mon_puts("  Q           quit emulator\r\n");
     mon_puts("  ? or H      this help\r\n");
 }
@@ -831,6 +967,11 @@ void monitor_enter(void) {
     mon_puts(cpu.halted ? "Z80 HALTED at PC=" : "Z80 STOPPED at PC=");
     mon_hex4(cpu.pc);
     mon_puts("\r\n");
+    /* Show the instruction at the current PC for immediate context. For
+     * HALT this prints the HALT itself; for breakpoints it shows the
+     * instruction that would execute on G; for Ctrl-\ it shows the
+     * next instruction in the running program. */
+    disasm_line(cpu.pc);
     trace_printf("MON: entered at PC=%04X halted=%d", cpu.pc, cpu.halted);
 
     for (;;) {
@@ -891,9 +1032,11 @@ void monitor_enter(void) {
             continue;
         }
         if (cmd == 'X') {
-            while (*p == ' ' || *p == '\t') p++;
-            if (*p != 0) { mon_puts("?\r\n"); continue; }
-            cmd_regs();
+            cmd_regs(p);
+            continue;
+        }
+        if (cmd == 'Y') {
+            cmd_trace(p);
             continue;
         }
         if (cmd == 'T') {
