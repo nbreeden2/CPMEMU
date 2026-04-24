@@ -1,0 +1,164 @@
+# mcp-bridge
+
+MCP (Model Context Protocol) server that exposes CPMEMU as tools to
+Claude Code. Connects to `cpmemu`'s control port (default
+127.0.0.1:13760, JSON-RPC 2.0) and maps tool calls to control-protocol
+requests.
+
+See `../CONTROL_PROTOCOL.md` for the underlying wire protocol.
+
+---
+
+## What Claude gets
+
+Once this is registered with Claude Code, tools like these show up as
+first-class function calls:
+
+| Tool | What it does |
+|---|---|
+| `cpu_state`, `cpu_set_register` | structured CPU inspection / poke |
+| `cpu_step`, `cpu_run`, `cpu_run_until_stopped`, `cpu_pause`, `cpu_reset` | execution control |
+| `memory_read`, `memory_write`, `memory_fill` | structured memory access |
+| `breakpoint_set`, `breakpoint_clear`, `breakpoint_list` | debugger control |
+| `console_send`, `console_read` | drive CP/M programs interactively |
+| `dazzler_snapshot` | grab a framebuffer for visual tests |
+| `emulator_version`, `monitor_command` | meta / escape hatch |
+
+Claude can now, for example:
+
+- Write a block of 8080 machine code directly into RAM via
+  `memory_write`, point PC at it via `cpu_set_register`, and step
+  through with `cpu_step` — no typing into the interactive monitor.
+- Send `DIR\r` to the CP/M console via `console_send`, collect the
+  output via `console_read`, and parse it.
+- Run a program to completion via `cpu_run_until_stopped(pc=0x0100,
+  timeout_s=5)` and get a structured reason (halt / breakpoint /
+  timeout) plus final register state.
+
+---
+
+## Prerequisites
+
+- **Python 3.10+** (the `mcp` package requires it)
+- **cpmemu.exe** running with `CONTROL_PORT` enabled (default)
+- **Claude Code** (or another MCP client)
+
+Install Python from python.org if you don't have it. `python --version`
+should print 3.10 or later.
+
+---
+
+## Install
+
+From a cmd prompt in this directory:
+
+```
+> python -m venv .venv
+> .venv\Scripts\activate
+> pip install -r requirements.txt
+```
+
+Or without a venv (simpler, slightly messier):
+
+```
+> pip install mcp
+```
+
+No compiling needed. The bridge is pure Python.
+
+---
+
+## Register with Claude Code
+
+Edit Claude Code's MCP server config. Location varies by install —
+common paths:
+
+- `%APPDATA%\Claude\claude_desktop_config.json` (Claude Desktop)
+- `~/.claude/mcp_servers.json` or equivalent (Claude Code CLI)
+
+Add an entry:
+
+```json
+{
+  "mcpServers": {
+    "cpmemu": {
+      "command": "python",
+      "args": [
+        "D:\\VisualStudio\\CPMEMU\\mcp-bridge\\src\\bridge.py"
+      ],
+      "env": {
+        "CPMEMU_HOST": "127.0.0.1",
+        "CPMEMU_PORT": "13760"
+      }
+    }
+  }
+}
+```
+
+If you used a venv, point `command` at that Python:
+
+```json
+"command": "D:\\VisualStudio\\CPMEMU\\mcp-bridge\\.venv\\Scripts\\python.exe"
+```
+
+Restart Claude Code. The `cpmemu_*` tools should now appear in its
+tool list.
+
+---
+
+## Quick test (without Claude)
+
+You can exercise the bridge directly with any MCP client, or manually
+with the JSON-RPC endpoint in cpmemu:
+
+```
+> python
+>>> import socket, json
+>>> s = socket.socket(); s.connect(("127.0.0.1", 13760))
+>>> f = s.makefile('rwb', 0)
+>>> f.readline()           # hello notification
+>>> f.write(b'{"jsonrpc":"2.0","id":1,"method":"cpu.state","params":{}}\n')
+>>> print(f.readline())    # response
+```
+
+If that round-trips cleanly, the bridge will work once Claude Code is
+configured to launch it.
+
+---
+
+## Environment variables
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CPMEMU_HOST` | `127.0.0.1` | TCP host for cpmemu's control port |
+| `CPMEMU_PORT` | `13760` | TCP port for cpmemu's control port |
+
+Set these in the MCP config `env` block (above) if your cpmemu is
+running on a non-default port.
+
+---
+
+## Troubleshooting
+
+**Tool calls return "Cannot connect to cpmemu..."**
+- cpmemu.exe isn't running, or started with `CONTROL_PORT = 0`
+- Check your CPMEMU.CNF next to cpmemu.exe — the key should be
+  uncommented or present with a non-zero value.
+- Verify the port is listening: `netstat -an | find "13760"`.
+
+**Bridge starts but tools don't appear in Claude Code**
+- The MCP config path might be wrong — check Claude Code's docs for
+  the right location on your OS/setup.
+- Restart Claude Code completely after editing the config.
+- Look for errors in Claude Code's MCP server logs.
+
+**Python says `No module named 'mcp'`**
+- `pip install mcp` in the Python interpreter that Claude Code is
+  launching (i.e. if you used a venv, make sure the MCP config
+  `command` points at the venv's python.exe, not system Python).
+
+---
+
+## License
+
+Same as the surrounding CPMEMU project.

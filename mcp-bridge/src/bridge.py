@@ -1,0 +1,371 @@
+#!/usr/bin/env python3
+"""MCP server bridging Claude Code to cpmemu's control protocol.
+
+Runs as a Claude Code subprocess (stdio JSON-RPC). Maintains an
+async TCP connection to cpmemu's control port (default 13760) and
+exposes a set of structured tools to Claude.
+
+Env vars (optional):
+  CPMEMU_HOST = "127.0.0.1"
+  CPMEMU_PORT = "13760"
+
+See CONTROL_PROTOCOL.md for the underlying protocol.
+"""
+
+import asyncio
+import json
+import os
+import time
+from typing import Optional
+
+from mcp.server.fastmcp import FastMCP
+
+
+# ------------------------------------------------------------ config
+
+HOST = os.environ.get("CPMEMU_HOST", "127.0.0.1")
+PORT = int(os.environ.get("CPMEMU_PORT", "13760"))
+
+
+# ------------------------------------------------------------ client
+
+class CpmemuClient:
+    """Async JSON-RPC 2.0 client for cpmemu's control port.
+
+    One reader task drains the socket and demultiplexes messages into
+    per-id response futures and per-topic event queues. RPC callers
+    await the future; event consumers poll the queues.
+    """
+
+    def __init__(self) -> None:
+        self.reader: Optional[asyncio.StreamReader] = None
+        self.writer: Optional[asyncio.StreamWriter] = None
+        self.id_counter: int = 0
+        self.waiters: dict[int, asyncio.Future] = {}
+        self.event_queues: dict[str, list[dict]] = {}
+        self.hello_params: Optional[dict] = None
+        self.reader_task: Optional[asyncio.Task] = None
+        self.connected: bool = False
+
+    async def connect(self, host: str, port: int) -> None:
+        self.reader, self.writer = await asyncio.wait_for(
+            asyncio.open_connection(host, port), timeout=5.0
+        )
+        self.reader_task = asyncio.create_task(self._reader_loop())
+        # Wait briefly for the hello notification so the capability list
+        # is known before the first tool call.
+        for _ in range(20):
+            if self.hello_params is not None:
+                break
+            await asyncio.sleep(0.05)
+        self.connected = True
+
+    async def disconnect(self) -> None:
+        if self.writer:
+            self.writer.close()
+            try:
+                await self.writer.wait_closed()
+            except Exception:
+                pass
+        if self.reader_task:
+            self.reader_task.cancel()
+        self.connected = False
+
+    async def _reader_loop(self) -> None:
+        try:
+            while True:
+                line = await self.reader.readline()
+                if not line:
+                    break
+                try:
+                    msg = json.loads(line.decode())
+                except json.JSONDecodeError:
+                    continue
+                if "id" in msg and msg["id"] is not None:
+                    fut = self.waiters.pop(msg["id"], None)
+                    if fut and not fut.done():
+                        fut.set_result(msg)
+                elif "method" in msg:
+                    topic = msg["method"]
+                    if topic == "hello":
+                        self.hello_params = msg.get("params", {})
+                        continue
+                    self.event_queues.setdefault(topic, []).append(
+                        msg.get("params", {})
+                    )
+        except asyncio.CancelledError:
+            pass
+        except Exception:
+            pass
+        finally:
+            self.connected = False
+            # Fail any in-flight waiters so RPC callers don't hang.
+            for fut in self.waiters.values():
+                if not fut.done():
+                    fut.set_exception(ConnectionError("emulator disconnected"))
+            self.waiters.clear()
+
+    async def rpc(self, method: str, params: Optional[dict] = None,
+                  timeout: float = 30.0) -> dict:
+        if not self.connected:
+            raise ConnectionError(f"not connected to cpmemu at {HOST}:{PORT}")
+        self.id_counter += 1
+        rid = self.id_counter
+        req = {"jsonrpc": "2.0", "id": rid, "method": method,
+               "params": params or {}}
+        fut = asyncio.get_event_loop().create_future()
+        self.waiters[rid] = fut
+        self.writer.write((json.dumps(req) + "\n").encode())
+        await self.writer.drain()
+        resp = await asyncio.wait_for(fut, timeout=timeout)
+        if "error" in resp:
+            err = resp["error"]
+            raise RuntimeError(
+                f"{err.get('message', 'rpc error')} "
+                f"(code {err.get('code')})"
+            )
+        return resp.get("result", {})
+
+    async def next_event(self, topic: str, timeout: float = 0.1
+                         ) -> Optional[dict]:
+        """Return the next queued event on `topic`, or None if nothing
+        arrives within `timeout` seconds."""
+        deadline = time.time() + timeout
+        while True:
+            q = self.event_queues.get(topic)
+            if q:
+                return q.pop(0)
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                return None
+            await asyncio.sleep(min(0.05, remaining))
+
+
+client = CpmemuClient()
+_connect_lock = asyncio.Lock()
+
+
+async def ensure_connected() -> None:
+    async with _connect_lock:
+        if client.connected:
+            return
+        try:
+            await client.connect(HOST, PORT)
+        except Exception as e:
+            raise RuntimeError(
+                f"Cannot connect to cpmemu at {HOST}:{PORT}. "
+                f"Is cpmemu.exe running with CONTROL_PORT enabled? "
+                f"({type(e).__name__}: {e})"
+            ) from e
+
+
+# ------------------------------------------------------------ tools
+
+mcp = FastMCP("cpmemu")
+
+
+@mcp.tool()
+async def emulator_version() -> dict:
+    """Report cpmemu's version, protocol level, and supported
+    capabilities. Good for a smoke test that the control port is
+    actually reachable."""
+    await ensure_connected()
+    return await client.rpc("emulator.version")
+
+
+@mcp.tool()
+async def cpu_state() -> dict:
+    """Full Z80 CPU register state — PC, SP, A, F (decoded flag
+    letters), BC, DE, HL, IX, IY, the shadow set (AF', BC', DE',
+    HL'), I, R, IM, IFF1, IFF2, halted flag, and total cycle count."""
+    await ensure_connected()
+    return await client.rpc("cpu.state")
+
+
+@mcp.tool()
+async def cpu_set_register(name: str, value: int) -> dict:
+    """Set a single register by name. Accepts A, F, B, C, D, E, H, L,
+    I, R, IM (0..2), IFF1/IFF2 (0..1), AF, BC, DE, HL, IX, IY, SP,
+    PC, and the shadow variants (A', F', ..., HL'). Names are
+    case-insensitive. Value range is validated."""
+    await ensure_connected()
+    return await client.rpc("cpu.set_register",
+                             {"name": name, "value": value})
+
+
+@mcp.tool()
+async def cpu_step(n: int = 1) -> dict:
+    """Single-step n instructions (breakpoints ignored; stepping
+    always progresses). Returns post-step register state and the
+    last instruction's disassembly."""
+    await ensure_connected()
+    return await client.rpc("cpu.step", {"n": n})
+
+
+@mcp.tool()
+async def cpu_run(pc: Optional[int] = None) -> dict:
+    """Start the CPU running. Non-blocking — returns immediately.
+    If you want to wait for it to stop, use cpu_run_until_stopped.
+    Optional `pc` to start at a specific address."""
+    await ensure_connected()
+    params = {}
+    if pc is not None:
+        params["pc"] = pc
+    return await client.rpc("cpu.run", params)
+
+
+@mcp.tool()
+async def cpu_run_until_stopped(pc: Optional[int] = None,
+                                 timeout_s: float = 30.0) -> dict:
+    """Start the CPU and block until it stops (halt, breakpoint, or
+    timeout). Returns a dict with `reason` and the final `state`.
+    If the timeout expires, pauses the CPU and returns reason='timeout'."""
+    await ensure_connected()
+    await client.rpc("events.subscribe", {"topics": ["cpu.stopped"]})
+    # Drain any stale queued events from a prior run.
+    client.event_queues.pop("cpu.stopped", None)
+    params = {}
+    if pc is not None:
+        params["pc"] = pc
+    await client.rpc("cpu.run", params)
+    ev = await client.next_event("cpu.stopped", timeout=timeout_s)
+    if ev is None:
+        await client.rpc("cpu.pause")
+        state = await client.rpc("cpu.state")
+        return {"reason": "timeout", "state": state}
+    state = await client.rpc("cpu.state")
+    return {**ev, "state": state}
+
+
+@mcp.tool()
+async def cpu_pause() -> dict:
+    """Pause a running CPU at the next instruction boundary.
+    Returns the post-pause PC."""
+    await ensure_connected()
+    return await client.rpc("cpu.pause")
+
+
+@mcp.tool()
+async def cpu_reset() -> dict:
+    """Full system reset (equivalent to the monitor's R command).
+    CPU goes to PC=0, cards are reset, RAM contents preserved."""
+    await ensure_connected()
+    return await client.rpc("cpu.reset")
+
+
+@mcp.tool()
+async def memory_read(addr: int, length: int) -> dict:
+    """Read `length` bytes starting at `addr`. Returns {addr, bytes}
+    where bytes is a lowercase hex string (2 chars per byte)."""
+    await ensure_connected()
+    return await client.rpc("memory.read", {"addr": addr, "len": length})
+
+
+@mcp.tool()
+async def memory_write(addr: int, bytes_hex: str) -> dict:
+    """Write bytes (as a hex string, 2 chars per byte, no spaces) to
+    memory starting at `addr`. Returns {written, skipped}; skipped
+    counts bytes that fell on ROM or write-protected addresses."""
+    await ensure_connected()
+    return await client.rpc("memory.write",
+                             {"addr": addr, "bytes": bytes_hex})
+
+
+@mcp.tool()
+async def memory_fill(start: int, end: int, value: int) -> dict:
+    """Fill the inclusive range start..end with byte value."""
+    await ensure_connected()
+    return await client.rpc("memory.fill",
+                             {"start": start, "end": end, "value": value})
+
+
+@mcp.tool()
+async def breakpoint_set(addr: int) -> dict:
+    """Set an execution breakpoint at `addr`. The CPU halts into the
+    monitor when PC reaches it (before the instruction executes)."""
+    await ensure_connected()
+    return await client.rpc("bp.set", {"addr": addr})
+
+
+@mcp.tool()
+async def breakpoint_clear(addr: Optional[int] = None) -> dict:
+    """Clear one breakpoint, or all if no addr given. Returns a
+    count of breakpoints cleared."""
+    await ensure_connected()
+    params = {"addr": addr} if addr is not None else {}
+    return await client.rpc("bp.clear", params)
+
+
+@mcp.tool()
+async def breakpoint_list() -> dict:
+    """List all currently-set breakpoints (by address)."""
+    await ensure_connected()
+    return await client.rpc("bp.list")
+
+
+@mcp.tool()
+async def console_send(text: str) -> dict:
+    """Inject `text` into the emulated SIO keyboard queue, as if the
+    user had typed it. Use \\r (0Dh) for CP/M line ending. Each
+    character is converted to its byte value."""
+    await ensure_connected()
+    hex_str = "".join(f"{ord(c):02x}" for c in text)
+    return await client.rpc("console.input", {"bytes": hex_str})
+
+
+@mcp.tool()
+async def console_read(timeout_s: float = 2.0) -> dict:
+    """Read accumulated CP/M console output since the last call.
+    Auto-subscribes on first use. Returns {bytes (hex), text
+    (ASCII best-effort)}. Returns empty strings if nothing was
+    emitted within the timeout."""
+    await ensure_connected()
+    try:
+        await client.rpc("events.subscribe",
+                         {"topics": ["console.output"]})
+    except RuntimeError:
+        pass  # already subscribed — idempotent on our side
+    collected = bytearray()
+    deadline = time.time() + timeout_s
+    while True:
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            break
+        ev = await client.next_event("console.output",
+                                     timeout=min(0.2, remaining))
+        if ev is None:
+            if collected:
+                # short quiet period after getting some bytes — probably
+                # a natural boundary (prompt, etc.). Stop waiting.
+                break
+            continue
+        collected.append(ev.get("byte", 0))
+    text = collected.decode("ascii", errors="replace")
+    return {"bytes": collected.hex(), "text": text}
+
+
+@mcp.tool()
+async def dazzler_snapshot() -> dict:
+    """Return the current DAZZLER state: port 0E read byte (bit 7 =
+    enable, bit 6 = active scan), assumed FBBASE (F000h for now),
+    and the full 2 KB framebuffer as a hex string. Decode with
+    the DAZZLER quadrant scheme (32×32 per quadrant, 2 pixels per
+    byte, low nibble = even-X) to render."""
+    await ensure_connected()
+    return await client.rpc("dazzler.state")
+
+
+@mcp.tool()
+async def monitor_command(command: str) -> dict:
+    """Execute a raw monitor command (like 'X', 'E F800 +20', etc.)
+    and return its captured output. Fallback for things not yet
+    exposed as structured tools. Note: may be unimplemented in the
+    current cpmemu build — tracked."""
+    await ensure_connected()
+    return await client.rpc("monitor.execute", {"command": command})
+
+
+# ------------------------------------------------------------ entry
+
+if __name__ == "__main__":
+    mcp.run()
