@@ -39,3 +39,9 @@ ROM = ..\..\rom\memon80.hex
 #   authentic IMSAI, 4 for later Z80 systems. Runtime-adjustable via
 #   the monitor's V command.
 # CPU_SPEED = 2
+
+# CONTROL_PORT = n
+#   TCP port for the programmatic control protocol (CONTROL_PROTOCOL.md).
+#   Enables the mcp-bridge and other JSON-RPC clients. Bound to
+#   127.0.0.1 only; never exposed externally. 0 = disabled. Default 13760.
+# CONTROL_PORT = 13760

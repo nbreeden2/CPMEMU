@@ -22,6 +22,9 @@ typedef struct {
      * speed). main.c throttles the run loop to this rate via Sleep
      * when non-zero. Runtime-adjustable via the monitor's V command. */
     int       cpu_speed_mhz;
+    /* Control protocol TCP listener port. 0 = disabled. Default 13760
+     * set by config_load when key absent. */
+    uint16_t  control_port;
 } cpmemu_config_t;
 
 extern cpmemu_config_t g_config;

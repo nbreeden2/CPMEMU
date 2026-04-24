@@ -1,0 +1,46 @@
+#ifndef CPMEMU_CONTROL_H
+#define CPMEMU_CONTROL_H
+
+#include <stdint.h>
+
+/* TCP control protocol (CONTROL_PROTOCOL.md). A single-client JSON-RPC 2.0
+ * listener on 127.0.0.1:<port> that lets external programs (the MCP
+ * bridge, test scripts, nc for poking around) drive the emulator
+ * programmatically. Runs alongside the interactive monitor — both see
+ * the same emulator state.
+ *
+ * Threading: single-threaded. control_tick() is polled from the main
+ * loop (and from the tty idle hook) every ~1ms of wall time. Accept +
+ * recv are non-blocking. */
+
+/* Bind on 127.0.0.1:port and start listening. port = 0 disables the
+ * feature entirely. Returns 0 on success. */
+int  control_init(uint16_t port);
+
+/* Poll the listener socket (accept new client if any) and the client
+ * socket (drain received bytes, dispatch complete JSON-RPC messages).
+ * Called from the main loop at each batch boundary and from the tty
+ * idle hook during monitor waits. */
+void control_tick(void);
+
+/* Clean shutdown: disconnect any client, close the listener. */
+void control_shutdown(void);
+
+/* --- Events emitted by the rest of the emulator ---------------------
+ *
+ * These functions are safe no-ops when no client is connected or no
+ * client has subscribed to the topic in question. */
+
+void control_event_cpu_stopped(const char *reason);   /* halt|breakpoint|pause|timeout */
+void control_event_console_output(uint8_t byte);      /* a single CP/M console TX byte */
+
+/* --- Pause request from control client ------------------------------
+ *
+ * A client's cpu.pause call sets a flag that the main loop checks
+ * after each batch; when set, it breaks out of the run loop as if a
+ * breakpoint had fired. Clearing happens automatically when the pause
+ * takes effect. */
+int  control_pause_requested(void);
+void control_clear_pause_request(void);
+
+#endif

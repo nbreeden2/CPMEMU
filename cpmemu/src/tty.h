@@ -44,4 +44,10 @@ void tty_clear_monitor_request(void);
 /* Write one byte to stdout. Always "ready" — no flow control needed. */
 void tty_tx(uint8_t ch);
 
+/* Inject a byte into the RX queue as if the user had typed it. Used
+ * by the control protocol's console.input to drive CP/M programs
+ * without a physical keystroke. No-op if initialized but the queue
+ * is full (drop; caller may retry). */
+void tty_inject(uint8_t ch);
+
 #endif

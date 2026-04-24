@@ -203,3 +203,7 @@ void tty_tx(uint8_t ch) {
     DWORD written = 0;
     WriteFile(h_out, &ch, 1, &written, NULL);
 }
+
+void tty_inject(uint8_t ch) {
+    rx_put(ch);
+}

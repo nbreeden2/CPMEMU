@@ -109,7 +109,13 @@ void config_free(void) {
 
 int config_load(const char *path) {
     FILE *f = fopen(path, "r");
-    if (!f) return 1;
+    if (!f) {
+        /* Still set defaults for fields whose "unset" value differs
+         * from zero. */
+        g_config.control_port = 13760;
+        return 1;
+    }
+    g_config.control_port = 13760;  /* default; overridden by CNF */
 
     char line[1024];
     int lineno = 0;
@@ -140,6 +146,16 @@ int config_load(const char *path) {
             }
             g_config.autostart = a;
             g_config.has_autostart = 1;
+        } else if (ieq(key, "CONTROL_PORT")) {
+            char *end;
+            long n = strtol(val, &end, 10);
+            while (*end == ' ' || *end == '\t') end++;
+            if (*end != 0 || n < 0 || n > 65535) {
+                fprintf(stderr, "CPMEMU.CNF line %d: bad CONTROL_PORT '%s'\n",
+                        lineno, val);
+                had_error = 1; continue;
+            }
+            g_config.control_port = (uint16_t)n;
         } else if (ieq(key, "CPU_SPEED")) {
             /* Integer MHz, 0 = unlimited. */
             char *end;

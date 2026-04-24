@@ -2,6 +2,7 @@
 #include "tty.h"
 #include "fif.h"
 #include "s100.h"
+#include "control.h"
 
 #include <stdio.h>
 
@@ -42,6 +43,7 @@ static uint8_t sio_port_in(uint8_t port) {
 static void sio_port_out(uint8_t port, uint8_t val) {
     if (sio_is_data(port)) {
         tty_tx(val);
+        control_event_console_output(val);
         return;
     }
     /* Status-port writes are 8251 control-register init; ignore. */

@@ -10,6 +10,7 @@
 #include "bp.h"
 #include "s100.h"
 #include "dazzler.h"
+#include "control.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,6 +28,13 @@ static int         fdc_port     = 13740;
 static int         no_config    = 0;
 
 static volatile int stop_flag = 0;
+
+/* Idle callback registered with tty — keeps periodic subsystems alive
+ * while the CPU is parked in monitor input or a CP/M console read. */
+static void idle_hook(void) {
+    s100_tick_all();
+    control_tick();
+}
 
 /* Called by the monitor's Q command. Sets the main-loop exit flag; the
  * monitor returns normally and the outer loop tears down on next check. */
@@ -137,6 +145,10 @@ int main(int argc, char **argv) {
 
     mem_rom_clear();
 
+    /* Config defaults — in effect for both --no-config runs and CNF
+     * files that don't set the corresponding keys. */
+    g_config.control_port = 13760;
+
     /* Locate and load CPMEMU.CNF next to the exe, unless --no-config. */
     if (!no_config) {
         char cnf_path[MAX_PATH];
@@ -193,17 +205,21 @@ int main(int argc, char **argv) {
     s100_init();
     io_init();
 
-    /* Keep card ticks (DAZZLER reconnect, frame emit) firing even when
-     * tty_rx is blocked waiting for user input at the MON> prompt or
-     * for a CP/M console read. Without this hook the initial power-on
-     * monitor would hold forever and DAZZLER would never get to
-     * connect to its display. */
-    tty_set_idle_hook(s100_tick_all);
+    /* Keep card ticks (DAZZLER reconnect, frame emit) and the control
+     * protocol listener firing even when tty_rx is blocked waiting
+     * for user input at the MON> prompt or for a CP/M console read.
+     * Without this, the initial power-on monitor would hold forever
+     * and the control port wouldn't even accept connections. */
+    tty_set_idle_hook(idle_hook);
 
     /* DAZZLER graphics card. Always registered so ports 0E/0F respond
      * to CP/M programs; external display streaming is gated on a
      * DAZZLER_DISPLAY = host:port entry in CPMEMU.CNF. */
     dazzler_init(g_config.dazzler_host, g_config.dazzler_port);
+
+    /* Control protocol — TCP listener for programmatic access (MCP
+     * bridge, test scripts). Disabled if CONTROL_PORT = 0. */
+    (void)control_init(g_config.control_port);
 
     /* fdcServer may not be up yet — connect attempt is best-effort; the
      * FIF module will lazily retry on the next disk access. */
@@ -233,16 +249,32 @@ int main(int argc, char **argv) {
     int hit_bp = 0;
     int skip_bp_once = 0;
     while (!stop_flag) {
+        int pause_request = 0;
         for (int i = 0; i < batch; i++) {
             int should_check = (g_bp_count > 0) && !skip_bp_once;
             skip_bp_once = 0;
             if (should_check && bp_is_set(cpu.pc)) { hit_bp = 1; break; }
             cpu_step();
             if (cpu.halted) break;
+            if (control_pause_requested()) { pause_request = 1; break; }
         }
-        if (hit_bp || cpu.halted || tty_monitor_requested()) {
+        if (pause_request) {
+            control_clear_pause_request();
+            control_event_cpu_stopped("pause");
+        }
+        if (hit_bp) {
+            control_event_cpu_stopped("breakpoint");
+        } else if (cpu.halted) {
+            control_event_cpu_stopped("halt");
+        }
+        if (hit_bp || cpu.halted || tty_monitor_requested() || pause_request) {
             tty_clear_monitor_request();
-            monitor_enter();
+            /* Pause from control protocol does NOT enter the interactive
+             * monitor — the CPU just stops and waits for the next
+             * cpu.run. Halt/bp/Ctrl-\ still open the MON> prompt. */
+            if (!pause_request) {
+                monitor_enter();
+            }
             hit_bp = 0;
             skip_bp_once = 1;
             /* Wall time passed in the monitor while cpu.cycles didn't
@@ -255,9 +287,11 @@ int main(int argc, char **argv) {
          * owns the foreground — display stays on its last frame, matching
          * the user-visible "CPU paused" state. */
         s100_tick_all();
+        control_tick();
         speed_throttle();
     }
 
+    control_shutdown();
     s100_shutdown_all();
     fif_shutdown();
     trace_close();
