@@ -521,6 +521,165 @@ def _parse_m80_output(text: str) -> tuple[int, list[str]]:
     return fatal, errors
 
 
+_disks_root_cache: Optional[str] = None
+_diskmap_cache: Optional[dict] = None
+
+
+async def _get_disks_root() -> str:
+    """Fetch and cache the absolute host path to the .unpacked tree."""
+    global _disks_root_cache
+    if _disks_root_cache is None:
+        await ensure_connected()
+        result = await client.rpc("disk.disks_root")
+        _disks_root_cache = result["path"]
+    return _disks_root_cache
+
+
+def _get_diskmap(disks_root: str) -> dict:
+    """Read and cache <disks_root>/diskmap.json. Returns a dict mapping
+    drive letters to their .unpacked subdirectory names."""
+    global _diskmap_cache
+    if _diskmap_cache is None:
+        path = os.path.join(disks_root, "diskmap.json")
+        with open(path, "r", encoding="utf-8") as f:
+            _diskmap_cache = json.load(f)
+    return _diskmap_cache
+
+
+# Extensions where line endings and the Ctrl-Z EOF marker matter.
+# Binary CP/M files (.COM, .REL, .CRL, etc.) skip conversion entirely.
+_TEXT_EXTS = {
+    "MAC", "ASM", "Z80", "C", "H", "SUB", "TXT", "DOC", "PRN",
+    "INC", "CFG", "CNF", "HEX", "BAS", "PAS", "FOR",
+}
+
+_FILENAME_RE = re.compile(r"^([A-Z0-9$@_]{1,8})\.([A-Z0-9$@_]{0,3})$")
+
+
+def _normalize_text(content: str) -> bytes:
+    """Convert host text to CP/M form: CR/LF line endings + trailing
+    Ctrl-Z (0x1A) EOF marker. Idempotent — strips any existing CR
+    and trailing 0x1A first so re-uploads don't accumulate."""
+    body = content.replace("\r\n", "\n").replace("\r", "\n")
+    body = body.rstrip("\x1a")
+    out = body.replace("\n", "\r\n").encode("ascii", errors="replace")
+    if not out.endswith(b"\x1a"):
+        out += b"\x1a"
+    return out
+
+
+@mcp.tool()
+async def cpm_upload_file(
+    drive: str,
+    user: int,
+    filename: str,
+    content: str,
+    text_mode: Optional[bool] = None,
+    refresh: bool = True,
+) -> dict:
+    """Write a file directly into a CP/M drive's host-side .unpacked
+    folder, then optionally poke CP/M to refresh its directory cache.
+
+    fdcServer auto-detects host filesystem changes and re-stats the
+    disk on the next BDOS access — no FIF round-trip, no CPU pause.
+    Sending Ctrl-C at the CP/M prompt forces an immediate refresh
+    (clears any cached directory state from before the write).
+
+    Args:
+        drive:      Single letter, A-P. Looked up in
+                    <disks_root>/diskmap.json to find the .unpacked
+                    subdirectory.
+
+        user:       CP/M user-area number 0-15. Each user area is a
+                    numbered subfolder under the unpacked dir.
+
+        filename:   8.3 form, e.g. "CD.MAC". Auto-uppercased. Must
+                    contain exactly one dot (use "FOO." for an
+                    extension-less file).
+
+        content:    For text mode: the source text as a Python str.
+                    For binary mode: a lowercase hex string (2 chars
+                    per byte, no spaces) — same as memory_write.
+
+        text_mode:  None = auto-detect from extension (.MAC/.ASM/.C/
+                    .SUB/.TXT/etc. are text; everything else binary).
+                    True = force text conversion (CR/LF + Ctrl-Z).
+                    False = force binary (content must be hex).
+
+        refresh:    True (default) = send a Ctrl-C (0x03) to the
+                    console after writing, which CP/M handles by
+                    re-reading the directory at the next prompt.
+                    Side effect: aborts any in-progress command line
+                    the user was typing. Set False if that's a
+                    problem.
+
+    Returns:
+        path        — absolute host path written to
+        size        — bytes written
+        text_mode   — effective mode (after auto-detection)
+        refreshed   — True if Ctrl-C was sent
+    """
+    drive = drive.upper()
+    if not (len(drive) == 1 and "A" <= drive <= "P"):
+        raise ValueError(f"drive must be a single letter A-P, got {drive!r}")
+    if not (0 <= user <= 15):
+        raise ValueError(f"user must be 0-15, got {user}")
+
+    fname_upper = filename.upper()
+    m = _FILENAME_RE.match(fname_upper)
+    if not m:
+        raise ValueError(
+            f"filename must be 8.3 (e.g. CD.MAC), got {filename!r}"
+        )
+    ext = m.group(2)
+
+    # Resolve target path.
+    disks_root = await _get_disks_root()
+    diskmap = _get_diskmap(disks_root)
+    if drive not in diskmap:
+        raise ValueError(
+            f"drive {drive} not found in diskmap.json "
+            f"(available: {sorted(diskmap.keys())})"
+        )
+    target_dir = os.path.join(disks_root, diskmap[drive], str(user))
+    target_path = os.path.join(target_dir, fname_upper)
+
+    # Determine effective text mode and prepare bytes.
+    if text_mode is None:
+        text_mode = ext in _TEXT_EXTS
+    if text_mode:
+        data = _normalize_text(content)
+    else:
+        try:
+            data = bytes.fromhex(content)
+        except ValueError as e:
+            raise ValueError(f"binary content must be a hex string: {e}")
+
+    os.makedirs(target_dir, exist_ok=True)
+    with open(target_path, "wb") as f:
+        f.write(data)
+
+    if refresh:
+        await ensure_connected()
+        await client.rpc("console.input", {"bytes": "03"})  # ^C
+
+    return {
+        "path": target_path,
+        "size": len(data),
+        "text_mode": text_mode,
+        "refreshed": refresh,
+    }
+
+
+@mcp.tool()
+async def disks_root() -> dict:
+    """Return the absolute host path of the .unpacked disk-image tree
+    fdcServer is using. Exposed as a top-level tool for diagnostics
+    and for callers that want to do their own disk operations.
+    Cached after first call; restart the bridge to refresh."""
+    return {"path": await _get_disks_root()}
+
+
 @mcp.tool()
 async def dazzler_snapshot() -> dict:
     """Return the current DAZZLER state: port 0E read byte (bit 7 =

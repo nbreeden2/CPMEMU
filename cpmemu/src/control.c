@@ -6,6 +6,7 @@
 #include "trace.h"
 #include "disasm.h"
 #include "s100.h"
+#include "config.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -98,6 +99,7 @@ static char *m_events_subscribe(const char *p, int pl, char *e, size_t es);
 static char *m_events_unsubscribe(const char *p, int pl, char *e, size_t es);
 static char *m_emulator_version(const char *p, int pl, char *e, size_t es);
 static char *m_emulator_shutdown(const char *p, int pl, char *e, size_t es);
+static char *m_disk_disks_root (const char *p, int pl, char *e, size_t es);
 
 static const struct {
     const char *name;
@@ -122,6 +124,7 @@ static const struct {
     {"events.unsubscribe",  m_events_unsubscribe},
     {"emulator.version",    m_emulator_version},
     {"emulator.shutdown",   m_emulator_shutdown},
+    {"disk.disks_root",     m_disk_disks_root},
     {NULL, NULL}
 };
 
@@ -942,7 +945,7 @@ static char *m_emulator_version(const char *p, int pl, char *e, size_t es) {
     return strdup(
       "{\"emulator\":\"cpmemu\",\"version\":\"0.4\",\"protocol\":1,"
       "\"capabilities\":[\"monitor\",\"cpu\",\"memory\",\"bp\","
-      "\"console\",\"dazzler\",\"events\"]}");
+      "\"console\",\"dazzler\",\"events\",\"disk\"]}");
 }
 
 extern void emulator_request_exit(void);
@@ -951,6 +954,28 @@ static char *m_emulator_shutdown(const char *p, int pl, char *e, size_t es) {
     (void)p; (void)pl; (void)e; (void)es;
     emulator_request_exit();
     return strdup("{}");
+}
+
+/* Return the absolute host path of the .unpacked disk-image tree the
+ * running fdcServer is using. Bridge calls this once at startup to
+ * resolve drive-letter writes (e.g. "drive I, user 4, file FOO.MAC")
+ * to a real host path it can fopen() directly — no FIF round trip,
+ * no CPU pause. The path comes from DISKS_ROOT in CPMEMU.CNF, or
+ * falls back to <exe_dir>/disks. */
+static char *m_disk_disks_root(const char *p, int pl, char *e, size_t es) {
+    (void)p; (void)pl;
+    const char *path = g_config.disks_root;
+    if (!path) {
+        snprintf(e, es, "disks_root not configured");
+        return NULL;
+    }
+    char esc[2 * MAX_PATH + 4];
+    json_escape(path, esc, sizeof esc);
+    size_t need = strlen(esc) + 16;
+    char *out = (char *)malloc(need);
+    if (!out) { snprintf(e, es, "oom"); return NULL; }
+    snprintf(out, need, "{\"path\":\"%s\"}", esc);
+    return out;
 }
 
 /* ----- Request dispatch ------------------------------------------------ */

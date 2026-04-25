@@ -113,7 +113,27 @@ void config_free(void) {
     free(g_config.sio88_chb_spec);
     free(g_config.sio88b_cha_spec);
     free(g_config.sio88b_chb_spec);
+    free(g_config.disks_root);
     memset(&g_config, 0, sizeof g_config);
+}
+
+/* Default disks_root: <exe_dir>/disks. Allocated with malloc; caller
+ * frees via config_free. NULL on failure (GetModuleFileName error). */
+static char *default_disks_root(void) {
+    char buf[MAX_PATH];
+    DWORD n = GetModuleFileNameA(NULL, buf, sizeof buf);
+    if (n == 0 || n >= sizeof buf) return NULL;
+    char *sep = NULL;
+    for (char *p = buf; *p; p++) if (*p == '\\' || *p == '/') sep = p;
+    if (!sep) return NULL;
+    const char *tail = "disks";
+    size_t dirlen = (size_t)(sep - buf) + 1;
+    size_t taillen = strlen(tail);
+    char *out = (char *)malloc(dirlen + taillen + 1);
+    if (!out) return NULL;
+    memcpy(out, buf, dirlen);
+    memcpy(out + dirlen, tail, taillen + 1);
+    return out;
 }
 
 int config_load(const char *path) {
@@ -122,6 +142,7 @@ int config_load(const char *path) {
         /* Still set defaults for fields whose "unset" value differs
          * from zero. */
         g_config.control_port = 13760;
+        g_config.disks_root = default_disks_root();
         return 1;
     }
     g_config.control_port = 13760;  /* default; overridden by CNF */
@@ -222,6 +243,9 @@ int config_load(const char *path) {
         } else if (ieq(key, "SIO88B_CHB")) {
             free(g_config.sio88b_chb_spec);
             g_config.sio88b_chb_spec = dup_str(val);
+        } else if (ieq(key, "DISKS_ROOT")) {
+            free(g_config.disks_root);
+            g_config.disks_root = resolve_path(path, val);
         } else {
             fprintf(stderr, "CPMEMU.CNF line %d: unknown key '%s'\n", lineno, key);
             had_error = 1;
@@ -229,5 +253,8 @@ int config_load(const char *path) {
     }
 
     fclose(f);
+    if (!g_config.disks_root) {
+        g_config.disks_root = default_disks_root();
+    }
     return had_error ? -1 : 0;
 }

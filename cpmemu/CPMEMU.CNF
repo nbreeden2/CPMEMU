@@ -47,6 +47,17 @@ ROM = ..\..\rom\memon80.hex
 #   127.0.0.1 only; never exposed externally. 0 = disabled. Default 13760.
 # CONTROL_PORT = 13760
 
+# DISKS_ROOT = path
+#   Absolute or CNF-relative path to the .unpacked disk-image tree the
+#   running fdcServer is using. Surfaced over the control protocol as
+#   disk.disks_root, so the bridge can write source files directly into
+#   the right CP/M user-area folder (no FIF round-trip, no CPU pause —
+#   fdcServer auto-refreshes when files change).
+#   Default when key absent: <exe_dir>\disks (matches the standard
+#   build\disks layout). Override only if your fdcServer has been
+#   pointed at a different location.
+# DISKS_ROOT = ..\..\some\other\disks
+
 # SIO_BACKEND = form
 #   Selects what the placeholder SIO card's data ports are wired to.
 #   Default (key absent) is cmd — the CPMEMU window itself.

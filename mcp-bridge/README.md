@@ -22,6 +22,9 @@ first-class function calls:
 | `breakpoint_set`, `breakpoint_clear`, `breakpoint_list` | debugger control |
 | `console_send`, `console_read` | drive CP/M programs interactively |
 | `cpm_run_program` | one-shot: type a command, capture output until CP/M prompts again |
+| `cpm_compile_m80` | run M80, parse fatal-error count and flagged source lines |
+| `cpm_upload_file` | write a host file into a CP/M drive (CR/LF + Ctrl-Z for text), refresh dir |
+| `disks_root` | return the host path of the .unpacked disk tree |
 | `dazzler_snapshot` | grab a framebuffer for visual tests |
 | `emulator_version`, `monitor_command` | meta / escape hatch |
 

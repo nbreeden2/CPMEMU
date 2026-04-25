@@ -49,6 +49,13 @@ typedef struct {
     char     *sio88_chb_spec;
     char     *sio88b_cha_spec;
     char     *sio88b_chb_spec;
+    /* Absolute host path to the .unpacked disk-image tree the running
+     * fdcServer is using. Set from DISKS_ROOT in the CNF; defaults to
+     * <exe_dir>/disks when the key is absent (matches the standard
+     * build/disks layout). Surfaced via the disk.disks_root control
+     * verb so the bridge can write source files directly without
+     * hard-coding a path. Always non-NULL after config_load. */
+    char     *disks_root;
 } cpmemu_config_t;
 
 extern cpmemu_config_t g_config;

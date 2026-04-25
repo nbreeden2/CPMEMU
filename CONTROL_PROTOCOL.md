@@ -370,48 +370,38 @@ Returns which address ranges are marked ROM, protected, or watched.
 
 ### 6.5 `disk.*`
 
-Backed by fdcServer. If fdcServer is unreachable, these methods
-return error `-32020` ("fdc unavailable").
+#### `disk.disks_root`  *(implemented)*
 
-#### `disk.list`
+**Params:** `{}`
+**Result:** `{ "path": "C:\\path\\to\\disks" }`
 
-**Params:** `{ "drive": "A" }`
-**Result:**
-```json
-{ "drive": "A", "files": [
-    { "name": "PIP", "ext": "COM", "size": 7940, "attrs": "" },
-    { "name": "README", "ext": "TXT", "size": 512, "attrs": "R/O" }
-  ] }
-```
+Returns the absolute host path of the `.unpacked` disk-image tree
+that the running fdcServer is using. Set from `DISKS_ROOT` in
+`CPMEMU.CNF` (default: `<exe_dir>\disks`).
 
-#### `disk.read_file`
+The bridge uses this to write source files (.MAC, .C, .SUB, etc.)
+directly into the right CP/M user-area folder on the host
+filesystem. fdcServer detects the change automatically and
+re-stats the disk; a `^C` at the CP/M prompt forces an immediate
+directory refresh on the CP/M side. **No FIF round-trip, no CPU
+pause** — this is a deliberate divergence from earlier drafts of
+this section that proxied writes through fdcServer.
 
-**Params:** `{ "drive": "A", "filename": "TETRIS.COM" }`
-**Result:** `{ "bytes": "<hex>", "size": 7168 }`
+#### Planned verbs *(not implemented)*
 
-For files larger than ~64KB, use `disk.read_file_chunk(offset, len)`
-to paginate — TBD per implementation.
+The following were sketched in earlier drafts. They may still be
+useful for binary writes, hot-swap, etc. — but for now the
+host-filesystem-direct model above covers the source-edit
+workflow without server-side support.
 
-#### `disk.write_file`
+- `disk.list { drive }` — directory listing
+- `disk.read_file { drive, filename }` — read into hex
+- `disk.write_file { drive, filename, bytes }` — write from hex
+- `disk.delete { drive, filename }`
+- `disk.mount { drive, path }` — hot-swap an image
 
-**Params:** `{ "drive": "A", "filename": "MYPROG.COM", "bytes": "<hex>" }`
-**Result:** `{ "size": 512 }`
-
-Writes are atomic from CP/M's perspective: the CPU is paused
-during the write, fdcServer is asked to update the image, CPU
-resumes. Client should expect a brief cpu.pause → cpu.run cycle.
-
-#### `disk.delete`
-
-**Params:** `{ "drive": "A", "filename": "TEMP.$$$" }`
-**Result:** `{}`
-
-#### `disk.mount`
-
-Hot-swap a disk image on a drive.
-
-**Params:** `{ "drive": "B", "path": "games.dsk" }`
-**Result:** `{}`
+If/when these land, error code `-32020` ("fdc unavailable") is
+reserved for the case where fdcServer can't be reached.
 
 ### 6.6 `console.*`
 
