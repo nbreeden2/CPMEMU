@@ -23,7 +23,7 @@ first-class function calls:
 | `console_send`, `console_read` | drive CP/M programs interactively |
 | `cpm_run_program` | one-shot: type a command, capture output until CP/M prompts again |
 | `cpm_compile_m80` | run M80, parse fatal-error count and flagged source lines |
-| `cpm_upload_file` | write a host file into a CP/M drive (CR/LF + Ctrl-Z for text), refresh dir |
+| `cpm_upload_file` | write a host file into a CP/M drive (CR/LF + Ctrl-Z for text), POST `/reload` to fdcServer, then ^C to flush CP/M's dir cache |
 | `disks_root` | return the host path of the .unpacked disk tree |
 | `dazzler_snapshot` | grab a framebuffer for visual tests |
 | `emulator_version`, `monitor_command` | meta / escape hatch |
@@ -136,6 +136,7 @@ configured to launch it.
 |---|---|---|
 | `CPMEMU_HOST` | `127.0.0.1` | TCP host for cpmemu's control port |
 | `CPMEMU_PORT` | `13760` | TCP port for cpmemu's control port |
+| `FDCSERVER_URL` | `http://localhost:8000` | fdcServer's web UI base URL — `cpm_upload_file` POSTs `/reload` here so newly-written files become visible to CP/M without a manual button press. Unreachable URL is non-fatal: the write still succeeds. |
 
 Set these in the MCP config `env` block (above) if your cpmemu is
 running on a non-default port.

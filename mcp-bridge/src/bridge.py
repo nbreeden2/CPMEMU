@@ -19,6 +19,8 @@ import re
 import time
 from typing import Optional
 
+import httpx
+
 from mcp.server.fastmcp import FastMCP
 
 
@@ -26,6 +28,7 @@ from mcp.server.fastmcp import FastMCP
 
 HOST = os.environ.get("CPMEMU_HOST", "127.0.0.1")
 PORT = int(os.environ.get("CPMEMU_PORT", "13760"))
+FDCSERVER_URL = os.environ.get("FDCSERVER_URL", "http://localhost:8000")
 
 
 # ------------------------------------------------------------ client
@@ -568,6 +571,23 @@ def _normalize_text(content: str) -> bytes:
     return out
 
 
+async def _fdc_reload() -> bool:
+    """POST <FDCSERVER_URL>/reload. fdcServer's file watcher should
+    pick up host writes on its own, but in practice it sometimes
+    misses new files (especially in newly created user-area folders);
+    pressing the web UI's Reload button is what unsticks it. We hit
+    the same endpoint here so cpm_upload_file works without manual
+    intervention. Returns True on 2xx, False on any failure — never
+    raises, since fdcServer's web UI may be off and that shouldn't
+    abort an otherwise-successful write."""
+    try:
+        async with httpx.AsyncClient(timeout=2.0) as http:
+            r = await http.post(f"{FDCSERVER_URL}/reload")
+            return 200 <= r.status_code < 300
+    except Exception:
+        return False
+
+
 @mcp.tool()
 async def cpm_upload_file(
     drive: str,
@@ -578,12 +598,17 @@ async def cpm_upload_file(
     refresh: bool = True,
 ) -> dict:
     """Write a file directly into a CP/M drive's host-side .unpacked
-    folder, then optionally poke CP/M to refresh its directory cache.
+    folder, then poke fdcServer + CP/M so the new file is visible
+    on the next BDOS access.
 
-    fdcServer auto-detects host filesystem changes and re-stats the
-    disk on the next BDOS access — no FIF round-trip, no CPU pause.
-    Sending Ctrl-C at the CP/M prompt forces an immediate refresh
-    (clears any cached directory state from before the write).
+    Refresh sequence (when refresh=True):
+      1. POST <FDCSERVER_URL>/reload — fdcServer re-stats every
+         .unpacked tree. fdcServer's own file watcher *should* catch
+         host writes automatically, but in practice it sometimes
+         misses new files in newly-created user folders.
+      2. console.input "03" — sends Ctrl-C to CP/M, which makes the
+         CCP issue a BDOS Reset and re-read the current drive's
+         directory on the next prompt.
 
     Args:
         drive:      Single letter, A-P. Looked up in
@@ -606,18 +631,19 @@ async def cpm_upload_file(
                     True = force text conversion (CR/LF + Ctrl-Z).
                     False = force binary (content must be hex).
 
-        refresh:    True (default) = send a Ctrl-C (0x03) to the
-                    console after writing, which CP/M handles by
-                    re-reading the directory at the next prompt.
-                    Side effect: aborts any in-progress command line
-                    the user was typing. Set False if that's a
-                    problem.
+        refresh:    True (default) = run the refresh sequence above
+                    after the write. The Ctrl-C aborts whatever the
+                    user was typing at the prompt — set False if
+                    that's a problem (e.g. mid-program).
 
     Returns:
-        path        — absolute host path written to
-        size        — bytes written
-        text_mode   — effective mode (after auto-detection)
-        refreshed   — True if Ctrl-C was sent
+        path           — absolute host path written to
+        size           — bytes written
+        text_mode      — effective mode (after auto-detection)
+        refreshed      — True if the refresh sequence ran
+        fdc_reloaded   — True if POST /reload returned 2xx
+                         (False if web UI was unreachable; the write
+                          itself still succeeded)
     """
     drive = drive.upper()
     if not (len(drive) == 1 and "A" <= drive <= "P"):
@@ -659,7 +685,9 @@ async def cpm_upload_file(
     with open(target_path, "wb") as f:
         f.write(data)
 
+    fdc_reloaded = False
     if refresh:
+        fdc_reloaded = await _fdc_reload()
         await ensure_connected()
         await client.rpc("console.input", {"bytes": "03"})  # ^C
 
@@ -668,6 +696,7 @@ async def cpm_upload_file(
         "size": len(data),
         "text_mode": text_mode,
         "refreshed": refresh,
+        "fdc_reloaded": fdc_reloaded,
     }
 
 
