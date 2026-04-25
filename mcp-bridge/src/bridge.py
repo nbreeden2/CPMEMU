@@ -524,6 +524,145 @@ def _parse_m80_output(text: str) -> tuple[int, list[str]]:
     return fatal, errors
 
 
+@mcp.tool()
+async def cpm_link_l80(
+    args: str,
+    timeout_s: float = 60.0,
+) -> dict:
+    """Run L80 (Microsoft LINK-80) with the given argument string,
+    parse the output for errors and the link summary.
+
+    Composition of cpm_run_program + L80-specific output parsing.
+    L80.COM and the input .REL file(s) must already be on disk.
+
+    Args:
+        args:       Argument string passed to L80. L80's syntax:
+                      FILE,FILE/N/E    link FILE.REL -> FILE.COM, exit
+                      A,B,OUT/N/E      concat A.REL+B.REL -> OUT.COM
+                      *FILE/S          load .REL as a search library
+                      /P:NNNN          set program origin (hex)
+                      /D:NNNN          set data origin (hex)
+                      /N               name output (mandatory before /E)
+                      /E               write .COM and exit
+                      /R               reset (clear loaded modules)
+
+        timeout_s:  default 60s — generous for emulated 8080 speeds
+                    on a multi-module link.
+
+    Returns:
+        success            — True iff no '?'-prefixed errors AND
+                             returned to the CP/M prompt
+        errors             — list of '?'-prefixed error lines
+                             (e.g. "?Symbol XXX undefined")
+        data_range         — (start_hex, end_hex) from L80's "Data"
+                             line, or None if not found
+        bytes_free         — int from "NNNNN Bytes Free", or -1
+        text               — full captured L80 output
+        returned_to_prompt — True if CP/M prompt regex matched
+        elapsed_s          — wall-time (seconds)
+    """
+    result = await cpm_run_program(f"L80 {args}", timeout_s=timeout_s)
+    errors, data_range, bytes_free = _parse_l80_output(result["text"])
+    return {
+        "success": not errors and result["returned_to_prompt"],
+        "errors": errors,
+        "data_range": data_range,
+        "bytes_free": bytes_free,
+        "text": result["text"],
+        "returned_to_prompt": result["returned_to_prompt"],
+        "elapsed_s": result["elapsed_s"],
+    }
+
+
+def _parse_l80_output(
+    text: str,
+) -> tuple[list[str], Optional[tuple[str, str]], int]:
+    """Pull errors, data range, and bytes-free count from L80 output.
+
+    L80 prefixes errors with '?', e.g. '?Symbol FOO undefined'. On a
+    clean link it prints a 'Data <start> <end>' line, an
+    'NNNNN Bytes Free' line, and a bracketed summary
+    '[<entry> <end> <pages>]' before exiting.
+    """
+    errors = [
+        ln.rstrip()
+        for ln in text.splitlines()
+        if ln.lstrip().startswith("?")
+    ]
+    data_range: Optional[tuple[str, str]] = None
+    m = re.search(r"Data\s+([0-9A-Fa-f]+)\s+([0-9A-Fa-f]+)", text)
+    if m:
+        data_range = (m.group(1).upper(), m.group(2).upper())
+    bytes_free = -1
+    m = re.search(r"(\d+)\s+Bytes\s+Free", text, re.IGNORECASE)
+    if m:
+        bytes_free = int(m.group(1))
+    return errors, data_range, bytes_free
+
+
+@mcp.tool()
+async def cpm_compile_bdsc(
+    args: str,
+    timeout_s: float = 120.0,
+) -> dict:
+    """Run CC (BD Software C compiler) with the given argument string,
+    parse the output for errors and warnings.
+
+    Composition of cpm_run_program + CC-specific output parsing. CC
+    compiles FILE.C -> FILE.CRL; produce a runnable .COM by chaining
+    a CLINK step (separate tool, not yet shipped — call via
+    cpm_run_program directly for now).
+
+    Args:
+        args:       Argument string passed to CC. CC's syntax:
+                      FILE           compile FILE.C -> FILE.CRL
+                      FILE -O        also produce listing
+                    (Library .CRL files live on the same drive as CC,
+                    typically the system or tools drive.)
+
+        timeout_s:  default 120s — BDS C is slower than M80, and a
+                    medium-sized .C file can take a while on emulated
+                    2 MHz 8080.
+
+    Returns:
+        success            — True iff no errors AND returned to prompt
+        error_count        — number of error lines captured
+        warning_count      — number of warning lines captured
+        errors             — list of error lines
+        warnings           — list of warning lines
+        text               — full captured CC output
+        returned_to_prompt — True if CP/M prompt regex matched
+        elapsed_s          — wall-time (seconds)
+    """
+    result = await cpm_run_program(f"CC {args}", timeout_s=timeout_s)
+    errors, warnings = _parse_bdsc_output(result["text"])
+    return {
+        "success": not errors and result["returned_to_prompt"],
+        "error_count": len(errors),
+        "warning_count": len(warnings),
+        "errors": errors,
+        "warnings": warnings,
+        "text": result["text"],
+        "returned_to_prompt": result["returned_to_prompt"],
+        "elapsed_s": result["elapsed_s"],
+    }
+
+
+def _parse_bdsc_output(text: str) -> tuple[list[str], list[str]]:
+    """Pull error and warning lines from BDS C's CC output. CC prints
+    diagnostics with 'Error' or 'Warning' near the start of the line,
+    typically as 'Error: <msg>' or 'Error in line NNN: <msg>'."""
+    errors: list[str] = []
+    warnings: list[str] = []
+    for ln in text.splitlines():
+        stripped = ln.strip()
+        if re.match(r"(?i)error\b", stripped):
+            errors.append(ln.rstrip())
+        elif re.match(r"(?i)warning\b", stripped):
+            warnings.append(ln.rstrip())
+    return errors, warnings
+
+
 _disks_root_cache: Optional[str] = None
 _diskmap_cache: Optional[dict] = None
 

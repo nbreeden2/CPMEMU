@@ -23,6 +23,8 @@ first-class function calls:
 | `console_send`, `console_read` | drive CP/M programs interactively |
 | `cpm_run_program` | one-shot: type a command, capture output until CP/M prompts again |
 | `cpm_compile_m80` | run M80, parse fatal-error count and flagged source lines |
+| `cpm_link_l80` | run L80, parse `?`-prefixed errors and the data-range / bytes-free summary |
+| `cpm_compile_bdsc` | run CC (BDS C), parse Error/Warning diagnostics |
 | `cpm_upload_file` | write a host file into a CP/M drive (CR/LF + Ctrl-Z for text), POST `/reload` to fdcServer, then ^C to flush CP/M's dir cache |
 | `disks_root` | return the host path of the .unpacked disk tree |
 | `dazzler_snapshot` | grab a framebuffer for visual tests |
