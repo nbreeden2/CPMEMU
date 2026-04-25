@@ -25,6 +25,14 @@ typedef struct {
     /* Control protocol TCP listener port. 0 = disabled. Default 13760
      * set by config_load when key absent. */
     uint16_t  control_port;
+    /* SIO card backend selector (raw string from CPMEMU.CNF). NULL =
+     * key absent, which io_init treats as "cmd" (host console). Known
+     * forms today:
+     *   "cmd"                 — host console (serial_cmd)
+     *   "tcp:HOST:PORT"       — serial_tcp client
+     * Future: "com:COMn:baud,fmt" for USB-COM.
+     * io.c owns the parsing; config.c just carries the raw value. */
+    char     *sio_backend_spec;
 } cpmemu_config_t;
 
 extern cpmemu_config_t g_config;

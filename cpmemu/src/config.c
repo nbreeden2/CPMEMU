@@ -104,6 +104,7 @@ int config_path_next_to_exe(char *buf, unsigned bufsz) {
 void config_free(void) {
     free(g_config.rom_path);
     free(g_config.dazzler_host);
+    free(g_config.sio_backend_spec);
     memset(&g_config, 0, sizeof g_config);
 }
 
@@ -184,6 +185,11 @@ int config_load(const char *path) {
             free(g_config.dazzler_host);
             g_config.dazzler_host = dup_str(val);
             g_config.dazzler_port = (uint16_t)portnum;
+        } else if (ieq(key, "SIO_BACKEND")) {
+            /* Opaque string — io.c parses it. Copy as-is so typos
+             * and syntax errors surface there with the full value. */
+            free(g_config.sio_backend_spec);
+            g_config.sio_backend_spec = dup_str(val);
         } else {
             fprintf(stderr, "CPMEMU.CNF line %d: unknown key '%s'\n", lineno, key);
             had_error = 1;

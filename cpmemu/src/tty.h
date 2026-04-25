@@ -10,6 +10,13 @@ int tty_init(void);
 /* Restore previous console mode. Safe to call multiple times. */
 void tty_shutdown(void);
 
+/* Pump any pending bytes from stdin into the rx queue. Non-blocking.
+ * Internal callers (tty_rx, tty_rx_ready) already invoke this; main.c
+ * also calls it once per CPU batch so the break key (Ctrl-\) and any
+ * other stdin activity are noticed even when the SIO card is bound
+ * to a non-tty backend (TCP, USB-COM) and tty_rx is otherwise idle. */
+void tty_pump_stdin(void);
+
 /* Returns 1 if a character is available to read without blocking, else 0.
  * Non-blocking; used by the BIOS/monitor's status port. */
 int tty_rx_ready(void);
@@ -34,6 +41,12 @@ int  tty_stop_requested(void);
  * to clear. */
 typedef void (*tty_idle_hook_t)(void);
 void tty_set_idle_hook(tty_idle_hook_t hook);
+
+/* Invoke the registered idle hook once (no-op if none set). Used by
+ * non-tty blocking rx paths (e.g. serial_tcp's rx()) so card ticks
+ * and the control protocol stay alive while the CPU is parked on
+ * an IN instruction waiting for a byte. */
+void tty_invoke_idle_hook(void);
 
 /* Break-to-monitor: set when the user presses Ctrl-\ (0x1C). The byte is
  * swallowed and never delivered to the emulated CP/M. The main loop polls

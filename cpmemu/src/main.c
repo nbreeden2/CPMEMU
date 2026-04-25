@@ -288,6 +288,12 @@ int main(int argc, char **argv) {
          * the user-visible "CPU paused" state. */
         s100_tick_all();
         control_tick();
+        /* Pump host stdin every batch so the break key (Ctrl-\) is
+         * caught regardless of which SIO backend is active. With the
+         * CMD backend, tty_rx pumps as a side effect; with TCP/USB-COM
+         * backends, nothing else would ever read stdin and the break
+         * key would silently pile up in the OS console queue. */
+        tty_pump_stdin();
         speed_throttle();
     }
 

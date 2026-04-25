@@ -87,7 +87,7 @@ static int push_vk_sequence(WORD vk) {
 }
 
 /* Pull any available bytes from the input source into rx_buf. Non-blocking. */
-static void pump_input(void) {
+static void pump_input_impl(void) {
     if (in_is_console) {
         DWORD n = 0;
         while (GetNumberOfConsoleInputEvents(h_in, &n) && n > 0) {
@@ -167,6 +167,10 @@ int tty_init(void) {
     }
 
     setvbuf(stdout, NULL, _IONBF, 0);
+    /* Unbuffered stderr too — when redirected to a file (background
+     * runs, CI), diagnostic output was being lost to the buffer on
+     * crash/force-kill and misleading "nothing was logged" reads. */
+    setvbuf(stderr, NULL, _IONBF, 0);
     atexit(tty_shutdown);
     initialized = 1;
     return 0;
@@ -175,14 +179,14 @@ int tty_init(void) {
 int tty_rx_ready(void) {
     if (!initialized) return 0;
     if (!rx_empty()) return 1;
-    pump_input();
+    pump_input_impl();
     return !rx_empty();
 }
 
 uint8_t tty_rx(void) {
     while (rx_empty()) {
         if (stop_requested) return 0;
-        pump_input();
+        pump_input_impl();
         if (rx_empty()) {
             if (idle_hook) idle_hook();
             Sleep(1);
@@ -197,7 +201,16 @@ int  tty_stop_requested(void) { return stop_requested; }
 int  tty_monitor_requested(void)    { return monitor_requested; }
 void tty_clear_monitor_request(void) { monitor_requested = 0; }
 
+void tty_pump_stdin(void) {
+    if (!initialized) return;
+    pump_input_impl();
+}
+
 void tty_set_idle_hook(tty_idle_hook_t hook) { idle_hook = hook; }
+
+void tty_invoke_idle_hook(void) {
+    if (idle_hook) idle_hook();
+}
 
 void tty_tx(uint8_t ch) {
     DWORD written = 0;

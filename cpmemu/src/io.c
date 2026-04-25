@@ -1,10 +1,13 @@
 #include "io.h"
-#include "tty.h"
 #include "fif.h"
 #include "s100.h"
-#include "control.h"
+#include "serial.h"
+#include "serial_tcp.h"
+#include "config.h"
 
 #include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
 
 /* I/O dispatch layer.
  *
@@ -15,14 +18,23 @@
  *
  * Built-in cards:
  *   SIO — SIO-2 serial ports (02/03, 04/05, 22/23, 24/25) tied to
- *         the host console TTY.
+ *         a serial_backend_t. Default backend is the host console
+ *         (serial_cmd). Register-level 8251 emulation and the ability
+ *         to pick TCP / USB-COM backends land in Phase 2B-C.
  *   FIF — port FD, bridges to the fdcServer disk service.
  *   CPA — IMSAI CP-A front panel, port FF: OUT drives the Programmed
  *         Output LEDs, IN reads the DATA/SENSE switches. The monitor's
  *         K command manipulates the switch register in this module.
  */
 
-/* ---- SIO card (SIO-2 serial, one console) ----------------------------- */
+/* ---- SIO card (placeholder serial, one channel) ---------------------- */
+
+/* The "SIO" is still the Phase-1 placeholder: all four channel data
+ * ports act as a single console. What changed in Phase 2A is that the
+ * bytes flow through a backend vtable, so a later configuration pass
+ * can point it at something other than the host TTY without touching
+ * this code. */
+static serial_backend_t *g_sio_backend = NULL;
 
 static int sio_is_data(uint8_t p) {
     return p == 0x02 || p == 0x04 || p == 0x22 || p == 0x24;
@@ -32,27 +44,41 @@ static uint8_t sio_port_in(uint8_t port) {
     if (sio_is_data(port)) {
         /* Blocking — consumers typically poll status first, but the
          * ROM monitor reads data directly expecting a byte. */
-        return tty_rx();
+        return g_sio_backend ? g_sio_backend->rx(g_sio_backend) : 0xFF;
     }
-    /* Status port: TX always ready; RX reflects the host queue. */
+    /* Status port: TX always ready; RX reflects the backend queue. */
     uint8_t s = 0x01;
-    if (tty_rx_ready()) s |= 0x02;
+    if (g_sio_backend && g_sio_backend->rx_ready(g_sio_backend)) s |= 0x02;
     return s;
 }
 
 static void sio_port_out(uint8_t port, uint8_t val) {
     if (sio_is_data(port)) {
-        tty_tx(val);
-        control_event_console_output(val);
+        if (g_sio_backend) g_sio_backend->tx(g_sio_backend, val);
         return;
     }
     /* Status-port writes are 8251 control-register init; ignore. */
 }
 
+static void sio_reset(void) {
+    if (g_sio_backend && g_sio_backend->reset) g_sio_backend->reset(g_sio_backend);
+}
+
+static void sio_shutdown(void) {
+    if (g_sio_backend && g_sio_backend->shutdown) g_sio_backend->shutdown(g_sio_backend);
+}
+
+static void sio_tick(void) {
+    if (g_sio_backend && g_sio_backend->tick) g_sio_backend->tick(g_sio_backend);
+}
+
 static s100_card_t sio_card = {
-    .name = "SIO",
+    .name     = "SIO",
     .port_in  = sio_port_in,
     .port_out = sio_port_out,
+    .reset    = sio_reset,
+    .shutdown = sio_shutdown,
+    .tick     = sio_tick,
 };
 
 /* ---- FIF card (fdcServer bridge) -------------------------------------- */
@@ -115,12 +141,73 @@ void    io_out(uint8_t port, uint8_t val) { s100_port_out(port, val); }
 
 /* ---- Init — called once from main after s100_init() ------------------ */
 
+/* Parse an SIO_BACKEND spec string into a backend. Returns NULL and
+ * writes an error to stderr if the spec is malformed or unknown.
+ * Supported forms:
+ *   NULL, ""    → host console (serial_cmd). NULL is "key absent".
+ *   "cmd"       → host console (serial_cmd).
+ *   "tcp:H:P"   → TCP client via serial_tcp_new(H, P).
+ * Future: "com:COMn:baud,fmt" for USB-COM (Phase 2A step 3). */
+static serial_backend_t *pick_sio_backend(const char *spec) {
+    if (!spec || !*spec) return serial_cmd_get();
+
+    if (strcmp(spec, "cmd") == 0) return serial_cmd_get();
+
+    if (strncmp(spec, "tcp-listen:", 11) == 0) {
+        int port = atoi(spec + 11);
+        if (port <= 0 || port > 65535) {
+            fprintf(stderr, "SIO_BACKEND: bad port in '%s'\n", spec);
+            return NULL;
+        }
+        serial_backend_t *b = serial_tcp_listen((uint16_t)port);
+        if (!b) fprintf(stderr, "SIO_BACKEND: serial_tcp_listen failed for '%s'\n", spec);
+        return b;
+    }
+
+    if (strncmp(spec, "tcp:", 4) == 0) {
+        const char *rest = spec + 4;
+        const char *colon = strrchr(rest, ':');
+        if (!colon || colon == rest) {
+            fprintf(stderr, "SIO_BACKEND: tcp form needs HOST:PORT, got '%s'\n", spec);
+            return NULL;
+        }
+        size_t hlen = (size_t)(colon - rest);
+        char host[64];
+        if (hlen >= sizeof host) {
+            fprintf(stderr, "SIO_BACKEND: host too long in '%s'\n", spec);
+            return NULL;
+        }
+        memcpy(host, rest, hlen);
+        host[hlen] = 0;
+        int port = atoi(colon + 1);
+        if (port <= 0 || port > 65535) {
+            fprintf(stderr, "SIO_BACKEND: bad port in '%s'\n", spec);
+            return NULL;
+        }
+        serial_backend_t *b = serial_tcp_new(host, (uint16_t)port);
+        if (!b) fprintf(stderr, "SIO_BACKEND: serial_tcp_new failed for '%s'\n", spec);
+        return b;
+    }
+
+    fprintf(stderr, "SIO_BACKEND: unknown form '%s' "
+                    "(use cmd, tcp:HOST:PORT, or tcp-listen:PORT)\n", spec);
+    return NULL;
+}
+
 void io_init(void) {
     static const uint8_t sio_ports[] = {
         0x02, 0x03, 0x04, 0x05, 0x22, 0x23, 0x24, 0x25
     };
     static const uint8_t fif_ports[] = { 0xFD };
     static const uint8_t cpa_ports[] = { 0xFF };
+
+    /* Pick the SIO backend from CPMEMU.CNF (SIO_BACKEND key). Absent
+     * key or bad spec falls back to the host-console CMD backend so
+     * the emulator always boots with a working console — a typo
+     * doesn't lock the user out. */
+    g_sio_backend = pick_sio_backend(g_config.sio_backend_spec);
+    if (!g_sio_backend) g_sio_backend = serial_cmd_get();
+    fprintf(stderr, "sio: backend = %s\n", g_sio_backend->name);
 
     s100_register(&sio_card, sio_ports, sizeof sio_ports, 0, 0);
     s100_register(&fif_card, fif_ports, sizeof fif_ports, 0, 0);

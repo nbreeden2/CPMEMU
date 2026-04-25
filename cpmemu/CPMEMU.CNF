@@ -45,3 +45,19 @@ ROM = ..\..\rom\memon80.hex
 #   Enables the mcp-bridge and other JSON-RPC clients. Bound to
 #   127.0.0.1 only; never exposed externally. 0 = disabled. Default 13760.
 # CONTROL_PORT = 13760
+
+# SIO_BACKEND = form
+#   Selects what the placeholder SIO card's data ports are wired to.
+#   Register-level SIO-2 / 88-2SIO emulation comes in Phase 2B-C; for
+#   now this just retargets the one console channel.
+#     cmd              (default) host console (stdin/stdout)
+#     tcp:HOST:PORT    cpmemu is client, connects out to HOST:PORT
+#                      (host must be dotted-quad IPv4)
+#     tcp-listen:PORT  cpmemu is server, binds 127.0.0.1:PORT and
+#                      accepts one client at a time. Use this with
+#                      PuTTY (Session type: Raw, Host 127.0.0.1) to
+#                      get a real terminal window for CP/M.
+#   Typos fall back to cmd so a bad spec doesn't lock out the console.
+# SIO_BACKEND = cmd
+# SIO_BACKEND = tcp:127.0.0.1:13780
+# SIO_BACKEND = tcp-listen:13781
