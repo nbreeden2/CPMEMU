@@ -21,6 +21,7 @@ first-class function calls:
 | `memory_read`, `memory_write`, `memory_fill` | structured memory access |
 | `breakpoint_set`, `breakpoint_clear`, `breakpoint_list` | debugger control |
 | `console_send`, `console_read` | drive CP/M programs interactively |
+| `cpm_run_program` | one-shot: type a command, capture output until CP/M prompts again |
 | `dazzler_snapshot` | grab a framebuffer for visual tests |
 | `emulator_version`, `monitor_command` | meta / escape hatch |
 

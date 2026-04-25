@@ -15,6 +15,7 @@ See CONTROL_PROTOCOL.md for the underlying protocol.
 import asyncio
 import json
 import os
+import re
 import time
 from typing import Optional
 
@@ -342,6 +343,182 @@ async def console_read(timeout_s: float = 2.0) -> dict:
         collected.append(ev.get("byte", 0))
     text = collected.decode("ascii", errors="replace")
     return {"bytes": collected.hex(), "text": text}
+
+
+@mcp.tool()
+async def cpm_run_program(
+    command: str,
+    timeout_s: float = 30.0,
+    prompt_pattern: str = r"\r?\n?[A-P]\d{0,2}>\s*$",
+) -> dict:
+    """Type a command at the CP/M console, capture all output, and
+    return when CP/M prompts again (or the timeout fires).
+
+    This composes console.input + console.output events into a
+    single "run a CP/M program and get the output" call. Saves the
+    caller from manually polling console_read in a loop and watching
+    for the prompt to come back. Typical use:
+
+        cpm_run_program("DIR")            -> directory listing
+        cpm_run_program("STAT *.COM")     -> file sizes / attrs
+        cpm_run_program("MYPROG ARG1")    -> run a program
+
+    Args:
+        command:        what to type. A trailing CR is appended
+                        automatically — pass `DIR`, not `DIR\\r`.
+        timeout_s:      max wall time to wait for the prompt to come
+                        back. If exceeded, returns whatever has been
+                        captured so far with returned_to_prompt=False.
+                        The CPU is NOT paused on timeout — caller
+                        decides what to do (cpu_pause, send Ctrl-C
+                        bytes via console_send, etc.).
+        prompt_pattern: regex marking "CP/M is idle again". Default
+                        matches the standard A>..P> drive prompt at
+                        end of the buffer, with an optional 1-2 digit
+                        user-area number (e.g. `I4>`) and optional
+                        preceding newline / trailing whitespace. Override if
+                        your program emits its own prompt you want
+                        to wait for (e.g., MBASIC's `Ok\\r\\n`, ED's
+                        `:`, DDT's `-`).
+
+    Returns:
+        text                — captured output, ASCII best-effort
+        bytes               — same as a hex string
+        returned_to_prompt  — True if the regex matched, False on
+                              timeout
+        elapsed_s           — wall-time the call took (seconds)
+    """
+    await ensure_connected()
+
+    # Subscribe (idempotent at the protocol level).
+    try:
+        await client.rpc("events.subscribe",
+                         {"topics": ["console.output"]})
+    except RuntimeError:
+        pass
+
+    # Drain anything queued from before — we want a clean view of
+    # just this command's output.
+    client.event_queues.pop("console.output", None)
+
+    # Send the command + CR.
+    line = command + "\r"
+    hex_str = "".join(f"{ord(c):02x}" for c in line)
+    await client.rpc("console.input", {"bytes": hex_str})
+
+    pattern = re.compile(prompt_pattern)
+    collected = bytearray()
+    started = time.time()
+    deadline = started + timeout_s
+
+    # Read events until the prompt reappears or we run out of time.
+    # We re-check the regex on every quiet period as well as every
+    # arriving byte — the prompt may already be present and no
+    # further bytes are coming, in which case event polling alone
+    # would never trigger the check.
+    while True:
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            break
+        ev = await client.next_event("console.output",
+                                     timeout=min(0.5, remaining))
+        if ev is not None:
+            collected.append(ev.get("byte", 0))
+        text = collected.decode("ascii", errors="replace")
+        if pattern.search(text):
+            return _format_run_result(collected, True,
+                                      time.time() - started)
+
+    return _format_run_result(collected, False, time.time() - started)
+
+
+def _format_run_result(buf: bytearray, returned: bool,
+                       elapsed: float) -> dict:
+    return {
+        "text": buf.decode("ascii", errors="replace"),
+        "bytes": buf.hex(),
+        "returned_to_prompt": returned,
+        "elapsed_s": round(elapsed, 3),
+    }
+
+
+@mcp.tool()
+async def cpm_compile_m80(
+    args: str,
+    timeout_s: float = 60.0,
+) -> dict:
+    """Run M80 (Microsoft macro assembler) with the given argument
+    string, then parse the output for errors and the fatal-error
+    count.
+
+    Composition of cpm_run_program + M80-specific output parsing.
+    M80.COM must be on a reachable drive (commonly the system drive
+    or a tools drive — `B:M80 ...` works too), and the .MAC source
+    must already exist on disk. (Source-upload is a separate disk
+    write tool, not yet shipped.)
+
+    Args:
+        args:       Argument string passed to M80. M80's syntax:
+                      =FILE          assemble FILE.MAC -> FILE.REL
+                      OBJ=FILE       FILE.MAC -> OBJ.REL
+                      OBJ,LST=FILE   also produce LST.PRN listing
+                      ,=FILE         syntax check only (no .REL)
+                    Z80 mode is selected by `.Z80` in the source or
+                    M80's `/Z` flag.
+
+        timeout_s:  default 60s — generous for emulated 8080 speeds
+                    on a long source. Bump for big assemblies.
+
+    Returns:
+        success            — True iff M80 reported "No Fatal error(s)"
+                             AND we returned to the CP/M prompt
+        fatal_errors       — int from M80's summary line, or -1 if
+                             the summary line couldn't be located
+        errors             — list of flagged lines from M80 output
+                             (lines starting with a single uppercase
+                             error code letter — U/M/V/etc.)
+        text               — full captured M80 output
+        returned_to_prompt — True if CP/M prompt regex matched
+        elapsed_s          — wall-time (seconds)
+    """
+    result = await cpm_run_program(f"M80 {args}", timeout_s=timeout_s)
+    fatal_count, errors = _parse_m80_output(result["text"])
+    return {
+        "success": fatal_count == 0 and result["returned_to_prompt"],
+        "fatal_errors": fatal_count,
+        "errors": errors,
+        "text": result["text"],
+        "returned_to_prompt": result["returned_to_prompt"],
+        "elapsed_s": result["elapsed_s"],
+    }
+
+
+def _parse_m80_output(text: str) -> tuple[int, list[str]]:
+    """Pull the fatal-error count and any flagged source lines from
+    M80's console output.
+
+    M80 prints a summary line near the end like:
+        No Fatal error(s)
+    or:
+        2 Fatal error(s)
+    Per-line errors appear in the captured output as lines starting
+    with a single uppercase letter (the error flag — U=undefined,
+    M=multiply defined, V=value out of range, etc.) followed by
+    whitespace and the offending source line.
+    """
+    fatal = -1
+    if re.search(r"No\s+Fatal\s+error\(s\)", text, re.IGNORECASE):
+        fatal = 0
+    else:
+        m = re.search(r"(\d+)\s+Fatal\s+error\(s\)", text, re.IGNORECASE)
+        if m:
+            fatal = int(m.group(1))
+    errors = [
+        ln.rstrip()
+        for ln in text.splitlines()
+        if re.match(r"^[A-Z]\s", ln)
+    ]
+    return fatal, errors
 
 
 @mcp.tool()
