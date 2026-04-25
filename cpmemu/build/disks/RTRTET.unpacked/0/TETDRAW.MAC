@@ -1,0 +1,904 @@
+        TITLE   'Tetris Rendering Functions'
+;--------------------------------------------------------------
+; TETDRAW.MAC - All Dazzler drawing operations for Tetris
+;
+; Part of the Tetris for Cromemco Dazzler project.
+; Version: 1.14
+; Handles playfield border, cell drawing, piece rendering,
+; next-piece preview, board redraw, and level indicator.
+;
+; Assembler: Microsoft M80
+;--------------------------------------------------------------
+
+;--------------------------------------------------------------
+; Public and external declarations
+;--------------------------------------------------------------
+        PUBLIC  DRAWBDR,DRWBOX,DRWHBX
+        PUBLIC  DRAWPC,ERSPC
+        PUBLIC  DRWNXT,ERSNXT,DRWHLD
+        PUBLIC  DRWGST,ERSGST
+        PUBLIC  REDRAW,DRAWLVL,DRWLGO
+
+        EXTRN   DZLHLIN,DZLVLIN,DZLFRECT
+        EXTRN   GETROT
+        EXTRN   BOARD
+        EXTRN   PCTYPE,PCROT,PCCOL,PCROW,PCCLR
+        EXTRN   PCNEXT,PCHOLD,ROTIDX,PCTBL
+        EXTRN   COLLIDE,GCTBL,GSTROW,GSTMOD,HLDDIS
+        EXTRN   LGOBMP,LGOCLR
+        EXTRN   DZLPSET
+
+; Color equates
+BLACK   EQU     0
+GREY    EQU     7
+BCYAN   EQU     14
+
+; Screen layout constants
+PFORGX  EQU     1       ; Playfield origin pixel X
+PFORGY  EQU     3       ; Playfield origin pixel Y
+CELLSZ  EQU     3       ; Pixels per cell
+PFCOLS  EQU     10      ; Playfield columns
+PFROWS  EQU     20      ; Playfield rows
+
+; Preview box position
+NXBOXX  EQU     40      ; Next box left edge
+NXBOXY  EQU     2       ; Next box top edge
+NXBOXR  EQU     55      ; Next box right edge
+NXBOXB  EQU     17      ; Next box bottom edge
+; Preview piece origin (inside box)
+NXORGX  EQU     42      ; Preview piece pixel X origin
+NXORGY  EQU     5       ; Preview piece pixel Y origin
+
+; Hold box position
+HDBOXX  EQU     40      ; Hold box left edge
+HDBOXY  EQU     19      ; Hold box top edge
+HDBOXR  EQU     55      ; Hold box right edge
+HDBOXB  EQU     34      ; Hold box bottom edge
+; Hold piece origin (inside box)
+HDORGX  EQU     42      ; Hold piece pixel X origin
+HDORGY  EQU     22      ; Hold piece pixel Y origin
+
+; Level bar position (left of preview/hold boxes)
+LVLX    EQU     33      ; Level bar X start
+LVLXR   EQU     37      ; Level bar X end
+LVLBOT  EQU     37      ; Level bar bottom Y
+LVLTOP  EQU     2       ; Level bar top limit Y
+
+;--------------------------------------------------------------
+; DRAWBDR - Draw playfield border
+;
+; Left wall X=0, right wall X=31, top Y=2, bottom Y=63
+; Color: GREY
+; Uses: All registers
+;--------------------------------------------------------------
+DRAWBDR:
+        ; Top border: horizontal line Y=2, X=0..31
+        MVI     B,0
+        MVI     C,2
+        MVI     D,31
+        MVI     A,GREY
+        CALL    DZLHLIN
+
+        ; Bottom border: horizontal line Y=63, X=0..31
+        MVI     B,0
+        MVI     C,63
+        MVI     D,31
+        MVI     A,GREY
+        CALL    DZLHLIN
+
+        ; Left border: vertical line X=0, Y=2..63
+        MVI     B,0
+        MVI     C,2
+        MVI     D,63
+        MVI     A,GREY
+        CALL    DZLVLIN
+
+        ; Right border: vertical line X=31, Y=2..63
+        MVI     B,31
+        MVI     C,2
+        MVI     D,63
+        MVI     A,GREY
+        CALL    DZLVLIN
+
+        RET
+
+;--------------------------------------------------------------
+; DRWBOX - Draw next-piece preview box border
+;
+; Box at X=40..55, Y=2..17, GREY outline
+; Uses: All registers
+;--------------------------------------------------------------
+DRWBOX:
+        ; Top
+        MVI     B,NXBOXX
+        MVI     C,NXBOXY
+        MVI     D,NXBOXR
+        MVI     A,GREY
+        CALL    DZLHLIN
+
+        ; Bottom
+        MVI     B,NXBOXX
+        MVI     C,NXBOXB
+        MVI     D,NXBOXR
+        MVI     A,GREY
+        CALL    DZLHLIN
+
+        ; Left
+        MVI     B,NXBOXX
+        MVI     C,NXBOXY
+        MVI     D,NXBOXB
+        MVI     A,GREY
+        CALL    DZLVLIN
+
+        ; Right
+        MVI     B,NXBOXR
+        MVI     C,NXBOXY
+        MVI     D,NXBOXB
+        MVI     A,GREY
+        CALL    DZLVLIN
+
+        RET
+
+;--------------------------------------------------------------
+; DRAWCEL - Draw one cell at grid (col, row) in color
+;
+; Entry:  B = column (0-9)
+;         C = row (0-19)
+;         A = color (0-15)
+; Exit:   None
+; Uses:   All registers
+;--------------------------------------------------------------
+DRAWCEL:
+        PUSH    PSW             ; Save color
+
+        ; Compute pixel_x = PFORGX + col*3
+        MOV     A,B             ; A = col
+        ADD     A               ; A = col*2
+        ADD     B               ; A = col*3
+        ADI     PFORGX          ; A = pixel_x
+        MOV     B,A             ; B = pixel_x
+
+        ; Compute pixel_y = PFORGY + row*3
+        MOV     A,C             ; A = row
+        ADD     A               ; A = row*2
+        ADD     C               ; A = row*3
+        ADI     PFORGY          ; A = pixel_y
+        MOV     C,A             ; C = pixel_y
+
+        ; D = pixel_x + 2, E = pixel_y + 2
+        MOV     A,B
+        ADI     2
+        MOV     D,A             ; D = pixel_x + 2
+        MOV     A,C
+        ADI     2
+        MOV     E,A             ; E = pixel_y + 2
+
+        ; Tail call DZLFRECT: B=x0 C=y0 D=x1 E=y1 A=color
+        POP     PSW             ; Restore color
+        JMP     DZLFRECT
+
+;--------------------------------------------------------------
+; DRAWPC - Draw the active piece on the playfield
+;
+; Reads PCTYPE, PCROT, PCCOL, PCROW, PCCLR.
+; Draws 4 cells; skips cells outside [0,9]x[0,19].
+; Uses: All registers
+;--------------------------------------------------------------
+DRAWPC:
+        ; Get rotation data address into HL
+        LDA     PCTYPE
+        MOV     B,A             ; B = piece type
+        LDA     PCROT           ; A = rotation
+        CALL    GETROT          ; HL = rotation data
+
+        ; Draw 4 cells
+        MVI     D,4             ; Loop counter
+DRAWPC1:
+        PUSH    D               ; Save loop counter
+        PUSH    H               ; Save data pointer
+
+        ; Read dc, dr
+        MOV     A,M             ; A = dc
+        INX     H
+        MOV     E,M             ; E = dr
+
+        ; Compute column = PCCOL + dc
+        MOV     C,A             ; C = dc
+        LDA     PCCOL
+        ADD     C               ; A = col + dc
+        MOV     B,A             ; B = actual column
+
+        ; Check column in range [0,9]
+        CPI     10
+        JNC     DRAWPC2         ; Skip if >= 10
+
+        ; Compute row = PCROW + dr
+        LDA     PCROW
+        ADD     E               ; A = row + dr
+        MOV     C,A             ; C = actual row
+
+        ; Check row in range [0,19]
+        CPI     20
+        JNC     DRAWPC2         ; Skip if >= 20
+
+        ; Draw this cell
+        LDA     PCCLR
+        CALL    DRAWCEL
+
+DRAWPC2:
+        POP     H               ; Restore data pointer
+        INX     H               ; Skip to next (dc,dr)
+        INX     H
+        POP     D               ; Restore loop counter
+        DCR     D
+        JNZ     DRAWPC1
+
+        RET
+
+;--------------------------------------------------------------
+; ERSPC - Erase the active piece (draw in BLACK)
+;
+; Same as DRAWPC but uses BLACK color.
+; Uses: All registers
+;--------------------------------------------------------------
+ERSPC:
+        ; Get rotation data address into HL
+        LDA     PCTYPE
+        MOV     B,A
+        LDA     PCROT
+        CALL    GETROT          ; HL = rotation data
+
+        ; Erase 4 cells
+        MVI     D,4
+ERSPC1:
+        PUSH    D
+        PUSH    H
+
+        MOV     A,M             ; dc
+        INX     H
+        MOV     E,M             ; dr
+
+        ; column = PCCOL + dc
+        MOV     C,A
+        LDA     PCCOL
+        ADD     C
+        MOV     B,A
+
+        CPI     10
+        JNC     ERSPC2
+
+        ; row = PCROW + dr
+        LDA     PCROW
+        ADD     E
+        MOV     C,A
+
+        CPI     20
+        JNC     ERSPC2
+
+        ; Erase this cell (BLACK)
+        MVI     A,BLACK
+        CALL    DRAWCEL
+
+ERSPC2:
+        POP     H
+        INX     H
+        INX     H
+        POP     D
+        DCR     D
+        JNZ     ERSPC1
+
+        RET
+
+;--------------------------------------------------------------
+; DRWNXT - Draw next piece in preview box
+;
+; Erases preview interior, then draws PCNEXT piece
+; at state 0 centered in the preview box.
+; Uses: All registers
+;--------------------------------------------------------------
+DRWNXT:
+        ; Erase interior of preview box
+        CALL    ERSNXT
+
+        ; Get rotation data for next piece, state 0
+        LDA     PCNEXT
+        MOV     B,A             ; B = piece type
+        MVI     A,0             ; Rotation 0
+        CALL    GETROT          ; HL = rotation data
+
+        ; Look up color for next piece
+        LDA     PCNEXT
+        PUSH    H               ; Save rotation ptr
+        LXI     H,PCTBL
+        MOV     E,A
+        MVI     D,0
+        DAD     D               ; HL = &PCTBL[PCNEXT]
+        MOV     A,M             ; A = color
+        STA     NXCLR           ; Save color locally
+        POP     H               ; Restore rotation ptr
+
+        ; Draw 4 cells in preview area
+        MVI     D,4
+DRWN1:
+        PUSH    D
+        PUSH    H
+
+        MOV     A,M             ; dc
+        INX     H
+        MOV     E,M             ; dr
+
+        ; pixel_x = NXORGX + dc * 3
+        MOV     C,A             ; C = dc
+        ADD     A               ; dc*2
+        ADD     C               ; dc*3
+        ADI     NXORGX          ; pixel_x
+        MOV     B,A             ; B = x0
+
+        ; pixel_y = NXORGY + dr * 3
+        MOV     A,E             ; A = dr
+        MOV     C,A
+        ADD     A               ; dr*2
+        ADD     C               ; dr*3
+        ADI     NXORGY          ; pixel_y
+        MOV     C,A             ; C = y0
+
+        ; D = x0+2, E = y0+2
+        MOV     A,B
+        ADI     2
+        MOV     D,A
+        MOV     A,C
+        ADI     2
+        MOV     E,A
+
+        ; Draw filled rect
+        LDA     NXCLR
+        CALL    DZLFRECT
+
+        POP     H
+        INX     H
+        INX     H
+        POP     D
+        DCR     D
+        JNZ     DRWN1
+
+        RET
+
+; Local storage for next piece color
+NXCLR:  DB      0
+
+;--------------------------------------------------------------
+; ERSNXT - Erase next piece preview interior
+;
+; Fills the interior of the preview box with BLACK.
+; Uses: All registers
+;--------------------------------------------------------------
+ERSNXT:
+        ; Fill interior with BLACK rect
+        MVI     B,NXBOXX+1
+        MVI     C,NXBOXY+1
+        MVI     D,NXBOXR-1
+        MVI     E,NXBOXB-1
+        MVI     A,BLACK
+        JMP     DZLFRECT
+
+;--------------------------------------------------------------
+; DRWHBX - Draw hold piece box border
+;
+; Box at HDBOXX..HDBOXR, HDBOXY..HDBOXB, GREY outline
+; Uses: All registers
+;--------------------------------------------------------------
+DRWHBX:
+        LDA     HLDDIS
+        ORA     A
+        RNZ                     ; Hold box hidden
+        ; Top
+        MVI     B,HDBOXX
+        MVI     C,HDBOXY
+        MVI     D,HDBOXR
+        MVI     A,GREY
+        CALL    DZLHLIN
+
+        ; Bottom
+        MVI     B,HDBOXX
+        MVI     C,HDBOXB
+        MVI     D,HDBOXR
+        MVI     A,GREY
+        CALL    DZLHLIN
+
+        ; Left
+        MVI     B,HDBOXX
+        MVI     C,HDBOXY
+        MVI     D,HDBOXB
+        MVI     A,GREY
+        CALL    DZLVLIN
+
+        ; Right
+        MVI     B,HDBOXR
+        MVI     C,HDBOXY
+        MVI     D,HDBOXB
+        MVI     A,GREY
+        CALL    DZLVLIN
+
+        RET
+
+;--------------------------------------------------------------
+; ERSHLD - Erase hold piece box interior
+;
+; Fills interior with BLACK.
+; Uses: All registers
+;--------------------------------------------------------------
+ERSHLD:
+        MVI     B,HDBOXX+1
+        MVI     C,HDBOXY+1
+        MVI     D,HDBOXR-1
+        MVI     E,HDBOXB-1
+        MVI     A,BLACK
+        JMP     DZLFRECT
+
+;--------------------------------------------------------------
+; DRWHLD - Draw held piece in hold box
+;
+; If PCHOLD = 0FFH (empty), just erases interior.
+; Otherwise draws piece at state 0 in hold box.
+; Uses: All registers
+;--------------------------------------------------------------
+DRWHLD:
+        LDA     HLDDIS
+        ORA     A
+        RNZ                     ; Hold display hidden
+        ; Check if hold slot is empty
+        LDA     PCHOLD
+        CPI     0FFH
+        JNZ     DHLDRW
+        ; Empty: just erase and return
+        JMP     ERSHLD
+
+DHLDRW:
+        ; Erase interior
+        PUSH    PSW             ; Save piece type
+        CALL    ERSHLD
+        POP     PSW             ; A = piece type
+
+        ; Get rotation data for held piece, state 0
+        MOV     B,A             ; B = piece type
+        MVI     A,0             ; Rotation 0
+        CALL    GETROT          ; HL = rotation data
+
+        ; Look up color for held piece
+        LDA     PCHOLD
+        PUSH    H               ; Save rotation ptr
+        LXI     H,PCTBL
+        MOV     E,A
+        MVI     D,0
+        DAD     D               ; HL = &PCTBL[PCHOLD]
+        MOV     A,M             ; A = color
+        STA     HDCLR           ; Save color locally
+        POP     H               ; Restore rotation ptr
+
+        ; Draw 4 cells in hold area
+        MVI     D,4
+DHLD1:
+        PUSH    D
+        PUSH    H
+
+        MOV     A,M             ; dc
+        INX     H
+        MOV     E,M             ; dr
+
+        ; pixel_x = HDORGX + dc * 3
+        MOV     C,A             ; C = dc
+        ADD     A               ; dc*2
+        ADD     C               ; dc*3
+        ADI     HDORGX          ; pixel_x
+        MOV     B,A             ; B = x0
+
+        ; pixel_y = HDORGY + dr * 3
+        MOV     A,E             ; A = dr
+        MOV     C,A
+        ADD     A               ; dr*2
+        ADD     C               ; dr*3
+        ADI     HDORGY          ; pixel_y
+        MOV     C,A             ; C = y0
+
+        ; D = x0+2, E = y0+2
+        MOV     A,B
+        ADI     2
+        MOV     D,A
+        MOV     A,C
+        ADI     2
+        MOV     E,A
+
+        ; Draw filled rect
+        LDA     HDCLR
+        CALL    DZLFRECT
+
+        POP     H
+        INX     H
+        INX     H
+        POP     D
+        DCR     D
+        JNZ     DHLD1
+
+        RET
+
+; Local storage for hold piece color
+HDCLR:  DB      0
+
+;--------------------------------------------------------------
+; ERSGST - Erase ghost piece from playfield
+;
+; If GSTROW == PCROW, no ghost was drawn; returns immediately.
+; Otherwise erases 4 cells at ghost position in BLACK.
+; Must be called BEFORE moving/rotating the active piece.
+; Uses: All registers
+;--------------------------------------------------------------
+ERSGST:
+        LDA     GSTMOD
+        CPI     2
+        RZ                      ; Ghost disabled
+        LDA     GSTROW
+        MOV     B,A
+        LDA     PCROW
+        CMP     B
+        RZ                      ; No ghost drawn
+
+        ; Get rotation data
+        LDA     PCTYPE
+        MOV     B,A
+        LDA     PCROT
+        CALL    GETROT          ; HL = rotation data
+
+        ; Erase 4 ghost cells
+        MVI     D,4
+ERSG1:
+        PUSH    D
+        PUSH    H
+
+        MOV     A,M             ; dc
+        INX     H
+        MOV     E,M             ; dr
+
+        ; col = PCCOL + dc
+        MOV     C,A
+        LDA     PCCOL
+        ADD     C
+        MOV     B,A
+
+        CPI     10
+        JNC     ERSG2           ; Out of range
+
+        ; row = GSTROW + dr
+        LDA     GSTROW
+        ADD     E
+        MOV     C,A
+
+        CPI     20
+        JNC     ERSG2           ; Out of range
+
+        MVI     A,BLACK
+        CALL    DRAWCEL
+
+ERSG2:
+        POP     H
+        INX     H
+        INX     H
+        POP     D
+        DCR     D
+        JNZ     ERSG1
+
+        RET
+
+;--------------------------------------------------------------
+; DRWGST - Compute ghost row and draw ghost piece
+;
+; Finds the lowest valid row for the current piece and draws
+; it in the dim ghost color. Stores row in GSTROW.
+; If ghost row == piece row, nothing is drawn.
+; Uses: All registers
+;--------------------------------------------------------------
+DRWGST:
+        LDA     GSTMOD
+        CPI     2
+        RZ                      ; Ghost disabled
+        ; Start ghost at current piece row
+        LDA     PCROW
+        STA     GSTROW
+
+        ; Find lowest valid row
+GSTLP:
+        LDA     GSTROW
+        INR     A
+        STA     GSTTMP          ; Candidate row
+
+        ; Test collision at candidate row
+        MOV     D,A             ; D = test row
+        LDA     PCROT
+        MOV     B,A             ; B = rotation
+        LDA     PCCOL
+        MOV     C,A             ; C = column
+        LDA     PCTYPE          ; A = type
+        CALL    COLLIDE
+        JNZ     GSTDN           ; Collision: GSTROW is final
+
+        ; No collision: advance ghost row
+        LDA     GSTTMP
+        STA     GSTROW
+        JMP     GSTLP
+
+GSTDN:
+        ; If ghost row == piece row, no ghost to draw
+        LDA     GSTROW
+        MOV     B,A
+        LDA     PCROW
+        CMP     B
+        RZ                      ; Same row: skip
+
+        ; Look up ghost color
+        LDA     GSTMOD
+        ORA     A
+        JNZ     GSTCM           ; Color mode
+        MVI     A,7             ; Grey mode (default)
+        JMP     GSTSAV
+GSTCM:
+        LDA     PCTYPE
+        MOV     E,A
+        MVI     D,0
+        LXI     H,GCTBL
+        DAD     D
+        MOV     A,M             ; A = per-piece ghost color
+GSTSAV:
+        STA     GSTCLR
+
+        ; Get rotation data
+        LDA     PCTYPE
+        MOV     B,A
+        LDA     PCROT
+        CALL    GETROT          ; HL = rotation data
+
+        ; Draw 4 ghost cells
+        MVI     D,4
+GSTD1:
+        PUSH    D
+        PUSH    H
+
+        MOV     A,M             ; dc
+        INX     H
+        MOV     E,M             ; dr
+
+        ; col = PCCOL + dc
+        MOV     C,A
+        LDA     PCCOL
+        ADD     C
+        MOV     B,A
+
+        CPI     10
+        JNC     GSTD2           ; Out of range
+
+        ; row = GSTROW + dr
+        LDA     GSTROW
+        ADD     E
+        MOV     C,A
+
+        CPI     20
+        JNC     GSTD2           ; Out of range
+
+        LDA     GSTCLR
+        CALL    DRAWCEL
+
+GSTD2:
+        POP     H
+        INX     H
+        INX     H
+        POP     D
+        DCR     D
+        JNZ     GSTD1
+
+        RET
+
+; Ghost local variables
+GSTTMP: DB      0               ; Candidate ghost row
+GSTCLR: DB      0               ; Ghost color
+
+;--------------------------------------------------------------
+; REDRAW - Redraw the entire playfield from BOARD array
+;
+; Called after line clear. Clears playfield, then draws
+; only non-empty cells (skips ~150+ empty cells).
+; Uses: All registers
+;--------------------------------------------------------------
+REDRAW:
+        ; Clear entire playfield interior to black
+        MVI     B,PFORGX
+        MVI     C,PFORGY
+        MVI     D,PFORGX+PFCOLS*CELLSZ-1  ; 30
+        MVI     E,PFORGY+PFROWS*CELLSZ-1  ; 62
+        MVI     A,BLACK
+        CALL    DZLFRECT
+
+        ; Draw only non-empty cells from board
+        LXI     H,BOARD         ; HL = board pointer
+        MVI     C,0             ; C = current row
+REDR1:
+        MVI     B,0             ; B = current column
+REDR2:
+        MOV     A,M             ; A = cell color
+        ORA     A               ; Empty cell?
+        JZ      REDR3           ; Skip (already black)
+
+        PUSH    H
+        PUSH    B
+        CALL    DRAWCEL
+        POP     B
+        POP     H
+
+REDR3:
+        INX     H               ; Next board cell
+        INR     B               ; Next column
+        MOV     A,B
+        CPI     PFCOLS
+        JC      REDR2           ; More columns
+
+        INR     C               ; Next row
+        MOV     A,C
+        CPI     PFROWS
+        JC      REDR1           ; More rows
+
+        RET
+
+;--------------------------------------------------------------
+; DRAWLVL - Draw level indicator bar
+;
+; Draws a vertical bar whose height = level (max ~12).
+; Position: X=33..37, from Y=LVLBOT upward.
+; First clears the bar area, then fills per level.
+; Uses: All registers
+;--------------------------------------------------------------
+DRAWLVL:
+        ; Clear the level bar area
+        MVI     B,LVLX
+        MVI     C,LVLTOP
+        MVI     D,LVLXR
+        MVI     E,LVLBOT
+        MVI     A,BLACK
+        CALL    DZLFRECT
+
+        ; Compute bar height from level
+        ; Each level = 3 pixels of height
+        LDA     DLEVEL          ; Load cached level
+        ORA     A
+        RZ                      ; Level 0: no bar
+
+        ; Clamp to max displayable levels
+        CPI     13
+        JC      DL1
+        MVI     A,12            ; Max 12 segments
+DL1:
+        ; bar_height_pixels = level * 3
+        MOV     C,A             ; Save level
+        ADD     A               ; level*2
+        ADD     C               ; level*3
+        MOV     E,A             ; E = pixel height
+
+        ; bar top Y = LVLBOT - pixel_height + 1
+        MVI     A,LVLBOT
+        SUB     E
+        INR     A
+        MOV     C,A             ; C = top Y of bar
+
+        ; Draw the bar
+        MVI     B,LVLX
+        MVI     D,LVLXR
+        MVI     E,LVLBOT
+        MVI     A,BCYAN
+        CALL    DZLFRECT
+
+        RET
+
+; Local cached level (set by caller before DRAWLVL)
+        PUBLIC  DLEVEL
+DLEVEL: DB      0
+
+;--------------------------------------------------------------
+; Logo position equates
+;--------------------------------------------------------------
+LGOX    EQU     33      ; Logo top-left X
+LGOY    EQU     45      ; Logo top-left Y
+
+;--------------------------------------------------------------
+; DRWLGO - Draw TETRIS logo in bottom-right area
+;
+; Renders 6 characters (4x7 each) from LGOBMP bitmap data
+; using per-letter colors from LGOCLR.
+; Uses: All registers
+;--------------------------------------------------------------
+DRWLGO:
+        LXI     H,LGOBMP
+        SHLD    LGOBP           ; Bitmap data pointer
+        LXI     H,LGOCLR
+        SHLD    LGOCP           ; Color table pointer
+        MVI     A,LGOX
+        STA     LGOCX           ; Current char X origin
+        MVI     A,6
+        STA     LGOCNT          ; 6 characters
+
+        ; --- Outer loop: each character ---
+LGOCHR:
+        LHLD    LGOCP
+        MOV     A,M             ; Load color for this char
+        INX     H
+        SHLD    LGOCP           ; Advance color pointer
+        STA     LGOCOL          ; Save current color
+
+        LHLD    LGOBP           ; HL = bitmap rows
+        MVI     A,LGOY
+        STA     LGOCY           ; Reset Y to top of logo
+        MVI     B,7             ; 7 rows per character
+
+        ; --- Middle loop: each row ---
+LGOROW:
+        PUSH    B               ; Save row counter
+        MOV     A,M             ; Load row bitmap byte
+        STA     LGOBM           ; Save bitmap
+        INX     H
+        PUSH    H               ; Save bitmap pointer
+
+        LDA     LGOCX
+        MOV     B,A             ; B = X position
+        LDA     LGOCY
+        MOV     C,A             ; C = Y position
+        MVI     D,5             ; 5 pixels per row
+        LDA     LGOBM           ; A = bitmap byte
+
+        ; --- Inner loop: each pixel ---
+LGOPIX:
+        RLC                     ; Bit 7 into carry
+        PUSH    PSW             ; Save shifted bitmap
+        JNC     LGOSKP          ; Bit clear: skip
+
+        ; Plot pixel at (B,C) with color
+        PUSH    D               ; Save pixel counter
+        LDA     LGOCOL          ; A = color
+        CALL    DZLPSET         ; B,C preserved
+        POP     D               ; Restore pixel counter
+
+LGOSKP:
+        INR     B               ; Next X column
+        POP     PSW             ; Restore bitmap
+        DCR     D               ; Pixel counter
+        JNZ     LGOPIX          ; More pixels
+
+        ; Advance to next row
+        LDA     LGOCY
+        INR     A
+        STA     LGOCY
+
+        POP     H               ; Restore bitmap pointer
+        POP     B               ; Restore row counter
+        DCR     B
+        JNZ     LGOROW          ; More rows
+
+        ; Advance to next character
+        SHLD    LGOBP           ; Save bitmap pointer
+
+        LDA     LGOCX
+        ADI     5               ; Next char X (5 wide, no gap)
+        STA     LGOCX
+
+        LDA     LGOCNT
+        DCR     A
+        STA     LGOCNT
+        JNZ     LGOCHR          ; More characters
+
+        RET
+
+; DRWLGO local variables
+LGOBP:  DW      0               ; Bitmap data pointer
+LGOCP:  DW      0               ; Color table pointer
+LGOCX:  DB      0               ; Current char X origin
+LGOCY:  DB      0               ; Current row Y
+LGOCOL: DB      0               ; Current char color
+LGOBM:  DB      0               ; Current row bitmap
+LGOCNT: DB      0               ; Characters remaining
+
+        END
+

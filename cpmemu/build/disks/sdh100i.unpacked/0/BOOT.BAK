@@ -1,0 +1,32 @@
+### boot.conf
+
+# UART0=115200,cs8 #default
+UART1=115200,cs8
+
+HARDDISK=blank# same as for IMSAI8080esp for DSK:I:
+
+### RC2014 ZILOG SIO/2 based UART emulation ports 80/81/... with Interrupts 
+# SIO2.mode=ZILOG
+### IMSAI SIO-2 (Intel 8215?) based UART emulation ports 02/03/... without Interrupts
+SIO2.mode=INTEL
+
+### ROM_LOAD from a BIN (binary) file: filename, offset, size (single file only)
+### always loads into memory starting at 0x0000
+# ROM_LOAD=24886009.bin:0x4000:0x4000
+
+### ROM_LOAD from a HEX file (Intel format): filename,...  (one or more files)
+### loads into memory as dictated by the HEX file
+ROM_LOAD=memon80.hex
+# ROM_LOAD=mpu-a-rom.hex,viofm1.hex
+# ROM_LOAD=mpu-a-rom.hex
+
+### RAM_MAP sets RAM mapping for SDH-100 to provide
+RAM_MAP=AUTO          # SDH-100 fills all holes with RAM
+# RAM_MAP=00:7F,80:FF   # comma separated list of START:END pairs of page numbers (HEX only, 256 byte pges)
+# RAM_MAP=00:7F
+
+### RAM_SET sets RAM fill value for SDH-100 provided RAM
+# if not set then SDH-100 provided RAM is filled with random data
+### RAM_SET=0xAA       # fill with 0xAA
+
+# END

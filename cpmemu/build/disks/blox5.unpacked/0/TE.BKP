@@ -1,0 +1,120 @@
+#include <stdio.h>
+#include "dazzler.h"
+#include "vt100.h"
+
+main()
+{
+  int c;   /* current color            */
+  int  n;   /* used to drive plotting   */
+  int  s;
+  int xb;
+  int xe;
+  int yb;
+  int ye;   
+  int  l;
+
+  cls();  /* clear the screen & home the cursor */
+  sAttrib(BOLD);
+  sColor(GREEN);
+  printf("Welcome to the Dazzler Box Test Program\n\n");
+  sattrib(RESET);
+  printf("The program will exit once all tests are complete\n\n");
+
+  /* randomize the initial root */
+  nrand(-1,xe,yb,ye);
+  /* now randomize the random root based on user interaction */
+  nrand(0,"Please wait a bit then press ENTER\n");
+  getchar(); /* must manually remove the ENTER from the buffer */
+        
+
+
+  srand();
+  dzopen();  /* enable the dazzler */
+
+  c = 1;
+  l = 1;
+  
+  /* embedded boxes */
+  for (n=0;n<32;n++)
+  {
+    dzbox(n,63-n,n,63-n,c);
+    c++;
+    if (c > 15) c = 1;
+  }
+
+  /* random boxes */
+  dzclear();
+  n = 100;
+  do
+  {
+    do
+    {
+      xb = (nrand(1) % 64);
+      xe = (nrand(1) % 64);
+      yb = (nrand(1) % 64);
+      ye = (nrand(1) % 64);
+    }
+    while ((xb == xe) || (yb == ye));
+    if (xb > xe)
+    {
+      s  = xe;
+      xe = xb;
+      xb = s;
+    }
+    if (yb > ye)
+    {
+      s  = ye;
+      ye = yb;
+      yb = s;
+    }
+    do
+    {
+      c  = nrand(1) % 16;
+    }
+    while ((c == 0) || (c == 8));
+    dzbox(xb,xe,yb,ye,c);
+    n--;
+  }
+  while(n);
+
+  /* random filled boxes */
+  dzclear();
+  n = 100;
+  do
+  {
+    do
+    {
+      xb = (nrand(1) % 64);
+      xe = (nrand(1) % 64);
+      yb = (nrand(1) % 64);
+      ye = (nrand(1) % 64);
+    }
+    while ((xb == xe) || (yb == ye));
+    if (xb > xe)
+    {
+      c  = xe;
+      xe = xb;
+      xb = c;
+    }
+    if (yb > ye)
+    {
+      c  = ye;
+      ye = yb;
+      yb = c;
+    }
+    do
+    {
+      c  = nrand(1) % 16;
+    }
+    while ((c == 0) || (c == 8));
+    dzboxfill(xb,xe,yb,ye,c);
+    n--;
+  }
+  while(n);
+  
+  printf("Press any key to exit\n");  
+  getchar();
+  dzclose();
+}
+
+

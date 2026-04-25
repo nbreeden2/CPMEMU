@@ -1,0 +1,38 @@
+
+
+                
+ 0038 =         IVEC    equ 00038h     ; Interrupt vector for RST7
+ 00AA =         UNLOCK  equ 0AAh       ; Hardware unlock value
+                
+ 00A0 =         HWOUT   equ 0A0h       ; Hardware unlock/timer port
+ 00FF =         PRGIO   equ 0FFh       ; Program IO port
+                
+                
+ 0100           	org 100h       ; Standard CP/M program load address
+                
+ 0100 F3                di             ; Disable interrupts
+ 0101 3EC3              mvi a, 0C3h    ; Opcode for JMP instruction
+ 0103 323800            sta IVEC       ; Store JMP instruction at interrupt vector location
+ 0106 211801            lxi h, isr     ; Load interrupt service routine address into HL
+ 0109 223900            shld IVEC+1    ; Store address at interrupt vector location
+                
+ 010C 3EAA      	mvi a, UNLOCK  ; Load UNLOCK command into A
+ 010E D3A0              out HWOUT      ; Send command to hardware unlock port
+ 0110 3E01              mvi a, 1       ; Load program value into A
+ 0112 D3A0              out HWOUT      ; Send program value to hardware unlock port
+                
+ 0114 FB                ei             ; Enable interrupts
+                
+ 0115 C31501    loop:   jmp loop       ; Infinite loop - wait for interrupts
+                
+                
+                ; Interrupt service routine
+ 0118 F5        isr:    push psw        ; Save A and flags on stack
+ 0119 DBFF              in PRGIO        ; Load program input value into A
+ 011B D3FF              out PRGIO       ; Send value to program output port
+ 011D F1                pop psw         ; Restore A and flags from stack
+ 011E FB                ei              ; re-enable interrupts
+ 011F C9                ret             ; Return from interrupt
+                
+ 0120                   end             ; End of source code
+

@@ -1,0 +1,136 @@
+        TITLE   CD - Change CP/M User Area
+;
+; CD [n]   - mimics the built-in USER command.
+; With no argument, selects user 0.  With a decimal
+; argument 0..15, selects that user.
+; Any other input prints a brief usage message.
+;
+; Assemble:   M80 =CD
+; Link:       L80 CD,CD/N/E
+;
+BDOS    EQU     0005H
+WBOOT   EQU     0000H
+CDISK   EQU     0004H           ; CP/M current drive/user byte
+                                ;   low nibble = drive, high = user
+TAIL    EQU     0080H           ; command-tail length byte
+
+        ASEG
+        ORG     100H
+
+START:
+        LXI     H,TAIL          ; HL -> length byte
+        MOV     B,M             ; B  = tail length
+        INX     H               ; HL -> first char of tail
+        MVI     C,0             ; C  = accumulated user number
+
+;
+; Skip any leading spaces.  An empty (or all-space) tail
+; means "no argument" and selects user 0.
+;
+SKIPSP: MOV     A,B
+        ORA     A
+        JZ      SETUSR
+        MOV     A,M
+        CPI     ' '
+        JNZ     GOTDIG
+        INX     H
+        DCR     B
+        JMP     SKIPSP
+
+;
+; First digit is mandatory once we are past leading spaces.
+;
+GOTDIG: CALL    DIGTST
+        JC      BADARG
+        MOV     C,A             ; C = first digit value
+        INX     H
+        DCR     B
+        JZ      SETUSR
+
+;
+; Optional second digit.  If the next char is not a digit,
+; fall through to the trailing-space check.
+;
+        MOV     A,M
+        CALL    DIGTST
+        JC      CHKEND
+        MOV     D,A             ; D = second digit value
+        MOV     A,C
+        ADD     A               ; *2
+        ADD     A               ; *4
+        ADD     C               ; *5
+        ADD     A               ; *10
+        ADD     D               ; + second digit
+        MOV     C,A
+        INX     H
+        DCR     B
+        JZ      SETUSR
+
+;
+; Any remaining characters must all be spaces.
+; Three-or-more digit runs land here and get rejected.
+;
+CHKEND: MOV     A,B
+        ORA     A
+        JZ      SETUSR
+        MOV     A,M
+        CPI     ' '
+        JNZ     BADARG
+        INX     H
+        DCR     B
+        JMP     CHKEND
+
+;
+; Set the user area (range 0..15).  Two steps:
+;   1. Patch the high nibble of 0004H so the CCP prompt
+;      reflects the new user after warm boot.  (BDOS fn 32
+;      alone is not enough on CP/M 2.2 -- the CCP gets its
+;      user from 0004H, not from BDOS.)
+;   2. Call BDOS fn 32 so BDOS internal state matches.
+;
+SETUSR: MOV     A,C
+        CPI     16
+        JNC     BADARG
+
+        RLC                     ; shift user into high nibble
+        RLC
+        RLC
+        RLC                     ; A = user<<4
+        MOV     B,A             ; save shifted user
+
+        LDA     CDISK           ; A = current drive/user byte
+        ANI     0FH             ; keep drive (low nibble)
+        ORA     B               ; merge new user
+        STA     CDISK
+
+        MOV     E,C             ; E = user 0..15
+        MVI     C,32            ; BDOS fn 32 = Set/Get User Code
+        CALL    BDOS
+        JMP     WBOOT
+
+;
+; DIGTST -- test A for an ASCII decimal digit.
+; On return, CY=0 and A = binary 0..9 if it was a digit;
+; otherwise CY=1 and A is unchanged.
+;
+DIGTST: CPI     '0'
+        JC      NOTDIG
+        CPI     '9'+1
+        JNC     NOTDIG
+        SUI     '0'             ; A -> 0..9, CY cleared
+        RET
+NOTDIG: STC
+        RET
+
+;
+; Bad argument -- print usage and exit.
+;
+BADARG: LXI     D,ERRMSG
+        MVI     C,9
+        CALL    BDOS
+        JMP     WBOOT
+
+ERRMSG: DB      'Usage: CD [0-15]',0DH,0AH,'$'
+
+        END     START
+

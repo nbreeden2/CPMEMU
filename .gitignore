@@ -1,5 +1,8 @@
-# MSVC build artifacts
-cpmemu/build/
+# MSVC build artifacts (but keep build/disks/ — emulator's live disk
+# images, useful as test fixtures; trace.log there is still excluded
+# by the *.log rule below)
+cpmemu/build/*
+!cpmemu/build/disks/
 *.obj
 *.pdb
 *.ilk
