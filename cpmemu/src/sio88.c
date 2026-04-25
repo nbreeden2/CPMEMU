@@ -1,0 +1,169 @@
+#include "sio88.h"
+#include "s100.h"
+
+#include <stdio.h>
+
+/* 88-2SIO card: two 6850 ACIA channels per instance, up to two
+ * instances per system. Same lazy-RX model as sio2.c — see comments
+ * there. The differences from sio2 are exactly two: the bit layout
+ * of the status byte (RDRF/TDRE swapped from the 8251) and the
+ * data/status port address order (6850: status low, data high;
+ * 8251: data low, status high). The 6850 has no card-level control
+ * port — all configuration lives in the per-channel control bits. */
+
+#define MAX_SIO88_CARDS 2
+
+typedef struct {
+    serial_backend_t *backend;
+    uint8_t           pending_rx;
+    int               has_pending;
+    uint8_t           last_control;
+} sio88_channel_t;
+
+typedef struct {
+    int              active;
+    uint8_t          port_base;
+    sio88_channel_t  chA;
+    sio88_channel_t  chB;
+} sio88_instance_t;
+
+static sio88_instance_t cards[MAX_SIO88_CARDS];
+
+static void refresh_rx(sio88_channel_t *ch) {
+    if (ch->has_pending) return;
+    if (!ch->backend) return;
+    if (ch->backend->rx_ready(ch->backend)) {
+        ch->pending_rx  = ch->backend->rx(ch->backend);
+        ch->has_pending = 1;
+    }
+}
+
+static uint8_t channel_status(sio88_channel_t *ch) {
+    refresh_rx(ch);
+    /* 6850: RDRF=bit 0, TDRE=bit 1. TDRE always set. */
+    uint8_t s = 0x02;
+    if (ch->has_pending) s |= 0x01;
+    return s;
+}
+
+static uint8_t channel_data_in(sio88_channel_t *ch) {
+    refresh_rx(ch);
+    if (!ch->has_pending) return 0;
+    uint8_t b = ch->pending_rx;
+    ch->has_pending = 0;
+    return b;
+}
+
+static void channel_data_out(sio88_channel_t *ch, uint8_t v) {
+    if (ch->backend) ch->backend->tx(ch->backend, v);
+}
+
+static sio88_instance_t *find_instance(uint8_t port) {
+    for (int i = 0; i < MAX_SIO88_CARDS; i++) {
+        sio88_instance_t *s = &cards[i];
+        if (!s->active) continue;
+        if (port < s->port_base) continue;
+        uint8_t off = (uint8_t)(port - s->port_base);
+        if (off <= 3) return s;
+    }
+    return NULL;
+}
+
+static uint8_t sio88_port_in(uint8_t port) {
+    sio88_instance_t *s = find_instance(port);
+    if (!s) return 0xFF;
+    uint8_t off = (uint8_t)(port - s->port_base);
+    sio88_channel_t *ch = (off >= 2) ? &s->chB : &s->chA;
+    /* 6850 convention: RS=0 (even off) → control/status,
+     * RS=1 (odd off) → data. */
+    if ((off & 1) == 0) return channel_status(ch);
+    return channel_data_in(ch);
+}
+
+static void sio88_port_out(uint8_t port, uint8_t val) {
+    sio88_instance_t *s = find_instance(port);
+    if (!s) return;
+    uint8_t off = (uint8_t)(port - s->port_base);
+    sio88_channel_t *ch = (off >= 2) ? &s->chB : &s->chA;
+    if ((off & 1) == 0) {
+        /* 6850 control: bits 0-1 clock divide, 2-4 framing,
+         * 5-6 TX control, 7 RX interrupt enable. We don't act on
+         * any of these; software setting an unsupported baud or
+         * format won't cause an error, it just doesn't change
+         * anything we can observe. */
+        ch->last_control = val;
+    } else {
+        channel_data_out(ch, val);
+    }
+}
+
+static void sio88_tick(void) {
+    for (int i = 0; i < MAX_SIO88_CARDS; i++) {
+        sio88_instance_t *s = &cards[i];
+        if (!s->active) continue;
+        if (s->chA.backend && s->chA.backend->tick) s->chA.backend->tick(s->chA.backend);
+        if (s->chB.backend && s->chB.backend->tick) s->chB.backend->tick(s->chB.backend);
+    }
+}
+
+static void sio88_shutdown(void) {
+    for (int i = 0; i < MAX_SIO88_CARDS; i++) {
+        sio88_instance_t *s = &cards[i];
+        if (!s->active) continue;
+        if (s->chA.backend && s->chA.backend->shutdown) s->chA.backend->shutdown(s->chA.backend);
+        if (s->chB.backend && s->chB.backend->shutdown) s->chB.backend->shutdown(s->chB.backend);
+    }
+}
+
+static void sio88_reset(void) {
+    for (int i = 0; i < MAX_SIO88_CARDS; i++) {
+        sio88_instance_t *s = &cards[i];
+        if (!s->active) continue;
+        s->chA.has_pending = 0;
+        s->chB.has_pending = 0;
+        if (s->chA.backend && s->chA.backend->reset) s->chA.backend->reset(s->chA.backend);
+        if (s->chB.backend && s->chB.backend->reset) s->chB.backend->reset(s->chB.backend);
+    }
+}
+
+static s100_card_t sio88_card = {
+    .name     = "88-2SIO",
+    .port_in  = sio88_port_in,
+    .port_out = sio88_port_out,
+    .reset    = sio88_reset,
+    .shutdown = sio88_shutdown,
+    .tick     = sio88_tick,
+};
+
+void sio88_init(uint8_t port_base,
+                serial_backend_t *cha,
+                serial_backend_t *chb) {
+    sio88_instance_t *s = NULL;
+    for (int i = 0; i < MAX_SIO88_CARDS; i++) {
+        if (!cards[i].active) { s = &cards[i]; break; }
+    }
+    if (!s) {
+        fprintf(stderr, "88-2sio: too many cards (max %d), ignoring base=%02X\n",
+                MAX_SIO88_CARDS, port_base);
+        return;
+    }
+
+    s->active           = 1;
+    s->port_base        = port_base;
+    s->chA.backend      = cha;
+    s->chA.pending_rx   = 0;
+    s->chA.has_pending  = 0;
+    s->chB.backend      = chb;
+    s->chB.pending_rx   = 0;
+    s->chB.has_pending  = 0;
+
+    uint8_t ports[4] = {
+        port_base, port_base + 1, port_base + 2, port_base + 3
+    };
+    s100_register(&sio88_card, ports, sizeof ports, 0, 0);
+
+    fprintf(stderr, "88-2sio @ %02X: chA=%s chB=%s\n",
+            port_base,
+            cha ? cha->name : "(none)",
+            chb ? chb->name : "(none)");
+}

@@ -105,6 +105,14 @@ void config_free(void) {
     free(g_config.rom_path);
     free(g_config.dazzler_host);
     free(g_config.sio_backend_spec);
+    free(g_config.sio2_cha_spec);
+    free(g_config.sio2_chb_spec);
+    free(g_config.sio2b_cha_spec);
+    free(g_config.sio2b_chb_spec);
+    free(g_config.sio88_cha_spec);
+    free(g_config.sio88_chb_spec);
+    free(g_config.sio88b_cha_spec);
+    free(g_config.sio88b_chb_spec);
     memset(&g_config, 0, sizeof g_config);
 }
 
@@ -190,6 +198,30 @@ int config_load(const char *path) {
              * and syntax errors surface there with the full value. */
             free(g_config.sio_backend_spec);
             g_config.sio_backend_spec = dup_str(val);
+        } else if (ieq(key, "SIO2_CHA")) {
+            free(g_config.sio2_cha_spec);
+            g_config.sio2_cha_spec = dup_str(val);
+        } else if (ieq(key, "SIO2_CHB")) {
+            free(g_config.sio2_chb_spec);
+            g_config.sio2_chb_spec = dup_str(val);
+        } else if (ieq(key, "SIO2B_CHA")) {
+            free(g_config.sio2b_cha_spec);
+            g_config.sio2b_cha_spec = dup_str(val);
+        } else if (ieq(key, "SIO2B_CHB")) {
+            free(g_config.sio2b_chb_spec);
+            g_config.sio2b_chb_spec = dup_str(val);
+        } else if (ieq(key, "SIO88_CHA")) {
+            free(g_config.sio88_cha_spec);
+            g_config.sio88_cha_spec = dup_str(val);
+        } else if (ieq(key, "SIO88_CHB")) {
+            free(g_config.sio88_chb_spec);
+            g_config.sio88_chb_spec = dup_str(val);
+        } else if (ieq(key, "SIO88B_CHA")) {
+            free(g_config.sio88b_cha_spec);
+            g_config.sio88b_cha_spec = dup_str(val);
+        } else if (ieq(key, "SIO88B_CHB")) {
+            free(g_config.sio88b_chb_spec);
+            g_config.sio88b_chb_spec = dup_str(val);
         } else {
             fprintf(stderr, "CPMEMU.CNF line %d: unknown key '%s'\n", lineno, key);
             had_error = 1;

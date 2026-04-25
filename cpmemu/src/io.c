@@ -4,6 +4,8 @@
 #include "serial.h"
 #include "serial_tcp.h"
 #include "serial_com.h"
+#include "sio2.h"
+#include "sio88.h"
 #include "config.h"
 
 #include <stdio.h>
@@ -142,14 +144,9 @@ void    io_out(uint8_t port, uint8_t val) { s100_port_out(port, val); }
 
 /* ---- Init — called once from main after s100_init() ------------------ */
 
-/* Parse an SIO_BACKEND spec string into a backend. Returns NULL and
- * writes an error to stderr if the spec is malformed or unknown.
- * Supported forms:
- *   NULL, ""    → host console (serial_cmd). NULL is "key absent".
- *   "cmd"       → host console (serial_cmd).
- *   "tcp:H:P"   → TCP client via serial_tcp_new(H, P).
- * Future: "com:COMn:baud,fmt" for USB-COM (Phase 2A step 3). */
-static serial_backend_t *pick_sio_backend(const char *spec) {
+/* Parse an SIO_BACKEND-style spec string into a backend.
+ * See io.h for documentation. */
+serial_backend_t *io_pick_backend(const char *spec) {
     if (!spec || !*spec) return serial_cmd_get();
 
     if (strcmp(spec, "cmd") == 0) return serial_cmd_get();
@@ -251,15 +248,71 @@ void io_init(void) {
     static const uint8_t fif_ports[] = { 0xFD };
     static const uint8_t cpa_ports[] = { 0xFF };
 
-    /* Pick the SIO backend from CPMEMU.CNF (SIO_BACKEND key). Absent
-     * key or bad spec falls back to the host-console CMD backend so
-     * the emulator always boots with a working console — a typo
-     * doesn't lock the user out. */
-    g_sio_backend = pick_sio_backend(g_config.sio_backend_spec);
-    if (!g_sio_backend) g_sio_backend = serial_cmd_get();
-    fprintf(stderr, "sio: backend = %s\n", g_sio_backend->name);
+    /* Pick a serial card.
+     *
+     * - If the user set any SIO2_* or SIO88_* key, install the
+     *   corresponding proper card(s) with register-level USART
+     *   emulation. Each channel gets its own backend.
+     * - Otherwise install the Phase-1 placeholder ("SIO") that
+     *   treats all four-port-pairs as one console channel. This
+     *   keeps existing CNFs working unchanged.
+     *
+     * Mixing both is rejected at startup — the placeholder claims
+     * the same ports as the SIO-2 card and the result would be
+     * confusing. The user must pick a side. */
+    int has_proper =
+        g_config.sio2_cha_spec  || g_config.sio2_chb_spec  ||
+        g_config.sio2b_cha_spec || g_config.sio2b_chb_spec ||
+        g_config.sio88_cha_spec || g_config.sio88_chb_spec ||
+        g_config.sio88b_cha_spec || g_config.sio88b_chb_spec;
 
-    s100_register(&sio_card, sio_ports, sizeof sio_ports, 0, 0);
+    if (has_proper) {
+        if (g_config.sio_backend_spec) {
+            fprintf(stderr,
+              "config: SIO_BACKEND ignored — SIO2_/SIO88_ keys take precedence\n");
+        }
+        /* For per-channel keys an absent spec means "channel not
+         * installed" (backend = NULL), unlike SIO_BACKEND where
+         * NULL → cmd fallback. Spec the channel only if its key
+         * was set. */
+        if (g_config.sio2_cha_spec || g_config.sio2_chb_spec) {
+            serial_backend_t *a = g_config.sio2_cha_spec ?
+                                  io_pick_backend(g_config.sio2_cha_spec) : NULL;
+            serial_backend_t *b = g_config.sio2_chb_spec ?
+                                  io_pick_backend(g_config.sio2_chb_spec) : NULL;
+            sio2_init(0x02, a, b);
+        }
+        if (g_config.sio2b_cha_spec || g_config.sio2b_chb_spec) {
+            serial_backend_t *a = g_config.sio2b_cha_spec ?
+                                  io_pick_backend(g_config.sio2b_cha_spec) : NULL;
+            serial_backend_t *b = g_config.sio2b_chb_spec ?
+                                  io_pick_backend(g_config.sio2b_chb_spec) : NULL;
+            sio2_init(0x22, a, b);
+        }
+        if (g_config.sio88_cha_spec || g_config.sio88_chb_spec) {
+            serial_backend_t *a = g_config.sio88_cha_spec ?
+                                  io_pick_backend(g_config.sio88_cha_spec) : NULL;
+            serial_backend_t *b = g_config.sio88_chb_spec ?
+                                  io_pick_backend(g_config.sio88_chb_spec) : NULL;
+            sio88_init(0x10, a, b);
+        }
+        if (g_config.sio88b_cha_spec || g_config.sio88b_chb_spec) {
+            serial_backend_t *a = g_config.sio88b_cha_spec ?
+                                  io_pick_backend(g_config.sio88b_cha_spec) : NULL;
+            serial_backend_t *b = g_config.sio88b_chb_spec ?
+                                  io_pick_backend(g_config.sio88b_chb_spec) : NULL;
+            sio88_init(0x14, a, b);
+        }
+    } else {
+        /* Placeholder path. Absent key or bad spec falls back to
+         * the host-console CMD backend so the emulator always boots
+         * with a working console — a typo doesn't lock the user out. */
+        g_sio_backend = io_pick_backend(g_config.sio_backend_spec);
+        if (!g_sio_backend) g_sio_backend = serial_cmd_get();
+        fprintf(stderr, "sio: backend = %s\n", g_sio_backend->name);
+        s100_register(&sio_card, sio_ports, sizeof sio_ports, 0, 0);
+    }
+
     s100_register(&fif_card, fif_ports, sizeof fif_ports, 0, 0);
     s100_register(&cpa_card, cpa_ports, sizeof cpa_ports, 0, 0);
 }

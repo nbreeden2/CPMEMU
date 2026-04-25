@@ -70,3 +70,27 @@ ROM = ..\..\rom\memon80.hex
 # SIO_BACKEND = tcp:127.0.0.1:13780
 # SIO_BACKEND = tcp-listen:13781
 # SIO_BACKEND = com:COM4:9600,8N1
+
+# Proper UART card emulation — Phase 2B/2C.
+#   Up to two SIO-2 cards and two 88-2SIO cards. Each card has two
+#   independent channels (A and B); each channel takes the same
+#   backend spec syntax as SIO_BACKEND above. Setting any of these
+#   keys installs the corresponding card(s) and suppresses the
+#   SIO_BACKEND placeholder.
+#
+#   SIO-2 (IMSAI/Cromemco), 2 x Intel 8251 USART:
+#     SIO2_*  card 1 at port base 02 — ports 02/03 (CHA), 04/05 (CHB),
+#                                      08 (card control)
+#     SIO2B_* card 2 at port base 22 — ports 22/23 (CHA), 24/25 (CHB),
+#                                      28 (card control)
+#     The CP/M BIOS in cpm22d01 expects both cards: CHA of card 1 is
+#     the TTY console, CHB is the keyboard, and card 2 is AUX/USR.
+#
+#   88-2SIO (MITS/Altair), 2 x Motorola 6850 ACIA:
+#     SIO88_*  card 1 at port base 10 — ports 10/11 (CHA), 12/13 (CHB)
+#     SIO88B_* card 2 at port base 14 — ports 14/15 (CHA), 16/17 (CHB)
+#
+# SIO2_CHA   = cmd                 # 02/03 — TTY console
+# SIO2_CHB   = cmd                 # 04/05 — KBD
+# SIO2B_CHA  = tcp-listen:13781    # 22/23 — AUX
+# SIO2B_CHB  = com:COM4:9600,8N1   # 24/25 — USR

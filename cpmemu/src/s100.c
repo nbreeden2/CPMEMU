@@ -42,7 +42,16 @@ void s100_register(s100_card_t *card,
                    uint16_t mem_base, uint16_t mem_size) {
     if (!card) return;
 
-    if (all_count < MAX_CARDS) {
+    /* Add to the broadcast list (tick/reset/shutdown). De-dup so a
+     * card that claims multiple disjoint port sets across several
+     * s100_register calls (e.g. two SIO-2 instances sharing one
+     * card_t with port-range demux) only fires its lifecycle hooks
+     * once per call. */
+    int already = 0;
+    for (int i = 0; i < all_count; i++) {
+        if (all_cards[i] == card) { already = 1; break; }
+    }
+    if (!already && all_count < MAX_CARDS) {
         all_cards[all_count++] = card;
     }
 

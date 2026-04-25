@@ -39,7 +39,7 @@ if not exist build mkdir build
 
 cl /nologo /W3 /O2 /D_CRT_SECURE_NO_WARNINGS ^
    /Fe:build\cpmemu.exe /Fo:build\\ ^
-   src\main.c src\cpu.c src\memory.c src\io.c src\tty.c src\hex.c src\fif.c src\trace.c src\monitor.c src\config.c src\bp.c src\disasm.c src\s100.c src\dazzler.c src\control.c src\serial_cmd.c src\serial_tcp.c src\serial_com.c ^
+   src\main.c src\cpu.c src\memory.c src\io.c src\tty.c src\hex.c src\fif.c src\trace.c src\monitor.c src\config.c src\bp.c src\disasm.c src\s100.c src\dazzler.c src\control.c src\serial_cmd.c src\serial_tcp.c src\serial_com.c src\sio2.c src\sio88.c ^
    /link kernel32.lib user32.lib ws2_32.lib winmm.lib
 
 set RC=%ERRORLEVEL%

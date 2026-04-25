@@ -25,14 +25,30 @@ typedef struct {
     /* Control protocol TCP listener port. 0 = disabled. Default 13760
      * set by config_load when key absent. */
     uint16_t  control_port;
-    /* SIO card backend selector (raw string from CPMEMU.CNF). NULL =
-     * key absent, which io_init treats as "cmd" (host console). Known
-     * forms today:
-     *   "cmd"                 — host console (serial_cmd)
-     *   "tcp:HOST:PORT"       — serial_tcp client
-     * Future: "com:COMn:baud,fmt" for USB-COM.
-     * io.c owns the parsing; config.c just carries the raw value. */
+    /* SIO_BACKEND — the placeholder SIO card. NULL = key absent
+     * (io_init treats as "cmd"). Known forms: cmd, tcp:HOST:PORT,
+     * tcp-listen:PORT, com:COMn:baud,DPS. io.c owns the parsing.
+     * The placeholder is suppressed when any of the SIO2_xxx /
+     * SIO88_xxx keys below are present — proper-card path takes over. */
     char     *sio_backend_spec;
+    /* Per-channel backend specs for the proper IMSAI/Cromemco SIO-2
+     * (2x 8251) and MITS/Altair 88-2SIO (2x 6850) cards. Each takes
+     * the same SIO_BACKEND-style spec as above. NULL = channel
+     * absent (its ports stay unmapped). Setting any one of these
+     * suppresses the placeholder at all SIO ports.
+     *
+     * Up to two cards of each type. The second card (SIO2B / SIO88B)
+     * defaults to the period-standard "second-card" port base — the
+     * 22/23/24/25 IMSAI/Cromemco region for SIO-2, and 14/15/16/17
+     * for the 88-2SIO. */
+    char     *sio2_cha_spec;
+    char     *sio2_chb_spec;
+    char     *sio2b_cha_spec;
+    char     *sio2b_chb_spec;
+    char     *sio88_cha_spec;
+    char     *sio88_chb_spec;
+    char     *sio88b_cha_spec;
+    char     *sio88b_chb_spec;
 } cpmemu_config_t;
 
 extern cpmemu_config_t g_config;
