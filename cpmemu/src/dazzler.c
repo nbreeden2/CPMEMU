@@ -120,7 +120,22 @@ static void close_socket(void) {
     dz.connected = 0;
 }
 
-static void try_connect(void) {
+/* Warn once per disconnection, then stay quiet on repeated retries. */
+static void warn_unreach(void) {
+    if (!dz.warned_unreach) {
+        fprintf(stderr, "dazzler: cannot reach display at %s:%d (will retry)\n",
+                dz.host, dz.port_tcp);
+        dz.warned_unreach = 1;
+    }
+}
+
+/* Start a non-blocking connect attempt. The socket is set FIONBIO
+ * *before* connect() so connect returns immediately — with 0 if the
+ * listener was waiting (common for localhost) or WSAEWOULDBLOCK if a
+ * SYN is in flight. In the in-flight case dz.sock stays valid but
+ * dz.connected stays 0; poll_connect() finishes the handshake on a
+ * later tick. Either way the CPU is never blocked waiting on TCP. */
+static void start_connect(void) {
     if (!dz.host) return;
 
     /* WSAStartup is reference-counted — fif.c may already have run it,
@@ -139,6 +154,12 @@ static void try_connect(void) {
     dz.sock = socket(AF_INET, SOCK_STREAM, 0);
     if (dz.sock == INVALID_SOCKET) return;
 
+    /* Non-blocking mode set BEFORE connect — the whole point of this
+     * routine. Also keeps subsequent send() calls non-blocking so the
+     * display stalling doesn't stall the CPU. */
+    u_long nb = 1;
+    ioctlsocket(dz.sock, FIONBIO, &nb);
+
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof addr);
     addr.sin_family = AF_INET;
@@ -153,28 +174,60 @@ static void try_connect(void) {
         return;
     }
 
-    if (connect(dz.sock, (struct sockaddr *)&addr, sizeof addr) != 0) {
-        if (!dz.warned_unreach) {
-            fprintf(stderr, "dazzler: cannot reach display at %s:%d (will retry)\n",
-                    dz.host, dz.port_tcp);
-            dz.warned_unreach = 1;
-        }
+    int rc = connect(dz.sock, (struct sockaddr *)&addr, sizeof addr);
+    if (rc == 0) {
+        /* Synchronous success — can happen on localhost when the
+         * listener is already accepting. */
+        dz.connected     = 1;
+        dz.warned_unreach = 0;
+        trace_printf("DAZZLER: connected to %s:%d (sync)", dz.host, dz.port_tcp);
+        return;
+    }
+    int err = WSAGetLastError();
+    if (err == WSAEWOULDBLOCK) {
+        /* In flight — poll_connect() will finish this on a later tick.
+         * Intentionally silent on stderr: if the display is about to
+         * come up we don't want to warn about a transient retry. */
+        trace_printf("DAZZLER: connect pending to %s:%d", dz.host, dz.port_tcp);
+        return;
+    }
+    /* Immediate hard failure (fast-path ECONNREFUSED on localhost). */
+    warn_unreach();
+    close_socket();
+}
+
+/* Check an in-flight connect. Called every tick while dz.sock is
+ * valid but dz.connected is still 0. select() with a zero timeout
+ * never blocks — it just reports whether the socket has become
+ * writable (connected or failed). getsockopt(SO_ERROR) disambiguates. */
+static void poll_connect(void) {
+    fd_set wr, ex;
+    FD_ZERO(&wr); FD_ZERO(&ex);
+    FD_SET(dz.sock, &wr);
+    FD_SET(dz.sock, &ex);
+    struct timeval tv = {0, 0};
+    int n = select(0, NULL, &wr, &ex, &tv);
+    if (n <= 0) return;                /* still pending — or select error */
+
+    if (FD_ISSET(dz.sock, &ex)) {
+        warn_unreach();
         close_socket();
         return;
     }
-
-    /* Non-blocking sends so the display stalling doesn't stall the CPU. */
-    u_long nb = 1;
-    ioctlsocket(dz.sock, FIONBIO, &nb);
-
-    dz.connected = 1;
-    dz.warned_unreach = 0;
-    /* Stay quiet on success — connection typically happens after the
-     * monitor banner has already printed, and the "connected..." line
-     * scribbles on top of the user's MON> prompt. The dazzler-display
-     * window's title is the authoritative connection indicator. The
-     * trace log records it for debugging. */
-    trace_printf("DAZZLER: connected to %s:%d", dz.host, dz.port_tcp);
+    if (FD_ISSET(dz.sock, &wr)) {
+        int sockerr = 0;
+        int len = (int)sizeof sockerr;
+        if (getsockopt(dz.sock, SOL_SOCKET, SO_ERROR,
+                       (char *)&sockerr, &len) == 0 && sockerr == 0) {
+            dz.connected      = 1;
+            dz.warned_unreach = 0;
+            trace_printf("DAZZLER: connected to %s:%d", dz.host, dz.port_tcp);
+            return;
+        }
+        /* Writable but with a pending error — connect failed. */
+        warn_unreach();
+        close_socket();
+    }
 }
 
 static void send_frame(void) {
@@ -213,9 +266,19 @@ static void dazzler_tick(void) {
     DWORD now = GetTickCount();
 
     if (!dz.connected) {
-        if (now - dz.last_reconnect_ms >= 1000) {
+        /* Three sub-states, all non-blocking:
+         *   1. sock valid, not connected = attempt in flight — poll it.
+         *   2. sock invalid, 1s since last attempt = start a new one.
+         *   3. sock invalid, too soon = wait.
+         * None of these can block for more than a syscall's worth of
+         * work, so CP/M never stalls when the display is absent. */
+        if (dz.sock != INVALID_SOCKET) {
+            poll_connect();
+        }
+        if (dz.sock == INVALID_SOCKET &&
+            now - dz.last_reconnect_ms >= 1000) {
             dz.last_reconnect_ms = now;
-            try_connect();
+            start_connect();
         }
         return;
     }
