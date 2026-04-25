@@ -3,6 +3,7 @@
 #include "s100.h"
 #include "serial.h"
 #include "serial_tcp.h"
+#include "serial_com.h"
 #include "config.h"
 
 #include <stdio.h>
@@ -189,8 +190,57 @@ static serial_backend_t *pick_sio_backend(const char *spec) {
         return b;
     }
 
+    if (strncmp(spec, "com:", 4) == 0) {
+        /* com:PORT[:baud[,DPS]]   PORT is "COMn", DPS is e.g. 8N1.
+         * Defaults: 9600 baud, 8N1. */
+        const char *rest = spec + 4;
+        const char *colon = strchr(rest, ':');
+        char port[16];
+        int  baud = 9600;
+        int  data_bits = 8;
+        char parity = 'N';
+        int  stop_bits = 1;
+
+        size_t plen = colon ? (size_t)(colon - rest) : strlen(rest);
+        if (plen == 0 || plen >= sizeof port) {
+            fprintf(stderr, "SIO_BACKEND: bad COM port name in '%s'\n", spec);
+            return NULL;
+        }
+        memcpy(port, rest, plen);
+        port[plen] = 0;
+
+        if (colon) {
+            const char *params = colon + 1;
+            const char *comma  = strchr(params, ',');
+            char baud_str[16];
+            size_t blen = comma ? (size_t)(comma - params) : strlen(params);
+            if (blen == 0 || blen >= sizeof baud_str) {
+                fprintf(stderr, "SIO_BACKEND: bad baud in '%s'\n", spec);
+                return NULL;
+            }
+            memcpy(baud_str, params, blen);
+            baud_str[blen] = 0;
+            baud = atoi(baud_str);
+            if (comma) {
+                const char *fmt = comma + 1;
+                if (strlen(fmt) != 3) {
+                    fprintf(stderr, "SIO_BACKEND: format must be DPS like 8N1, got '%s'\n", fmt);
+                    return NULL;
+                }
+                data_bits = fmt[0] - '0';
+                parity    = fmt[1];
+                stop_bits = fmt[2] - '0';
+            }
+        }
+
+        serial_backend_t *b = serial_com_new(port, baud, data_bits, parity, stop_bits);
+        if (!b) fprintf(stderr, "SIO_BACKEND: serial_com_new failed for '%s'\n", spec);
+        return b;
+    }
+
     fprintf(stderr, "SIO_BACKEND: unknown form '%s' "
-                    "(use cmd, tcp:HOST:PORT, or tcp-listen:PORT)\n", spec);
+                    "(use cmd, tcp:HOST:PORT, tcp-listen:PORT, or com:COMn:baud,DPS)\n",
+            spec);
     return NULL;
 }
 

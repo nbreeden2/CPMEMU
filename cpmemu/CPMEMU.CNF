@@ -36,8 +36,9 @@ ROM = ..\..\rom\memon80.hex
 #   Emulated 8080/Z80 clock speed in MHz. 0 (default) lets the CPU run
 #   at host speed — fine for benchmarks, but makes graphical programs
 #   like Tetris animate unplayably fast. Set to 2 for a period-
-#   authentic IMSAI, 4 for later Z80 systems. Runtime-adjustable via
-#   the monitor's V command.
+#   authentic IMSAI, 4 for later Z80 systems. Tetris in particular
+#   expects 2 MHz (use its /4 switch if you run at 4 MHz). Runtime-
+#   adjustable via the monitor's V command.
 # CPU_SPEED = 2
 
 # CONTROL_PORT = n
@@ -48,6 +49,7 @@ ROM = ..\..\rom\memon80.hex
 
 # SIO_BACKEND = form
 #   Selects what the placeholder SIO card's data ports are wired to.
+#   Default (key absent) is cmd — the CPMEMU window itself.
 #   Register-level SIO-2 / 88-2SIO emulation comes in Phase 2B-C; for
 #   now this just retargets the one console channel.
 #     cmd              (default) host console (stdin/stdout)
@@ -57,7 +59,14 @@ ROM = ..\..\rom\memon80.hex
 #                      accepts one client at a time. Use this with
 #                      PuTTY (Session type: Raw, Host 127.0.0.1) to
 #                      get a real terminal window for CP/M.
+#     com:COMn[:baud[,DPS]]
+#                      Open a Win32 serial port (USB-to-RS232 dongle
+#                      or built-in COM). DPS is data/parity/stop, e.g.
+#                      8N1, 7E1, 8O2. Defaults: 9600,8N1. Use this to
+#                      drive a real VT100 / serial printer / external
+#                      modem from the emulator.
 #   Typos fall back to cmd so a bad spec doesn't lock out the console.
 # SIO_BACKEND = cmd
 # SIO_BACKEND = tcp:127.0.0.1:13780
 # SIO_BACKEND = tcp-listen:13781
+# SIO_BACKEND = com:COM4:9600,8N1
