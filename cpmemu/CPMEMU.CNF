@@ -68,11 +68,13 @@ ROM = ..\..\rom\memon80.hex
 # SOUND_PORT_TCP = n
 #   TCP target where the sound-player program is listening. cpmemu
 #   connects out (client), sound-player listens. Defaults: 127.0.0.1
-#   on port 13750. If the player is unreachable, the card silently
-#   drops audio frames and the bus state register stays at 00 — same
-#   posture as the FIF card with fdcServer offline.
+#   on port 13751 (one above DAZZLER_DISPLAY's 13750 to avoid
+#   collision when both cards are active). If the player is
+#   unreachable, the card silently drops audio frames and the bus
+#   state register stays at 00 — same posture as the FIF card with
+#   fdcServer offline.
 # SOUND_HOST = 127.0.0.1
-# SOUND_PORT_TCP = 13750
+# SOUND_PORT_TCP = 13751
 
 # SIO_BACKEND = form
 #   Selects what the placeholder SIO card's data ports are wired to.

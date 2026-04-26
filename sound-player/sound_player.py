@@ -304,8 +304,9 @@ def main(argv: list[str] | None = None) -> int:
                              "missing file ⇒ .sid slots reply NOW_STOPPED.")
     parser.add_argument("--host", default="127.0.0.1",
                         help="bind host (default: 127.0.0.1)")
-    parser.add_argument("--port", default=13750, type=int,
-                        help="bind port (default: 13750)")
+    parser.add_argument("--port", default=13751, type=int,
+                        help="bind port (default: 13751; one above "
+                             "dazzler-display's 13750)")
     parser.add_argument("--verbose", "-v", action="store_true",
                         help="enable debug logging (PING/PONG, send confirmations)")
     args = parser.parse_args(argv)

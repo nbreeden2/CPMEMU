@@ -159,7 +159,8 @@ CLI:
 --list-drivers    Probe FluidSynth audio drivers, print which are
                   compiled into this libfluidsynth-3.dll, and exit.
 --host HOST       bind host (default: 127.0.0.1)
---port PORT       bind port (default: 13750)
+--port PORT       bind port (default: 13751; one above
+                  dazzler-display's 13750 to avoid collision)
 --verbose, -v     debug logging
 ```
 

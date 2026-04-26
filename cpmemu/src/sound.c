@@ -40,7 +40,7 @@ static uint8_t state = 0x00;
 
 /* TCP target for the sound-player. */
 static char     tcp_host_name[128] = "127.0.0.1";
-static uint16_t tcp_host_port      = 13750;
+static uint16_t tcp_host_port      = 13751;
 
 /* TCP socket. INVALID_SOCKET when disconnected (initial, after error,
  * after explicit close on shutdown / disconnect). */
@@ -412,7 +412,7 @@ void sound_init(uint8_t bus_port, const char *tcp_host, uint16_t tcp_port) {
         strncpy(tcp_host_name, tcp_host, sizeof tcp_host_name - 1);
         tcp_host_name[sizeof tcp_host_name - 1] = 0;
     }
-    tcp_host_port = tcp_port ? tcp_port : 13750;
+    tcp_host_port = tcp_port ? tcp_port : 13751;
 
     uint8_t ports[1] = { bus_port };
     s100_register(&sound_card, ports, sizeof ports, 0, 0);

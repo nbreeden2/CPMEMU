@@ -242,7 +242,8 @@ a directory of their choice.
 ## 6. Audio player and TCP protocol
 
 cpmemu's sound card connects out to a TCP server hosted by the
-audio player. Default `127.0.0.1:13750`. Configurable in
+audio player. Default `127.0.0.1:13751` (one above DAZZLER's 13750
+so both cards can be active without colliding). Configurable in
 `CPMEMU.CNF` as `SOUND_HOST` and `SOUND_PORT_TCP` (kept distinct
 from the bus port name). Connect attempt on first activity; on
 failure, the card ignores writes and returns `0x00` on reads.
@@ -325,7 +326,7 @@ Stack:
 
 CLI sketch:
 ```
-sound-player --cart carts/tetris --port 13750 --soundfont chiptune.sf2
+sound-player --cart carts/tetris --port 13751 --soundfont chiptune.sf2
 ```
 
 Single-client, localhost-only. Same posture as the rest of the
