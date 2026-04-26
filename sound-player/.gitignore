@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+
+# Per-user cart directories (song files are per-developer collections,
+# not project artefacts). README documents how to populate from
+# cpmemu/sound/songs/.
+carts/

@@ -1,0 +1,221 @@
+"""sound-player — CPMEMU sound-card audio renderer (Step 2a skeleton).
+
+Listens on a TCP socket for the cpmemu sound card to connect.
+Decodes the wire protocol from SOUND_CARD.md §6.1, dispatches to a
+cart directory loaded at startup, and acks every command. **No audio
+is rendered yet** — every PLAY logs the slot mapping and replies
+NOW_PLAYING; STOP logs and replies NOW_STOPPED. Audio decoders
+(FluidSynth for MIDI, libsidplayfp for SID) come in Step 2b / Step 4.
+
+Usage:
+    python sound_player.py --cart carts/tetris
+
+Posture: localhost-only, single concurrent client. Same shape as
+mcp-bridge and dazzler-display.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import socket
+import struct
+import sys
+from pathlib import Path
+
+# ---- Wire protocol constants (must match SOUND_CARD.md §6.1) ----------
+
+# Frame types — cpmemu → player.
+FRAME_PLAY = 0x01
+FRAME_STOP = 0x02
+FRAME_PING = 0x03
+
+# Frame types — player → cpmemu.
+FRAME_NOW_PLAYING = 0x80
+FRAME_NOW_STOPPED = 0x81
+FRAME_PONG        = 0x82
+
+FRAME_NAMES = {
+    FRAME_PLAY:        "PLAY",
+    FRAME_STOP:        "STOP",
+    FRAME_PING:        "PING",
+    FRAME_NOW_PLAYING: "NOW_PLAYING",
+    FRAME_NOW_STOPPED: "NOW_STOPPED",
+    FRAME_PONG:        "PONG",
+}
+
+MAX_SLOTS = 16
+
+# ---- Cart loader ------------------------------------------------------
+
+def load_cart(cart_dir: Path) -> dict[int, Path]:
+    """Scan cart_dir for slot files named `<index>.<ext>` where index
+    is 0..15. Extension is preserved on the file but the slot number
+    is what addresses it. Empty slots are simply absent.
+    """
+    if not cart_dir.is_dir():
+        raise SystemExit(f"cart directory not found: {cart_dir}")
+    slots: dict[int, Path] = {}
+    for entry in sorted(cart_dir.iterdir()):
+        if not entry.is_file():
+            continue
+        try:
+            slot = int(entry.stem)
+        except ValueError:
+            continue
+        if not (0 <= slot < MAX_SLOTS):
+            continue
+        if slot in slots:
+            logging.warning(
+                "slot %d ambiguous: keeping %s, ignoring %s",
+                slot, slots[slot].name, entry.name,
+            )
+            continue
+        slots[slot] = entry
+    return slots
+
+# ---- Frame I/O --------------------------------------------------------
+
+def recv_exact(sock: socket.socket, n: int) -> bytes | None:
+    """Read exactly n bytes, or return None on EOF / short read."""
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            return None
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def send_frame(sock: socket.socket, frame_type: int, payload: bytes = b"") -> None:
+    """Length-prefixed frame: [u16 BE length][type byte][payload].
+    `length` covers the type byte and the payload."""
+    body = bytes([frame_type]) + payload
+    header = struct.pack(">H", len(body))
+    sock.sendall(header + body)
+    logging.debug("→ %s payload=%d", FRAME_NAMES.get(frame_type, f"0x{frame_type:02X}"), len(payload))
+
+# ---- Frame dispatch ---------------------------------------------------
+
+def handle_play(sock, slots, payload, state) -> None:
+    if len(payload) != 1:
+        logging.warning("PLAY payload was %d bytes, expected 1; ignoring", len(payload))
+        send_frame(sock, FRAME_NOW_STOPPED)
+        state["playing"] = None
+        return
+    slot = payload[0]
+    if slot >= MAX_SLOTS or slot not in slots:
+        logging.info("PLAY slot=%d → empty (no file at this slot)", slot)
+        state["playing"] = None
+        send_frame(sock, FRAME_NOW_STOPPED)
+        return
+    file = slots[slot]
+    logging.info("PLAY slot=%d → would play %s (audio path stubbed)", slot, file.name)
+    state["playing"] = slot
+    send_frame(sock, FRAME_NOW_PLAYING, bytes([slot]))
+
+
+def handle_stop(sock, state) -> None:
+    if state["playing"] is None:
+        logging.debug("STOP (already stopped)")
+    else:
+        logging.info("STOP (was playing slot %d)", state["playing"])
+    state["playing"] = None
+    send_frame(sock, FRAME_NOW_STOPPED)
+
+
+def handle_ping(sock) -> None:
+    logging.debug("PING")
+    send_frame(sock, FRAME_PONG)
+
+
+def dispatch(sock, slots, frame_type, payload, state) -> None:
+    if frame_type == FRAME_PLAY:
+        handle_play(sock, slots, payload, state)
+        return
+    if frame_type == FRAME_STOP:
+        handle_stop(sock, state)
+        return
+    if frame_type == FRAME_PING:
+        handle_ping(sock)
+        return
+    logging.warning(
+        "unknown frame type 0x%02X (payload %d bytes); ignored",
+        frame_type, len(payload),
+    )
+
+# ---- Connection loop --------------------------------------------------
+
+def serve_one(client: socket.socket, addr: tuple[str, int],
+              slots: dict[int, Path]) -> None:
+    logging.info("client connected from %s:%d", *addr)
+    state: dict = {"playing": None}
+    try:
+        while True:
+            header = recv_exact(client, 2)
+            if header is None:
+                logging.info("client disconnected (EOF on header)")
+                return
+            (length,) = struct.unpack(">H", header)
+            if length == 0:
+                logging.warning("zero-length frame; disconnecting")
+                return
+            body = recv_exact(client, length)
+            if body is None:
+                logging.info("client disconnected (EOF mid-frame)")
+                return
+            frame_type = body[0]
+            payload = body[1:]
+            dispatch(client, slots, frame_type, payload, state)
+    except ConnectionResetError:
+        logging.info("client connection reset")
+    finally:
+        client.close()
+        logging.info("client closed; state was playing=%s", state["playing"])
+
+# ---- Entry point ------------------------------------------------------
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--cart", required=True, type=Path,
+                        help="cart directory (scanned for 0.<ext>..15.<ext>)")
+    parser.add_argument("--host", default="127.0.0.1",
+                        help="bind host (default: 127.0.0.1)")
+    parser.add_argument("--port", default=13750, type=int,
+                        help="bind port (default: 13750)")
+    parser.add_argument("--verbose", "-v", action="store_true",
+                        help="enable debug logging (PING/PONG, send confirmations)")
+    args = parser.parse_args(argv)
+
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(asctime)s %(levelname)-7s %(message)s",
+        datefmt="%H:%M:%S",
+    )
+
+    slots = load_cart(args.cart)
+    logging.info("cart %s loaded: %d slot(s) populated", args.cart, len(slots))
+    for slot in sorted(slots):
+        logging.info("  slot %2d = %s", slot, slots[slot].name)
+
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.bind((args.host, args.port))
+    server.listen(1)
+    logging.info("listening on %s:%d (single-client)", args.host, args.port)
+
+    try:
+        while True:
+            client, addr = server.accept()
+            serve_one(client, addr, slots)
+    except KeyboardInterrupt:
+        logging.info("interrupted, shutting down")
+        return 0
+    finally:
+        server.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

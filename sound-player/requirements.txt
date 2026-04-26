@@ -1,0 +1,6 @@
+# Step 2a: stdlib only — no audio yet, just the wire protocol.
+# Step 2b will add:
+#   pyfluidsynth   # MIDI playback via FluidSynth
+#   sounddevice    # PCM output
+# Step 4 will add:
+#   pylibsidplayfp # SID playback
