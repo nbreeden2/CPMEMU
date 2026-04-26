@@ -96,10 +96,41 @@ double pensize = 1.0;
 
 FILE *putKeys = NULL;
 
-/* ---- Step 2 input harness (unchanged) ------------------------- */
+/* ---- Input ring buffer ---------------------------------------- *
+ *
+ * Both the file harness and the TCP client (Step 4) feed bytes here.
+ * The decoder pulls them out via tube_isInput / tube_getInputChar.
+ * Sized to absorb a frame's worth of recv plus headroom — the
+ * largest .plt in the corpus is ~30 KB, fits in 64 KB with room.
+ */
 
-static unsigned char *input_buf = NULL;
-static size_t input_len = 0, input_pos = 0;
+#define INPUT_RING_SIZE 65536
+
+static uint8_t  input_ring[INPUT_RING_SIZE];
+static size_t   input_w = 0;
+static size_t   input_r = 0;
+static size_t   input_count = 0;
+
+void tube_push_input(const uint8_t *data, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        if (input_count >= INPUT_RING_SIZE) {
+            /* Overflow drops bytes. cpmemu serial backend never
+             * sends faster than the 8080 issues OUTs (~9600 baud
+             * effective when SIO_BACKEND is tcp-listen), so this is
+             * essentially impossible in practice. Log once if it
+             * ever happens. */
+            static int warned = 0;
+            if (!warned) {
+                fprintf(stderr, "tube_push_input: ring buffer overflow\n");
+                warned = 1;
+            }
+            return;
+        }
+        input_ring[input_w] = data[i];
+        input_w = (input_w + 1) % INPUT_RING_SIZE;
+        input_count++;
+    }
+}
 
 int tube_load_input_file(const char *path) {
     FILE *f = fopen(path, "rb");
@@ -107,29 +138,30 @@ int tube_load_input_file(const char *path) {
         fprintf(stderr, "tube_load_input_file: cannot open %s\n", path);
         return -1;
     }
-    fseek(f, 0, SEEK_END);
-    long n = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (n < 0) { fclose(f); return -1; }
-    input_buf = (unsigned char *)malloc((size_t)n);
-    if (!input_buf) { fclose(f); return -1; }
-    size_t got = fread(input_buf, 1, (size_t)n, f);
+    uint8_t buf[INPUT_RING_SIZE];
+    size_t total = 0;
+    for (;;) {
+        size_t got = fread(buf, 1, sizeof buf, f);
+        if (got == 0) break;
+        tube_push_input(buf, got);
+        total += got;
+    }
     fclose(f);
-    if (got != (size_t)n) { free(input_buf); input_buf = NULL; return -1; }
-    input_len = (size_t)n;
-    input_pos = 0;
-    fprintf(stderr, "tube: loaded %zu bytes from %s\n", input_len, path);
+    fprintf(stderr, "tube: loaded %zu bytes from %s\n", total, path);
     return 0;
 }
 
 int tube_isInput(void) {
     if (isGinMode) return 0;
-    return (input_pos < input_len) ? 1 : 0;
+    return input_count > 0 ? 1 : 0;
 }
 
 int tube_getInputChar(void) {
-    if (input_pos < input_len) return input_buf[input_pos++];
-    return -1;
+    if (input_count == 0) return -1;
+    int b = input_ring[input_r];
+    input_r = (input_r + 1) % INPUT_RING_SIZE;
+    input_count--;
+    return b;
 }
 
 /* ---- Time helpers --------------------------------------------- */

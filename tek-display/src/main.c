@@ -1,23 +1,20 @@
 /*
  * tek-display — SDL3 renderer for the Tektronix 4010/4014 emulation.
  *
- * Step 3 (this build): real storage-tube rendering on SDL3. Two
- * streaming textures (permanent + temporary) drive the upstream's
- * two-surface model. Vectors, points, screen erase, and the
- * drawing-spot fade are all live. Character rendering is a
- * placeholder rectangle for now (Step 3.5 / Step 6 swaps in a real
- * bitmap font).
- *
- * Subsequent steps:
- *   Step 4 — TCP client to cpmemu's tcp-listen serial backend
- *   Step 5 — drive end-to-end with .plt files from the plotv1 disk
- *   Step 6 — polish: bitmap font, more CLI flags, README
+ * Step 4 (this build): TCP client connecting to cpmemu's
+ * `tcp-listen:PORT` SIO backend. Bytes the 8080 writes to that
+ * channel arrive over the socket as Tek 4010/4014 escape stream;
+ * we push them into the decoder's input ring and the storage-tube
+ * renderer paints. The --input FILE flag is still here for
+ * offline corpus testing.
  *
  * See ../TEK_DISPLAY.md for the full design.
  */
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <winsock2.h>
+#include <ws2tcpip.h>
 
 #include <SDL3/SDL.h>
 
@@ -28,52 +25,269 @@
 
 #include "tube.h"
 
-/* Tektronix 4010 / 4014 native raster (matches windowWidth /
- * windowHeight defaults in tube.c). */
 #define TEK_W   1024
 #define TEK_H    780
 
-/* Background colour, rendered in main.c only when the textures
- * haven't been painted yet (very first frame). After that the
- * permanent texture itself carries the BG flood. Same HSL→RGB
- * formula upstream uses: pure dim green, no saturation kick. */
+#define DEFAULT_HOST     "127.0.0.1"
+#define DEFAULT_PORT     13770
+
 static const uint8_t BG_R = 0;
 static const uint8_t BG_G = (uint8_t)(0.08 * 255);
 static const uint8_t BG_B = 0;
 
+/* ---- TCP client state machine ----------------------------------
+ *
+ * Three sub-states, all non-blocking so the SDL event loop never
+ * stalls:
+ *   1. sock invalid, last_attempt > 1s ago → start a new connect.
+ *   2. sock valid, not connected         → poll connect via select.
+ *   3. sock valid, connected             → recv pending bytes.
+ *
+ * Same shape as cpmemu's sound.c TCP client. */
+typedef enum {
+    NET_OFF = 0,        /* user didn't pass --connect */
+    NET_DISCONNECTED,   /* trying to connect / waiting to retry */
+    NET_CONNECTING,     /* connect in flight (WSAEWOULDBLOCK) */
+    NET_CONNECTED,      /* recv'ing bytes */
+} net_state_t;
+
+static net_state_t net_state = NET_OFF;
+static SOCKET      net_sock  = INVALID_SOCKET;
+static char        net_host[128] = DEFAULT_HOST;
+static uint16_t    net_port      = DEFAULT_PORT;
+static DWORD       net_last_attempt = 0;
+static int         net_warned_unreach = 0;
+
+static void net_close(void) {
+    if (net_sock != INVALID_SOCKET) { closesocket(net_sock); net_sock = INVALID_SOCKET; }
+    net_state = NET_DISCONNECTED;
+}
+
+static void net_warn_unreach(void) {
+    if (!net_warned_unreach) {
+        fprintf(stderr, "tek-display: cannot reach %s:%u (will retry)\n",
+                net_host, (unsigned)net_port);
+        net_warned_unreach = 1;
+    }
+}
+
+/* Start a non-blocking connect attempt. */
+static void net_start_connect(void) {
+    if (net_sock != INVALID_SOCKET) closesocket(net_sock);
+    net_sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (net_sock == INVALID_SOCKET) return;
+
+    u_long nb = 1;
+    ioctlsocket(net_sock, FIONBIO, &nb);
+
+    struct addrinfo hints = {0};
+    hints.ai_family   = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    char portstr[16];
+    snprintf(portstr, sizeof portstr, "%u", (unsigned)net_port);
+
+    struct addrinfo *ai = NULL;
+    if (getaddrinfo(net_host, portstr, &hints, &ai) != 0 || !ai) {
+        net_warn_unreach();
+        net_close();
+        return;
+    }
+    int rc = connect(net_sock, ai->ai_addr, (int)ai->ai_addrlen);
+    freeaddrinfo(ai);
+    if (rc == 0) {
+        BOOL nodelay = TRUE;
+        setsockopt(net_sock, IPPROTO_TCP, TCP_NODELAY,
+                   (const char *)&nodelay, sizeof nodelay);
+        net_state = NET_CONNECTED;
+        net_warned_unreach = 0;
+        fprintf(stderr, "tek-display: connected to %s:%u\n",
+                net_host, (unsigned)net_port);
+        return;
+    }
+    int err = WSAGetLastError();
+    if (err == WSAEWOULDBLOCK) {
+        net_state = NET_CONNECTING;
+        return;
+    }
+    net_warn_unreach();
+    net_close();
+}
+
+/* Check an in-flight connect by selecting for writable. */
+static void net_poll_connect(void) {
+    fd_set wr, ex;
+    FD_ZERO(&wr); FD_ZERO(&ex);
+    FD_SET(net_sock, &wr);
+    FD_SET(net_sock, &ex);
+    struct timeval tv = {0, 0};
+    int n = select(0, NULL, &wr, &ex, &tv);
+    if (n <= 0) return;
+    if (FD_ISSET(net_sock, &ex)) { net_warn_unreach(); net_close(); return; }
+    if (FD_ISSET(net_sock, &wr)) {
+        int sockerr = 0;
+        int len = (int)sizeof sockerr;
+        if (getsockopt(net_sock, SOL_SOCKET, SO_ERROR,
+                       (char *)&sockerr, &len) == 0 && sockerr == 0) {
+            BOOL nodelay = TRUE;
+            setsockopt(net_sock, IPPROTO_TCP, TCP_NODELAY,
+                       (const char *)&nodelay, sizeof nodelay);
+            net_state = NET_CONNECTED;
+            net_warned_unreach = 0;
+            fprintf(stderr, "tek-display: connected to %s:%u\n",
+                    net_host, (unsigned)net_port);
+            return;
+        }
+        net_warn_unreach();
+        net_close();
+    }
+}
+
+/* Drain whatever bytes are available on the socket (non-blocking)
+ * and push them into the decoder. */
+static void net_drain(void) {
+    uint8_t buf[4096];
+    for (;;) {
+        int n = recv(net_sock, (char *)buf, (int)sizeof buf, 0);
+        if (n > 0) {
+            tube_push_input(buf, (size_t)n);
+            continue;
+        }
+        if (n == 0) {
+            fprintf(stderr, "tek-display: peer closed connection\n");
+            net_close();
+            return;
+        }
+        int err = WSAGetLastError();
+        if (err == WSAEWOULDBLOCK) return;     /* no more for now */
+        fprintf(stderr, "tek-display: recv error %d, closing\n", err);
+        net_close();
+        return;
+    }
+}
+
+/* Per-frame: drive the state machine. Cheap on every state. */
+static void net_tick(void) {
+    if (net_state == NET_OFF) return;
+    DWORD now = GetTickCount();
+
+    if (net_state == NET_CONNECTED) {
+        net_drain();
+        return;
+    }
+    if (net_state == NET_CONNECTING) {
+        net_poll_connect();
+        return;
+    }
+    /* DISCONNECTED — retry every 1 s. */
+    if (now - net_last_attempt >= 1000) {
+        net_last_attempt = now;
+        net_start_connect();
+    }
+}
+
+/* Parse host:port — returns 0 on success. */
+static int parse_host_port(const char *spec, char *host, size_t hostsz,
+                           uint16_t *port) {
+    const char *colon = strrchr(spec, ':');
+    if (!colon || colon == spec) {
+        /* No host part — assume default host with given port. */
+        char *end;
+        long p = strtol(spec, &end, 10);
+        if (*end != 0 || p <= 0 || p > 65535) return -1;
+        snprintf(host, hostsz, "%s", DEFAULT_HOST);
+        *port = (uint16_t)p;
+        return 0;
+    }
+    size_t hl = (size_t)(colon - spec);
+    if (hl >= hostsz) return -1;
+    memcpy(host, spec, hl);
+    host[hl] = 0;
+    char *end;
+    long p = strtol(colon + 1, &end, 10);
+    if (*end != 0 || p <= 0 || p > 65535) return -1;
+    *port = (uint16_t)p;
+    return 0;
+}
+
+/* ---- Window title management ---------------------------------- */
+
+static void update_title(SDL_Window *win) {
+    static net_state_t last = (net_state_t)-1;
+    if (last == net_state) return;
+    last = net_state;
+    char buf[160];
+    switch (net_state) {
+    case NET_OFF:          snprintf(buf, sizeof buf, "Tek 4010 - offline (use --connect or --input)"); break;
+    case NET_DISCONNECTED: snprintf(buf, sizeof buf, "Tek 4010 - waiting for %s:%u", net_host, (unsigned)net_port); break;
+    case NET_CONNECTING:   snprintf(buf, sizeof buf, "Tek 4010 - connecting to %s:%u", net_host, (unsigned)net_port); break;
+    case NET_CONNECTED:    snprintf(buf, sizeof buf, "Tek 4010 - connected to %s:%u", net_host, (unsigned)net_port); break;
+    }
+    SDL_SetWindowTitle(win, buf);
+}
+
+/* ---- Usage / argv parsing ------------------------------------ */
+
 static void usage(const char *prog) {
     fprintf(stderr,
-        "Usage: %s [--input FILE]\n"
-        "  --input FILE   Feed FILE (a .plt or raw escape stream)\n"
-        "                 to the decoder. Without this, the window\n"
-        "                 opens empty (Step 4 will replace this with\n"
-        "                 a TCP client to cpmemu).\n",
-        prog);
+        "Usage: %s [--connect [HOST:]PORT] [--input FILE]\n"
+        "  --connect TARGET   Connect to cpmemu's tcp-listen serial\n"
+        "                     backend. TARGET is HOST:PORT or just\n"
+        "                     PORT (HOST defaults to 127.0.0.1).\n"
+        "                     Default if --connect given without an\n"
+        "                     argument: 127.0.0.1:%d.\n"
+        "  --input FILE       Offline mode: feed FILE (a .plt or raw\n"
+        "                     escape stream) to the decoder. Mutually\n"
+        "                     exclusive with --connect.\n"
+        "  -h, --help         This help.\n",
+        prog, DEFAULT_PORT);
 }
 
 int main(int argc, char *argv[]) {
     const char *input_path = NULL;
+    int want_connect = 0;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--input") == 0 && i + 1 < argc) {
             input_path = argv[++i];
-        } else if (strcmp(argv[i], "-h") == 0 ||
-                   strcmp(argv[i], "--help") == 0) {
+        } else if (strcmp(argv[i], "--connect") == 0) {
+            want_connect = 1;
+            /* Optional argument: host:port or port. */
+            if (i + 1 < argc && argv[i+1][0] != '-') {
+                if (parse_host_port(argv[i+1], net_host, sizeof net_host,
+                                    &net_port) != 0) {
+                    fprintf(stderr, "bad --connect target: %s\n", argv[i+1]);
+                    return 2;
+                }
+                i++;
+            }
+        } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             usage(argv[0]); return 0;
         } else {
             fprintf(stderr, "unknown arg: %s\n", argv[i]);
             usage(argv[0]); return 2;
         }
     }
+    if (input_path && want_connect) {
+        fprintf(stderr, "--input and --connect are mutually exclusive\n");
+        return 2;
+    }
     if (input_path && tube_load_input_file(input_path) != 0) return 1;
+    if (want_connect) net_state = NET_DISCONNECTED;
 
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;
     }
 
+    if (want_connect) {
+        WSADATA wsa;
+        if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+            fprintf(stderr, "WSAStartup failed\n");
+            SDL_Quit(); return 1;
+        }
+    }
+
     SDL_Window *win = SDL_CreateWindow(
-        "Tek 4010 - Step 3",
-        TEK_W, TEK_H, SDL_WINDOW_RESIZABLE);
+        "Tek 4010", TEK_W, TEK_H, SDL_WINDOW_RESIZABLE);
     if (!win) { fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError()); SDL_Quit(); return 1; }
 
     SDL_Renderer *ren = SDL_CreateRenderer(win, NULL);
@@ -82,41 +296,31 @@ int main(int argc, char *argv[]) {
     SDL_SetRenderLogicalPresentation(
         ren, TEK_W, TEK_H, SDL_LOGICAL_PRESENTATION_LETTERBOX);
 
-    /* Two textures, full Tek raster, ARGB8888.
-     *   tex_perm — the storage tube. Permanent across frames; only
-     *              cleared on tube_clearPersistent.
-     *   tex_temp — the bright drawing spot. Faded each frame; new
-     *              vectors land here too at higher intensity.
-     *
-     * tube.c owns the backing pixel buffers and pushes them via
-     * SDL_UpdateTexture each frame — guarantees persistence in a
-     * way streaming + Lock/Unlock didn't (driver-dependent). */
     SDL_Texture *tex_perm = SDL_CreateTexture(
-        ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
-        TEK_W, TEK_H);
+        ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, TEK_W, TEK_H);
     SDL_Texture *tex_temp = SDL_CreateTexture(
-        ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
-        TEK_W, TEK_H);
+        ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, TEK_W, TEK_H);
     if (!tex_perm || !tex_temp) {
         fprintf(stderr, "SDL_CreateTexture: %s\n", SDL_GetError());
         return 1;
     }
-    /* Permanent draws as opaque (NONE blend); we always overwrite. */
     SDL_SetTextureBlendMode(tex_perm, SDL_BLENDMODE_NONE);
-    /* Temporary blends additively so its bright pixels add to the
-     * persistent green underneath without darkening it — matches
-     * the upstream's CAIRO_OPERATOR_LIGHTEN composite. */
     SDL_SetTextureBlendMode(tex_temp, SDL_BLENDMODE_ADD);
-
     SDL_SetTextureScaleMode(tex_perm, SDL_SCALEMODE_LINEAR);
     SDL_SetTextureScaleMode(tex_temp, SDL_SCALEMODE_LINEAR);
 
-    /* tube.c allocates its backing buffers + primes permanent with
-     * the BG flood. */
     tube_set_textures(tex_perm, tex_temp);
 
-    printf("tek-display Step 3: storage-tube renderer up\n");
+    if (want_connect) {
+        printf("tek-display: TCP client mode, target %s:%u\n",
+               net_host, (unsigned)net_port);
+    } else if (input_path) {
+        printf("tek-display: offline mode, --input %s\n", input_path);
+    } else {
+        printf("tek-display: idle (use --connect or --input)\n");
+    }
     printf("  ESC or Ctrl-Q to quit.\n");
+    update_title(win);
 
     int first = 1;
     int running = 1;
@@ -126,33 +330,34 @@ int main(int argc, char *argv[]) {
             if (ev.type == SDL_EVENT_QUIT) running = 0;
             else if (ev.type == SDL_EVENT_KEY_DOWN) {
                 if (ev.key.key == SDLK_ESCAPE) running = 0;
-                else if (ev.key.key == SDLK_Q &&
-                         (ev.key.mod & SDL_KMOD_CTRL)) running = 0;
+                else if (ev.key.key == SDLK_Q && (ev.key.mod & SDL_KMOD_CTRL)) running = 0;
                 else if (ev.key.key == SDLK_HOME ||
                          ev.key.key == SDLK_PAGEUP ||
                          ev.key.key == SDLK_PAGEDOWN) {
-                    /* Match upstream: any of these requests a screen
-                     * erase. Decoder picks it up next frame. */
                     tube_doClearPersistent = 1;
                 }
+                /* Keystroke echo back over the socket: deferred to
+                 * Step 6 polish; the corpus is one-way. */
             }
         }
 
-        /* Lock both textures, fade temporary, run decoder, unlock. */
+        net_tick();
+        update_title(win);
+
         tube_begin_frame();
         tek4010_draw(NULL, NULL, first);
         tube_end_frame();
         first = 0;
 
-        /* Composite to screen: dark BG (in case the textures don't
-         * cover the full window after a resize), permanent under,
-         * temporary added over. */
         SDL_SetRenderDrawColor(ren, BG_R, BG_G, BG_B, 255);
         SDL_RenderClear(ren);
         SDL_RenderTexture(ren, tex_perm, NULL, NULL);
         SDL_RenderTexture(ren, tex_temp, NULL, NULL);
         SDL_RenderPresent(ren);
     }
+
+    if (net_sock != INVALID_SOCKET) closesocket(net_sock);
+    if (want_connect) WSACleanup();
 
     SDL_DestroyTexture(tex_perm);
     SDL_DestroyTexture(tex_temp);

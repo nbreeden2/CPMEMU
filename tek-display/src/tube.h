@@ -15,6 +15,8 @@
 #define TUBE_H
 
 #include <stdio.h>
+#include <stdint.h>
+#include <stddef.h>
 
 /* Renderer handle — opaque in this Step. Step 3 makes this an
  * SDL3-backed thing. The decoder passes it around but never looks
@@ -98,9 +100,15 @@ extern void tube_changeCharacterSize(cairo_t *cr, cairo_t *cr2,
 /* Top-level decoder entry — called once per frame from main. */
 void tek4010_draw(cairo_t *cr, cairo_t *cr2, int first);
 
-/* Step 2 harness: load a file into the input buffer so the decoder
- * can read it via tube_isInput / tube_getInputChar. Returns 0 on
- * success, -1 on read error. */
+/* Push n bytes into the decoder's input ring. Used by the file
+ * harness (one-shot at startup) and by the Step 4 TCP client (per
+ * frame, from non-blocking recv). Overflow drops bytes and logs
+ * once. */
+void tube_push_input(const uint8_t *data, size_t n);
+
+/* File harness: load a whole file into the ring. Returns 0 on
+ * success, -1 on read error. Convenience wrapper over
+ * tube_push_input. */
 int tube_load_input_file(const char *path);
 
 /* Step 3 rendering: main.c creates two streaming SDL_Textures and
