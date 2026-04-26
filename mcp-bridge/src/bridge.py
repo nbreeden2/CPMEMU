@@ -649,14 +649,28 @@ async def cpm_compile_bdsc(
 
 
 def _parse_bdsc_output(text: str) -> tuple[list[str], list[str]]:
-    """Pull error and warning lines from BDS C's CC output. CC prints
-    diagnostics with 'Error' or 'Warning' near the start of the line,
-    typically as 'Error: <msg>' or 'Error in line NNN: <msg>'."""
+    """Pull error and warning lines from BDS C's CC output.
+
+    CC v1.60 emits per-line diagnostics in the form
+        <file>.<ext>: <lineno>: <message>
+    e.g. `HELLO.C: 5: Missing semicolon`. Warnings use the same shape
+    with the message starting `Warning:` (some versions also use a
+    bare `Warning ...` form). Fatal errors that are not tied to a
+    source line (e.g. "Can't open foo.c") arrive as plain
+    `Error: <msg>` / `Warning: <msg>`; both shapes are recognized.
+    """
     errors: list[str] = []
     warnings: list[str] = []
+    diag_re = re.compile(r"^\S+\.[A-Za-z][A-Za-z0-9]*:\s*\d+:\s*(.+)$")
     for ln in text.splitlines():
         stripped = ln.strip()
-        if re.match(r"(?i)error\b", stripped):
+        m = diag_re.match(stripped)
+        if m:
+            if re.match(r"(?i)warning\b", m.group(1).strip()):
+                warnings.append(ln.rstrip())
+            else:
+                errors.append(ln.rstrip())
+        elif re.match(r"(?i)error\b", stripped):
             errors.append(ln.rstrip())
         elif re.match(r"(?i)warning\b", stripped):
             warnings.append(ln.rstrip())
@@ -664,7 +678,15 @@ def _parse_bdsc_output(text: str) -> tuple[list[str], list[str]]:
 
 
 _disks_root_cache: Optional[str] = None
-_diskmap_cache: Optional[dict] = None
+
+# Drives that fdcServer 1.3.0 does NOT auto-watch for host-side changes.
+# Confirmed by the fdcServer developer 2026-04-26: the watcher only fires
+# for floppy drives A:/B:/C:/D:, not for the hard-disk drive I:. Host
+# writes into a non-watched drive's .unpacked folder will NOT be visible
+# to CP/M until fdcServer is reloaded — but /reload while CP/M is running
+# is known to halt CP/M with the [4E] LED pattern, so writes to these
+# drives are only useful before CP/M boots.
+_UNWATCHED_DRIVES = frozenset({"I"})
 
 
 async def _get_disks_root() -> str:
@@ -678,14 +700,15 @@ async def _get_disks_root() -> str:
 
 
 def _get_diskmap(disks_root: str) -> dict:
-    """Read and cache <disks_root>/diskmap.json. Returns a dict mapping
-    drive letters to their .unpacked subdirectory names."""
-    global _diskmap_cache
-    if _diskmap_cache is None:
-        path = os.path.join(disks_root, "diskmap.json")
-        with open(path, "r", encoding="utf-8") as f:
-            _diskmap_cache = json.load(f)
-    return _diskmap_cache
+    """Read <disks_root>/diskmap.json. Returns a dict mapping drive
+    letters to their .unpacked subdirectory names.
+
+    Not cached: diskmap.json is tiny and a swapped boot disk silently
+    redirects every subsequent upload to the wrong host folder until
+    the bridge restarts. Re-read per call."""
+    path = os.path.join(disks_root, "diskmap.json")
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
 
 
 # Extensions where line endings and the Ctrl-Z EOF marker matter.
@@ -734,20 +757,39 @@ async def cpm_upload_file(
     filename: str,
     content: str,
     text_mode: Optional[bool] = None,
-    refresh: bool = True,
+    refresh: bool = False,
 ) -> dict:
     """Write a file directly into a CP/M drive's host-side .unpacked
-    folder, then poke fdcServer + CP/M so the new file is visible
-    on the next BDOS access.
+    folder. fdcServer's file watcher picks up the change automatically
+    on monitored drives; CP/M sees the new file on its next directory
+    read.
 
-    Refresh sequence (when refresh=True):
-      1. POST <FDCSERVER_URL>/reload — fdcServer re-stats every
-         .unpacked tree. fdcServer's own file watcher *should* catch
-         host writes automatically, but in practice it sometimes
-         misses new files in newly-created user folders.
-      2. console.input "03" — sends Ctrl-C to CP/M, which makes the
-         CCP issue a BDOS Reset and re-read the current drive's
-         directory on the next prompt.
+    **Watcher coverage (fdcServer 1.3.0, confirmed 2026-04-26 by the
+    fdcServer developer):**
+      - **A:/B:/C:/D:** are watched. Create / modify / delete on the
+        host all propagate to CP/M with no extra action. This is the
+        path you want.
+      - **I:** (the hard-disk drive) is NOT watched. Host writes are
+        invisible to CP/M until fdcServer is reloaded. *Do not* upload
+        to I: while CP/M is running and expect to use the file in this
+        session — the only way to make it visible is /reload, which is
+        documented below as a [4E] halt hazard. Uploads to I: are still
+        useful before CP/M boots, or as part of an offline batch.
+
+    **Refresh hazard.** `refresh=True` POSTs /reload to fdcServer,
+    which remounts every drive. CP/M 2.2 BDOS sees this as a media-
+    change event on every active drive; the next disk read faults
+    with "QDOS error on X: Bad Sector" and the system halts with the
+    `■∙■■∙∙∙■ / [4E]` LED pattern. Reproduced on this emulator and on
+    real IMSAI hardware. Default is `refresh=False` for that reason.
+    Only pass `refresh=True` when CP/M is NOT running, or when you
+    have just edited diskmap.json by hand and want fdcServer to pick
+    up the new mount layout before booting.
+
+    **Ctrl-C is also a hazard.** This tool used to send Ctrl-C to the
+    CCP after /reload to force a BDOS reset; that path also halts
+    CP/M with [4E] (correlated with the same media-change). The
+    Ctrl-C step is gone; do not reintroduce it.
 
     Args:
         drive:      Single letter, A-P. Looked up in
@@ -770,10 +812,12 @@ async def cpm_upload_file(
                     True = force text conversion (CR/LF + Ctrl-Z).
                     False = force binary (content must be hex).
 
-        refresh:    True (default) = run the refresh sequence above
-                    after the write. The Ctrl-C aborts whatever the
-                    user was typing at the prompt — set False if
-                    that's a problem (e.g. mid-program).
+        refresh:    False (default) = trust fdcServer's watcher. Safe
+                    on watched drives, no-op on unwatched drives (and
+                    the caller should know which is which — see the
+                    `warnings` field in the return).
+                    True = also POST /reload after the write. Halts
+                    a running CP/M with [4E]; only use offline.
 
     Returns:
         path           — absolute host path written to
@@ -783,6 +827,10 @@ async def cpm_upload_file(
         fdc_reloaded   — True if POST /reload returned 2xx
                          (False if web UI was unreachable; the write
                           itself still succeeded)
+        warnings       — list of strings; empty when the upload is
+                         expected to be visible to CP/M with no
+                         further action. Populated when the target
+                         drive is unwatched or refresh=True was set.
     """
     drive = drive.upper()
     if not (len(drive) == 1 and "A" <= drive <= "P"):
@@ -827,8 +875,21 @@ async def cpm_upload_file(
     fdc_reloaded = False
     if refresh:
         fdc_reloaded = await _fdc_reload()
-        await ensure_connected()
-        await client.rpc("console.input", {"bytes": "03"})  # ^C
+
+    warnings: list[str] = []
+    if drive in _UNWATCHED_DRIVES:
+        warnings.append(
+            f"drive {drive}: is not auto-watched by fdcServer 1.3.0; "
+            f"CP/M will NOT see this file until fdcServer is reloaded. "
+            f"/reload while CP/M is running halts CP/M with [4E], so "
+            f"this upload is only useful if CP/M is not yet booted."
+        )
+    if refresh:
+        warnings.append(
+            "refresh=True POSTed /reload to fdcServer; this is known "
+            "to halt a running CP/M with [4E]. Only safe before CP/M "
+            "is booted or after editing diskmap.json offline."
+        )
 
     return {
         "path": target_path,
@@ -836,6 +897,7 @@ async def cpm_upload_file(
         "text_mode": text_mode,
         "refreshed": refresh,
         "fdc_reloaded": fdc_reloaded,
+        "warnings": warnings,
     }
 
 

@@ -25,7 +25,7 @@ first-class function calls:
 | `cpm_compile_m80` | run M80, parse fatal-error count and flagged source lines |
 | `cpm_link_l80` | run L80, parse `?`-prefixed errors and the data-range / bytes-free summary |
 | `cpm_compile_bdsc` | run CC (BDS C), parse Error/Warning diagnostics |
-| `cpm_upload_file` | write a host file into a CP/M drive (CR/LF + Ctrl-Z for text), POST `/reload` to fdcServer, then ^C to flush CP/M's dir cache |
+| `cpm_upload_file` | write a host file into a CP/M drive (CR/LF + Ctrl-Z for text). Trusts fdcServer's file watcher on A:/B:/C:/D:; warns when uploading to I: (not watched in fdcServer 1.3.0) or when `refresh=True` is used (halts running CP/M with [4E]) |
 | `disks_root` | return the host path of the .unpacked disk tree |
 | `dazzler_snapshot` | grab a framebuffer for visual tests |
 | `emulator_version`, `monitor_command` | meta / escape hatch |
@@ -138,7 +138,7 @@ configured to launch it.
 |---|---|---|
 | `CPMEMU_HOST` | `127.0.0.1` | TCP host for cpmemu's control port |
 | `CPMEMU_PORT` | `13760` | TCP port for cpmemu's control port |
-| `FDCSERVER_URL` | `http://localhost:8000` | fdcServer's web UI base URL — `cpm_upload_file` POSTs `/reload` here so newly-written files become visible to CP/M without a manual button press. Unreachable URL is non-fatal: the write still succeeds. |
+| `FDCSERVER_URL` | `http://localhost:8000` | fdcServer's web UI base URL — only used by `cpm_upload_file` when called with the (off-by-default) `refresh=True`, which POSTs `/reload`. Hitting `/reload` while CP/M is running halts CP/M with [4E], so the default path skips it and trusts fdcServer's file watcher (A:/B:/C:/D: only). |
 
 Set these in the MCP config `env` block (above) if your cpmemu is
 running on a non-default port.
