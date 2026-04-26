@@ -56,6 +56,10 @@ typedef struct {
      * verb so the bridge can write source files directly without
      * hard-coding a path. Always non-NULL after config_load. */
     char     *disks_root;
+    /* Sound card I/O port. Set from SOUND_PORT in the CNF;
+     * defaults to 0x80 if the key is absent. The card is always
+     * registered; this only chooses where it sits on the bus. */
+    uint8_t   sound_port;
 } cpmemu_config_t;
 
 extern cpmemu_config_t g_config;

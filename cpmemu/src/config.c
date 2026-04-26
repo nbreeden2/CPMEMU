@@ -142,10 +142,12 @@ int config_load(const char *path) {
         /* Still set defaults for fields whose "unset" value differs
          * from zero. */
         g_config.control_port = 13760;
+        g_config.sound_port   = 0x80;
         g_config.disks_root = default_disks_root();
         return 1;
     }
     g_config.control_port = 13760;  /* default; overridden by CNF */
+    g_config.sound_port   = 0x80;   /* default; overridden by CNF */
 
     char line[1024];
     int lineno = 0;
@@ -246,6 +248,15 @@ int config_load(const char *path) {
         } else if (ieq(key, "DISKS_ROOT")) {
             free(g_config.disks_root);
             g_config.disks_root = resolve_path(path, val);
+        } else if (ieq(key, "SOUND_PORT")) {
+            uint16_t p;
+            if (!parse_hex16(val, &p) || p > 0xFF) {
+                fprintf(stderr, "CPMEMU.CNF line %d: bad SOUND_PORT '%s' "
+                                "(want 1-2 hex digits, 00-FF)\n",
+                        lineno, val);
+                had_error = 1; continue;
+            }
+            g_config.sound_port = (uint8_t)p;
         } else {
             fprintf(stderr, "CPMEMU.CNF line %d: unknown key '%s'\n", lineno, key);
             had_error = 1;
