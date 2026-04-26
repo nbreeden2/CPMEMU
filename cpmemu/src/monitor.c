@@ -1085,8 +1085,47 @@ static void cmd_help(void) {
     mon_puts("  Y -         stop tracing\r\n");
     mon_puts("  V           show CPU clock speed\r\n");
     mon_puts("  V n         throttle CPU to n MHz (0 = unlimited)\r\n");
+    mon_puts("  A           list registered S-100 cards and their ports\r\n");
     mon_puts("  Q           quit emulator\r\n");
     mon_puts("  ? or H      this help\r\n");
+}
+
+/* List every registered S-100 card with the I/O ports it claims.
+ * Output one line per card; the port list is contiguous-range-
+ * collapsed (e.g., "02-05 08") so a card with many ports stays
+ * readable. Memory ranges aren't shown today — no card uses them
+ * yet; add when one does. */
+static void cmd_cards(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != 0) { mon_puts("?\r\n"); return; }
+
+    int n = s100_card_count();
+    if (n == 0) { mon_puts("(no cards registered)\r\n"); return; }
+
+    for (int i = 0; i < n; i++) {
+        const s100_card_t *c = s100_card_at(i);
+        mon_printf("  %-8s ports:", c->name ? c->name : "(unnamed)");
+
+        int run_start = -1, last = -1, any = 0;
+        for (int port = 0; port < 256; port++) {
+            int owner = s100_port_owner((uint8_t)port);
+            if (owner == i) {
+                if (run_start < 0) { run_start = port; }
+                last = port;
+            } else if (run_start >= 0) {
+                if (run_start == last) mon_printf(" %02X",        run_start);
+                else                   mon_printf(" %02X-%02X",   run_start, last);
+                run_start = -1; last = -1; any = 1;
+            }
+        }
+        if (run_start >= 0) {
+            if (run_start == last) mon_printf(" %02X",      run_start);
+            else                   mon_printf(" %02X-%02X", run_start, last);
+            any = 1;
+        }
+        if (!any) mon_puts(" (none)");
+        mon_puts("\r\n");
+    }
 }
 
 /* Full system reset. Drives the Z80 RESET line (PC=0, IFF cleared, IM 0)
@@ -1182,6 +1221,10 @@ void monitor_enter(void) {
                 return;
             }
             mon_puts("?\r\n");
+            continue;
+        }
+        if (cmd == 'A') {
+            cmd_cards(p);
             continue;
         }
         if (cmd == 'R') {

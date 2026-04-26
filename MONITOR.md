@@ -307,6 +307,26 @@ MON> G          (release the CPU from PC=0000)
 MON> G F800     (release the CPU from a different address)
 ```
 
+#### `A` — list S-100 cards
+
+```
+A          list every registered card and the I/O ports it claims
+```
+
+Walks the `s100_register` list in registration order. Contiguous
+port ranges are collapsed (`02-05 08`) so cards with many ports
+stay readable. Memory ranges aren't shown today — no card claims
+one yet; the column will appear when one does.
+
+```
+MON> A
+  SIO      ports: 02-05 22-25
+  FIF      ports: FD
+  CP-A     ports: FF
+  SOUND    ports: 80
+  DAZZLER  ports: 0E-0F
+```
+
 #### `T` — single-step (non-interactive)
 
 ```
@@ -1079,6 +1099,7 @@ MON> G
 | `P` | `P`, `P xxxx`, `P -xxxx`, `P -` | 1K write protect |
 | `Y` | `Y`, `Y file`, `Y -` | Trace on/off |
 | `V` | `V`, `V n` | Show / set CPU clock (n in **decimal** MHz; 0 = unlimited) |
+| `A` |  | List registered S-100 cards and their port claims |
 | `Q` |  | Quit emulator |
 | `H`, `?` |  | Help |
 

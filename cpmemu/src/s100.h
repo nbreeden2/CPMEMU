@@ -58,6 +58,13 @@ void s100_reset_all   (void);
 void s100_shutdown_all(void);
 void s100_tick_all    (void);
 
+/* Enumeration accessors used by the monitor's `A` (cards) command.
+ * Order matches s100_register call order. */
+int                  s100_card_count(void);
+const s100_card_t   *s100_card_at(int idx);
+/* Index 0..count-1 of the card claiming `port`, or -1 if unmapped. */
+int                  s100_port_owner(uint8_t port);
+
 /* CPU I/O entry points — used by io.c's io_in/io_out. Unmapped ports
  * read as 0xFF and discard writes. */
 uint8_t s100_port_in (uint8_t port);

@@ -108,6 +108,24 @@ void s100_port_out(uint8_t port, uint8_t val) {
     /* writes to unmapped ports are silently dropped */
 }
 
+int s100_card_count(void) {
+    return all_count;
+}
+
+const s100_card_t *s100_card_at(int idx) {
+    if (idx < 0 || idx >= all_count) return NULL;
+    return all_cards[idx];
+}
+
+int s100_port_owner(uint8_t port) {
+    s100_card_t *c = port_cards[port];
+    if (!c) return -1;
+    for (int i = 0; i < all_count; i++) {
+        if (all_cards[i] == c) return i;
+    }
+    return -1;     /* unreachable: every claimed port's owner is in all_cards */
+}
+
 void s100_mem_write_notify(uint16_t addr, uint8_t val) {
     for (int i = 0; i < watch_count; i++) {
         watch_entry_t *w = &watch_entries[i];
