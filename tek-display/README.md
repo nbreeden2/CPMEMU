@@ -1,53 +1,242 @@
 # tek-display
 
-SDL3 display program for the Tektronix 4010/4014 storage-tube terminal
-emulated by `cpmemu`. Port of [rricharz/Tek4010](https://github.com/rricharz/Tek4010)
-(GTK3 + Cairo) to native Windows + SDL3.
+SDL3 display program for the Tektronix 4010/4014 storage-tube terminal,
+driven by `cpmemu` over TCP. Port of
+[rricharz/Tek4010](https://github.com/rricharz/Tek4010) (GTK3 + Cairo,
+GPL-3) to native Windows + SDL3.
 
-Listens on a TCP port (default `13770`). When `cpmemu`'s `tcp-listen`
-serial backend has a client connected, every byte the 8080 sends to
-that channel arrives here as Tek 4010/4014 escape-stream input — the
-decoder parses it and the storage-tube renderer paints vectors,
-characters, and the fading drawing spot to an SDL3 window.
+```
+   cpmemu                          tek-display
+                                   (this program)
+   ┌─────────────────┐             ┌──────────────────────┐
+   │  SIO channel    │             │  Tek decoder (lifted │
+   │  (placeholder   │ ──TCP────▶  │  verbatim from       │
+   │   SIO or SIO-2) │   socket    │  rricharz/tek4010.c) │
+   │  tcp-listen:N   │ ◀──key──    └──────────┬───────────┘
+   └─────────────────┘  echo                  │
+                                              ▼
+                                   ┌──────────────────────┐
+                                   │  storage-tube engine │
+                                   │  (two streaming      │
+                                   │   textures, fade,    │
+                                   │   erase recipe)      │
+                                   └──────────┬───────────┘
+                                              ▼
+                                          SDL3 window
+                                          (vectors + chars +
+                                           drawing-spot fade)
+```
 
-See [TEK_DISPLAY.md](../TEK_DISPLAY.md) for the full design and
-implementation order.
+cpmemu listens (its `tcp-listen:PORT` SIO backend); tek-display
+connects out. Bytes from CP/M's serial channel arrive as Tek
+escape-stream input, the decoder parses them, and the storage-tube
+renderer paints the SDL3 window. Keystrokes typed into the Tek
+window are sent back over the same socket — CP/M sees them as
+serial input.
+
+See [TEK_DISPLAY.md](../TEK_DISPLAY.md) for the full design.
 
 ## Status
 
-**Step 1 — scaffold only.** The SDL3 window opens with a dim-green
-"flood gun" background, takes ESC / Ctrl-Q / window-close to exit,
-and otherwise does nothing. Subsequent steps:
-
 | Step | Adds | Done |
 |---|---|---|
+| 0 | Design doc + upstream read | ✅ |
 | 1 | SDL3 window scaffold + build | ✅ |
-| 2 | Tek 4010/4014 decoder lifted from rricharz | — |
-| 3 | Storage-tube rendering on SDL3 (two-texture model + fade) | — |
-| 4 | TCP client → cpmemu's `tcp-listen` SIO backend | — |
-| 5 | End-to-end demo with `.plt` files from the plotv1 disk | — |
-| 6 | Polish (CLI flags, README expansion) | — |
+| 2 | Decoder lifted verbatim from rricharz; log-only stubs | ✅ |
+| 3 | Storage-tube rendering on SDL3 (two-texture model + fade + erase) | ✅ |
+| 3.5 | 8×16 ASCII bitmap font for character rendering | ✅ |
+| 4 | TCP client → cpmemu's `tcp-listen` SIO backend | ✅ |
+| 5 | Keystroke echo back over the socket; end-to-end demo works | ✅ |
+| 6 | Polish (CLI flags, dedicated-channel demo, README) | partial |
 
 ## Build
 
-Reuses the SDL3 install dazzler-display already has. From this
+Reuses the SDL3 install `dazzler-display` already has. From this
 directory:
 
 ```
 build.bat
 ```
 
-Output lands at `build\tek-display.exe` plus a copy of `SDL3.dll`
-alongside.
-
-If you need a different SDL3 location, edit `SDL2_DIR` at the top of
-`build.bat`.
+Output lands at `build\tek-display.exe` plus a copy of `SDL3.dll`.
+If you want an independent SDL3 install, drop one under
+`tek-display\SDL3-X.Y.Z\` and edit `SDL2_DIR` at the top of
+`build.bat`. (Variable kept named `SDL2_DIR` for continuity with
+`dazzler-display`'s build script — points at SDL3 in both.)
 
 ## Run
 
+Two modes:
+
+### Live, connected to cpmemu
+
 ```
-build\tek-display.exe
+build\tek-display.exe --connect
 ```
 
-Step 1 just opens an empty Tek-coloured window. Press ESC or Ctrl-Q
-to close.
+Default target is `127.0.0.1:13770`. Use `--connect HOST:PORT`
+or `--connect PORT` to override.
+
+The window title reflects connection state — *waiting* /
+*connecting* / *connected*. Reconnect retries every 1 s after a
+disconnect, so you can launch the two programs in either order.
+
+### Offline, replaying a `.plt` file
+
+```
+build\tek-display.exe --input ..\cpmemu\build\disks\plotv1.unpacked\0\01.PLT
+```
+
+Loads the file into the decoder's input ring at startup. Useful
+for testing the renderer without standing up cpmemu, and what we
+used during port development.
+
+`--input` and `--connect` are mutually exclusive.
+
+## cpmemu-side configuration
+
+cpmemu's existing `tcp-listen` SIO backend is the wire. Two
+reasonable layouts in `cpmemu/build/CPMEMU.CNF`:
+
+### Option A — share the console with the Tek
+
+```
+SIO_BACKEND = tcp-listen:13770
+```
+
+The placeholder SIO console routes through tek-display. CP/M's
+prompt appears in the Tek window as alpha-mode text; you type at
+that window and CP/M responds. PLOT.C runs unmodified — its VT100
+aux-port escape sequences (`<ESC>[?38h` / `<ESC>ETX`) are ANSI
+passthrough that the Tek decoder safely ignores.
+
+This is the simplest way to demo the stack and what the
+"end-to-end working" Step 5 verified.
+
+### Option B — dedicated Tek channel (planned)
+
+```
+SIO2_CHA = cmd                       # console stays in cmd
+SIO2_CHB = tcp-listen:13770          # SIO-2 channel B = Tek wire
+```
+
+Console stays in your cmd window; the Tek receives only graphics.
+Setting any `SIO2_*` key suppresses the placeholder SIO, so we
+explicitly route channel A back to `cmd` to preserve the console.
+
+Day-to-day this is the better experience but it requires the
+`.plt`-feeder program to write to ports 04/05 (SIO-2 chB) directly
+rather than to BDOS console. BDS C has native `inp()` / `outp()`
+support, so the modification is small (~30 lines around an 8251
+status-poll + data-write loop). Code is yours to add when you
+want it; example skeleton in `TEK_DISPLAY.md` §9.
+
+## Storage-tube model
+
+The visual character of a real Tek 4010 is the storage-tube
+phosphor: vectors *land* with a bright "drawing spot" that **fades
+over ~150 ms** to a softer permanent green; the green stays burnt
+into the tube indefinitely until an explicit erase wipes it (which
+itself flashes the whole screen briefly green before fading back to
+the dim "flood gun" background).
+
+The implementation mirrors upstream rricharz directly, just on
+SDL3:
+
+- **Two textures.** `tex_perm` is the storage tube — vectors stay
+  forever until erase. `tex_temp` is the bright drawing spot —
+  faded each frame.
+- **Fade.** Each frame, before the decoder runs, every pixel on
+  `tex_temp` is multiplied by `(1 - FADE)`, with `FADE = 0.15` for
+  60 Hz vsync. Result is a ~100–150 ms half-life — drawing-spot
+  trails decay smoothly.
+- **Erase recipe.** `tube_clearPersistent` paints the permanent
+  surface with the BG flood, paints the temporary surface with a
+  semi-bright flash, sets `isBrightSpot=1`. The fade machinery then
+  decays the flash over the next several frames — that's the
+  visible "screen wipe" effect. Press **Home / PgUp / PgDown** to
+  trigger one.
+- **Colour.** All shades are derived from upstream's HSL→RGB
+  formula `(intensity*sat, intensity, intensity*sat)` with the
+  exact same constants — `BLACK_INTENSITY=0.08`, `NORMAL=0.7`,
+  `BRIGHT_SPOT=1.0`, etc. The visible green is identical in
+  character to upstream.
+- **Composite.** Permanent renders with `BLENDMODE_NONE`
+  (overwrite), temporary with `BLENDMODE_ADD` over the top —
+  closest stock SDL3 equivalent of upstream's
+  `CAIRO_OPERATOR_LIGHTEN`.
+
+## Decoder
+
+`tek4010.c` is lifted verbatim from rricharz with three-line edits
+only: dropping unused Unix headers, dropping `main.h` (transitively
+pulled in `cairo.h`), and a 2-line `usleep` shim for Windows. The
+state machine, coordinate parsing, escape-sequence handling, baud-
+rate throttling, sub-pixel scaling, intensity/defocus tables —
+all upstream's logic, byte-for-byte.
+
+The decoder calls only into `tube.h`. We rewrote `tube.c`'s
+function bodies to use SDL3 streaming-texture pixel buffers
+instead of Cairo, but every name and signature is upstream's.
+
+## CLI
+
+```
+--connect TARGET   Connect to cpmemu's tcp-listen serial backend.
+                   TARGET is HOST:PORT or just PORT (default host
+                   127.0.0.1, default port 13770).
+--input FILE       Offline mode: feed FILE (a .plt or raw escape
+                   stream) to the decoder. Mutually exclusive with
+                   --connect.
+-h, --help         This help.
+```
+
+## Keyboard
+
+| Key | Effect |
+|---|---|
+| Esc, Ctrl-Q | Quit tek-display (never goes on the wire) |
+| Home, PgUp, PgDown | Trigger Tek screen erase |
+| Enter | Send CR (0x0D) to CP/M |
+| Backspace | Send BS (0x08) |
+| Tab | Send 0x09 |
+| Ctrl-A..Ctrl-Z | Send 0x01..0x1A (so Ctrl-C, Ctrl-Z work) |
+| Printable chars | Sent as ASCII via `SDL_EVENT_TEXT_INPUT` (Shift / CapsLock applied by the OS) |
+
+## Demo with the `plotv1` corpus
+
+`cpmemu/build/disks/plotv1.unpacked/0/` ships with `PLOT.COM` (a
+BDS C program) and 13 `.plt` files (`01.PLT` through `13.PLT`).
+
+With Option A above and the disk mounted as B::
+
+```
+cpmemu MON> G F800        ← (or AUTOSTART = F800 in CNF)
+A>B:
+B>PLOT 01.PLT             ← single plot
+B>PLOT *.PLT -L -C -D 40  ← all plots, looping, clear between, 4 s delay (at 2 MHz)
+```
+
+`PLOT.COM`'s help (`PLOT` with no args) lists all the flags.
+
+## License
+
+- This program: GPL-3 — same as upstream rricharz/Tek4010 (the
+  `tek4010.c` decoder + `tube.c` rendering algorithm carry that
+  copyleft).
+- Bundled font (`font_8x16.c`): MIT — derived from
+  [susam/pcface](https://github.com/susam/pcface)'s oldschool-vga-8x16
+  glyph data, which itself comes from the IBM PC VGA ROM 8×16
+  font (public-domain factual content).
+
+## Future work
+
+- **Path B demo** (PLOT2.C using `inp()`/`outp()` to write to
+  SIO-2 chB directly).
+- **CLI flags** mirroring upstream: `--fast` (skip the fade for
+  slow hosts), `--baud` (override the 19200 default that paces
+  decoder consumption), `--keepsize` (preserve font size across
+  erases).
+- **APL mode**, **GIN mode** (mouse-input crosshair), **ARDS
+  decoder** — non-goals for v1, present in upstream and could
+  be ported when there's a use case.
