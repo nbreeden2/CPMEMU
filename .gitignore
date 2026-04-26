@@ -3,6 +3,9 @@
 # by the *.log rule below)
 cpmemu/build/*
 !cpmemu/build/disks/
+# Per-developer disk images (CP/M 2.2 boot disk; not the canonical
+# fixtures used in commits)
+cpmemu/build/disks/cpm2260k.unpacked/
 *.obj
 *.pdb
 *.ilk
