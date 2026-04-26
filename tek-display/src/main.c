@@ -1,16 +1,18 @@
 /*
  * tek-display — SDL3 renderer for the Tektronix 4010/4014 emulation.
  *
- * Step 1 (this build): SDL3 window scaffold only. Opens a 1024x780
- * black window, runs an event loop until the user quits (window close,
- * ESC, or Ctrl-Q). No decoder, no networking, no rendering primitives
- * — just the toolchain proving itself end-to-end.
+ * Step 2 (this build): SDL3 window + decoder lifted verbatim from
+ * rricharz/Tek4010, driven by an --input FILE harness. The renderer
+ * primitives in tube.c are stubs that *log* what the decoder
+ * requests; nothing is drawn yet. This is the checkpoint where we
+ * verify the decoder parses real .plt files cleanly before Step 3
+ * adds the actual storage-tube rendering.
  *
- * Subsequent steps wire in:
- *   Step 2 — the decoder lifted verbatim from rricharz/Tek4010
- *   Step 3 — storage-tube rendering (two streaming textures, fade)
+ * Subsequent steps:
+ *   Step 3 — port tube.c rendering primitives to SDL3 streaming
+ *            textures (two-surface model + fade)
  *   Step 4 — TCP client to cpmemu's tcp-listen serial backend
- *   Step 5 — drive end-to-end with a .plt file from the plotv1 disk
+ *   Step 5 — drive end-to-end with .plt files from the plotv1 disk
  *
  * See ../TEK_DISPLAY.md for the full design.
  */
@@ -25,23 +27,48 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Tektronix 4010 / 4014 native raster. The original tube was 1024 wide
- * and ~780 tall (the 4014 with the enhanced graphics module went to
- * 4096 but software still addresses 1024). Upstream uses these as the
- * default window size; we follow. */
+#include "tube.h"
+
+/* Tektronix 4010 / 4014 native raster (matches windowWidth/windowHeight
+ * defaults in tube.c). */
 #define TEK_W   1024
 #define TEK_H    780
 
-/* Background "flood gun" colour — a very dim green, not pure black.
- * Matches upstream's BLACK_INTENSITY=0.08, BLACK_SATURATION=0.2 with
- * the HSL→RGB formula RGB = (intensity*sat, intensity, intensity*sat)
- * that we'll reuse throughout the rendering port. */
-static const uint8_t BG_R = (uint8_t)(0.08 * 0.2 * 255);  /* ~4 */
-static const uint8_t BG_G = (uint8_t)(0.08 * 255);        /* ~20 */
-static const uint8_t BG_B = (uint8_t)(0.08 * 0.2 * 255);  /* ~4 */
+/* HSL→RGB via upstream's formula at flood-gun-glow (background) levels:
+ * RGB = (intensity*sat, intensity, intensity*sat), intensity=0.08, sat=0.2. */
+static const uint8_t BG_R = (uint8_t)(0.08 * 0.2 * 255);
+static const uint8_t BG_G = (uint8_t)(0.08 * 255);
+static const uint8_t BG_B = (uint8_t)(0.08 * 0.2 * 255);
+
+static void usage(const char *prog) {
+    fprintf(stderr,
+        "Usage: %s [--input FILE]\n"
+        "  --input FILE   Feed FILE to the decoder as input (a .plt or\n"
+        "                 raw escape stream). Step 2 logs every drawing\n"
+        "                 op the decoder asks for; nothing is rendered.\n"
+        "                 Without this flag the window opens empty.\n",
+        prog);
+}
 
 int main(int argc, char *argv[]) {
-    (void)argc; (void)argv;
+    const char *input_path = NULL;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--input") == 0 && i + 1 < argc) {
+            input_path = argv[++i];
+        } else if (strcmp(argv[i], "-h") == 0 ||
+                   strcmp(argv[i], "--help") == 0) {
+            usage(argv[0]);
+            return 0;
+        } else {
+            fprintf(stderr, "unknown arg: %s\n", argv[i]);
+            usage(argv[0]);
+            return 2;
+        }
+    }
+
+    if (input_path) {
+        if (tube_load_input_file(input_path) != 0) return 1;
+    }
 
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
@@ -49,7 +76,7 @@ int main(int argc, char *argv[]) {
     }
 
     SDL_Window *win = SDL_CreateWindow(
-        "Tek 4010 - waiting for emulator (Step 1 scaffold)",
+        "Tek 4010 - Step 2 (decoder log-only)",
         TEK_W, TEK_H,
         SDL_WINDOW_RESIZABLE);
     if (!win) {
@@ -66,19 +93,17 @@ int main(int argc, char *argv[]) {
         return 1;
     }
     SDL_SetRenderVSync(ren, 1);
-
-    /* Logical presentation locks the coordinate system to the Tek's
-     * native raster while letting the OS scale to whatever physical
-     * window size the user picks. STRETCH (not INTEGER_SCALE) because
-     * vector graphics scale gracefully — we don't need the chunky
-     * pixel-perfect look DAZZLER wants. */
     SDL_SetRenderLogicalPresentation(
         ren, TEK_W, TEK_H, SDL_LOGICAL_PRESENTATION_LETTERBOX);
 
-    printf("tek-display: scaffold up; %dx%d Tek native raster.\n",
-           TEK_W, TEK_H);
+    printf("tek-display Step 2: window up; decoder is %s\n",
+           input_path ? "fed from --input file" : "idle (no --input given)");
     printf("  ESC or Ctrl-Q to quit.\n");
 
+    /* Initial state for the decoder. tek4010_draw uses 'first=1' on
+     * the first call to do one-time setup (background colour,
+     * font sizing). */
+    int first = 1;
     int running = 1;
     while (running) {
         SDL_Event ev;
@@ -91,6 +116,12 @@ int main(int argc, char *argv[]) {
                          (ev.key.mod & SDL_KMOD_CTRL)) running = 0;
             }
         }
+
+        /* Drive the decoder. It pulls bytes from tube_isInput /
+         * tube_getInputChar (our --input buffer) and calls into the
+         * tube_draw* stubs, which log. */
+        tek4010_draw(NULL, NULL, first);
+        first = 0;
 
         SDL_SetRenderDrawColor(ren, BG_R, BG_G, BG_B, 255);
         SDL_RenderClear(ren);

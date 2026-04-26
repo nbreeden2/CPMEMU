@@ -1,0 +1,106 @@
+/*
+ * tube.h — renderer interface, port of rricharz/Tek4010's tube.h.
+ *
+ * Step 2 (this revision): cairo_t is typedef'd to void so the
+ * decoder (lifted verbatim from upstream tek4010.c) builds against
+ * stub renderer functions that just log. Step 3 replaces cairo_t
+ * with real SDL3 texture handles and writes the actual rendering
+ * primitives.
+ *
+ * Symbol layout matches upstream — same function names, same global
+ * variable names — so the decoder lifts unchanged.
+ */
+
+#ifndef TUBE_H
+#define TUBE_H
+
+#include <stdio.h>
+
+/* Renderer handle — opaque in this Step. Step 3 makes this an
+ * SDL3-backed thing. The decoder passes it around but never looks
+ * inside, exactly like upstream's cairo_t. */
+typedef void cairo_t;
+
+/* Fonts (informational; no font rendering yet in Step 2/3). */
+#define STANDARD_FONT      "monospace"
+#define STANDARD_FONT_SIZE 18.0
+#define APL_FONT           "APL385 Unicode"
+#define APL_FONT_SIZE      20.0
+
+enum LineType { SOLID, DOTTED, DOTDASH, SHORTDASH, LONGDASH };
+extern enum LineType ltype;
+
+/* Decoder/renderer state — defined in tube.c, referenced from
+ * tek4010.c. Names match upstream; do not rename. */
+extern int  tube_doClearPersistent;
+extern int  windowWidth;
+extern int  windowHeight;
+
+extern int  argFull;
+extern int  argTab1;
+extern int  argRaw;
+extern int  argAPL;
+extern int  argAutoClear;
+extern int  argKeepSize;
+extern int  argHideCursor;
+extern int  argWait;
+extern int  argFast;
+
+extern int  hDotsPerChar;
+extern int  vDotsPerChar;
+
+extern int  refresh_interval;
+extern long refreshCount;
+
+extern int  showCursor;
+extern int  isBrightSpot;
+extern int  isGinMode;
+extern int  isGinSuppress;
+
+extern int  specialPlotMode;
+extern int  defocussed;
+extern int  intensity;
+extern int  aplMode;
+
+extern int  plotPointMode;
+extern int  writeThroughMode;
+
+extern int  tube_x0, tube_x2, tube_y0, tube_y2;
+
+extern int  leftmargin;
+
+extern double pensize;
+
+/* I/O glue — upstream has these as FILE * over child-process pipes.
+ * For Step 2 they back onto stdin/an --input file harness, the
+ * decoder doesn't care. */
+extern FILE *putKeys;
+
+/* Public entry points used by the decoder. */
+extern long tube_mSeconds(void);
+extern long tube_u100ResetSeconds(int reset);
+extern int  tube_translateKeyCode(int ch);
+extern void tube_doCursor(cairo_t *cr2);
+extern void tube_clearPersistent(cairo_t *cr, cairo_t *cr2);
+extern void tube_clearSecond(cairo_t *cr2);
+extern int  tube_isInput(void);
+extern int  tube_getInputChar(void);
+extern void tube_emulateDeflectionTime(void);
+extern void tube_crosshair(cairo_t *cr, cairo_t *cr2);
+extern void tube_drawVector(cairo_t *cr, cairo_t *cr2);
+extern void tube_drawCharacter(cairo_t *cr, cairo_t *cr2, char ch);
+extern void tube_drawPoint(cairo_t *cr, cairo_t *cr2);
+extern void tube_setupPainting(cairo_t *cr, cairo_t *cr2, char *fontName);
+extern void tube_changeCharacterSize(cairo_t *cr, cairo_t *cr2,
+                                     int charsPerLine, int charsPerPage,
+                                     double fontSize);
+
+/* Top-level decoder entry — called once per frame from main. */
+void tek4010_draw(cairo_t *cr, cairo_t *cr2, int first);
+
+/* Step 2 harness: load a file into the input buffer so the decoder
+ * can read it via tube_isInput / tube_getInputChar. Returns 0 on
+ * success, -1 on read error. */
+int tube_load_input_file(const char *path);
+
+#endif /* TUBE_H */

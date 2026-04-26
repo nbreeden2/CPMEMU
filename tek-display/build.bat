@@ -58,7 +58,7 @@ if not exist build mkdir build
 cl /nologo /W3 /O2 /D_CRT_SECURE_NO_WARNINGS ^
    /I "%SDL2_DIR%\include" ^
    /Fe:build\tek-display.exe /Fo:build\\ ^
-   src\main.c ^
+   src\main.c src\tube.c src\tek4010.c ^
    /link /SUBSYSTEM:CONSOLE ^
    /LIBPATH:"%SDL2_DIR%\lib\x64" ^
    SDL3.lib ^
