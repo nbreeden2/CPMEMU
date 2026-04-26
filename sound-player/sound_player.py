@@ -26,25 +26,38 @@ from pathlib import Path
 # ---- Wire protocol constants (must match SOUND_CARD.md §6.1) ----------
 
 # Frame types — cpmemu → player.
-FRAME_PLAY = 0x01
-FRAME_STOP = 0x02
-FRAME_PING = 0x03
+FRAME_PLAY       = 0x01
+FRAME_STOP       = 0x02
+FRAME_PING       = 0x03
+FRAME_CART_QUERY = 0x04
 
 # Frame types — player → cpmemu.
 FRAME_NOW_PLAYING = 0x80
 FRAME_NOW_STOPPED = 0x81
 FRAME_PONG        = 0x82
+FRAME_CART_INFO   = 0x83
 
 FRAME_NAMES = {
     FRAME_PLAY:        "PLAY",
     FRAME_STOP:        "STOP",
     FRAME_PING:        "PING",
+    FRAME_CART_QUERY:  "CART_QUERY",
     FRAME_NOW_PLAYING: "NOW_PLAYING",
     FRAME_NOW_STOPPED: "NOW_STOPPED",
     FRAME_PONG:        "PONG",
+    FRAME_CART_INFO:   "CART_INFO",
 }
 
 MAX_SLOTS = 16
+
+# Format codes for CART_INFO (must match SOUND_CARD.md §6.1).
+FORMAT_UNKNOWN = 0
+FORMAT_MIDI    = 1
+FORMAT_SID     = 2
+FORMAT_WAV     = 3
+EXT_TO_FORMAT  = {".mid": FORMAT_MIDI, ".sid": FORMAT_SID, ".wav": FORMAT_WAV}
+
+CART_NAME_MAX = 32   # spec: truncate filenames to keep frames small
 
 # ---- Cart loader ------------------------------------------------------
 
@@ -192,12 +205,32 @@ def handle_ping(sock) -> None:
     send_frame(sock, FRAME_PONG)
 
 
+def handle_cart_query(sock, slots) -> None:
+    """Build a CART_INFO frame describing the current cart and send it."""
+    payload = bytearray()
+    payload.append(len(slots))
+    for slot in sorted(slots):
+        path = slots[slot]
+        fmt = EXT_TO_FORMAT.get(path.suffix.lower(), FORMAT_UNKNOWN)
+        name = path.name.encode("utf-8")[:CART_NAME_MAX]
+        payload.append(slot)
+        payload.append(fmt)
+        payload.append(len(name))
+        payload.extend(name)
+    logging.debug("CART_QUERY → CART_INFO with %d slot(s), payload=%d bytes",
+                  len(slots), len(payload))
+    send_frame(sock, FRAME_CART_INFO, bytes(payload))
+
+
 def dispatch(sock, slots, frame_type, payload, state, midi, sid) -> None:
     if frame_type == FRAME_PLAY:
         handle_play(sock, slots, payload, state, midi, sid)
         return
     if frame_type == FRAME_STOP:
         handle_stop(sock, state, midi, sid)
+        return
+    if frame_type == FRAME_CART_QUERY:
+        handle_cart_query(sock, slots)
         return
     if frame_type == FRAME_PING:
         handle_ping(sock)
@@ -244,8 +277,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--cart", required=True, type=Path,
-                        help="cart directory (scanned for 0.<ext>..15.<ext>)")
+    parser.add_argument("--cart", type=Path,
+                        help="cart directory (scanned for 0.<ext>..15.<ext>). "
+                             "Required unless --list-drivers is used.")
+    parser.add_argument("--list-drivers", action="store_true",
+                        help="probe FluidSynth audio drivers on this host, "
+                             "print which ones work, and exit. Useful for "
+                             "picking --audio-driver.")
     parser.add_argument("--soundfont", type=Path, default=None,
                         help="SF2 SoundFont for MIDI playback. Without "
                              "this, .mid slots reply NOW_STOPPED. Get one "
@@ -277,6 +315,18 @@ def main(argv: list[str] | None = None) -> int:
         format="%(asctime)s %(levelname)-7s %(message)s",
         datefmt="%H:%M:%S",
     )
+
+    if args.list_drivers:
+        from audio import probe_audio_drivers
+        results = probe_audio_drivers()
+        print("FluidSynth audio drivers (working ones can be passed to --audio-driver):")
+        for name, status in results:
+            mark = "[ok]" if status == "OK" else "    "
+            print(f"  {mark} {name:12} {status}")
+        return 0
+
+    if args.cart is None:
+        parser.error("--cart is required (unless --list-drivers is used)")
 
     slots = load_cart(args.cart)
     logging.info("cart %s loaded: %d slot(s) populated", args.cart, len(slots))

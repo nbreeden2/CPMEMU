@@ -9,6 +9,7 @@
 #include "disasm.h"
 #include "config.h"
 #include "s100.h"
+#include "sound.h"
 
 /* Defined in main.c. Asks the outer run loop to shut down. */
 extern void emulator_request_exit(void);
@@ -1086,6 +1087,7 @@ static void cmd_help(void) {
     mon_puts("  V           show CPU clock speed\r\n");
     mon_puts("  V n         throttle CPU to n MHz (0 = unlimited)\r\n");
     mon_puts("  A           list registered S-100 cards and their ports\r\n");
+    mon_puts("  CART        ask the sound-player what's loaded in its cart\r\n");
     mon_puts("  Q           quit emulator\r\n");
     mon_puts("  ? or H      this help\r\n");
 }
@@ -1124,7 +1126,48 @@ static void cmd_cards(const char *p) {
             any = 1;
         }
         if (!any) mon_puts(" (none)");
+
+        /* Optional one-line status from the card (e.g. "[player connected]"
+         * for the SOUND card). Skipped when the card doesn't expose one. */
+        if (c->status) {
+            const char *s = c->status();
+            if (s && *s) {
+                mon_puts("  ");
+                mon_puts(s);
+            }
+        }
         mon_puts("\r\n");
+    }
+}
+
+/* Ask the running sound-player what's loaded in its cart, print a
+ * table. Synchronous query — the helper blocks up to 500ms for the
+ * CART_INFO frame to arrive. No-player and timeout both surface as
+ * "(no response)". */
+static void cmd_cart(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != 0) { mon_puts("?\r\n"); return; }
+
+    sound_cart_info_t info;
+    if (sound_query_cart(&info) != 0 || !info.connected) {
+        mon_puts("SOUND cart: (no response from sound-player)\r\n");
+        return;
+    }
+    if (info.n_slots == 0) {
+        mon_puts("SOUND cart: (empty)\r\n");
+        return;
+    }
+    mon_printf("SOUND cart: %d slot(s) loaded\r\n", info.n_slots);
+    for (int i = 0; i < info.n_slots; i++) {
+        const sound_cart_slot_t *s = &info.slots[i];
+        const char *fmt = "?";
+        switch (s->format) {
+        case SOUND_FMT_MIDI: fmt = "MIDI"; break;
+        case SOUND_FMT_SID:  fmt = "SID";  break;
+        case SOUND_FMT_WAV:  fmt = "WAV";  break;
+        }
+        mon_printf("  slot %2u  %-4s  %s\r\n",
+                   (unsigned)s->slot, fmt, s->name);
     }
 }
 
@@ -1201,6 +1244,21 @@ void monitor_enter(void) {
 
         const char *p = line;
         while (*p == ' ' || *p == '\t') p++;
+
+        /* Keyword commands first (CART is multi-letter; would otherwise
+         * dispatch to single-letter `C` = copy). End of word is EOL,
+         * space, or tab. */
+        {
+            static const char KW[] = "CART";
+            const char *q = p;
+            int i = 0;
+            while (KW[i] && q[i] && toupper((unsigned char)q[i]) == KW[i]) i++;
+            if (KW[i] == 0 && (q[i] == 0 || q[i] == ' ' || q[i] == '\t')) {
+                cmd_cart(q + i);
+                continue;
+            }
+        }
+
         char cmd = (char)toupper((unsigned char)*p);
         if (*p) p++;
 

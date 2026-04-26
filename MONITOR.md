@@ -315,16 +315,48 @@ A          list every registered card and the I/O ports it claims
 
 Walks the `s100_register` list in registration order. Contiguous
 port ranges are collapsed (`02-05 08`) so cards with many ports
-stay readable. Memory ranges aren't shown today — no card claims
-one yet; the column will appear when one does.
+stay readable. Cards that expose a `.status` callback (currently
+just SOUND, showing whether the audio player is connected) get
+their status string appended after the port list. Memory ranges
+aren't shown today — no card claims one yet; the column will
+appear when one does.
 
 ```
 MON> A
   SIO      ports: 02-05 22-25
   FIF      ports: FD
   CP-A     ports: FF
-  SOUND    ports: 80
+  SOUND    ports: 80           [player connected]
   DAZZLER  ports: 0E-0F
+```
+
+#### `CART` — show the sound-player's cart
+
+```
+CART       ask the running sound-player to describe its cart
+```
+
+Sends a `CART_QUERY` frame to the sound-player and prints the
+returned slot table — slot index, format (MIDI / SID / WAV), and
+filename. Use after a fresh boot to confirm which songs are
+addressable; pair with `MON> O 80 1n` to play slot `n`.
+
+Synchronous (blocks up to ~500 ms for the reply). If the player
+isn't reachable, prints `(no response from sound-player)` and
+returns. `NOW_PLAYING` / `NOW_STOPPED` frames that arrive in the
+same window are still dispatched so the bus state register stays
+accurate.
+
+```
+MON> CART
+SOUND cart: 7 slot(s) loaded
+  slot  0  MIDI  0.mid
+  slot  1  SID   1.sid
+  slot  2  SID   2.sid
+  slot  3  SID   3.sid
+  slot  4  SID   4.sid
+  slot  5  SID   5.sid
+  slot  6  SID   6.sid
 ```
 
 #### `T` — single-step (non-interactive)
@@ -1100,6 +1132,7 @@ MON> G
 | `Y` | `Y`, `Y file`, `Y -` | Trace on/off |
 | `V` | `V`, `V n` | Show / set CPU clock (n in **decimal** MHz; 0 = unlimited) |
 | `A` |  | List registered S-100 cards and their port claims |
+| `CART` |  | Show the sound-player's cart contents |
 | `Q` |  | Quit emulator |
 | `H`, `?` |  | Help |
 

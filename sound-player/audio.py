@@ -73,6 +73,64 @@ _fl_set_loop = fluidsynth._fl.fluid_player_set_loop
 _fl_set_loop.argtypes = [ctypes.c_void_p, ctypes.c_int]
 _fl_set_loop.restype = ctypes.c_int
 
+
+def probe_audio_drivers() -> list[tuple[str, str]]:
+    """Try each known FluidSynth audio driver in turn. Returns a list
+    of (driver_name, status_string) — status is "OK" if the driver
+    starts and yields the device, otherwise a short error string.
+    Useful as a --list-drivers helper so users can see what's actually
+    compiled into the bundled libfluidsynth-3.dll on this host."""
+    candidates = [
+        # Windows
+        "dsound", "wasapi", "waveout",
+        # cross-platform
+        "sdl3", "sdl2", "portaudio", "jack",
+        # Unix-y (mostly here for completeness; bundled lib is Windows-only)
+        "alsa", "pulseaudio", "pipewire", "coreaudio",
+    ]
+
+    # Silence libfluidsynth's chatty "Couldn't find audio driver X" /
+    # "MIDI in devices not found" error stream during probing — we're
+    # asking precisely those questions and don't need each individual
+    # answer printed. Restore the default at the end.
+    LOG_CB = ctypes.CFUNCTYPE(None, ctypes.c_int, ctypes.c_char_p, ctypes.c_void_p)
+    set_log = fluidsynth._fl.fluid_set_log_function
+    set_log.argtypes = [ctypes.c_int, LOG_CB, ctypes.c_void_p]
+    set_log.restype = LOG_CB
+    null_cb = LOG_CB(lambda level, msg, data: None)
+    saved = []
+    for level in range(5):              # PANIC=0 .. DBG=4
+        saved.append(set_log(level, null_cb, None))
+
+    results: list[tuple[str, str]] = []
+    try:
+        for drv in candidates:
+            try:
+                fs = fluidsynth.Synth(samplerate=44100, gain=0.0)
+            except Exception as e:
+                results.append((drv, f"Synth() failed: {e}"))
+                continue
+            try:
+                fs.start(driver=drv)
+                # pyfluidsynth doesn't raise on bad driver names — it
+                # stores a NULL audio_driver handle. Check explicitly.
+                if not fs.audio_driver:
+                    results.append((drv, "not in this build"))
+                else:
+                    results.append((drv, "OK"))
+            except Exception as e:
+                msg = str(e)
+                if len(msg) > 80:
+                    msg = msg[:77] + "..."
+                results.append((drv, f"failed: {msg}"))
+            finally:
+                try: fs.delete()
+                except Exception: pass
+    finally:
+        for level in range(5):
+            set_log(level, saved[level], None)
+    return results
+
 # ---- Track-name → GM program mapping ----------------------------------
 
 # General MIDI program numbers (0-based as used by program_change). The

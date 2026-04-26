@@ -38,6 +38,11 @@ typedef struct s100_card {
      * called while the monitor is active — the display stays static,
      * matching a paused CPU. */
     void    (*tick)     (void);
+    /* Optional one-line status string for MON> A to print after the
+     * port list. Pointer must remain valid for the duration of the
+     * call (typically a static const string). Return NULL or leave
+     * the slot NULL to skip — most cards don't need this. */
+    const char *(*status)(void);
 } s100_card_t;
 
 /* Prepare the registry. Called once at startup before any cards. */

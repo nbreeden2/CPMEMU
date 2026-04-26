@@ -8,6 +8,7 @@
 /* winsock2.h must come before windows.h to avoid winsock.h collision */
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <windows.h>     /* GetTickCount for sound_query_cart's deadline */
 
 /* ====================================================================== */
 /* Wire-protocol constants — must match SOUND_CARD.md §6.1 and the
@@ -20,11 +21,13 @@
 #define FRAME_PLAY        0x01
 #define FRAME_STOP        0x02
 #define FRAME_PING        0x03
+#define FRAME_CART_QUERY  0x04
 
 /* player → cpmemu */
 #define FRAME_NOW_PLAYING 0x80
 #define FRAME_NOW_STOPPED 0x81
 #define FRAME_PONG        0x82
+#define FRAME_CART_INFO   0x83
 
 /* ====================================================================== */
 /* State                                                                   */
@@ -50,8 +53,9 @@ static int      wsa_started = 0;
 /* Receive scratch: buffers partial frames so a recv() that returns less
  * than a full frame doesn't lose bytes. After a complete frame is
  * dispatched, the residue (bytes belonging to the next frame) is
- * memmoved down to offset 0. */
-static uint8_t  rx_buf[256];
+ * memmoved down to offset 0. Sized to fit a full CART_INFO reply
+ * (up to 16 slots × ~35 bytes + header ≈ 580 bytes) with headroom. */
+static uint8_t  rx_buf[1024];
 static size_t   rx_len = 0;
 
 /* ====================================================================== */
@@ -285,6 +289,11 @@ static void sound_shutdown(void) {
     }
 }
 
+/* One-line status string surfaced by MON> A. */
+static const char *sound_status(void) {
+    return (sock != INVALID_SOCKET) ? "[player connected]" : "[no player]";
+}
+
 static s100_card_t sound_card = {
     .name     = "SOUND",
     .port_in  = sound_port_in,
@@ -292,7 +301,98 @@ static s100_card_t sound_card = {
     .reset    = sound_reset,
     .tick     = sound_tick,
     .shutdown = sound_shutdown,
+    .status   = sound_status,
 };
+
+/* ====================================================================== */
+/* Cart introspection (MON> CART; SOUND_CARD.md §6.1 CART_QUERY/INFO)      */
+/* ====================================================================== */
+
+/* Parse a CART_INFO payload into out. Returns 0 on success, -1 on
+ * malformed payload (truncated). out is zeroed regardless on entry. */
+static int parse_cart_info(const uint8_t *payload, size_t plen,
+                           sound_cart_info_t *out) {
+    memset(out, 0, sizeof *out);
+    if (plen < 1) return -1;
+    int n = payload[0];
+    if (n < 0 || n > SOUND_CART_MAX_SLOTS) return -1;
+    size_t off = 1;
+    for (int i = 0; i < n; i++) {
+        if (plen - off < 3) return -1;
+        uint8_t slot     = payload[off];
+        uint8_t format   = payload[off + 1];
+        uint8_t name_len = payload[off + 2];
+        off += 3;
+        if (plen - off < name_len) return -1;
+        if (slot >= SOUND_CART_MAX_SLOTS) return -1;
+        if (i >= SOUND_CART_MAX_SLOTS) return -1;
+        out->slots[i].slot   = slot;
+        out->slots[i].format = format;
+        size_t copy_len = name_len;
+        if (copy_len > SOUND_CART_NAME_MAX) copy_len = SOUND_CART_NAME_MAX;
+        memcpy(out->slots[i].name, &payload[off], copy_len);
+        out->slots[i].name[copy_len] = 0;
+        off += name_len;
+    }
+    out->n_slots  = n;
+    out->connected = 1;
+    return 0;
+}
+
+int sound_query_cart(sound_cart_info_t *out) {
+    memset(out, 0, sizeof *out);
+
+    if (ensure_connected() != 0) return -1;
+    if (send_frame(FRAME_CART_QUERY, NULL, 0) != 0) return -1;
+
+    /* Block up to ~500ms waiting for CART_INFO. Other frames that
+     * arrive in that window are dispatched normally so the state
+     * mirror stays accurate. */
+    DWORD deadline = GetTickCount() + 500;
+
+    for (;;) {
+        DWORD now = GetTickCount();
+        if ((int32_t)(now - deadline) >= 0) return -1;   /* timeout */
+        DWORD remaining = deadline - now;
+
+        fd_set rd; FD_ZERO(&rd); FD_SET(sock, &rd);
+        struct timeval tv;
+        tv.tv_sec  = (long)(remaining / 1000);
+        tv.tv_usec = (long)((remaining % 1000) * 1000);
+        int r = select(0, &rd, NULL, NULL, &tv);
+        if (r <= 0) return -1;
+
+        size_t room = sizeof rx_buf - rx_len;
+        if (room == 0) { sock_close(); return -1; }
+        int n = recv(sock, (char *)(rx_buf + rx_len), (int)room, 0);
+        if (n <= 0) { sock_close(); return -1; }
+        rx_len += (size_t)n;
+
+        /* Drain whole frames; if one is CART_INFO, parse and return. */
+        size_t off = 0;
+        int got = 0;
+        while (rx_len - off >= 2) {
+            uint16_t length = (uint16_t)((rx_buf[off] << 8) | rx_buf[off + 1]);
+            if (length == 0) { sock_close(); return -1; }
+            if (rx_len - off < (size_t)(2 + length)) break;
+            uint8_t type = rx_buf[off + 2];
+            const uint8_t *payload = &rx_buf[off + 3];
+            size_t plen = (size_t)(length - 1);
+            if (type == FRAME_CART_INFO) {
+                if (parse_cart_info(payload, plen, out) == 0) got = 1;
+            } else {
+                apply_frame(type, payload, plen);
+            }
+            off += 2 + length;
+            if (got) break;
+        }
+        if (off > 0) {
+            memmove(rx_buf, rx_buf + off, rx_len - off);
+            rx_len -= off;
+        }
+        if (got) return 0;
+    }
+}
 
 /* ====================================================================== */
 /* Public init                                                             */

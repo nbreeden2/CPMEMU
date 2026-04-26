@@ -145,16 +145,19 @@ mapping logs:
 CLI:
 
 ```
---cart DIR        cart directory (required) — scanned for 0.<ext>..15.<ext>
+--cart DIR        cart directory (required, unless --list-drivers).
+                  Scanned for slot files 0.<ext>..15.<ext>.
 --soundfont SF2   SoundFont path for MIDI. Without this, .mid slots
                   reply NOW_STOPPED.
 --audio-driver D  FluidSynth audio driver (default: dsound on Windows;
-                  also try wasapi, sdl3, portaudio, waveout).
+                  see --list-drivers for alternatives compiled in).
 --gain G          FluidSynth master gain (0.0..10.0; default 2.0).
                   Lower if it clips, higher if too quiet.
 --sidplayer EXE   Path to sidplayfp.exe for SID playback. Default
                   looks in .sidplayfp/sidplayfp.exe. Missing file ⇒
                   .sid slots reply NOW_STOPPED.
+--list-drivers    Probe FluidSynth audio drivers, print which are
+                  compiled into this libfluidsynth-3.dll, and exit.
 --host HOST       bind host (default: 127.0.0.1)
 --port PORT       bind port (default: 13750)
 --verbose, -v     debug logging
@@ -213,9 +216,11 @@ for authoritative spec.
 | → player | 0x01 | `PLAY` | u8 slot (0..15) |
 | → player | 0x02 | `STOP` | — |
 | → player | 0x03 | `PING` | — |
+| → player | 0x04 | `CART_QUERY` | — |
 | → cpmemu | 0x80 | `NOW_PLAYING` | u8 slot |
 | → cpmemu | 0x81 | `NOW_STOPPED` | — |
 | → cpmemu | 0x82 | `PONG` | — |
+| → cpmemu | 0x83 | `CART_INFO` | u8 n + n × { u8 slot, u8 fmt, u8 nlen, u8[nlen] name } |
 
 Single-client, localhost-only — same posture as `mcp-bridge` and
 `dazzler-display`.

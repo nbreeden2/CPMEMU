@@ -268,6 +268,7 @@ Frame types — cpmemu → player:
 | 0x01 | PLAY | u8 song (0..15) | Start the cart's song N looping |
 | 0x02 | STOP | — | Stop playback |
 | 0x03 | PING | — | Connection check |
+| 0x04 | CART_QUERY | — | Ask the player to describe its current cart |
 
 Frame types — player → cpmemu:
 
@@ -276,6 +277,22 @@ Frame types — player → cpmemu:
 | 0x80 | NOW_PLAYING | u8 song | Player has started song `song` |
 | 0x81 | NOW_STOPPED | — | Player has stopped (explicit STOP, empty slot, decoder error) |
 | 0x82 | PONG | — | Reply to PING |
+| 0x83 | CART_INFO | see below | Reply to `CART_QUERY` — what the cart contains |
+
+`CART_INFO` payload layout:
+
+```
+  u8  n_slots                     count of populated slots (0..16)
+  for each slot:
+      u8  slot_index              0..15
+      u8  format_code             0=unknown, 1=MIDI, 2=SID, 3=WAV
+      u8  name_len                bytes following (≤ 32)
+      u8  name[name_len]          UTF-8 / ASCII filename, no NUL terminator
+```
+
+Empty slots are simply omitted; the receiver iterates `n_slots`
+entries. Names are truncated to 32 bytes if a real filename is
+longer (avoids needing a larger receive buffer on cpmemu's side).
 
 The card's read register is driven by `NOW_PLAYING` / `NOW_STOPPED`:
 the latest such message is what `IN 80h` returns. cpmemu does not
