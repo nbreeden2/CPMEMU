@@ -1185,11 +1185,17 @@ void monitor_enter(void) {
             continue;
         }
         if (cmd == 'R') {
-            /* R takes no argument. */
+            /* R takes no argument. Reset the CPU and broadcast to
+             * the S-100 cards, then stay at the monitor prompt — the
+             * MON> prompt is the "stopped" state, like an IMSAI front
+             * panel with STOP held. The user types G (or G xxxx) to
+             * actually run from PC=0. Releasing the CPU here would
+             * let it execute NOPs from 0x0000 until it hit the BIOS
+             * vector and unintentionally launch whatever's there. */
             while (*p == ' ' || *p == '\t') p++;
             if (*p != 0) { mon_puts("?\r\n"); continue; }
             system_reset();
-            return;
+            continue;
         }
         if (cmd == 'L') {
             /* Filename is the rest of the line, preserved verbatim so

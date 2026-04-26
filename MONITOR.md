@@ -287,16 +287,24 @@ MON> G                     ← resume where we left off
 #### `R` — reset
 
 ```
-R          drive the Z80 RESET line (PC=0000, IM=0, IFF cleared)
+R          drive the Z80 RESET line (PC=0000, IM=0, IFF cleared) and
+           broadcast reset to every registered S-100 card
 ```
 
-Same as the CP-A `RESET` switch. RAM contents and protect bits are not
-touched — just the CPU. Does not return control to the `MON>` prompt;
-it falls through into the run loop.
+Same as the CP-A `RESET` switch with `STOP` held: the CPU and every
+S-100 card reset, but the CPU does **not** start running. Control
+returns to the `MON>` prompt — type `G` (or `G xxxx`) to actually
+release the CPU. RAM contents and protect bits are not touched.
+
+The S-100 broadcast goes through `s100_reset_all()`, calling each
+registered card's `.reset` callback. Cards without one are skipped.
+Same code path as the control protocol's `cpu.reset` RPC.
 
 ```
 MON> R
-    (CPU begins running from 0000)
+MON>            (CPU stopped at PC=0000; all cards reset)
+MON> G          (release the CPU from PC=0000)
+MON> G F800     (release the CPU from a different address)
 ```
 
 #### `T` — single-step (non-interactive)
