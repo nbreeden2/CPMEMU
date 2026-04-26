@@ -1,16 +1,233 @@
 #include "sound.h"
 #include "s100.h"
+#include "trace.h"
 
 #include <stdio.h>
+#include <string.h>
 
-/* Bus state. Mirrors the most recently acknowledged command byte.
- * Read on port_in returns this value verbatim. Reset clears it.
- *
- * In Step 1 there is no audio player; every valid write is taken as
- * acknowledged. Step 2 will introduce a TCP link, after which this
- * field is driven by NOW_PLAYING / NOW_STOPPED frames from the
- * player rather than echoed straight from the bus write. */
+/* winsock2.h must come before windows.h to avoid winsock.h collision */
+#include <winsock2.h>
+#include <ws2tcpip.h>
+
+/* ====================================================================== */
+/* Wire-protocol constants — must match SOUND_CARD.md §6.1 and the
+ * Python sound-player frame codes. Length-prefixed binary frames:
+ *   [u16 BE length][type byte][payload bytes]   length covers type+payload
+ */
+/* ====================================================================== */
+
+/* cpmemu → player */
+#define FRAME_PLAY        0x01
+#define FRAME_STOP        0x02
+#define FRAME_PING        0x03
+
+/* player → cpmemu */
+#define FRAME_NOW_PLAYING 0x80
+#define FRAME_NOW_STOPPED 0x81
+#define FRAME_PONG        0x82
+
+/* ====================================================================== */
+/* State                                                                   */
+/* ====================================================================== */
+
+/* Bus state register. Driven by NOW_PLAYING / NOW_STOPPED frames from
+ * the player; port_in returns this verbatim. Never updated speculatively
+ * from a port_out write — the player is the source of truth. */
 static uint8_t state = 0x00;
+
+/* TCP target for the sound-player. */
+static char     tcp_host_name[128] = "127.0.0.1";
+static uint16_t tcp_host_port      = 13750;
+
+/* TCP socket. INVALID_SOCKET when disconnected (initial, after error,
+ * after explicit close on shutdown / disconnect). */
+static SOCKET   sock = INVALID_SOCKET;
+
+/* Refcount-friendly winsock init. fif.c may also call WSAStartup —
+ * Winsock allows multiple inits and matches each with a WSACleanup. */
+static int      wsa_started = 0;
+
+/* Receive scratch: buffers partial frames so a recv() that returns less
+ * than a full frame doesn't lose bytes. After a complete frame is
+ * dispatched, the residue (bytes belonging to the next frame) is
+ * memmoved down to offset 0. */
+static uint8_t  rx_buf[256];
+static size_t   rx_len = 0;
+
+/* ====================================================================== */
+/* Socket helpers                                                          */
+/* ====================================================================== */
+
+static void sock_close(void) {
+    if (sock != INVALID_SOCKET) {
+        closesocket(sock);
+        sock = INVALID_SOCKET;
+    }
+    rx_len = 0;
+    /* Disconnect drops state — see SOUND_CARD.md §7 ("Player connection
+     * drops mid-song" / "8080 writes ... while player is offline"). */
+    if (state != 0x00) {
+        state = 0x00;
+        trace_printf("SOUND: disconnect → state cleared");
+    }
+}
+
+/* Best-effort connect. Sets sock to INVALID_SOCKET on failure. */
+static int do_connect(void) {
+    sock_close();
+
+    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s == INVALID_SOCKET) return -1;
+
+    /* Resolve and connect. Short send/recv timeouts so a stuck player
+     * can't freeze the emulator if it disappears mid-frame. */
+    struct addrinfo hints = {0};
+    hints.ai_family   = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    char portstr[16];
+    snprintf(portstr, sizeof portstr, "%u", (unsigned)tcp_host_port);
+    struct addrinfo *ai = NULL;
+    if (getaddrinfo(tcp_host_name, portstr, &hints, &ai) != 0 || ai == NULL) {
+        closesocket(s);
+        return -1;
+    }
+    int rc = connect(s, ai->ai_addr, (int)ai->ai_addrlen);
+    freeaddrinfo(ai);
+    if (rc != 0) { closesocket(s); return -1; }
+
+    DWORD tmo = 1000;     /* 1 s — long enough for localhost, short
+                             enough that a flaky player doesn't stall
+                             the emulator's tick loop. */
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char *)&tmo, sizeof tmo);
+    /* recv timeout doesn't matter — we read non-blockingly via select. */
+
+    /* Disable Nagle so PLAY/STOP frames go out instantly. */
+    BOOL nodelay = TRUE;
+    setsockopt(s, IPPROTO_TCP, TCP_NODELAY, (const char *)&nodelay, sizeof nodelay);
+
+    sock = s;
+    rx_len = 0;
+    trace_printf("SOUND: connected to %s:%u", tcp_host_name, (unsigned)tcp_host_port);
+    return 0;
+}
+
+/* Lazy connect: returns 0 if a usable socket exists (or was just made). */
+static int ensure_connected(void) {
+    if (sock != INVALID_SOCKET) return 0;
+    return do_connect();
+}
+
+/* Send all bytes; close socket on any error. */
+static int sock_send_all(const uint8_t *buf, size_t len) {
+    while (len > 0) {
+        int n = send(sock, (const char *)buf, (int)len, 0);
+        if (n <= 0) { sock_close(); return -1; }
+        buf += n;
+        len -= (size_t)n;
+    }
+    return 0;
+}
+
+/* Send a length-prefixed frame: [u16 BE length][type][payload].
+ * On send failure the socket is closed; caller's next activity will
+ * try to reconnect. */
+static int send_frame(uint8_t frame_type, const uint8_t *payload, size_t plen) {
+    if (ensure_connected() != 0) return -1;
+    uint16_t length = (uint16_t)(1 + plen);
+    uint8_t header[3] = {
+        (uint8_t)(length >> 8),
+        (uint8_t)(length & 0xFF),
+        frame_type,
+    };
+    if (sock_send_all(header, 3) != 0) return -1;
+    if (plen > 0 && sock_send_all(payload, plen) != 0) return -1;
+    return 0;
+}
+
+/* ====================================================================== */
+/* Receive — drains any complete frames from the socket without blocking. */
+/* ====================================================================== */
+
+static void apply_frame(uint8_t type, const uint8_t *payload, size_t plen) {
+    switch (type) {
+    case FRAME_NOW_PLAYING:
+        if (plen == 1 && payload[0] < 16) {
+            state = (uint8_t)(0x10 | payload[0]);
+            trace_printf("SOUND: NOW_PLAYING %u → state=%02X",
+                         (unsigned)payload[0], (unsigned)state);
+        }
+        break;
+    case FRAME_NOW_STOPPED:
+        state = 0x00;
+        trace_printf("SOUND: NOW_STOPPED → state=00");
+        break;
+    case FRAME_PONG:
+        /* Diagnostic only; no state change. */
+        trace_printf("SOUND: PONG");
+        break;
+    default:
+        trace_printf("SOUND: unknown player frame type=%02X plen=%zu",
+                     (unsigned)type, plen);
+        break;
+    }
+}
+
+/* Pull as many complete frames out of rx_buf as are present, dispatching
+ * each through apply_frame. Returns 0; rx_buf retains any partial
+ * trailing frame for the next drain. */
+static int drain_frames(void) {
+    size_t off = 0;
+    while (rx_len - off >= 2) {
+        uint16_t length = (uint16_t)((rx_buf[off] << 8) | rx_buf[off + 1]);
+        if (length == 0) {
+            /* Malformed frame — drop the connection. The player should
+             * never send a zero-length frame. */
+            sock_close();
+            return -1;
+        }
+        if (rx_len - off < (size_t)(2 + length)) break;   /* not yet complete */
+        uint8_t type = rx_buf[off + 2];
+        const uint8_t *payload = &rx_buf[off + 3];
+        size_t plen = (size_t)(length - 1);
+        apply_frame(type, payload, plen);
+        off += 2 + length;
+    }
+    if (off > 0) {
+        memmove(rx_buf, rx_buf + off, rx_len - off);
+        rx_len -= off;
+    }
+    return 0;
+}
+
+/* Non-blocking poll: any readable bytes get pulled into rx_buf, then
+ * drain_frames dispatches whichever frames are now complete. */
+static void poll_recv(void) {
+    if (sock == INVALID_SOCKET) return;
+    for (;;) {
+        fd_set rd;
+        FD_ZERO(&rd);
+        FD_SET(sock, &rd);
+        struct timeval tv = { 0, 0 };       /* 0 = poll, no wait */
+        int r = select(0 /* ignored on Windows */, &rd, NULL, NULL, &tv);
+        if (r <= 0) break;                  /* nothing readable, or error */
+
+        size_t room = sizeof rx_buf - rx_len;
+        if (room == 0) {
+            /* Buffer full but no complete frame fits — drop the socket
+             * to recover. */
+            sock_close();
+            return;
+        }
+        int n = recv(sock, (char *)(rx_buf + rx_len), (int)room, 0);
+        if (n <= 0) { sock_close(); return; }
+        rx_len += (size_t)n;
+    }
+    drain_frames();
+}
+
+/* ====================================================================== */
+/* s100_card_t callbacks                                                   */
+/* ====================================================================== */
 
 static uint8_t sound_port_in(uint8_t port) {
     (void)port;
@@ -20,24 +237,52 @@ static uint8_t sound_port_in(uint8_t port) {
 static void sound_port_out(uint8_t port, uint8_t val) {
     (void)port;
 
-    /* Bits 7..5 are spec'd "must be zero". A future card revision
-     * may use them; today's firmware ignores any write that sets
-     * them, leaving state unchanged. */
+    /* Bits 7..5 are spec'd "must be zero". Ignore writes that set them. */
     if (val & 0xE0) return;
 
-    /* Bit 4 is the command: 0 = STOP, 1 = PLAY. Bits 3..0 are the
-     * song index (0..15) for PLAY and don't-care for STOP. */
     if (val & 0x10) {
-        state = (uint8_t)(0x10 | (val & 0x0F));
+        /* PLAY song N. The state register is NOT updated here — we wait
+         * for the player's NOW_PLAYING / NOW_STOPPED ack to set it. The
+         * empty-slot case is an immediate NOW_STOPPED from the player,
+         * which leaves state = 0x00. */
+        uint8_t song = (uint8_t)(val & 0x0F);
+        if (send_frame(FRAME_PLAY, &song, 1) != 0) {
+            /* Player offline / send failed: state stays at whatever the
+             * last ack set it to (typically 0x00 after sock_close). */
+            return;
+        }
     } else {
-        state = 0x00;
+        /* STOP. */
+        if (send_frame(FRAME_STOP, NULL, 0) != 0) {
+            return;
+        }
     }
 }
 
 static void sound_reset(void) {
-    /* S-100 RESET (front-panel button or MON> R, broadcast via
-     * s100_reset_all). Same effect as a STOP write. */
+    /* S-100 RESET broadcast (MON> R or cpu.reset over control protocol).
+     * Send STOP best-effort and clear state. We don't disconnect — the
+     * player stays connected so subsequent PLAYs work without reconnect. */
+    (void)send_frame(FRAME_STOP, NULL, 0);
     state = 0x00;
+}
+
+static void sound_tick(void) {
+    /* Drain any pending player frames into the state mirror. Called
+     * roughly once per CPU batch (~1 ms). */
+    poll_recv();
+}
+
+static void sound_shutdown(void) {
+    if (sock != INVALID_SOCKET) {
+        /* Best-effort STOP so the player tears down the song cleanly. */
+        (void)send_frame(FRAME_STOP, NULL, 0);
+    }
+    sock_close();
+    if (wsa_started) {
+        WSACleanup();
+        wsa_started = 0;
+    }
 }
 
 static s100_card_t sound_card = {
@@ -45,11 +290,39 @@ static s100_card_t sound_card = {
     .port_in  = sound_port_in,
     .port_out = sound_port_out,
     .reset    = sound_reset,
+    .tick     = sound_tick,
+    .shutdown = sound_shutdown,
 };
 
-void sound_init(uint8_t port) {
-    uint8_t ports[1] = { port };
+/* ====================================================================== */
+/* Public init                                                             */
+/* ====================================================================== */
+
+void sound_init(uint8_t bus_port, const char *tcp_host, uint16_t tcp_port) {
+    if (!wsa_started) {
+        WSADATA wsa;
+        if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+            fprintf(stderr, "sound_init: WSAStartup failed\n");
+            return;
+        }
+        wsa_started = 1;
+    }
+
+    if (tcp_host && *tcp_host) {
+        strncpy(tcp_host_name, tcp_host, sizeof tcp_host_name - 1);
+        tcp_host_name[sizeof tcp_host_name - 1] = 0;
+    }
+    tcp_host_port = tcp_port ? tcp_port : 13750;
+
+    uint8_t ports[1] = { bus_port };
     s100_register(&sound_card, ports, sizeof ports, 0, 0);
-    fprintf(stderr, "sound @ %02X: stopped (step-1 stub, no audio yet)\n",
-            port);
+
+    /* Best-effort eager connect so the startup banner reflects whether
+     * the player is up. Failure here is fine — lazy reconnect on the
+     * first port_out picks up automatically. */
+    int connected = (do_connect() == 0);
+    fprintf(stderr, "sound @ %02X: %s (%s:%u)\n",
+            bus_port,
+            connected ? "connected to player" : "no player (will retry)",
+            tcp_host_name, (unsigned)tcp_host_port);
 }

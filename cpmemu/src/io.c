@@ -323,5 +323,7 @@ void io_init(void) {
 
     s100_register(&fif_card, fif_ports, sizeof fif_ports, 0, 0);
     s100_register(&cpa_card, cpa_ports, sizeof cpa_ports, 0, 0);
-    sound_init(g_config.sound_port);
+    sound_init(g_config.sound_port,
+               g_config.sound_host,        /* NULL ⇒ default 127.0.0.1 */
+               g_config.sound_port_tcp);   /* 0    ⇒ default 13750     */
 }

@@ -257,6 +257,20 @@ int config_load(const char *path) {
                 had_error = 1; continue;
             }
             g_config.sound_port = (uint8_t)p;
+        } else if (ieq(key, "SOUND_HOST")) {
+            free(g_config.sound_host);
+            g_config.sound_host = dup_str(val);
+        } else if (ieq(key, "SOUND_PORT_TCP")) {
+            char *end;
+            long n = strtol(val, &end, 10);
+            while (*end == ' ' || *end == '\t') end++;
+            if (*end != 0 || n <= 0 || n > 65535) {
+                fprintf(stderr, "CPMEMU.CNF line %d: bad SOUND_PORT_TCP '%s' "
+                                "(want 1..65535)\n",
+                        lineno, val);
+                had_error = 1; continue;
+            }
+            g_config.sound_port_tcp = (uint16_t)n;
         } else {
             fprintf(stderr, "CPMEMU.CNF line %d: unknown key '%s'\n", lineno, key);
             had_error = 1;

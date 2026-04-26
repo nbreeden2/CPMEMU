@@ -60,6 +60,13 @@ typedef struct {
      * defaults to 0x80 if the key is absent. The card is always
      * registered; this only chooses where it sits on the bus. */
     uint8_t   sound_port;
+    /* Sound-player TCP target. SOUND_HOST defaults to "127.0.0.1",
+     * SOUND_PORT_TCP defaults to 13750. cpmemu connects out (client);
+     * sound-player listens. Failure to reach the player at startup is
+     * non-fatal — the card silently drops audio frames, and reconnect
+     * is attempted on the next bus write. */
+    char     *sound_host;       /* NULL ⇒ use default 127.0.0.1 */
+    uint16_t  sound_port_tcp;   /* 0    ⇒ use default 13750     */
 } cpmemu_config_t;
 
 extern cpmemu_config_t g_config;

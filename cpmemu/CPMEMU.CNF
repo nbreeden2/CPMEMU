@@ -62,9 +62,17 @@ ROM = ..\..\rom\memon80.hex
 #   Hex port (00-FF) where the sound card sits on the S-100 bus.
 #   Default 80. The card is always registered; this only chooses
 #   where it answers. See SOUND_CARD.md for the bus protocol.
-#   Step-1 build: card is a bus stub — write/read mirror works,
-#   no audio path yet.
 # SOUND_PORT = 80
+#
+# SOUND_HOST = host
+# SOUND_PORT_TCP = n
+#   TCP target where the sound-player program is listening. cpmemu
+#   connects out (client), sound-player listens. Defaults: 127.0.0.1
+#   on port 13750. If the player is unreachable, the card silently
+#   drops audio frames and the bus state register stays at 00 — same
+#   posture as the FIF card with fdcServer offline.
+# SOUND_HOST = 127.0.0.1
+# SOUND_PORT_TCP = 13750
 
 # SIO_BACKEND = form
 #   Selects what the placeholder SIO card's data ports are wired to.

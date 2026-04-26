@@ -5,22 +5,24 @@
 
 /* Sound card — a stripped-down "C64 audio section" S-100 card.
  *
- * One byte at one port (default 80h, configurable via SOUND_PORT in
- * CPMEMU.CNF):
- *
+ * Bus side (one byte at one S-100 port, default 80h):
  *   write   0000_xxxx     — STOP  (lower nibble ignored)
  *           0001_nnnn     — PLAY song nnnn (0..15)
  *           anything with bits 7..5 set is ignored (must-be-zero)
- *
  *   read    0000_xxxx     — playback stopped
  *           0001_vvvv     — song vvvv playing
  *
- * See SOUND_CARD.md at the repo root for the full design.
+ * Audio side (TCP client connecting out to sound-player):
+ *   PLAY/STOP/PING frames in, NOW_PLAYING/NOW_STOPPED/PONG frames
+ *   out. The card's read register is driven entirely by the player's
+ *   acknowledgement frames — cpmemu does not infer state. If the
+ *   player is unreachable, writes are dropped and reads return 0x00.
+ *   See SOUND_CARD.md §6.1 for the wire format.
  *
- * Step 1 (this build): pure bus stub. The card mirrors the most
- * recent valid write back on read; there is no TCP link to a player
- * yet, no actual audio. Verifiable end-to-end via MON> O 80 12 /
- * MON> I 80 and watching MON> R clear the state. */
-void sound_init(uint8_t port);
+ * bus_port:  S-100 port number (configurable; 0x80 default)
+ * tcp_host:  IPv4 dotted-quad or hostname for sound-player
+ * tcp_port:  TCP port on tcp_host
+ */
+void sound_init(uint8_t bus_port, const char *tcp_host, uint16_t tcp_port);
 
 #endif
