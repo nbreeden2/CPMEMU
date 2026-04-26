@@ -8,6 +8,7 @@
 #include "io.h"
 #include "disasm.h"
 #include "config.h"
+#include "s100.h"
 
 /* Defined in main.c. Asks the outer run loop to shut down. */
 extern void emulator_request_exit(void);
@@ -1088,12 +1089,15 @@ static void cmd_help(void) {
     mon_puts("  ? or H      this help\r\n");
 }
 
-/* Full system reset. Drives the Z80 RESET line (PC=0, IFF cleared, IM 0).
- * Additional device resets will be hooked in here as they are implemented.
+/* Full system reset. Drives the Z80 RESET line (PC=0, IFF cleared, IM 0)
+ * and broadcasts reset to every registered S-100 card via its .reset
+ * callback (see s100.h). Cards without a callback are skipped.
  * Note: RESET does NOT clear RAM or ROM contents — a real S-100 RESET
- * switch only pulses the CPU's RESET line. */
+ * switch only pulses the CPU's RESET line. Matches the behaviour of
+ * cpu.reset over the control protocol. */
 static void system_reset(void) {
     cpu_reset(0x0000);
+    s100_reset_all();
     trace_printf("MON: system reset, PC=0000");
 }
 
