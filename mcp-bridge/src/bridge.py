@@ -684,7 +684,7 @@ _disks_root_cache: Optional[str] = None
 # for floppy drives A:/B:/C:/D:, not for the hard-disk drive I:. Host
 # writes into a non-watched drive's .unpacked folder will NOT be visible
 # to CP/M until fdcServer is reloaded — but /reload while CP/M is running
-# is known to halt CP/M with the [4E] LED pattern, so writes to these
+# is known to halt CP/M with the [B1] LED pattern, so writes to these
 # drives are only useful before CP/M boots.
 _UNWATCHED_DRIVES = frozenset({"I"})
 
@@ -773,14 +773,14 @@ async def cpm_upload_file(
         invisible to CP/M until fdcServer is reloaded. *Do not* upload
         to I: while CP/M is running and expect to use the file in this
         session — the only way to make it visible is /reload, which is
-        documented below as a [4E] halt hazard. Uploads to I: are still
+        documented below as a [B1] halt hazard. Uploads to I: are still
         useful before CP/M boots, or as part of an offline batch.
 
     **Refresh hazard.** `refresh=True` POSTs /reload to fdcServer,
     which remounts every drive. CP/M 2.2 BDOS sees this as a media-
     change event on every active drive; the next disk read faults
     with "QDOS error on X: Bad Sector" and the system halts with the
-    `■∙■■∙∙∙■ / [4E]` LED pattern. Reproduced on this emulator and on
+    `■∙■■∙∙∙■ / [B1]` LED pattern. Reproduced on this emulator and on
     real IMSAI hardware. Default is `refresh=False` for that reason.
     Only pass `refresh=True` when CP/M is NOT running, or when you
     have just edited diskmap.json by hand and want fdcServer to pick
@@ -788,7 +788,7 @@ async def cpm_upload_file(
 
     **Ctrl-C is also a hazard.** This tool used to send Ctrl-C to the
     CCP after /reload to force a BDOS reset; that path also halts
-    CP/M with [4E] (correlated with the same media-change). The
+    CP/M with [B1] (correlated with the same media-change). The
     Ctrl-C step is gone; do not reintroduce it.
 
     Args:
@@ -817,7 +817,7 @@ async def cpm_upload_file(
                     the caller should know which is which — see the
                     `warnings` field in the return).
                     True = also POST /reload after the write. Halts
-                    a running CP/M with [4E]; only use offline.
+                    a running CP/M with [B1]; only use offline.
 
     Returns:
         path           — absolute host path written to
@@ -881,13 +881,13 @@ async def cpm_upload_file(
         warnings.append(
             f"drive {drive}: is not auto-watched by fdcServer 1.3.0; "
             f"CP/M will NOT see this file until fdcServer is reloaded. "
-            f"/reload while CP/M is running halts CP/M with [4E], so "
+            f"/reload while CP/M is running halts CP/M with [B1], so "
             f"this upload is only useful if CP/M is not yet booted."
         )
     if refresh:
         warnings.append(
             "refresh=True POSTed /reload to fdcServer; this is known "
-            "to halt a running CP/M with [4E]. Only safe before CP/M "
+            "to halt a running CP/M with [B1]. Only safe before CP/M "
             "is booted or after editing diskmap.json offline."
         )
 

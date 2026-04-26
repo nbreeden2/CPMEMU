@@ -119,16 +119,23 @@ static uint8_t cpa_port_in(uint8_t port) {
 
 static void cpa_port_out(uint8_t port, uint8_t val) {
     (void)port;
-    /* LEDs are active-low: bit=0 lights the LED, bit=1 dark. Visual
-     * shows the physical state (inverted); hex shows what the CPU
-     * wrote, so the two pieces are complementary. */
+    /* LEDs are active-low: bit=0 lights the LED, bit=1 dark. Both the
+     * visual and the hex print the lit pattern, so they match each
+     * other and match the original semantic value the BIOS started
+     * with. The IMSAI BIOS displays FIF error codes by doing CMA
+     * before OUT FFh — so the byte on the bus is the complement of
+     * the FIF code, but the LEDs (active-low) re-invert it back, and
+     * we want the hex to show that same recovered value. Example:
+     * fdcServer's disk-change error (0xB1) reaches BIOS, BIOS does
+     * CMA → 0x4E goes to port FFh, the LEDs light the 0xB1 pattern,
+     * and we print [B1] to match. */
     uint8_t lit = (uint8_t)(~val & 0xFF);
     fputs("[LEDs ", stderr);
     for (int b = 7; b >= 0; b--) {
         if ((lit >> b) & 1) fputs(ANSI_RED   "\xFE", stderr);
         else                fputs(ANSI_RESET "\xF9", stderr);
     }
-    fprintf(stderr, ANSI_RESET "][%02X]\n", val);
+    fprintf(stderr, ANSI_RESET "][%02X]\n", lit);
 }
 
 static s100_card_t cpa_card = {
