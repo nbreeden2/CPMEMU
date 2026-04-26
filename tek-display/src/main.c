@@ -142,6 +142,25 @@ static void net_poll_connect(void) {
     }
 }
 
+/* Send n bytes over the socket if we're connected. Best-effort:
+ * non-blocking send, partial sends just drop the remainder. The
+ * keystroke channel is low-volume (one byte per typed character),
+ * so a partial send on a healthy localhost connection is essentially
+ * impossible. Returns 0 on success, -1 if not connected or send
+ * failed (which closes the socket). */
+static int net_send(const uint8_t *data, size_t n) {
+    if (net_state != NET_CONNECTED) return -1;
+    int sent = send(net_sock, (const char *)data, (int)n, 0);
+    if (sent == SOCKET_ERROR) {
+        int err = WSAGetLastError();
+        if (err == WSAEWOULDBLOCK) return -1;   /* drop */
+        fprintf(stderr, "tek-display: send error %d, closing\n", err);
+        net_close();
+        return -1;
+    }
+    return 0;
+}
+
 /* Drain whatever bytes are available on the socket (non-blocking)
  * and push them into the decoder. */
 static void net_drain(void) {
@@ -322,6 +341,12 @@ int main(int argc, char *argv[]) {
     printf("  ESC or Ctrl-Q to quit.\n");
     update_title(win);
 
+    /* Enable SDL text-input events so we receive UTF-8 strings for
+     * each typed character. SDL_EVENT_KEY_DOWN gives us the raw key,
+     * which is fine for special keys (Enter, Backspace, Ctrl+letter)
+     * but doesn't apply Shift / capslock for printable chars. */
+    SDL_StartTextInput(win);
+
     int first = 1;
     int running = 1;
     while (running) {
@@ -329,15 +354,49 @@ int main(int argc, char *argv[]) {
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_EVENT_QUIT) running = 0;
             else if (ev.type == SDL_EVENT_KEY_DOWN) {
-                if (ev.key.key == SDLK_ESCAPE) running = 0;
-                else if (ev.key.key == SDLK_Q && (ev.key.mod & SDL_KMOD_CTRL)) running = 0;
-                else if (ev.key.key == SDLK_HOME ||
-                         ev.key.key == SDLK_PAGEUP ||
-                         ev.key.key == SDLK_PAGEDOWN) {
-                    tube_doClearPersistent = 1;
+                /* App-level shortcuts first — these never go on the
+                 * wire. */
+                if (ev.key.key == SDLK_ESCAPE) { running = 0; continue; }
+                if (ev.key.key == SDLK_Q && (ev.key.mod & SDL_KMOD_CTRL)) {
+                    running = 0; continue;
                 }
-                /* Keystroke echo back over the socket: deferred to
-                 * Step 6 polish; the corpus is one-way. */
+                if (ev.key.key == SDLK_HOME ||
+                    ev.key.key == SDLK_PAGEUP ||
+                    ev.key.key == SDLK_PAGEDOWN) {
+                    tube_doClearPersistent = 1;
+                    continue;
+                }
+
+                /* Special keys we send to CP/M as their canonical
+                 * byte values. Printable characters arrive separately
+                 * via SDL_EVENT_TEXT_INPUT so Shift/CapsLock mapping
+                 * is handled by the OS. */
+                uint8_t b = 0;
+                int     have_byte = 1;
+                if (ev.key.key == SDLK_RETURN ||
+                    ev.key.key == SDLK_KP_ENTER)        b = 0x0D;
+                else if (ev.key.key == SDLK_BACKSPACE)  b = 0x08;
+                else if (ev.key.key == SDLK_TAB)        b = 0x09;
+                else if (ev.key.mod & SDL_KMOD_CTRL) {
+                    /* Ctrl+letter → 0x01..0x1A. SDLK_A..SDLK_Z map
+                     * directly to ASCII 'a'..'z' (lowercase). Mask
+                     * down to 1..26 for control codes. */
+                    int k = ev.key.key;
+                    if (k >= SDLK_A && k <= SDLK_Z) b = (uint8_t)(k - SDLK_A + 1);
+                    else have_byte = 0;
+                } else have_byte = 0;
+                if (have_byte) net_send(&b, 1);
+            }
+            else if (ev.type == SDL_EVENT_TEXT_INPUT) {
+                /* Printable text — UTF-8 string. For our 7-bit ASCII
+                 * world, just forward each byte that fits in 0x20..0x7F.
+                 * Non-ASCII bytes are dropped (the user's CP/M apps
+                 * don't expect them). */
+                const char *s = ev.text.text;
+                while (*s) {
+                    uint8_t b = (uint8_t)*s++;
+                    if (b >= 0x20 && b < 0x7F) net_send(&b, 1);
+                }
             }
         }
 
