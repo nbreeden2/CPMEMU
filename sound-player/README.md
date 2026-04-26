@@ -24,21 +24,28 @@ decodes whatever's in slot `n` and pumps audio.
 
 ## Status
 
-**Step 2a — skeleton, no audio yet.** The TCP server, the wire
-protocol, and the cart loader all work end-to-end. Every `PLAY`
-just *logs* "would play `0.mid`" and acknowledges. Audio decoders
-are wired in later steps:
+**Step 2b — MIDI playback live via FluidSynth.** PLAY a `.mid` slot
+and the player renders it through FluidSynth + a SoundFont, looping
+forever until STOP. SID and WAV slots are still stubbed (ack the
+frame, no audio); Step 4 wires SID via libsidplayfp.
 
-| Step | Adds |
-|---|---|
-| 2a (this) | TCP server, cart loader, frame protocol, dispatch stub |
-| 2b | MIDI playback via FluidSynth + a chiptune SoundFont |
-| 4  | SID playback via libsidplayfp |
+| Step | Adds | Done |
+|---|---|---|
+| 2a | TCP server, cart loader, frame protocol, dispatch stub | ✅ |
+| 2b | MIDI playback via FluidSynth + GB-style track-name pre-processor | ✅ |
+| 4  | SID playback via libsidplayfp | — |
 
 ## Prerequisites
 
 - Python 3.10+
-- No third-party packages for Step 2a (stdlib only).
+- The native FluidSynth 3.x library (Windows: a copy of
+  `libfluidsynth-3.dll` and friends — see [FluidSynth setup](#fluidsynth-setup)).
+- A General-MIDI SoundFont (`.sf2`). Recommended:
+  - **GeneralUser GS** — high-quality, MIT-style license, ~30 MB:
+    <https://schristiancollins.com/generaluser.php>
+  - **TimGM6mb** — 5.7 MB, GPL2, used in the original MuseScore.
+  - Any GM SoundFont with at least programs 80 (Square Lead), 81
+    (Saw Lead), and a populated drum kit on bank 128 will work.
 
 ## Setup
 
@@ -49,30 +56,100 @@ python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 ```
 
-`requirements.txt` is empty for Step 2a. The venv is created so
-later steps can drop pyfluidsynth / sounddevice in without polluting
-the system Python.
+This installs `pyfluidsynth` (ctypes binding) and `mido` (SMF
+parser, used to rewrite tracks before playback).
+
+### FluidSynth setup
+
+`pyfluidsynth` is a thin ctypes wrapper that loads `libfluidsynth-3.dll`
+at import time. We don't install FluidSynth system-wide — instead,
+drop it into a project-local folder:
+
+1. Download the latest Windows release zip from the
+   [FluidSynth GitHub releases](https://github.com/FluidSynth/fluidsynth/releases)
+   (e.g., `fluidsynth-vX.Y.Z-win10-x64-cpp11.zip`).
+2. Extract so the layout is:
+   ```
+   sound-player/.fluidsynth/
+       bin/
+           libfluidsynth-3.dll
+           SDL3.dll
+           sndfile.dll
+           fluidsynth.exe
+       include/
+       lib/
+   ```
+3. Drop your `.sf2` SoundFont anywhere convenient (e.g.
+   `sound-player/.fluidsynth/yourfont.sf2`); it's referenced via
+   `--soundfont` at runtime.
+
+`audio.py` adds `.fluidsynth/bin/` to the DLL search path before
+`import fluidsynth` so the library loads without any system install.
+
+`pyfluidsynth` 1.3.4 has a hardcoded `os.add_dll_directory(
+'C:\\tools\\fluidsynth\\bin')` that explodes on import if the
+folder doesn't exist; `audio.py` monkey-patches that call to swallow
+the FileNotFoundError so the project-local layout works regardless.
+
+The whole `.fluidsynth/` folder and `*.sf2` files are gitignored —
+they're per-developer setup.
 
 ## Running
 
 ```
-.venv\Scripts\python sound_player.py --cart carts\tetris
+.venv\Scripts\python sound_player.py ^
+    --cart carts\tetris ^
+    --soundfont .fluidsynth\yourfont.sf2
 ```
 
-With `-v` for PING/PONG and per-frame trace logging:
+With `-v` for per-frame trace + track-name → channel/program
+mapping logs:
 
 ```
-.venv\Scripts\python sound_player.py --cart carts\tetris -v
+.venv\Scripts\python sound_player.py ^
+    --cart carts\tetris ^
+    --soundfont .fluidsynth\yourfont.sf2 ^
+    -v
 ```
 
 CLI:
 
 ```
---cart DIR     cart directory (required) — scanned for 0.<ext>..15.<ext>
---host HOST    bind host (default: 127.0.0.1)
---port PORT    bind port (default: 13750)
---verbose, -v  debug logging
+--cart DIR        cart directory (required) — scanned for 0.<ext>..15.<ext>
+--soundfont SF2   SoundFont path. Without this, .mid slots reply
+                  NOW_STOPPED. SID/WAV slots still ack.
+--audio-driver D  FluidSynth audio driver (default: dsound on Windows;
+                  also try wasapi, sdl3, portaudio, waveout).
+--gain G          FluidSynth master gain (0.0..10.0; default 2.0).
+                  Lower if it clips, higher if too quiet.
+--host HOST       bind host (default: 127.0.0.1)
+--port PORT       bind port (default: 13750)
+--verbose, -v     debug logging
 ```
+
+## Track-name pre-processor
+
+The Game Boy Korobeiniki MIDI we test against carries six tracks
+named `Square 1 (Fade)`, `Square 2 (Fade)`, `Wave`, `Noise`,
+`Square 1 (Normal)`, `Square 2 (Normal)`, but every event lives on
+MIDI channel 0. Rendered straight through any GM SoundFont, that
+plays back as a single piano voice — wrong.
+
+`audio.py` rewrites each MIDI before handing it to FluidSynth:
+
+| Track name pattern | New channel | GM program |
+|---|---|---|
+| `Square 1*` / `Square 2*` | next free | 80 (Lead 1, square) |
+| `Wave` | next free | 81 (Lead 2, sawtooth) |
+| `Noise` | 9 (drum bus) | drums (note pitch picks kit voice) |
+| anything else | next free | unchanged |
+
+Each track gets its own MIDI channel; a `program_change` event is
+inserted at the start of each non-drum track. The result is six
+distinct voices that approximate the GB hardware on stock GM. You
+can swap in a chiptune-flavoured SoundFont (Furnace, Famicom, etc.)
+without touching the player — the channel/program plumbing stays
+the same, the SoundFont just changes how each program sounds.
 
 ## Carts
 

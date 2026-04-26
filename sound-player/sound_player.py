@@ -97,7 +97,7 @@ def send_frame(sock: socket.socket, frame_type: int, payload: bytes = b"") -> No
 
 # ---- Frame dispatch ---------------------------------------------------
 
-def handle_play(sock, slots, payload, state) -> None:
+def handle_play(sock, slots, payload, state, renderer) -> None:
     if len(payload) != 1:
         logging.warning("PLAY payload was %d bytes, expected 1; ignoring", len(payload))
         send_frame(sock, FRAME_NOW_STOPPED)
@@ -110,16 +110,47 @@ def handle_play(sock, slots, payload, state) -> None:
         send_frame(sock, FRAME_NOW_STOPPED)
         return
     file = slots[slot]
-    logging.info("PLAY slot=%d → would play %s (audio path stubbed)", slot, file.name)
+    ext = file.suffix.lower()
+
+    # Format dispatch.
+    if ext == ".mid":
+        if renderer is None:
+            logging.info("PLAY slot=%d → %s (no renderer; --soundfont not "
+                         "supplied; replying NOW_STOPPED)", slot, file.name)
+            state["playing"] = None
+            send_frame(sock, FRAME_NOW_STOPPED)
+            return
+        try:
+            renderer.play(file)
+        except Exception as e:
+            logging.error("PLAY slot=%d → %s failed: %s",
+                          slot, file.name, e)
+            state["playing"] = None
+            send_frame(sock, FRAME_NOW_STOPPED)
+            return
+        logging.info("PLAY slot=%d → %s (MIDI, looping)", slot, file.name)
+        state["playing"] = slot
+        send_frame(sock, FRAME_NOW_PLAYING, bytes([slot]))
+        return
+
+    # SID and WAV are placeholders for Step 4 / future. Treat as the
+    # skeleton would: log + ack, but don't make audio.
+    logging.info("PLAY slot=%d → %s (%s decoder not yet wired; stub ack)",
+                 slot, file.name, ext or "no-ext")
     state["playing"] = slot
     send_frame(sock, FRAME_NOW_PLAYING, bytes([slot]))
 
 
-def handle_stop(sock, state) -> None:
+def handle_stop(sock, state, renderer) -> None:
     if state["playing"] is None:
         logging.debug("STOP (already stopped)")
     else:
         logging.info("STOP (was playing slot %d)", state["playing"])
+        if renderer is not None:
+            try:
+                renderer.stop()
+            except Exception as e:
+                logging.warning("renderer.stop() raised: %s", e)
     state["playing"] = None
     send_frame(sock, FRAME_NOW_STOPPED)
 
@@ -129,12 +160,12 @@ def handle_ping(sock) -> None:
     send_frame(sock, FRAME_PONG)
 
 
-def dispatch(sock, slots, frame_type, payload, state) -> None:
+def dispatch(sock, slots, frame_type, payload, state, renderer) -> None:
     if frame_type == FRAME_PLAY:
-        handle_play(sock, slots, payload, state)
+        handle_play(sock, slots, payload, state, renderer)
         return
     if frame_type == FRAME_STOP:
-        handle_stop(sock, state)
+        handle_stop(sock, state, renderer)
         return
     if frame_type == FRAME_PING:
         handle_ping(sock)
@@ -147,7 +178,7 @@ def dispatch(sock, slots, frame_type, payload, state) -> None:
 # ---- Connection loop --------------------------------------------------
 
 def serve_one(client: socket.socket, addr: tuple[str, int],
-              slots: dict[int, Path]) -> None:
+              slots: dict[int, Path], renderer) -> None:
     logging.info("client connected from %s:%d", *addr)
     state: dict = {"playing": None}
     try:
@@ -166,10 +197,13 @@ def serve_one(client: socket.socket, addr: tuple[str, int],
                 return
             frame_type = body[0]
             payload = body[1:]
-            dispatch(client, slots, frame_type, payload, state)
+            dispatch(client, slots, frame_type, payload, state, renderer)
     except ConnectionResetError:
         logging.info("client connection reset")
     finally:
+        if renderer is not None and state["playing"] is not None:
+            try: renderer.stop()
+            except Exception: pass
         client.close()
         logging.info("client closed; state was playing=%s", state["playing"])
 
@@ -181,6 +215,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--cart", required=True, type=Path,
                         help="cart directory (scanned for 0.<ext>..15.<ext>)")
+    parser.add_argument("--soundfont", type=Path, default=None,
+                        help="SF2 SoundFont for MIDI playback. Without "
+                             "this, .mid slots reply NOW_STOPPED. Get one "
+                             "from any GM SoundFont source — see README.")
+    parser.add_argument("--audio-driver", default="dsound",
+                        help="FluidSynth audio driver (default: dsound). "
+                             "Try wasapi, sdl3, portaudio, waveout if dsound "
+                             "fails.")
+    parser.add_argument("--gain", default=2.0, type=float,
+                        help="FluidSynth master gain (0.0..10.0; "
+                             "default 2.0). Lower if you hear clipping, "
+                             "higher if it's too quiet.")
     parser.add_argument("--host", default="127.0.0.1",
                         help="bind host (default: 127.0.0.1)")
     parser.add_argument("--port", default=13750, type=int,
@@ -200,6 +246,22 @@ def main(argv: list[str] | None = None) -> int:
     for slot in sorted(slots):
         logging.info("  slot %2d = %s", slot, slots[slot].name)
 
+    renderer = None
+    if args.soundfont is not None:
+        if not args.soundfont.is_file():
+            raise SystemExit(f"soundfont not found: {args.soundfont}")
+        try:
+            from audio import MidiRenderer
+            renderer = MidiRenderer(args.soundfont,
+                                    audio_driver=args.audio_driver,
+                                    gain=args.gain)
+        except Exception as e:
+            logging.error("MIDI renderer init failed: %s", e)
+            logging.error("MIDI playback will be stubbed; SID/WAV slots still work.")
+            renderer = None
+    else:
+        logging.info("no --soundfont supplied: MIDI slots will reply NOW_STOPPED")
+
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     server.bind((args.host, args.port))
@@ -209,12 +271,15 @@ def main(argv: list[str] | None = None) -> int:
     try:
         while True:
             client, addr = server.accept()
-            serve_one(client, addr, slots)
+            serve_one(client, addr, slots, renderer)
     except KeyboardInterrupt:
         logging.info("interrupted, shutting down")
         return 0
     finally:
         server.close()
+        if renderer is not None:
+            try: renderer.shutdown()
+            except Exception: pass
 
 
 if __name__ == "__main__":

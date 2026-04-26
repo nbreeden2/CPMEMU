@@ -1,0 +1,295 @@
+"""Audio rendering for sound-player.
+
+Step 2b: a MIDI rendering path via FluidSynth + a SoundFont. Wraps
+pyfluidsynth's Synth + MidiPlayer with a small track-name → GM
+program-change pre-processor so the GB-style MIDIs (tracks named
+`Square 1`, `Square 2`, `Wave`, `Noise`) render as their intended
+voicings on any GM SoundFont, without touching the source MIDI.
+
+Two import-time concerns we handle here so callers don't have to:
+
+  1. pyfluidsynth has a hardcoded `os.add_dll_directory(
+     'C:\\tools\\fluidsynth\\bin')` at module top. If that path
+     doesn't exist on the host, the import raises. We monkey-patch
+     `os.add_dll_directory` to silently swallow FileNotFoundError
+     for the duration of the import.
+
+  2. We add `<sound-player>/.fluidsynth/bin/` to the Windows DLL
+     search path so libfluidsynth-3.dll can be loaded without
+     installing FluidSynth system-wide. README documents how to
+     populate that folder.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+# ---- pyfluidsynth load workaround -------------------------------------
+
+_HERE = Path(__file__).resolve().parent
+_LOCAL_FS_DIR = _HERE / ".fluidsynth" / "bin"
+
+if sys.platform == "win32":
+    if _LOCAL_FS_DIR.is_dir():
+        os.add_dll_directory(str(_LOCAL_FS_DIR))
+        os.environ["PATH"] = str(_LOCAL_FS_DIR) + os.pathsep + os.environ.get("PATH", "")
+
+    # pyfluidsynth (1.3.4) does add_dll_directory('C:\tools\fluidsynth\bin')
+    # at import time and explodes if that path doesn't exist. Wrap the
+    # call in a swallow that returns a no-op cookie object so the import
+    # path completes regardless of the host's directory layout.
+    _orig_add_dll_directory = os.add_dll_directory
+
+    class _NoopCookie:
+        def close(self):
+            pass
+
+    def _safe_add_dll_directory(path):
+        try:
+            return _orig_add_dll_directory(path)
+        except (FileNotFoundError, OSError):
+            return _NoopCookie()
+
+    os.add_dll_directory = _safe_add_dll_directory  # type: ignore[assignment]
+
+import fluidsynth                                    # noqa: E402
+import mido                                          # noqa: E402
+
+if sys.platform == "win32":
+    os.add_dll_directory = _orig_add_dll_directory   # restore
+
+# pyfluidsynth 1.3.4 doesn't expose fluid_player_set_loop in its
+# Synth wrapper, so we bind it directly off the loaded CDLL. The
+# symbol is in libfluidsynth-3.dll. Argument is the loop count
+# (-1 = forever, 1 = play once, etc.).
+import ctypes  # noqa: E402
+_fl_set_loop = fluidsynth._fl.fluid_player_set_loop
+_fl_set_loop.argtypes = [ctypes.c_void_p, ctypes.c_int]
+_fl_set_loop.restype = ctypes.c_int
+
+# ---- Track-name → GM program mapping ----------------------------------
+
+# General MIDI program numbers (0-based as used by program_change). The
+# Square Lead and Saw Lead voices are the closest stock-GM matches for
+# the Game Boy's pulse and wave channels; for the noise channel we
+# route to MIDI percussion (channel 9) with a snare-ish key.
+GM_SQUARE_LEAD = 80   # "Lead 1 (square)"
+GM_SAW_LEAD    = 81   # "Lead 2 (sawtooth)"
+GM_BIRD_TWEET  = 122  # decent fallback for a wave/noise oddity
+
+# Map a MIDI track name to a GM program override. Returning None means
+# "leave the channel alone" (the SoundFont's default for whatever the
+# MIDI specifies, or program 0 if it doesn't).
+def map_track_name_to_program(name: str) -> int | None:
+    n = (name or "").strip().lower()
+    if n.startswith("square 1") or n.startswith("square 2"):
+        return GM_SQUARE_LEAD
+    if n == "wave":
+        return GM_SAW_LEAD
+    if n == "noise":
+        return GM_BIRD_TWEET
+    return None
+
+def _track_name(track) -> str:
+    for ev in track:
+        if ev.type == "track_name":
+            return ev.name
+    return ""
+
+def preprocess_midi_for_gb(in_path: Path) -> mido.MidiFile:
+    """Rewrite a MIDI so each named track lives on its own MIDI
+    channel with the right GM program.
+
+    The GB Korobeiniki MIDI we test against keeps every track on
+    channel 0 (one mixed monophonic stream). FluidSynth needs distinct
+    channels to render distinct voices, so we walk the tracks, rebind
+    their channel-bearing events to a per-track channel, and inject a
+    program_change at the start so each voice picks up its target
+    timbre.
+
+    Channel allocation:
+      * `Noise` tracks → channel 9 (GM drum bus). The note pitches
+        index drum kit voices, which is the closest stock-GM analogue
+        to the GB noise generator's percussive role.
+      * Everything else → next free channel in 0..15, skipping 9.
+        Overflow past 15 collides on the last channel — fine for
+        files with ≤16 named tracks.
+    """
+    mf = mido.MidiFile(str(in_path))
+    next_ch = 0
+    DRUM_CH = 9
+
+    def claim_channel() -> int:
+        nonlocal next_ch
+        ch = next_ch
+        next_ch += 1
+        if next_ch == DRUM_CH:
+            next_ch += 1
+        if next_ch > 15:
+            next_ch = 15      # collapse remainder onto last channel
+        return min(ch, 15)
+
+    for track in mf.tracks:
+        name = _track_name(track)
+        nlower = name.strip().lower()
+        is_noise = nlower == "noise"
+        target_ch = DRUM_CH if is_noise else claim_channel()
+        prog = map_track_name_to_program(name)
+
+        # Rewrite every channel-bearing event in this track.
+        for ev in track:
+            if not ev.is_meta and hasattr(ev, "channel"):
+                ev.channel = target_ch
+
+        # Inject the program change at the start (after meta events).
+        # The drum channel ignores program changes, so skip there.
+        if prog is not None and not is_noise:
+            insert_at = 0
+            for j, ev in enumerate(track):
+                if not ev.is_meta:
+                    insert_at = j
+                    break
+            else:
+                insert_at = len(track)
+            pc = mido.Message("program_change",
+                              channel=target_ch, program=prog, time=0)
+            # If we're inserting in front of an event, push that event's
+            # delta time onto our PC so timing stays right and zero out
+            # the next event.
+            if insert_at < len(track):
+                pc.time = 0   # PC fires at "now"
+            track.insert(insert_at, pc)
+            logging.debug("audio: track %r → ch%d, program %d",
+                          name, target_ch, prog)
+        else:
+            logging.debug("audio: track %r → ch%d (no program override)",
+                          name, target_ch)
+
+    return mf
+
+# ---- MidiRenderer -----------------------------------------------------
+
+class MidiRenderer:
+    """Wraps a FluidSynth Synth + MidiPlayer for one playback at a time.
+
+    play(path) loops the file forever via FluidSynth's player loop count.
+    stop() halts. play(another) swaps the loaded MIDI cleanly.
+    shutdown() releases everything.
+
+    Audio output goes through FluidSynth's built-in driver (DirectSound
+    on Windows by default). No PCM thread we have to feed ourselves.
+    """
+
+    def __init__(self, soundfont_path: Path,
+                 audio_driver: str = "dsound",
+                 sample_rate: int = 44100,
+                 gain: float = 2.0):
+        self._lock = threading.Lock()
+        self._sf_path = soundfont_path
+        self._synth = fluidsynth.Synth(samplerate=sample_rate, gain=gain)
+        try:
+            self._synth.start(driver=audio_driver)
+        except Exception:
+            self._synth.delete()
+            raise
+        self._sfid = self._synth.sfload(str(soundfont_path))
+        # Default program 0 on every channel (FluidSynth picks the
+        # SoundFont's bank-0 program-0 as a baseline; track-name
+        # overrides will replace this where they apply).
+        for ch in range(16):
+            self._synth.program_select(ch, self._sfid, 0, 0)
+        # FluidSynth player handle (opaque pointer from
+        # new_fluid_player). None when no song is loaded.
+        self._player_ptr = None
+        # Path to the pre-processed MIDI for the current playback.
+        # We write to a temp file because FluidSynth's player loads
+        # by path, and we don't want to overwrite the cart's source.
+        self._tmp_path: Path | None = None
+        logging.info("audio: FluidSynth synth started with %s on '%s'",
+                     soundfont_path.name, audio_driver)
+
+    def _release_temp(self) -> None:
+        if self._tmp_path is not None:
+            try:
+                self._tmp_path.unlink()
+            except OSError:
+                pass
+            self._tmp_path = None
+
+    def _release_player(self) -> None:
+        """Stop and free the current FluidSynth player, if any. Caller
+        must hold _lock."""
+        if self._player_ptr is None:
+            return
+        fluidsynth.fluid_player_stop(self._player_ptr)
+        # fluid_player_join blocks until the player thread exits — keeps
+        # us from deleting under it. Localhost playback is instantaneous
+        # to stop, so this returns quickly.
+        try:
+            fluidsynth.fluid_player_join(self._player_ptr)
+        except Exception:
+            pass
+        fluidsynth.delete_fluid_player(self._player_ptr)
+        self._player_ptr = None
+        for ch in range(16):
+            self._synth.all_notes_off(ch)
+
+    def play(self, midi_path: Path) -> None:
+        """Load and start looping playback of midi_path. Replaces any
+        currently-playing song. Caller is expected to send NOW_PLAYING
+        to cpmemu after this returns."""
+        with self._lock:
+            self._release_player()
+            self._release_temp()
+
+            # Reset every channel to the SoundFont's program 0 before
+            # the new song's overrides apply.
+            for ch in range(16):
+                self._synth.program_select(ch, self._sfid, 0, 0)
+
+            # Pre-process: rebind tracks to per-track channels, inject
+            # program-change events. Save to a temp file FluidSynth's
+            # player can consume.
+            mf = preprocess_midi_for_gb(midi_path)
+            fd, tmp_str = tempfile.mkstemp(prefix="sndply-", suffix=".mid")
+            os.close(fd)
+            tmp = Path(tmp_str)
+            mf.save(str(tmp))
+            self._tmp_path = tmp
+
+            ptr = fluidsynth.new_fluid_player(self._synth.synth)
+            if not ptr:
+                self._release_temp()
+                raise RuntimeError("new_fluid_player returned NULL")
+            try:
+                if fluidsynth.fluid_player_add(ptr, str(tmp).encode("utf-8")) != 0:
+                    raise RuntimeError(f"fluid_player_add failed for {tmp}")
+                # Loop forever — the spec says songs loop until stopped.
+                _fl_set_loop(ptr, -1)
+                if fluidsynth.fluid_player_play(ptr) != 0:
+                    raise RuntimeError("fluid_player_play failed")
+            except Exception:
+                fluidsynth.delete_fluid_player(ptr)
+                self._release_temp()
+                raise
+
+            self._player_ptr = ptr
+
+    def stop(self) -> None:
+        with self._lock:
+            self._release_player()
+            self._release_temp()
+
+    def shutdown(self) -> None:
+        with self._lock:
+            self._release_player()
+            self._release_temp()
+            try:
+                self._synth.delete()
+            except Exception:
+                pass

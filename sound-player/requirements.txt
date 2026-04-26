@@ -1,6 +1,10 @@
-# Step 2a: stdlib only — no audio yet, just the wire protocol.
-# Step 2b will add:
-#   pyfluidsynth   # MIDI playback via FluidSynth
-#   sounddevice    # PCM output
+# MIDI playback (Step 2b).
+pyfluidsynth>=1.3.4    # ctypes binding to libfluidsynth
+mido>=1.3.0            # SMF parser, used to extract track names
+
+# pyfluidsynth needs the native FluidSynth library (libfluidsynth-3.dll
+# on Windows). README documents how to drop a copy into .fluidsynth/
+# without installing FluidSynth system-wide.
+
 # Step 4 will add:
-#   pylibsidplayfp # SID playback
+#   pylibsidplayfp     # SID playback

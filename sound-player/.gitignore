@@ -8,3 +8,10 @@ venv/
 # not project artefacts). README documents how to populate from
 # cpmemu/sound/songs/.
 carts/
+
+# Per-user FluidSynth runtime + SoundFonts. Contains
+# libfluidsynth-3.dll and friends, plus any GM SF2 the user drops in.
+# README documents how to populate.
+.fluidsynth/
+*.sf2
+*.SF2
