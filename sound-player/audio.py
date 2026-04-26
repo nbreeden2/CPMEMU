@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import logging
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -293,3 +294,90 @@ class MidiRenderer:
                 self._synth.delete()
             except Exception:
                 pass
+
+
+# ---- SidRenderer ------------------------------------------------------
+
+class SidRenderer:
+    """Wraps `sidplayfp.exe` as a subprocess for SID playback.
+
+    libsidplayfp doesn't ship pre-built Windows binaries as a library,
+    and its Python bindings need a from-source build via MSYS2.
+    Sidplayfp's *console player* binary, on the other hand, ships
+    pre-built Windows zips — we reuse that and treat it like a
+    one-shot child process: spawn on play(), kill on stop().
+
+    Trade-offs vs. an in-process binding:
+      + No build chain, no DLL ABI worries, no cffi.
+      + Crashes don't take down sound-player.
+      - Per-song ~50-100 ms spawn cost (fine for our use case;
+        cpmemu only writes PLAY when the user wants music).
+      - We can't twiddle SID register state at runtime (not needed
+        — the spec says songs loop until stopped, no other control).
+
+    Audio output goes through whatever default device sidplayfp picks
+    on Windows (typically WASAPI). FluidSynth's audio session can
+    coexist (DirectSound) — they're separate clients of the device.
+    """
+
+    def __init__(self, sidplayer_path: Path):
+        if not sidplayer_path.is_file():
+            raise FileNotFoundError(f"sidplayfp.exe not found at {sidplayer_path}")
+        self._exe = sidplayer_path
+        self._proc: subprocess.Popen | None = None
+        self._lock = threading.Lock()
+        logging.info("audio: SID renderer ready (%s)", sidplayer_path)
+
+    def _release_proc(self) -> None:
+        """Kill the current sidplayfp subprocess, if any. Caller must
+        hold _lock."""
+        if self._proc is None:
+            return
+        if self._proc.poll() is None:
+            try:
+                self._proc.terminate()
+                # Brief grace period for clean device release; force-kill
+                # if it lingers.
+                try:
+                    self._proc.wait(timeout=0.5)
+                except subprocess.TimeoutExpired:
+                    self._proc.kill()
+                    self._proc.wait(timeout=0.5)
+            except Exception as e:
+                logging.warning("audio: sidplayfp terminate failed: %s", e)
+        self._proc = None
+
+    def play(self, sid_path: Path) -> None:
+        """Spawn sidplayfp.exe to loop sid_path forever. Replaces any
+        currently-playing SID."""
+        with self._lock:
+            self._release_proc()
+            # -ol  : enable looping
+            # -q1  : quiet (warnings/errors only — keeps stderr usable)
+            # -t0  : play length 0 = endless (paired with -ol gives forever)
+            # default sub-tune
+            args = [str(self._exe), "-ol", "-q1", "-t0", str(sid_path)]
+            try:
+                # Detach stdin so the player doesn't try to read keypresses
+                # for sub-tune skipping; capture stderr for diagnostics.
+                self._proc = subprocess.Popen(
+                    args,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            except Exception as e:
+                logging.error("audio: sidplayfp spawn failed: %s", e)
+                self._proc = None
+                raise
+            logging.debug("audio: sidplayfp pid=%d args=%s",
+                          self._proc.pid, args)
+
+    def stop(self) -> None:
+        with self._lock:
+            self._release_proc()
+
+    def shutdown(self) -> None:
+        with self._lock:
+            self._release_proc()

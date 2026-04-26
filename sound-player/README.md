@@ -24,28 +24,32 @@ decodes whatever's in slot `n` and pumps audio.
 
 ## Status
 
-**Step 2b — MIDI playback live via FluidSynth.** PLAY a `.mid` slot
-and the player renders it through FluidSynth + a SoundFont, looping
-forever until STOP. SID and WAV slots are still stubbed (ack the
-frame, no audio); Step 4 wires SID via libsidplayfp.
+**Step 4 — both MIDI and SID playback live.** PLAY a `.mid` slot
+renders through FluidSynth + a SoundFont (with a GB-style
+track-name → channel/program pre-processor); PLAY a `.sid` slot
+shells out to `sidplayfp.exe` looping until STOP. WAV slots are
+still stub-acked; format-format swap (MIDI ↔ SID) is seamless —
+each renderer quiets the other before the new song starts.
 
 | Step | Adds | Done |
 |---|---|---|
 | 2a | TCP server, cart loader, frame protocol, dispatch stub | ✅ |
-| 2b | MIDI playback via FluidSynth + GB-style track-name pre-processor | ✅ |
-| 4  | SID playback via libsidplayfp | — |
+| 2b | MIDI playback via FluidSynth + track-name pre-processor | ✅ |
+| 4  | SID playback via libsidplayfp / sidplayfp.exe | ✅ |
 
 ## Prerequisites
 
 - Python 3.10+
-- The native FluidSynth 3.x library (Windows: a copy of
+- For MIDI: the native FluidSynth 3.x library (Windows: a copy of
   `libfluidsynth-3.dll` and friends — see [FluidSynth setup](#fluidsynth-setup)).
-- A General-MIDI SoundFont (`.sf2`). Recommended:
+- For MIDI: a General-MIDI SoundFont (`.sf2`). Recommended:
   - **GeneralUser GS** — high-quality, MIT-style license, ~30 MB:
     <https://schristiancollins.com/generaluser.php>
   - **TimGM6mb** — 5.7 MB, GPL2, used in the original MuseScore.
   - Any GM SoundFont with at least programs 80 (Square Lead), 81
     (Saw Lead), and a populated drum kit on bank 128 will work.
+- For SID: `sidplayfp.exe` from the libsidplayfp project — see
+  [SID setup](#sid-setup). Stand-alone, no extra DLLs needed; ~2.5 MB.
 
 ## Setup
 
@@ -94,6 +98,32 @@ the FileNotFoundError so the project-local layout works regardless.
 The whole `.fluidsynth/` folder and `*.sf2` files are gitignored —
 they're per-developer setup.
 
+### SID setup
+
+SID playback shells out to `sidplayfp.exe` rather than linking
+libsidplayfp directly — the upstream Python binding requires a
+from-source build via MSYS2 on Windows, while sidplayfp ships
+ready-to-use pre-built binaries. Tradeoff: ~50 ms subprocess
+spawn per song, no in-process register tweaks (we don't need any).
+
+1. Download the latest sidplayfp Windows zip from the
+   [libsidplayfp/sidplayfp releases](https://github.com/libsidplayfp/sidplayfp/releases)
+   (`sidplayfp-X.Y.Z-mingw64.zip` is the right one for 64-bit Python).
+2. Extract so the layout is:
+   ```
+   sound-player/.sidplayfp/
+       sidplayfp.exe
+       sidplayfp.ini.txt
+       (other docs / stilview.exe)
+   ```
+
+Default `--sidplayer` looks for `.sidplayfp/sidplayfp.exe`; pass
+the flag with an explicit path to use a copy elsewhere. If
+sidplayfp.exe is missing, `.sid` slots reply NOW_STOPPED instead
+of crashing — same posture as the SoundFont-missing case.
+
+`.sidplayfp/` is gitignored.
+
 ## Running
 
 ```
@@ -116,12 +146,15 @@ CLI:
 
 ```
 --cart DIR        cart directory (required) — scanned for 0.<ext>..15.<ext>
---soundfont SF2   SoundFont path. Without this, .mid slots reply
-                  NOW_STOPPED. SID/WAV slots still ack.
+--soundfont SF2   SoundFont path for MIDI. Without this, .mid slots
+                  reply NOW_STOPPED.
 --audio-driver D  FluidSynth audio driver (default: dsound on Windows;
                   also try wasapi, sdl3, portaudio, waveout).
 --gain G          FluidSynth master gain (0.0..10.0; default 2.0).
                   Lower if it clips, higher if too quiet.
+--sidplayer EXE   Path to sidplayfp.exe for SID playback. Default
+                  looks in .sidplayfp/sidplayfp.exe. Missing file ⇒
+                  .sid slots reply NOW_STOPPED.
 --host HOST       bind host (default: 127.0.0.1)
 --port PORT       bind port (default: 13750)
 --verbose, -v     debug logging

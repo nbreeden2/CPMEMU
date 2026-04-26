@@ -15,3 +15,7 @@ carts/
 .fluidsynth/
 *.sf2
 *.SF2
+
+# Per-user sidplayfp runtime. Contains sidplayfp.exe and the
+# libsidplayfp DLLs. README documents the drop-in.
+.sidplayfp/

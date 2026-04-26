@@ -97,7 +97,20 @@ def send_frame(sock: socket.socket, frame_type: int, payload: bytes = b"") -> No
 
 # ---- Frame dispatch ---------------------------------------------------
 
-def handle_play(sock, slots, payload, state, renderer) -> None:
+def _stop_all(midi, sid):
+    """Tell every renderer to stop. Best-effort — exceptions are
+    logged and ignored so a broken renderer doesn't keep us from
+    starting a different one."""
+    for r in (midi, sid):
+        if r is None:
+            continue
+        try:
+            r.stop()
+        except Exception as e:
+            logging.warning("%s.stop() raised: %s", type(r).__name__, e)
+
+
+def handle_play(sock, slots, payload, state, midi, sid) -> None:
     if len(payload) != 1:
         logging.warning("PLAY payload was %d bytes, expected 1; ignoring", len(payload))
         send_frame(sock, FRAME_NOW_STOPPED)
@@ -112,19 +125,20 @@ def handle_play(sock, slots, payload, state, renderer) -> None:
     file = slots[slot]
     ext = file.suffix.lower()
 
-    # Format dispatch.
+    # Format dispatch. Only one renderer can be sounding at a time —
+    # we always quiet the other before starting a new song.
     if ext == ".mid":
-        if renderer is None:
-            logging.info("PLAY slot=%d → %s (no renderer; --soundfont not "
-                         "supplied; replying NOW_STOPPED)", slot, file.name)
+        if midi is None:
+            logging.info("PLAY slot=%d → %s (MIDI: no renderer; --soundfont "
+                         "not supplied; replying NOW_STOPPED)", slot, file.name)
             state["playing"] = None
             send_frame(sock, FRAME_NOW_STOPPED)
             return
+        _stop_all(midi, sid)
         try:
-            renderer.play(file)
+            midi.play(file)
         except Exception as e:
-            logging.error("PLAY slot=%d → %s failed: %s",
-                          slot, file.name, e)
+            logging.error("PLAY slot=%d → %s failed: %s", slot, file.name, e)
             state["playing"] = None
             send_frame(sock, FRAME_NOW_STOPPED)
             return
@@ -133,24 +147,42 @@ def handle_play(sock, slots, payload, state, renderer) -> None:
         send_frame(sock, FRAME_NOW_PLAYING, bytes([slot]))
         return
 
-    # SID and WAV are placeholders for Step 4 / future. Treat as the
-    # skeleton would: log + ack, but don't make audio.
+    if ext == ".sid":
+        if sid is None:
+            logging.info("PLAY slot=%d → %s (SID: no renderer; --sidplayer "
+                         "not supplied or sidplayfp.exe missing; replying "
+                         "NOW_STOPPED)", slot, file.name)
+            state["playing"] = None
+            send_frame(sock, FRAME_NOW_STOPPED)
+            return
+        _stop_all(midi, sid)
+        try:
+            sid.play(file)
+        except Exception as e:
+            logging.error("PLAY slot=%d → %s failed: %s", slot, file.name, e)
+            state["playing"] = None
+            send_frame(sock, FRAME_NOW_STOPPED)
+            return
+        logging.info("PLAY slot=%d → %s (SID, looping)", slot, file.name)
+        state["playing"] = slot
+        send_frame(sock, FRAME_NOW_PLAYING, bytes([slot]))
+        return
+
+    # WAV and other extensions are placeholders for now. Stub-ack so
+    # cpmemu sees the slot as "playing" even though no audio comes out.
+    _stop_all(midi, sid)
     logging.info("PLAY slot=%d → %s (%s decoder not yet wired; stub ack)",
                  slot, file.name, ext or "no-ext")
     state["playing"] = slot
     send_frame(sock, FRAME_NOW_PLAYING, bytes([slot]))
 
 
-def handle_stop(sock, state, renderer) -> None:
+def handle_stop(sock, state, midi, sid) -> None:
     if state["playing"] is None:
         logging.debug("STOP (already stopped)")
     else:
         logging.info("STOP (was playing slot %d)", state["playing"])
-        if renderer is not None:
-            try:
-                renderer.stop()
-            except Exception as e:
-                logging.warning("renderer.stop() raised: %s", e)
+        _stop_all(midi, sid)
     state["playing"] = None
     send_frame(sock, FRAME_NOW_STOPPED)
 
@@ -160,12 +192,12 @@ def handle_ping(sock) -> None:
     send_frame(sock, FRAME_PONG)
 
 
-def dispatch(sock, slots, frame_type, payload, state, renderer) -> None:
+def dispatch(sock, slots, frame_type, payload, state, midi, sid) -> None:
     if frame_type == FRAME_PLAY:
-        handle_play(sock, slots, payload, state, renderer)
+        handle_play(sock, slots, payload, state, midi, sid)
         return
     if frame_type == FRAME_STOP:
-        handle_stop(sock, state, renderer)
+        handle_stop(sock, state, midi, sid)
         return
     if frame_type == FRAME_PING:
         handle_ping(sock)
@@ -178,7 +210,7 @@ def dispatch(sock, slots, frame_type, payload, state, renderer) -> None:
 # ---- Connection loop --------------------------------------------------
 
 def serve_one(client: socket.socket, addr: tuple[str, int],
-              slots: dict[int, Path], renderer) -> None:
+              slots: dict[int, Path], midi, sid) -> None:
     logging.info("client connected from %s:%d", *addr)
     state: dict = {"playing": None}
     try:
@@ -197,13 +229,12 @@ def serve_one(client: socket.socket, addr: tuple[str, int],
                 return
             frame_type = body[0]
             payload = body[1:]
-            dispatch(client, slots, frame_type, payload, state, renderer)
+            dispatch(client, slots, frame_type, payload, state, midi, sid)
     except ConnectionResetError:
         logging.info("client connection reset")
     finally:
-        if renderer is not None and state["playing"] is not None:
-            try: renderer.stop()
-            except Exception: pass
+        if state["playing"] is not None:
+            _stop_all(midi, sid)
         client.close()
         logging.info("client closed; state was playing=%s", state["playing"])
 
@@ -227,6 +258,12 @@ def main(argv: list[str] | None = None) -> int:
                         help="FluidSynth master gain (0.0..10.0; "
                              "default 2.0). Lower if you hear clipping, "
                              "higher if it's too quiet.")
+    parser.add_argument("--sidplayer", type=Path,
+                        default=Path(__file__).resolve().parent
+                                / ".sidplayfp" / "sidplayfp.exe",
+                        help="Path to sidplayfp.exe for SID playback. "
+                             "Default looks in .sidplayfp/sidplayfp.exe; "
+                             "missing file ⇒ .sid slots reply NOW_STOPPED.")
     parser.add_argument("--host", default="127.0.0.1",
                         help="bind host (default: 127.0.0.1)")
     parser.add_argument("--port", default=13750, type=int,
@@ -246,21 +283,32 @@ def main(argv: list[str] | None = None) -> int:
     for slot in sorted(slots):
         logging.info("  slot %2d = %s", slot, slots[slot].name)
 
-    renderer = None
+    midi_renderer = None
     if args.soundfont is not None:
         if not args.soundfont.is_file():
             raise SystemExit(f"soundfont not found: {args.soundfont}")
         try:
             from audio import MidiRenderer
-            renderer = MidiRenderer(args.soundfont,
-                                    audio_driver=args.audio_driver,
-                                    gain=args.gain)
+            midi_renderer = MidiRenderer(args.soundfont,
+                                         audio_driver=args.audio_driver,
+                                         gain=args.gain)
         except Exception as e:
             logging.error("MIDI renderer init failed: %s", e)
-            logging.error("MIDI playback will be stubbed; SID/WAV slots still work.")
-            renderer = None
+            logging.error("MIDI slots will reply NOW_STOPPED; SID/WAV unaffected.")
     else:
         logging.info("no --soundfont supplied: MIDI slots will reply NOW_STOPPED")
+
+    sid_renderer = None
+    if args.sidplayer.is_file():
+        try:
+            from audio import SidRenderer
+            sid_renderer = SidRenderer(args.sidplayer)
+        except Exception as e:
+            logging.error("SID renderer init failed: %s", e)
+            logging.error("SID slots will reply NOW_STOPPED; MIDI unaffected.")
+    else:
+        logging.info("sidplayfp.exe not found at %s: SID slots will "
+                     "reply NOW_STOPPED", args.sidplayer)
 
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -271,14 +319,16 @@ def main(argv: list[str] | None = None) -> int:
     try:
         while True:
             client, addr = server.accept()
-            serve_one(client, addr, slots, renderer)
+            serve_one(client, addr, slots, midi_renderer, sid_renderer)
     except KeyboardInterrupt:
         logging.info("interrupted, shutting down")
         return 0
     finally:
         server.close()
-        if renderer is not None:
-            try: renderer.shutdown()
+        for r in (midi_renderer, sid_renderer):
+            if r is None:
+                continue
+            try: r.shutdown()
             except Exception: pass
 
 
