@@ -40,6 +40,10 @@
 
 #include "tube.h"
 
+/* 8x16 monochrome ASCII font, defined in font_8x16.c. MSB is leftmost
+ * pixel; 16 rows top-to-bottom. */
+extern const uint8_t font_8x16[128][16];
+
 /* ---- Visual constants from upstream ---------------------------- */
 
 #define WRITE_TROUGH_INTENSITY  0.5
@@ -409,40 +413,55 @@ void tube_drawPoint(cairo_t *cr, cairo_t *cr2) {
 void tube_drawCharacter(cairo_t *cr, cairo_t *cr2, char ch) {
     (void)cr; (void)cr2;
     if (!ready) return;
-    if (ch < 0x20 || ch >= 0x7F) {
-        /* Decoder still advances cursor for non-printables; we don't
-         * render. */
+
+    int code = (unsigned char)ch;
+    if (code < 0x20 || code >= 0x7F) {
+        /* Non-printable. Decoder still expects cursor to advance. */
+        tube_x0 += hDotsPerChar;
+        return;
     }
 
-    /* Step 3 placeholder: draw a small solid block where the char
-     * would land. Step 3.5 swaps in a real bitmap font. */
-    int x = tube_x0;
-    int y = yflip(tube_y0);
-    int w = (hDotsPerChar > 4) ? hDotsPerChar - 2 : hDotsPerChar;
-    int h = (vDotsPerChar > 4) ? vDotsPerChar - 4 : vDotsPerChar;
+    /* Glyph cell sits with its bottom row aligned to the cursor's
+     * baseline. tube_y0 is in Tek coords (0=bottom); yflip(tube_y0)
+     * puts us at the screen baseline row, and we extend upward by
+     * vDotsPerChar pixels. */
+    int screen_x   = tube_x0;
+    int baseline_y = yflip(tube_y0);
+    int top_y      = baseline_y - vDotsPerChar + 1;
 
+    /* Colour: NORMAL on permanent (intensity-modulated), bright on
+     * temporary so the just-typed character glints. */
     double i_norm = BLACK_INTENSITY +
                     ((NORMAL_INTENSITY - BLACK_INTENSITY) * intensity) / 100.0;
-    uint32_t perm = tube_color_argb(i_norm, NORMAL_SATURATION, 255);
+    uint32_t perm   = tube_color_argb(i_norm, NORMAL_SATURATION, 255);
     uint32_t bright = tube_color_argb(BRIGHT_SPOT_INTENSITY,
                                       BRIGHT_SPOT_SATURATION, 255);
 
-    /* Outline rectangle on permanent (cheaper than filled, looks
-     * like a glyph from a distance). */
-    for (int i = 0; i < w; i++) {
-        put_pixel(pix_perm, pitch_perm_px, x + i,           y,         perm);
-        put_pixel(pix_perm, pitch_perm_px, x + i,           y - h + 1, perm);
-    }
-    for (int i = 0; i < h; i++) {
-        put_pixel(pix_perm, pitch_perm_px, x,             y - i,       perm);
-        put_pixel(pix_perm, pitch_perm_px, x + w - 1,     y - i,       perm);
-    }
-    /* Bright spot on temp: just the cursor mark. */
-    fill_disc(pix_temp, pitch_temp_px, x + 1, y - 1, 1, bright, 1);
+    const uint8_t *glyph = font_8x16[code];
 
-    /* Advance cursor right by one char cell. */
+    /* Nearest-neighbour scale the 8×16 glyph to the cell's
+     * (hDotsPerChar × vDotsPerChar). Cheap, blocky, looks fine for
+     * the chart-label sizes the corpus uses. */
+    for (int dy = 0; dy < vDotsPerChar; dy++) {
+        int gy = (dy * 16) / vDotsPerChar;
+        if (gy < 0 || gy > 15) continue;
+        uint8_t row = glyph[gy];
+        if (!row) continue;
+        for (int dx = 0; dx < hDotsPerChar; dx++) {
+            int gx = (dx * 8) / hDotsPerChar;
+            if (gx < 0 || gx > 7) continue;
+            if (row & (0x80u >> gx)) {
+                int sx = screen_x + dx;
+                int sy = top_y    + dy;
+                put_pixel    (pix_perm, pitch_perm_px, sx, sy, perm);
+                put_pixel_max(pix_temp, pitch_temp_px, sx, sy, bright);
+            }
+        }
+    }
+
+    /* Advance cursor right by one cell — matches upstream's
+     * tube_drawCharacter behaviour. */
     tube_x0 += hDotsPerChar;
-
     isBrightSpot = 1;
 }
 
