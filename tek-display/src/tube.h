@@ -103,4 +103,24 @@ void tek4010_draw(cairo_t *cr, cairo_t *cr2, int first);
  * success, -1 on read error. */
 int tube_load_input_file(const char *path);
 
+/* Step 3 rendering: main.c creates two streaming SDL_Textures and
+ * hands them here once. The renderer owns the textures across
+ * frames; tube.c just locks/unlocks per frame and writes through
+ * the locked pointers. SDL_Texture is forward-declared as a void
+ * pointer so this header doesn't need to drag in SDL3 — only
+ * tube.c does. */
+struct SDL_Texture;
+typedef struct SDL_Texture SDL_Texture;
+
+/* Bind the two textures. Call once after SDL renderer init. */
+void tube_set_textures(SDL_Texture *permanent, SDL_Texture *temporary);
+
+/* Begin/end a render frame. begin locks both textures, applies the
+ * temporary-surface fade. The decoder is called between begin and
+ * end, draws into the locked buffers via the tube_draw* primitives.
+ * end unlocks both, leaving the textures ready for the renderer to
+ * blit to the screen. */
+void tube_begin_frame(void);
+void tube_end_frame(void);
+
 #endif /* TUBE_H */
