@@ -47,6 +47,7 @@ extern int  argKeepSize;
 extern int  argHideCursor;
 extern int  argWait;
 extern int  argFast;
+extern int  argBaud;          /* set via --baud; 0 = unthrottled */
 
 extern int  hDotsPerChar;
 extern int  vDotsPerChar;

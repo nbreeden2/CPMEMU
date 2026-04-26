@@ -113,7 +113,7 @@ passthrough that the Tek decoder safely ignores.
 This is the simplest way to demo the stack and what the
 "end-to-end working" Step 5 verified.
 
-### Option B — dedicated Tek channel (planned)
+### Option B — dedicated Tek channel
 
 ```
 SIO2_CHA = cmd                       # console stays in cmd
@@ -124,12 +124,21 @@ Console stays in your cmd window; the Tek receives only graphics.
 Setting any `SIO2_*` key suppresses the placeholder SIO, so we
 explicitly route channel A back to `cmd` to preserve the console.
 
-Day-to-day this is the better experience but it requires the
-`.plt`-feeder program to write to ports 04/05 (SIO-2 chB) directly
-rather than to BDOS console. BDS C has native `inp()` / `outp()`
-support, so the modification is small (~30 lines around an 8251
-status-poll + data-write loop). Code is yours to add when you
-want it; example skeleton in `TEK_DISPLAY.md` §9.
+`PLOT2.COM` (compiled from [examples/PLOT2.C](examples/PLOT2.C) —
+copy onto the `plotv1` disk to compile) drives this layout. It uses BDS C's native `inp()`/`outp()` to spin on
+the 8251 TxRDY status bit at port `0x05` and write data bytes to
+port `0x04` — the SIO-2 channel B endpoints — bypassing BDOS
+console entirely. Compile from CP/M:
+
+```
+B>cc plot2
+B>clink plot2 wildex20
+B>plot2 01.plt          # plot one
+B>plot2 *.plt -C -L     # loop over all, clear between
+```
+
+Status messages (with `-M`) still go to the console (cmd window);
+only the Tek byte stream goes through SIO-2 chB.
 
 ## Storage-tube model
 
@@ -188,6 +197,15 @@ instead of Cairo, but every name and signature is upstream's.
 --input FILE       Offline mode: feed FILE (a .plt or raw escape
                    stream) to the decoder. Mutually exclusive with
                    --connect.
+--baud N           Throttle decoder consumption to N baud (default
+                   19200, matches upstream rricharz). 0 disables
+                   throttling. Above 19200 the fade is auto-skipped.
+--fast             Skip the bright-spot fade and just clear the
+                   temporary surface each frame. Recommended on
+                   slower hosts; auto-enabled at high baud rates.
+--keepsize         Don't reset the font size on screen erase. Some
+                   historic plot files don't re-issue the size
+                   escape after a clear and look wrong without this.
 -h, --help         This help.
 ```
 
@@ -231,12 +249,6 @@ B>PLOT *.PLT -L -C -D 40  ← all plots, looping, clear between, 4 s delay (at 2
 
 ## Future work
 
-- **Path B demo** (PLOT2.C using `inp()`/`outp()` to write to
-  SIO-2 chB directly).
-- **CLI flags** mirroring upstream: `--fast` (skip the fade for
-  slow hosts), `--baud` (override the 19200 default that paces
-  decoder consumption), `--keepsize` (preserve font size across
-  erases).
 - **APL mode**, **GIN mode** (mouse-input crosshair), **ARDS
   decoder** — non-goals for v1, present in upstream and could
   be ported when there's a use case.

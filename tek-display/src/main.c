@@ -248,7 +248,7 @@ static void update_title(SDL_Window *win) {
 
 static void usage(const char *prog) {
     fprintf(stderr,
-        "Usage: %s [--connect [HOST:]PORT] [--input FILE]\n"
+        "Usage: %s [--connect [HOST:]PORT | --input FILE] [options]\n"
         "  --connect TARGET   Connect to cpmemu's tcp-listen serial\n"
         "                     backend. TARGET is HOST:PORT or just\n"
         "                     PORT (HOST defaults to 127.0.0.1).\n"
@@ -257,6 +257,18 @@ static void usage(const char *prog) {
         "  --input FILE       Offline mode: feed FILE (a .plt or raw\n"
         "                     escape stream) to the decoder. Mutually\n"
         "                     exclusive with --connect.\n"
+        "  --baud N           Throttle the decoder to N baud (default\n"
+        "                     19200, matches upstream rricharz). 0\n"
+        "                     disables throttling. Above 19200 the\n"
+        "                     fade is auto-skipped to keep up.\n"
+        "  --fast             Skip the temporary-surface fade and\n"
+        "                     just clear it each frame. Recommended\n"
+        "                     on slower hosts; auto-enabled at high\n"
+        "                     baud rates.\n"
+        "  --keepsize         Don't reset the font size on screen\n"
+        "                     erase. Some historic plot files don't\n"
+        "                     re-issue the size escape after a clear\n"
+        "                     and look wrong without this.\n"
         "  -h, --help         This help.\n",
         prog, DEFAULT_PORT);
 }
@@ -278,6 +290,18 @@ int main(int argc, char *argv[]) {
                 }
                 i++;
             }
+        } else if (strcmp(argv[i], "--baud") == 0 && i + 1 < argc) {
+            char *end;
+            long v = strtol(argv[++i], &end, 10);
+            if (*end != 0 || v < 0 || v > 1000000) {
+                fprintf(stderr, "bad --baud value: %s\n", argv[i]);
+                return 2;
+            }
+            argBaud = (int)v;
+        } else if (strcmp(argv[i], "--fast") == 0) {
+            argFast = 1;
+        } else if (strcmp(argv[i], "--keepsize") == 0) {
+            argKeepSize = 1;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             usage(argv[0]); return 0;
         } else {

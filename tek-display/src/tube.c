@@ -73,6 +73,7 @@ int  windowHeight = 780;
 int  argFull = 0, argTab1 = 0, argRaw = 0, argAPL = 0;
 int  argAutoClear = 0, argKeepSize = 0, argHideCursor = 0;
 int  argWait = 0, argFast = 0;
+int  argBaud = 19200;          /* default matches upstream rricharz */
 
 int  hDotsPerChar = 14;
 int  vDotsPerChar = 22;
@@ -151,16 +152,58 @@ int tube_load_input_file(const char *path) {
     return 0;
 }
 
+/* Baud-rate throttle, ported from upstream's tube_isInput /
+ * tube_getInputChar. characterInterval is in 100µs units and is
+ * recomputed lazily from argBaud (so a runtime --baud override could
+ * be added without restarting). charResetCount tracks how many bytes
+ * we've handed the decoder since input started flowing; we hold each
+ * byte until enough wall time has elapsed to keep up with the
+ * configured baud rate. argBaud=0 disables throttling entirely. */
+static long characterInterval = 0;
+static long charResetCount    = 0;
+
+static void update_baud(void) {
+    if (argBaud > 0) {
+        characterInterval = 100000L / argBaud;       /* 100µs units */
+        if (characterInterval < 1) characterInterval = 1;
+    } else {
+        characterInterval = 0;
+    }
+    /* Upstream auto-enables --fast above 19200 baud — at higher
+     * rates the per-frame fade isn't fast enough to keep up and the
+     * display chops. Mirror that here. */
+    if (argBaud > 19200) argFast = 1;
+}
+
 int tube_isInput(void) {
     if (isGinMode) return 0;
-    return input_count > 0 ? 1 : 0;
+    if (input_count == 0) {
+        /* Reset the baud throttle when input drains, so the *next*
+         * stream of bytes starts the timer fresh — matches upstream's
+         * tube_u100ResetSeconds(1) on bytesWaiting==0. */
+        tube_u100ResetSeconds(1);
+        charResetCount = 0;
+        return 0;
+    }
+    return 1;
 }
 
 int tube_getInputChar(void) {
     if (input_count == 0) return -1;
+    if (characterInterval == 0 && argBaud > 0) update_baud();
+    if (characterInterval > 0) {
+        long t = tube_u100ResetSeconds(0);
+        if (t < charResetCount * characterInterval) {
+            /* Not enough wall time yet — pretend we have no input
+             * this round so the decoder yields back to the renderer.
+             * Next frame we'll try again. */
+            return -1;
+        }
+    }
     int b = input_ring[input_r];
     input_r = (input_r + 1) % INPUT_RING_SIZE;
     input_count--;
+    charResetCount++;
     return b;
 }
 
