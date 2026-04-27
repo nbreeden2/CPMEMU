@@ -362,21 +362,29 @@ SOUND cart: 7 slot(s) loaded
 #### `T` — single-step (non-interactive)
 
 ```
-T          step one instruction
-T nn       step nn (hex) instructions, up to FFFF
+T               step one instruction
+T +nn           step nn (decimal) instructions
 ```
 
-Runs `nn` instructions one at a time, printing a compact trace line
-after each. Breakpoints are ignored during `T` — single-step always
-makes progress. Stops early on `HALT`.
+Runs `nn` instructions one at a time, printing a single-line trace
+after each: address, opcode bytes, mnemonic, and the full register
+snapshot after the instruction has run. Count is **decimal** (same
+convention as `E +nn` and `U +nn` — addresses are hex, counts after
+`+` are decimal). Breakpoints are ignored during `T` — single-step
+always makes progress. Stops early on `HALT`.
+
+The trace line is ~91 columns, so **the terminal needs to be at
+least 132 columns wide** for readable output (the default Windows
+CMD window is 80 — right-click the title bar → Properties →
+Layout → Window Size → Width 132).
 
 ```
 MON> D 0100 3E 42 3C 76
 MON> X PC 100
-MON> T 4
-0100  3E 42        LD A,42           PC=0102 A=42 F=00(--------)
-0102  3C           INC A             PC=0103 A=43 F=00(--------)
-0103  76           HALT              PC=0103 A=43 F=00(--------) [HALTED]
+MON> T +4
+0100  3E 42        LD A,42       PC=0102 SP=F7A2 A=42 F=00(--------) BC=0000 DE=0000 HL=0000
+0102  3C           INC A         PC=0103 SP=F7A2 A=43 F=00(--------) BC=0000 DE=0000 HL=0000
+0103  76           HALT          PC=0103 SP=F7A2 A=43 F=00(--------) BC=0000 DE=0000 HL=0000 [HALTED]
 ```
 
 The third step hits `HALT` and the loop exits early, even though we
@@ -389,32 +397,46 @@ N          start stepping from current PC
 N xxxx     set PC=xxxx, clear HALT, then step
 ```
 
-Enters an interactive mode: the upcoming instruction is shown, you
-press a key to control what happens:
+Enters an interactive mode. The instruction at the current PC is
+shown on a line that's left open (cursor sits at end of mnemonic),
+and each keypress controls one step:
 
-- **SPACE** — execute this instruction, show result, show next one
-- **K** — prompt for a new switch value, then keep stepping
-- **ESC** — return to `MON>`
+- **SPACE** — execute the previewed instruction. The register snapshot
+  (showing the state *going into the next instruction*) is appended to
+  the same line, then a fresh preview line opens for the upcoming
+  instruction.
+- **K** — close the preview line, prompt for a new switch value, then
+  re-show the preview and keep waiting.
+- **ESC** — close the preview line and return to `MON>` *without*
+  running the displayed instruction.
 
-After each `SPACE`, a compact register line reports the post-step state
-(the result of the instruction that just ran), then the next
-instruction is shown.
+The "registers on the previous line" arrangement means the values you
+see on a given line are the inputs to the instruction shown on the
+line below — handy for tracing data flow.
+
+Same ~91-column width as `T` — **needs a 132-column terminal**.
 
 ```
 MON> N 0100
 Single-step: SPACE = next, K = set switches, ESC = exit
-0100  3E 42        LD A,42
-  PC=0102 SP=FFFF A=42 F=00(--------) BC=0000 DE=0000 HL=0000
-0102  3C           INC A
-  PC=0103 SP=FFFF A=43 F=00(--------) BC=0000 DE=0000 HL=0000
-0103  76           HALT
-  PC=0103 SP=FFFF A=43 F=00(--------) BC=0000 DE=0000 HL=0000
-[HALTED]
+<Current Registers>              PC=0100 SP=FFFF A=00 F=00(--------) BC=0000 DE=0000 HL=0000
+0100  3E 42        LD A,42         ← preview, cursor here
+[user presses SPACE]
+0100  3E 42        LD A,42         PC=0102 SP=FFFF A=42 F=00(--------) BC=0000 DE=0000 HL=0000
+0102  3C           INC A           ← next preview
+[user presses SPACE]
+0102  3C           INC A           PC=0103 SP=FFFF A=43 F=00(--------) BC=0000 DE=0000 HL=0000
+0103  76           HALT            ← next preview
+[user presses SPACE]
+0103  76           HALT            PC=0103 SP=FFFF A=43 F=00(--------) BC=0000 DE=0000 HL=0000 [HALTED]
 MON>
 ```
 
-The reg line is compact (PC/SP/A/F/BC/DE/HL) to keep each step on two
-lines. Full state including IX/IY/shadow is one ESC + `X` away.
+The first line — labeled `<Current Registers>` — shows the register
+state going into the very first instruction, since by the
+"registers-on-line-N-feed-instruction-on-line-N+1" rule, the first
+instruction's inputs need a row of their own. Full state including
+IX/IY/shadow registers is one ESC + `X` away.
 
 ---
 
@@ -425,14 +447,16 @@ lines. Full state including IX/IY/shadow is one ESC + `X` away.
 ```
 E xxxx          examine byte at xxxx
 E               examine next byte (advance cur_addr by 1)
-E +xx           dump xx (hex) bytes from cur_addr
-E xxxx +yy      dump yy bytes starting at xxxx
+E +nn           dump nn (decimal) bytes from cur_addr
+E xxxx +nn      dump nn (decimal) bytes starting at xxxx
 E ssss eeee     dump inclusive range ssss..eeee
 ```
 
 `E` is the CP-A `EXAMINE` and `EXAMINE NEXT` switches, expanded with
-bulk-dump forms. All forms advance `cur_addr` so successive commands
-continue naturally.
+bulk-dump forms. Addresses are hex; the count after `+` is **decimal**
+(addresses follow the disassembly's number system; "how many do I
+want" reads more naturally in decimal). All forms advance `cur_addr`
+so successive commands continue naturally.
 
 **Single-byte examine** — shows one byte:
 
@@ -443,10 +467,10 @@ MON> E              ← bare E: advance and show
 0101: 42
 ```
 
-**Dump N bytes** — the count is hex:
+**Dump N bytes** — count is decimal:
 
 ```
-MON> E 0100 +20
+MON> E 0100 +32
 0100: 3E 42 3C 76 00 00 00 00  00 00 00 00 00 00 00 00  >B<v............
 0110: 00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  ................
 ```
@@ -475,16 +499,19 @@ byte after the dump.
 #### `U` — unassemble (disassemble)
 
 ```
+U               disassemble one instruction at PC
 U xxxx          disassemble one instruction at xxxx
-U               disassemble next instruction (from dis_addr)
-U +nn           disassemble nn instructions
-U xxxx +nn      disassemble nn instructions from xxxx
+U +nn           disassemble nn (decimal) instructions starting at PC
+U xxxx +nn      disassemble nn (decimal) instructions starting at xxxx
 U ssss eeee     disassemble every instruction whose start is in
                 ssss..eeee (the last may extend past eeee)
 ```
 
-`U` has its own cursor (`dis_addr`) separate from `E`'s byte cursor.
-The disassembler handles the full documented Z80 set plus SLL,
+Addresses are hex; the count after `+` is **decimal** (same convention
+as `E`). The default address when no `xxxx` is given is always the
+current PC, so `U` and `U +6` show what the CPU will execute next —
+composes naturally with `T` and `N` (which step the PC). The
+disassembler handles the full documented Z80 set plus SLL,
 IXH/IXL/IYH/IYL halves, and the DDCB/FDCB result-register forms.
 
 ```

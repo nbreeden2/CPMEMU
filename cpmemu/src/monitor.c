@@ -22,7 +22,27 @@ extern void speed_session_reset(void);
 #include <stdint.h>
 #include <stdio.h>
 #include <stdarg.h>
+#include <stdlib.h>
 #include <ctype.h>
+
+/* Parse a decimal count (1..65535) starting at *p. Skips leading
+ * whitespace internally. *after points past the digits on success.
+ * Returns 1 on success, 0 on no-digits / overflow / non-decimal char.
+ *
+ * Used for the "+nn" count after E and U — by user request these are
+ * decimal, even though everywhere else (addresses, ports, byte values)
+ * is hex. The mental model: addresses are hex (period-correct, matches
+ * the disassembly), but "how many do I want" is more naturally decimal. */
+static int parse_decimal_count(const char *p, uint16_t *out, const char **after) {
+    while (*p == ' ' || *p == '\t') p++;
+    char *end = NULL;
+    unsigned long v = strtoul(p, &end, 10);
+    if (end == p) return 0;             /* no digits */
+    if (v == 0 || v > 0xFFFF) return 0; /* zero or too big */
+    *out = (uint16_t)v;
+    *after = end;
+    return 1;
+}
 
 static void mon_puts(const char *s) {
     while (*s) tty_tx((uint8_t)*s++);
@@ -165,12 +185,13 @@ static void dump_range(uint16_t start, uint32_t count) {
 /* Six syntactic forms:
  *   E                — advance current by 1 (saturates at FFFF), show byte
  *   E xxxx           — set current=xxxx, show byte there
- *   E +xx            — dump xx bytes from current; advance to last-shown
- *   E xxxx +yy       — set current=xxxx, dump yy bytes, advance
+ *   E +nn            — dump nn (decimal) bytes from current; advance
+ *   E xxxx +nn       — set current=xxxx, dump nn (decimal) bytes, advance
  *   E ssss eeee      — dump inclusive range ssss..eeee, advance to eeee
  *   (the xxxx form alone with no second token and no + is just "show one")
- * Counts are hex 1..FFFF; ranges past FFFF stop there rather than wrap.
- * Ranges with eeee < ssss are rejected. */
+ * Addresses (xxxx, ssss, eeee) are hex; the count after "+" is DECIMAL
+ * (1..65535). Ranges past FFFF stop there rather than wrap. Ranges with
+ * eeee < ssss are rejected. */
 static void cmd_examine(const char *p) {
     while (*p == ' ' || *p == '\t') p++;
 
@@ -200,10 +221,15 @@ static void cmd_examine(const char *p) {
         if (*p == 0) { mon_puts("?\r\n"); return; }   /* "E +" with no count */
 
         uint16_t count;
-        const char *after = parse_hex_prefix(p, &count);
-        if (!after) { mon_puts("?\r\n"); return; }
+        const char *after;
+        /* Count after "+" is DECIMAL, not hex — addresses are hex,
+         * but "how many bytes do I want" reads more naturally in
+         * decimal (E +20 = 20 bytes, not 32). */
+        if (!parse_decimal_count(p, &count, &after)) {
+            mon_puts("?\r\n"); return;
+        }
         while (*after == ' ' || *after == '\t') after++;
-        if (*after != 0 || count == 0) { mon_puts("?\r\n"); return; }
+        if (*after != 0) { mon_puts("?\r\n"); return; }
 
         uint32_t end = (uint32_t)cur_addr + (uint32_t)count;
         if (end > 0x10000) end = 0x10000;
@@ -424,23 +450,55 @@ static void cmd_regs(const char *p) {
 static int disasm_line(uint16_t addr);
 static int parse_byte(const char *p, uint8_t *out, const char **after);
 
-/* Compact one-line register snapshot: PC/SP/A/F(flags)/BC/DE/HL. Used
- * by N interactive single-step. IX/IY/shadow are dropped to keep the
- * line under ~60 chars; full state is an ESC + X away. */
-static void show_regs_compact(void) {
+/* Print the "address + bytes + mnemonic" prefix used by N's interactive
+ * single-step. No trailing newline — N writes this before waiting for
+ * SPACE, so the cursor sits at the end of the line. When the user
+ * presses SPACE the post-step register suffix is appended on the same
+ * line, then \r\n closes it and a fresh prefix is printed for the
+ * next instruction. Width = exactly 31 chars, matching T's prefix
+ * (4 addr + 2 space + 11 bytes + 2 space + 12 mnemonic) so a step's
+ * "before-and-after" reads as one continuous line. */
+static void print_nstep_prefix(uint16_t addr) {
+    char mnemonic[48], bytes[16];
+    int len = disasm_one(addr, mnemonic, sizeof mnemonic);
+    int off = 0;
+    for (int j = 0; j < len; j++) {
+        off += snprintf(bytes + off, sizeof bytes - off, "%s%02X",
+                        j > 0 ? " " : "",
+                        (unsigned)mem_read((uint16_t)(addr + j)));
+    }
+    mon_printf("%04X  %-11s  %-12s",
+               (unsigned)addr, bytes, mnemonic);
+}
+
+/* Print "  PC=... HL=...[\r\n]" — the register snapshot used by both
+ * T (after stepping) and N (after SPACE). Caller has already printed
+ * the 31-char prefix portion. The two leading spaces here align the
+ * register block at column 33 across all variants. */
+static void print_step_suffix(int halted) {
     char flags[9];
     decode_flags(cpu.f, flags);
     uint16_t bc = (uint16_t)((cpu.b << 8) | cpu.c);
     uint16_t de = (uint16_t)((cpu.d << 8) | cpu.e);
     uint16_t hl = (uint16_t)((cpu.h << 8) | cpu.l);
-    mon_printf("  PC=%04X SP=%04X A=%02X F=%02X(%s) BC=%04X DE=%04X HL=%04X\r\n",
-        cpu.pc, cpu.sp, cpu.a, cpu.f, flags, bc, de, hl);
+    mon_printf("  PC=%04X SP=%04X A=%02X F=%02X(%s) "
+               "BC=%04X DE=%04X HL=%04X%s\r\n",
+        (unsigned)cpu.pc, cpu.sp, cpu.a, cpu.f, flags,
+        bc, de, hl,
+        halted ? " [HALTED]" : "");
 }
 
-/* Interactive single-step. Shows the instruction about to execute,
- * waits for SPACE (step) or ESC (exit). After each step, a compact
- * register line reports the post-step state (i.e. the result of the
- * instruction that just ran), then the next instruction is shown.
+/* Interactive single-step. Flow:
+ *   1. Print the prefix line for the instruction at current PC (no
+ *      \r\n — sits open at end of line waiting for SPACE).
+ *   2. SPACE: run the instruction, append the post-step register
+ *      suffix to that same line + \r\n, then print a new prefix for
+ *      the next instruction.
+ *   3. K: closes the prefix line, prompts for switches, reprints
+ *      the prefix.
+ *   4. ESC / shutdown: closes the prefix line and returns.
+ *
+ * Same ~91-column width as T — needs a 132-col window.
  *
  *   N          start stepping from current PC
  *   N xxxx     set PC=xxxx, then start stepping (also clears HALT) */
@@ -462,7 +520,15 @@ static void cmd_nstep(const char *p) {
     }
 
     mon_puts("Single-step: SPACE = next, K = set switches, ESC = exit\r\n");
-    disasm_line(cpu.pc);
+    /* Initial register snapshot — these are the values going INTO the
+     * first instruction, mirroring the "registers shown on line N are
+     * the inputs to instruction on line N+1" arrangement that holds
+     * for every subsequent step. The "<Current Registers>" label is
+     * left-padded to 31 chars so the register block aligns with the
+     * post-step lines below it. */
+    mon_printf("%-31s", "<Current Registers>");
+    print_step_suffix(0);
+    print_nstep_prefix(cpu.pc);   /* opens the first prefix line */
 
     for (;;) {
         /* Wait for SPACE, K, or ESC. Ignore everything else. Multi-byte
@@ -472,17 +538,24 @@ static void cmd_nstep(const char *p) {
         uint8_t c;
         for (;;) {
             c = tty_rx();
-            if (c == 0) return;                         /* shutdown */
+            if (c == 0) {                               /* shutdown */
+                mon_puts("\r\n");                       /* close open prefix */
+                return;
+            }
             if (c == 0x1B) {
                 if (tty_rx_ready()) {
                     while (tty_rx_ready()) (void)tty_rx();
                     continue;
                 }
+                mon_puts("\r\n");                       /* close open prefix */
                 return;                                 /* bare ESC */
             }
             if (c == ' ') break;
             if (c == 'K' || c == 'k') {
-                /* Inline switch-set without leaving step mode. */
+                /* Inline switch-set without leaving step mode. The
+                 * \r\n at the start of "switches (hex):" closes the
+                 * currently-open prefix line. After K input we reprint
+                 * the prefix so the user is back in the wait state. */
                 char sline[8];
                 mon_puts("\r\nswitches (hex): ");
                 size_t n2 = mon_readline(sline, sizeof sline);
@@ -499,53 +572,63 @@ static void cmd_nstep(const char *p) {
                         } else mon_puts("?\r\n");
                     } else mon_puts("?\r\n");
                 }
-                /* Re-show the instruction for context. */
-                disasm_line(cpu.pc);
+                print_nstep_prefix(cpu.pc);             /* reopen prefix */
                 continue;
             }
         }
 
+        /* SPACE → run the previewed instruction and append the
+         * post-step register snapshot to its prefix line. The
+         * registers shown on this line are the state going INTO the
+         * next instruction (which we preview on the line below). */
         cpu_step();
-        show_regs_compact();
+        print_step_suffix(cpu.halted);
 
-        if (cpu.halted) {
-            mon_puts("[HALTED]\r\n");
-            return;
-        }
-        disasm_line(cpu.pc);
+        if (cpu.halted) return;
+
+        /* Open the next prefix line for the upcoming instruction. */
+        print_nstep_prefix(cpu.pc);
     }
 }
 
-/* Single-step one or more instructions. After each step print a compact
- * trace line showing the pre-step PC, four bytes at that address, the
- * post-step PC, and A/F (the registers that change most often). Full
- * state is a follow-up X command away. Stops early if the CPU halts. */
+/* Single-step one or more instructions. Two forms:
+ *   T           — step one instruction
+ *   T +nn       — step nn (decimal) instructions
+ * (Bare "T nn" without "+" is rejected as a typo to keep the syntax
+ * uniform with E +nn and U +nn — addresses are hex, counts after "+"
+ * are decimal.) Each step prints one line: pre-step address + opcode
+ * bytes + mnemonic + post-step register snapshot. ~91 columns per
+ * line — needs a 132-wide CMD window. Stops early on HALT. */
 static void cmd_step(const char *p) {
     while (*p == ' ' || *p == '\t') p++;
 
     uint32_t n = 1;
-    if (*p) {
+    if (*p == '+') {
+        p++;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == 0) { mon_puts("?\r\n"); return; }
         uint16_t v;
-        const char *after = parse_hex_prefix(p, &v);
-        if (!after) { mon_puts("?\r\n"); return; }
+        const char *after;
+        if (!parse_decimal_count(p, &v, &after)) {
+            mon_puts("?\r\n"); return;
+        }
         while (*after == ' ' || *after == '\t') after++;
-        if (*after != 0 || v == 0) { mon_puts("?\r\n"); return; }
+        if (*after != 0) { mon_puts("?\r\n"); return; }
         n = v;
+    } else if (*p != 0) {
+        /* Bare "T 10" (no +) used to step 10h=16 instructions. Now
+         * rejected — the user wants count parsing consistent across
+         * E, U, and T, so always require "+nn". */
+        mon_puts("?\r\n"); return;
     }
 
-    char flags[9];
-    char mnemonic[48];
     for (uint32_t i = 0; i < n; i++) {
-        uint16_t old_pc = cpu.pc;
-        disasm_one(old_pc, mnemonic, sizeof mnemonic);
-
+        /* Reuse N's prefix helper — same 31-char width — then append
+         * the register suffix. T runs without user interaction, so
+         * the prefix and suffix both appear in one shot per step. */
+        print_nstep_prefix(cpu.pc);
         cpu_step();
-
-        decode_flags(cpu.f, flags);
-        mon_printf("%04X  %-16s  PC=%04X A=%02X F=%02X(%s)%s\r\n",
-            (unsigned)old_pc, mnemonic,
-            (unsigned)cpu.pc, cpu.a, cpu.f, flags,
-            cpu.halted ? " [HALTED]" : "");
+        print_step_suffix(cpu.halted);
 
         if (cpu.halted) break;
     }
@@ -732,12 +815,8 @@ static void cmd_write_hex(const char *p) {
     trace_printf("MON: W %04X..%04X -> %s", start, end, fname);
 }
 
-/* Disassembly cursor — separate from cur_addr (byte cursor) because U
- * advances by instruction length, not by 1. */
-static uint16_t dis_addr = 0;
-
 /* Print one line: "AAAA  BB BB BB BB  MNEMONIC". Returns instruction
- * length so the caller can advance the cursor. */
+ * length so the caller can advance through a range. */
 static int disasm_line(uint16_t addr) {
     char mnemonic[48];
     int n = disasm_one(addr, mnemonic, sizeof mnemonic);
@@ -752,30 +831,33 @@ static int disasm_line(uint16_t addr) {
     return n;
 }
 
-/* Four syntactic forms, matching E:
- *   U            — disassemble one instruction at dis_addr, advance
- *   U xxxx       — set dis_addr=xxxx, disassemble one, advance
- *   U +nn        — disassemble nn (hex) instructions, advance
- *   U xxxx +nn   — set dis_addr=xxxx, disassemble nn, advance
+/* Five syntactic forms — default address is always cpu.pc (no
+ * persistent cursor across calls; the user uses T/N to step the PC,
+ * U to look at code, and the two compose naturally). Addresses are
+ * hex; the count after "+" is DECIMAL (1..65535):
+ *   U            — disassemble one instruction at cpu.pc
+ *   U xxxx       — disassemble one instruction at xxxx
+ *   U +nn        — disassemble nn (decimal) instructions starting at cpu.pc
+ *   U xxxx +nn   — disassemble nn (decimal) instructions starting at xxxx
  *   U ssss eeee  — disassemble every instruction whose start is in
  *                  ssss..eeee; the last may extend past eeee. */
 static void cmd_unasm(const char *p) {
     while (*p == ' ' || *p == '\t') p++;
 
+    uint16_t addr = cpu.pc;     /* default — always the current PC */
     if (*p != '+' && *p != 0) {
-        uint16_t addr;
-        const char *after = parse_hex_prefix(p, &addr);
+        uint16_t a;
+        const char *after = parse_hex_prefix(p, &a);
         if (!after) { mon_puts("?\r\n"); return; }
-        dis_addr = addr;
+        addr = a;
         p = after;
         while (*p == ' ' || *p == '\t') p++;
     }
 
-    uint32_t pos = dis_addr;
+    uint32_t pos = addr;
 
     if (*p == 0) {
-        pos += disasm_line((uint16_t)pos);
-        dis_addr = pos > 0xFFFF ? 0xFFFF : (uint16_t)pos;
+        disasm_line((uint16_t)pos);
         return;
     }
 
@@ -784,31 +866,32 @@ static void cmd_unasm(const char *p) {
         while (*p == ' ' || *p == '\t') p++;
         if (*p == 0) { mon_puts("?\r\n"); return; }
         uint16_t count;
-        const char *after = parse_hex_prefix(p, &count);
-        if (!after) { mon_puts("?\r\n"); return; }
+        const char *after;
+        /* Decimal count after "+", same as E. */
+        if (!parse_decimal_count(p, &count, &after)) {
+            mon_puts("?\r\n"); return;
+        }
         while (*after == ' ' || *after == '\t') after++;
-        if (*after != 0 || count == 0) { mon_puts("?\r\n"); return; }
+        if (*after != 0) { mon_puts("?\r\n"); return; }
         for (uint16_t i = 0; i < count; i++) {
             if (pos > 0xFFFF) break;
             pos += disasm_line((uint16_t)pos);
         }
-        dis_addr = pos > 0xFFFF ? 0xFFFF : (uint16_t)pos;
         return;
     }
 
-    /* Range form: dis_addr was just set to ssss above; now parse eeee. */
+    /* Range form: addr was just set to ssss above; now parse eeee. */
     uint16_t end;
     const char *after = parse_hex_prefix(p, &end);
     if (!after) { mon_puts("?\r\n"); return; }
     while (*after == ' ' || *after == '\t') after++;
     if (*after != 0) { mon_puts("?\r\n"); return; }
-    if (end < dis_addr) { mon_puts("?\r\n"); return; }
+    if (end < addr) { mon_puts("?\r\n"); return; }
 
     while (pos <= (uint32_t)end) {
         pos += disasm_line((uint16_t)pos);
         if (pos > 0xFFFF) break;
     }
-    dis_addr = pos > 0xFFFF ? 0xFFFF : (uint16_t)pos;
 }
 
 /* Render the 8-bit value as the LED/switch visual: ■ for set bits
@@ -1050,16 +1133,16 @@ static void cmd_help(void) {
     mon_puts("  L <file>    load Intel HEX file into RAM\r\n");
     mon_puts("  E xxxx      examine byte at xxxx\r\n");
     mon_puts("  E           examine next byte\r\n");
-    mon_puts("  E +xx       dump xx (hex) bytes from current\r\n");
-    mon_puts("  E xxxx +yy  dump yy bytes from xxxx\r\n");
+    mon_puts("  E +nn       dump nn (decimal) bytes from current\r\n");
+    mon_puts("  E xxxx +nn  dump nn (decimal) bytes from xxxx\r\n");
     mon_puts("  E ssss eeee dump inclusive range ssss..eeee\r\n");
     mon_puts("  D xxxx vv.. deposit bytes at xxxx (3-4 digit addr)\r\n");
     mon_puts("  D vv ..     deposit bytes at current+1 (1-2 digit)\r\n");
     mon_puts("  X           show CPU registers\r\n");
     mon_puts("  X reg val   set register (A, BC, IX, IM, A', AF', ...)\r\n");
-    mon_puts("  T           single-step one instruction\r\n");
-    mon_puts("  T nn        single-step nn (hex) instructions\r\n");
-    mon_puts("  N           interactive step (SPACE=next, ESC=exit)\r\n");
+    mon_puts("  T           single-step one instruction (needs 132-col window)\r\n");
+    mon_puts("  T +nn       single-step nn (decimal) instructions\r\n");
+    mon_puts("  N           interactive step (needs 132-col window)\r\n");
     mon_puts("  N xxxx      set PC=xxxx, then interactive step\r\n");
     mon_puts("  B           list breakpoints\r\n");
     mon_puts("  B xxxx      set breakpoint at xxxx\r\n");
@@ -1077,9 +1160,10 @@ static void cmd_help(void) {
     mon_puts("  P xxxx      protect 1K block containing xxxx\r\n");
     mon_puts("  P -xxxx     unprotect block\r\n");
     mon_puts("  P -         unprotect all blocks\r\n");
+    mon_puts("  U           disassemble one instruction at PC\r\n");
     mon_puts("  U xxxx      disassemble one instruction at xxxx\r\n");
-    mon_puts("  U           disassemble next instruction\r\n");
-    mon_puts("  U +nn       disassemble nn instructions\r\n");
+    mon_puts("  U +nn       disassemble nn (decimal) instructions from PC\r\n");
+    mon_puts("  U xxxx +nn  disassemble nn (decimal) instructions from xxxx\r\n");
     mon_puts("  U ssss eeee disassemble inclusive range\r\n");
     mon_puts("  Y           show trace status\r\n");
     mon_puts("  Y file      start tracing to file\r\n");
