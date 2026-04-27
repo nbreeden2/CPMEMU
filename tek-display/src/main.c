@@ -19,6 +19,7 @@
 #include <SDL3/SDL.h>
 
 #include <stdio.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,6 +28,48 @@
 
 #define TEK_W   1024
 #define TEK_H    780
+
+/* Control strip (HUD) below the plot area.
+ *
+ * Lives in the same SDL logical-presentation coordinate space as the
+ * plot, so it scales proportionally with the window: dragging the
+ * window from 600px to 2000px wide stretches plot and strip together.
+ * Storage-tube textures stay sized to TEK_W x TEK_H (the Tek decoder's
+ * coordinate math is untouched); we just render them into the top
+ * portion of the window and draw the control strip directly underneath
+ * with SDL3 renderer primitives. The fade/erase machinery never
+ * touches this region, so there's zero interference.
+ *
+ * Three controls, hit-tested in HUD-local coords on every mouse-down:
+ *   - Power switch (rocker, ON/OFF). Click OFF closes the window.
+ *   - Intensity thumbwheel. Top half = +5, bottom = -5, range 5..100.
+ *   - [HARDCOPY] button. Captures the storage-tube area to a
+ *     timestamped BMP next to the exe.
+ *
+ * Status messages from the Hardcopy action surface inline in the strip
+ * (right of the button) for ~5 s — works regardless of how the program
+ * was launched (no console required for the user to see them).
+ */
+#define HUD_GAP             8     /* blank rows between plot and divider */
+#define HUD_H               60
+#define WIN_LOGICAL_H       (TEK_H + HUD_GAP + HUD_H)
+
+#define HUD_TOP             (TEK_H + HUD_GAP)   /* y of divider line */
+
+#define HUD_POW_X           20
+#define HUD_POW_Y           (HUD_TOP + 10)
+#define HUD_POW_W           140
+#define HUD_POW_H           40
+
+#define HUD_WHEEL_X         200
+#define HUD_WHEEL_Y         (HUD_TOP + 5)
+#define HUD_WHEEL_W         44
+#define HUD_WHEEL_H         50
+
+#define HUD_HC_X            420
+#define HUD_HC_Y            (HUD_TOP + 10)
+#define HUD_HC_W            160
+#define HUD_HC_H            40
 
 #define DEFAULT_HOST     "127.0.0.1"
 #define DEFAULT_PORT     13770
@@ -244,6 +287,224 @@ static void update_title(SDL_Window *win) {
     SDL_SetWindowTitle(win, buf);
 }
 
+/* ---- HUD: control strip below the plot --------------------------- */
+
+extern const uint8_t font_8x16[128][16];
+
+static char  g_hud_status[80] = "";
+static DWORD g_hud_status_until = 0;
+static int   g_hardcopy_pending = 0;
+
+static void hud_set_status(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(g_hud_status, sizeof g_hud_status, fmt, ap);
+    va_end(ap);
+    g_hud_status_until = GetTickCount() + 5000;
+}
+
+/* Render an 8x16 ASCII glyph string at integer logical coords with a
+ * given pixel scale. SDL_RenderFillRect each lit pixel — fine for the
+ * dozen-glyph order we have on the HUD per frame. Caller sets the draw
+ * colour first. */
+static void hud_draw_text(SDL_Renderer *ren, int x, int y,
+                          const char *s, int scale) {
+    SDL_FRect r;
+    while (*s) {
+        unsigned char c = (unsigned char)*s++;
+        if (c >= 128) c = '?';
+        const uint8_t *g = font_8x16[c];
+        for (int row = 0; row < 16; row++) {
+            uint8_t bits = g[row];
+            if (!bits) continue;
+            for (int col = 0; col < 8; col++) {
+                if (!(bits & (0x80u >> col))) continue;
+                r.x = (float)(x + col * scale);
+                r.y = (float)(y + row * scale);
+                r.w = (float)scale;
+                r.h = (float)scale;
+                SDL_RenderFillRect(ren, &r);
+            }
+        }
+        x += 8 * scale;
+    }
+}
+
+static void hud_render(SDL_Renderer *ren) {
+    /* Bezel background — very dark green, matching the storage-tube
+     * BLACK_INTENSITY flood gun a touch dimmer. The HUD_GAP rows above
+     * the divider stay at SDL_RenderClear's BG color (the flood-gun
+     * green), so the seam reads as a continuation of the storage tube
+     * with a few rows of breathing room before the trim line. */
+    SDL_FRect bg = { 0.f, (float)HUD_TOP + 1.f,
+                     (float)TEK_W, (float)HUD_H };
+    SDL_SetRenderDrawColor(ren, 0, 18, 0, 255);
+    SDL_RenderFillRect(ren, &bg);
+
+    /* Hairline divider between plot and strip. */
+    SDL_SetRenderDrawColor(ren, 0, 70, 0, 255);
+    SDL_RenderLine(ren, 0.f, (float)HUD_TOP, (float)TEK_W, (float)HUD_TOP);
+
+    /* --- Power switch (rocker) -------------------------------- */
+    SDL_FRect pow_r = { HUD_POW_X, HUD_POW_Y, HUD_POW_W, HUD_POW_H };
+    /* ON half (left) — currently active, brighter background. */
+    SDL_FRect pow_on  = { HUD_POW_X+1, HUD_POW_Y+1,
+                          HUD_POW_W/2 - 1, HUD_POW_H - 2 };
+    SDL_FRect pow_off = { HUD_POW_X + HUD_POW_W/2, HUD_POW_Y+1,
+                          HUD_POW_W/2 - 1, HUD_POW_H - 2 };
+    SDL_SetRenderDrawColor(ren, 0, 70, 0, 255);
+    SDL_RenderFillRect(ren, &pow_on);
+    SDL_SetRenderDrawColor(ren, 0, 30, 0, 255);
+    SDL_RenderFillRect(ren, &pow_off);
+    SDL_SetRenderDrawColor(ren, 0, 110, 0, 255);
+    SDL_RenderRect(ren, &pow_r);
+    SDL_RenderLine(ren,
+        (float)(HUD_POW_X + HUD_POW_W/2), (float)HUD_POW_Y,
+        (float)(HUD_POW_X + HUD_POW_W/2),
+        (float)(HUD_POW_Y + HUD_POW_H));
+    /* "ON" 32px wide @ scale 2, half-width 70 → x offset (70-32)/2=19;
+     * "OFF" 48px wide @ scale 2 → x offset (70-48)/2=11.
+     * Both 32 tall in a 40-tall control → y offset (40-32)/2=4. */
+    SDL_SetRenderDrawColor(ren, 30, 200, 30, 255);
+    hud_draw_text(ren, HUD_POW_X + 19,                HUD_POW_Y + 4, "ON",  2);
+    SDL_SetRenderDrawColor(ren, 80, 130, 80, 255);
+    hud_draw_text(ren, HUD_POW_X + HUD_POW_W/2 + 11,  HUD_POW_Y + 4, "OFF", 2);
+
+    /* --- Intensity thumbwheel --------------------------------- */
+    SDL_FRect wh = { HUD_WHEEL_X, HUD_WHEEL_Y, HUD_WHEEL_W, HUD_WHEEL_H };
+    SDL_SetRenderDrawColor(ren, 0, 40, 0, 255);
+    SDL_RenderFillRect(ren, &wh);
+    SDL_SetRenderDrawColor(ren, 0, 110, 0, 255);
+    SDL_RenderRect(ren, &wh);
+    /* Horizontal ribs to suggest a knurled wheel. */
+    SDL_SetRenderDrawColor(ren, 0, 80, 0, 255);
+    for (int yy = 4; yy < HUD_WHEEL_H - 1; yy += 4) {
+        SDL_RenderLine(ren,
+            (float)(HUD_WHEEL_X + 2),                (float)(HUD_WHEEL_Y + yy),
+            (float)(HUD_WHEEL_X + HUD_WHEEL_W - 3),  (float)(HUD_WHEEL_Y + yy));
+    }
+    /* Center divider — separates click halves visually. */
+    SDL_SetRenderDrawColor(ren, 80, 200, 80, 255);
+    SDL_RenderLine(ren,
+        (float)HUD_WHEEL_X,                  (float)(HUD_WHEEL_Y + HUD_WHEEL_H/2),
+        (float)(HUD_WHEEL_X + HUD_WHEEL_W),  (float)(HUD_WHEEL_Y + HUD_WHEEL_H/2));
+    /* +/- labels in the two halves. Scale 1 (8x16) since each wheel
+     * half is only HUD_WHEEL_H/2 = 25 tall; scale 2 (32 tall) would
+     * overflow the half. Centered: x = (44-8)/2 = 18 from wheel left,
+     * y = (25-16)/2 = 4 from each half's top. */
+    SDL_SetRenderDrawColor(ren, 30, 200, 30, 255);
+    hud_draw_text(ren, HUD_WHEEL_X + 18, HUD_WHEEL_Y + 4,                "+", 1);
+    hud_draw_text(ren, HUD_WHEEL_X + 18, HUD_WHEEL_Y + HUD_WHEEL_H/2 + 4,"-", 1);
+
+    /* INTENSITY readout next to the wheel. */
+    char ilabel[24];
+    snprintf(ilabel, sizeof ilabel, "INTENSITY %3d", intensity);
+    SDL_SetRenderDrawColor(ren, 30, 200, 30, 255);
+    hud_draw_text(ren, HUD_WHEEL_X + HUD_WHEEL_W + 12,
+                  HUD_WHEEL_Y + (HUD_WHEEL_H - 16)/2, ilabel, 1);
+
+    /* --- HARDCOPY button -------------------------------------- */
+    SDL_FRect hc = { HUD_HC_X, HUD_HC_Y, HUD_HC_W, HUD_HC_H };
+    SDL_SetRenderDrawColor(ren, 0, 50, 0, 255);
+    SDL_RenderFillRect(ren, &hc);
+    SDL_SetRenderDrawColor(ren, 0, 110, 0, 255);
+    SDL_RenderRect(ren, &hc);
+    SDL_SetRenderDrawColor(ren, 30, 200, 30, 255);
+    /* "HARDCOPY" 128px wide @ scale 2 in 160-wide button → x offset 16.
+     * 32 tall in 40-tall button → y offset 4. */
+    hud_draw_text(ren, HUD_HC_X + 16, HUD_HC_Y + 4, "HARDCOPY", 2);
+
+    /* --- Status line (right of the button) ------------------- */
+    if (g_hud_status[0] && GetTickCount() < g_hud_status_until) {
+        SDL_SetRenderDrawColor(ren, 30, 200, 30, 255);
+        /* Scale-1 text 16 tall in 40-tall area → y offset 12. */
+        hud_draw_text(ren, HUD_HC_X + HUD_HC_W + 16,
+                      HUD_HC_Y + 12, g_hud_status, 1);
+    }
+}
+
+/* Capture the storage-tube area (1024 x 780, logical coords) to a
+ * timestamped BMP next to the exe. Called between rendering the plot
+ * textures and rendering the HUD, so the saved image is plot-only. */
+static void hud_save_hardcopy(SDL_Renderer *ren) {
+    SDL_Rect r = { 0, 0, TEK_W, TEK_H };
+    SDL_Surface *surf = SDL_RenderReadPixels(ren, &r);
+    if (!surf) {
+        hud_set_status("read failed: %s", SDL_GetError());
+        return;
+    }
+
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+
+    char exepath[MAX_PATH];
+    DWORD n = GetModuleFileNameA(NULL, exepath, sizeof exepath);
+    if (n == 0 || n >= sizeof exepath) {
+        hud_set_status("path lookup failed");
+        SDL_DestroySurface(surf);
+        return;
+    }
+    char *sep = strrchr(exepath, '\\');
+    if (!sep) sep = strrchr(exepath, '/');
+    int dirlen = sep ? (int)(sep - exepath) : 0;
+
+    char path[MAX_PATH + 64];
+    snprintf(path, sizeof path,
+        "%.*s\\tek-cap-%04d%02d%02d-%02d%02d%02d.bmp",
+        dirlen, exepath,
+        st.wYear, st.wMonth, st.wDay,
+        st.wHour, st.wMinute, st.wSecond);
+
+    if (SDL_SaveBMP(surf, path)) {
+        const char *fname = strrchr(path, '\\');
+        hud_set_status("SAVED %s", fname ? fname + 1 : path);
+        fprintf(stderr, "tek-display: hardcopy saved to %s\n", path);
+    } else {
+        hud_set_status("save failed: %s", SDL_GetError());
+    }
+    SDL_DestroySurface(surf);
+}
+
+/* Mouse-down dispatch. wx/wy are window pixels; convert to logical and
+ * test the three rects. Returns:
+ *    0 — not a HUD click, caller should ignore
+ *    1 — handled, no further action
+ *   -1 — handled, request quit (Power OFF). */
+static int hud_handle_click(SDL_Renderer *ren, float wx, float wy) {
+    float lx = 0, ly = 0;
+    SDL_RenderCoordinatesFromWindow(ren, wx, wy, &lx, &ly);
+
+    /* Power switch — split into ON / OFF halves. */
+    if (lx >= HUD_POW_X && lx < HUD_POW_X + HUD_POW_W &&
+        ly >= HUD_POW_Y && ly < HUD_POW_Y + HUD_POW_H) {
+        if (lx >= HUD_POW_X + HUD_POW_W/2) return -1;   /* OFF half */
+        return 1;                                       /* ON half no-op */
+    }
+
+    /* Thumbwheel */
+    if (lx >= HUD_WHEEL_X && lx < HUD_WHEEL_X + HUD_WHEEL_W &&
+        ly >= HUD_WHEEL_Y && ly < HUD_WHEEL_Y + HUD_WHEEL_H) {
+        if (ly < HUD_WHEEL_Y + HUD_WHEEL_H/2) {
+            intensity += 5;
+            if (intensity > 100) intensity = 100;
+        } else {
+            intensity -= 5;
+            if (intensity < 5) intensity = 5;
+        }
+        return 1;
+    }
+
+    /* Hardcopy — defer the actual save to the render loop, since it
+     * needs to run between plot-texture render and HUD render so the
+     * captured frame is plot-only. */
+    if (lx >= HUD_HC_X && lx < HUD_HC_X + HUD_HC_W &&
+        ly >= HUD_HC_Y && ly < HUD_HC_Y + HUD_HC_H) {
+        g_hardcopy_pending = 1;
+        return 1;
+    }
+    return 0;
+}
+
 /* ---- Usage / argv parsing ------------------------------------ */
 
 static void usage(const char *prog) {
@@ -330,14 +591,21 @@ int main(int argc, char *argv[]) {
     }
 
     SDL_Window *win = SDL_CreateWindow(
-        "Tek 4010", TEK_W, TEK_H, SDL_WINDOW_RESIZABLE);
+        "Tek 4010", TEK_W, WIN_LOGICAL_H, SDL_WINDOW_RESIZABLE);
     if (!win) { fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError()); SDL_Quit(); return 1; }
+    /* Stop the user from squishing the window so small the HUD becomes
+     * unreadable. Half the default in each dimension is plenty. */
+    SDL_SetWindowMinimumSize(win, TEK_W / 2, WIN_LOGICAL_H / 2);
+    /* Lock the aspect ratio so resizing keeps plot:HUD proportions
+     * intact — no letterbox bars on either axis. min == max pins it. */
+    float win_aspect = (float)TEK_W / (float)WIN_LOGICAL_H;
+    SDL_SetWindowAspectRatio(win, win_aspect, win_aspect);
 
     SDL_Renderer *ren = SDL_CreateRenderer(win, NULL);
     if (!ren) { fprintf(stderr, "SDL_CreateRenderer: %s\n", SDL_GetError()); SDL_DestroyWindow(win); SDL_Quit(); return 1; }
     SDL_SetRenderVSync(ren, 1);
     SDL_SetRenderLogicalPresentation(
-        ren, TEK_W, TEK_H, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+        ren, TEK_W, WIN_LOGICAL_H, SDL_LOGICAL_PRESENTATION_LETTERBOX);
 
     SDL_Texture *tex_perm = SDL_CreateTexture(
         ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, TEK_W, TEK_H);
@@ -377,6 +645,15 @@ int main(int argc, char *argv[]) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_EVENT_QUIT) running = 0;
+            else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+                     ev.button.button == SDL_BUTTON_LEFT) {
+                int rc = hud_handle_click(ren, ev.button.x, ev.button.y);
+                if (rc == -1) running = 0;
+                /* HUD click swallowed regardless of rc — the click
+                 * landed on the strip area; non-HUD areas of the strip
+                 * just fall through harmlessly. Plot area clicks
+                 * (ly < TEK_H) fall through here too since rc == 0. */
+            }
             else if (ev.type == SDL_EVENT_KEY_DOWN) {
                 /* App-level shortcuts first — these never go on the
                  * wire. */
@@ -434,8 +711,21 @@ int main(int argc, char *argv[]) {
 
         SDL_SetRenderDrawColor(ren, BG_R, BG_G, BG_B, 255);
         SDL_RenderClear(ren);
-        SDL_RenderTexture(ren, tex_perm, NULL, NULL);
-        SDL_RenderTexture(ren, tex_temp, NULL, NULL);
+        /* Storage textures cover the top TEK_H rows only, leaving the
+         * HUD strip below untouched. Without an explicit dst rect SDL3
+         * would stretch them to the full WIN_LOGICAL_H. */
+        SDL_FRect plot_dst = { 0.f, 0.f, (float)TEK_W, (float)TEK_H };
+        SDL_RenderTexture(ren, tex_perm, NULL, &plot_dst);
+        SDL_RenderTexture(ren, tex_temp, NULL, &plot_dst);
+
+        /* Hardcopy capture point: between plot render and HUD render so
+         * the saved BMP is plot-only (no controls on it). */
+        if (g_hardcopy_pending) {
+            hud_save_hardcopy(ren);
+            g_hardcopy_pending = 0;
+        }
+
+        hud_render(ren);
         SDL_RenderPresent(ren);
     }
 
