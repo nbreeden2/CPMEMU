@@ -27,8 +27,17 @@
  *
  * Replaces the placeholder SIO card when the user opts in via the
  * CPMEMU.CNF SIO2_CHA/CHB or SIO2B_CHA/CHB keys. */
+/* baud_a / baud_b are optional per-channel TxRDY throttles. 0 = unthrottled
+ * (TxRDY always set, period-authentic for an emulated host with no host-CPU
+ * cap). Non-zero gates TxRDY for one 10-bit-time interval per byte at the
+ * given rate, so the 8080's UART polling loops pace correctly regardless of
+ * host CPU speed. Useful when CPU_SPEED is 0 (unlimited) and downstream
+ * software (e.g. tek-display at 1200/9600 baud) can't keep up with raw
+ * host-CPU byte rates. */
 void sio2_init(uint8_t port_base,
                serial_backend_t *cha,
-               serial_backend_t *chb);
+               serial_backend_t *chb,
+               int               baud_a,
+               int               baud_b);
 
 #endif

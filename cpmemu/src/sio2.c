@@ -3,6 +3,9 @@
 
 #include <stdio.h>
 
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
 /* SIO-2 card: two 8251 USART channels per instance, up to two
  * instances per system (the typical Cromemco/IMSAI dual-board
  * layout — one card at port base 0x02, a second at 0x22).
@@ -28,6 +31,14 @@ typedef struct {
     uint8_t           pending_rx;
     int               has_pending;
     uint8_t           last_control;   /* per-channel control, diagnostic only */
+    /* Optional TxRDY throttle. baud=0 ⇒ disabled. When enabled,
+     * tx_ready_at holds the QPC tick at which TxRDY clears back to 1
+     * after the most recent transmitted byte; channel_status returns
+     * TxRDY=0 until QPC reaches that point. tx_interval is precomputed
+     * to "QPC ticks per character at 10 bits per char". */
+    int               baud;
+    LONGLONG          tx_interval;    /* ticks per byte, 0 if baud=0 */
+    LONGLONG          tx_ready_at;    /* tick at which TxRDY returns */
 } sio2_channel_t;
 
 typedef struct {
@@ -39,6 +50,16 @@ typedef struct {
 } sio2_instance_t;
 
 static sio2_instance_t cards[MAX_SIO2_CARDS];
+
+/* QueryPerformanceCounter ticks per second, latched on first init.
+ * Single value across all channels — QPC is system-wide on Win32. */
+static LONGLONG qpf_ticks_per_sec = 0;
+
+static LONGLONG qpc_now(void) {
+    LARGE_INTEGER c;
+    QueryPerformanceCounter(&c);
+    return c.QuadPart;
+}
 
 /* ----- Channel-level helpers ---------------------------------------- */
 
@@ -53,11 +74,16 @@ static void refresh_rx(sio2_channel_t *ch) {
 
 static uint8_t channel_status(sio2_channel_t *ch) {
     refresh_rx(ch);
-    /* TxRDY (bit 0) and TxEMPTY (bit 2) always set — backend has no
-     * concept of a partially-full TX FIFO. RxRDY (bit 1) reflects
-     * the holding register. */
-    uint8_t s = 0x01 | 0x04;
+    /* RxRDY (bit 1) reflects the holding register. TxRDY/TxEMPTY are
+     * normally pinned high (the backend has no partially-full FIFO).
+     * If the channel has a baud throttle, TxRDY/TxEMPTY clear for one
+     * character-time after each byte goes out, so the 8080's polling
+     * loop blocks at a real-serial-line cadence. */
+    uint8_t s = 0x00;
     if (ch->has_pending) s |= 0x02;
+    if (ch->baud == 0 || qpc_now() >= ch->tx_ready_at) {
+        s |= 0x01 | 0x04;
+    }
     return s;
 }
 
@@ -71,6 +97,17 @@ static uint8_t channel_data_in(sio2_channel_t *ch) {
 
 static void channel_data_out(sio2_channel_t *ch, uint8_t v) {
     if (ch->backend) ch->backend->tx(ch->backend, v);
+    if (ch->baud > 0) {
+        /* Schedule TxRDY-clear for one character-time. Use
+         * max(now, tx_ready_at) so back-to-back bursts accumulate the
+         * delay correctly: if the previous byte's window hasn't
+         * elapsed, this byte's window starts where the last ended,
+         * not where now is. That matches a real UART's serializer
+         * draining one char at a time. */
+        LONGLONG now = qpc_now();
+        LONGLONG base = (now > ch->tx_ready_at) ? now : ch->tx_ready_at;
+        ch->tx_ready_at = base + ch->tx_interval;
+    }
 }
 
 /* ----- Instance lookup ----------------------------------------------- */
@@ -169,7 +206,9 @@ static s100_card_t sio2_card = {
 
 void sio2_init(uint8_t port_base,
                serial_backend_t *cha,
-               serial_backend_t *chb) {
+               serial_backend_t *chb,
+               int               baud_a,
+               int               baud_b) {
     /* Find an empty slot. */
     sio2_instance_t *s = NULL;
     for (int i = 0; i < MAX_SIO2_CARDS; i++) {
@@ -181,14 +220,28 @@ void sio2_init(uint8_t port_base,
         return;
     }
 
+    /* Latch QPC frequency once. Required for the throttle math; cheap
+     * enough to call every init (Windows caches the result internally). */
+    if (qpf_ticks_per_sec == 0) {
+        LARGE_INTEGER f;
+        QueryPerformanceFrequency(&f);
+        qpf_ticks_per_sec = f.QuadPart;
+    }
+
     s->active            = 1;
     s->port_base         = port_base;
     s->chA.backend       = cha;
     s->chA.pending_rx    = 0;
     s->chA.has_pending   = 0;
+    s->chA.baud          = (baud_a > 0) ? baud_a : 0;
+    s->chA.tx_interval   = (baud_a > 0) ? (qpf_ticks_per_sec * 10 / baud_a) : 0;
+    s->chA.tx_ready_at   = 0;
     s->chB.backend       = chb;
     s->chB.pending_rx    = 0;
     s->chB.has_pending   = 0;
+    s->chB.baud          = (baud_b > 0) ? baud_b : 0;
+    s->chB.tx_interval   = (baud_b > 0) ? (qpf_ticks_per_sec * 10 / baud_b) : 0;
+    s->chB.tx_ready_at   = 0;
     s->last_card_control = 0;
 
     /* Claim five ports: four channel ports + the card-level control
@@ -201,9 +254,17 @@ void sio2_init(uint8_t port_base,
     };
     s100_register(&sio2_card, ports, sizeof ports, 0, 0);
 
-    fprintf(stderr, "sio-2 @ %02X: chA=%s chB=%s (control %02X)\n",
+    fprintf(stderr, "sio-2 @ %02X: chA=%s%s chB=%s%s (control %02X)\n",
             port_base,
             cha ? cha->name : "(none)",
+            (baud_a > 0) ? " [baud-throttled]" : "",
             chb ? chb->name : "(none)",
+            (baud_b > 0) ? " [baud-throttled]" : "",
             port_base + CONTROL_PORT_OFFSET);
+    if (baud_a > 0)
+        fprintf(stderr, "sio-2 @ %02X chA: TxRDY throttle = %d baud\n",
+                port_base, baud_a);
+    if (baud_b > 0)
+        fprintf(stderr, "sio-2 @ %02X chB: TxRDY throttle = %d baud\n",
+                port_base, baud_b);
 }

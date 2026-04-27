@@ -245,6 +245,28 @@ int config_load(const char *path) {
         } else if (ieq(key, "SIO88B_CHB")) {
             free(g_config.sio88b_chb_spec);
             g_config.sio88b_chb_spec = dup_str(val);
+        } else if (ieq(key, "SIO2_CHA_BAUD")  || ieq(key, "SIO2_CHB_BAUD")  ||
+                   ieq(key, "SIO2B_CHA_BAUD") || ieq(key, "SIO2B_CHB_BAUD") ||
+                   ieq(key, "SIO88_CHA_BAUD") || ieq(key, "SIO88_CHB_BAUD") ||
+                   ieq(key, "SIO88B_CHA_BAUD")|| ieq(key, "SIO88B_CHB_BAUD")) {
+            char *end;
+            long n = strtol(val, &end, 10);
+            while (*end == ' ' || *end == '\t') end++;
+            if (*end != 0 || n < 0 || n > 1000000) {
+                fprintf(stderr, "CPMEMU.CNF line %d: bad %s '%s' "
+                                "(want 0..1000000, 0=unthrottled)\n",
+                        lineno, key, val);
+                had_error = 1; continue;
+            }
+            int b = (int)n;
+            if      (ieq(key, "SIO2_CHA_BAUD"))   g_config.sio2_cha_baud   = b;
+            else if (ieq(key, "SIO2_CHB_BAUD"))   g_config.sio2_chb_baud   = b;
+            else if (ieq(key, "SIO2B_CHA_BAUD"))  g_config.sio2b_cha_baud  = b;
+            else if (ieq(key, "SIO2B_CHB_BAUD"))  g_config.sio2b_chb_baud  = b;
+            else if (ieq(key, "SIO88_CHA_BAUD"))  g_config.sio88_cha_baud  = b;
+            else if (ieq(key, "SIO88_CHB_BAUD"))  g_config.sio88_chb_baud  = b;
+            else if (ieq(key, "SIO88B_CHA_BAUD")) g_config.sio88b_cha_baud = b;
+            else                                  g_config.sio88b_chb_baud = b;
         } else if (ieq(key, "DISKS_ROOT")) {
             free(g_config.disks_root);
             g_config.disks_root = resolve_path(path, val);

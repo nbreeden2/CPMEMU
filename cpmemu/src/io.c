@@ -288,28 +288,32 @@ void io_init(void) {
                                   io_pick_backend(g_config.sio2_cha_spec) : NULL;
             serial_backend_t *b = g_config.sio2_chb_spec ?
                                   io_pick_backend(g_config.sio2_chb_spec) : NULL;
-            sio2_init(0x02, a, b);
+            sio2_init(0x02, a, b,
+                      g_config.sio2_cha_baud, g_config.sio2_chb_baud);
         }
         if (g_config.sio2b_cha_spec || g_config.sio2b_chb_spec) {
             serial_backend_t *a = g_config.sio2b_cha_spec ?
                                   io_pick_backend(g_config.sio2b_cha_spec) : NULL;
             serial_backend_t *b = g_config.sio2b_chb_spec ?
                                   io_pick_backend(g_config.sio2b_chb_spec) : NULL;
-            sio2_init(0x22, a, b);
+            sio2_init(0x22, a, b,
+                      g_config.sio2b_cha_baud, g_config.sio2b_chb_baud);
         }
         if (g_config.sio88_cha_spec || g_config.sio88_chb_spec) {
             serial_backend_t *a = g_config.sio88_cha_spec ?
                                   io_pick_backend(g_config.sio88_cha_spec) : NULL;
             serial_backend_t *b = g_config.sio88_chb_spec ?
                                   io_pick_backend(g_config.sio88_chb_spec) : NULL;
-            sio88_init(0x10, a, b);
+            sio88_init(0x10, a, b,
+                       g_config.sio88_cha_baud, g_config.sio88_chb_baud);
         }
         if (g_config.sio88b_cha_spec || g_config.sio88b_chb_spec) {
             serial_backend_t *a = g_config.sio88b_cha_spec ?
                                   io_pick_backend(g_config.sio88b_cha_spec) : NULL;
             serial_backend_t *b = g_config.sio88b_chb_spec ?
                                   io_pick_backend(g_config.sio88b_chb_spec) : NULL;
-            sio88_init(0x14, a, b);
+            sio88_init(0x14, a, b,
+                       g_config.sio88b_cha_baud, g_config.sio88b_chb_baud);
         }
     } else {
         /* Placeholder path. Absent key or bad spec falls back to

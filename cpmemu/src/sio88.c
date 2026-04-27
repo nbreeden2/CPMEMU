@@ -3,6 +3,9 @@
 
 #include <stdio.h>
 
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
 /* 88-2SIO card: two 6850 ACIA channels per instance, up to two
  * instances per system. Same lazy-RX model as sio2.c — see comments
  * there. The differences from sio2 are exactly two: the bit layout
@@ -18,6 +21,11 @@ typedef struct {
     uint8_t           pending_rx;
     int               has_pending;
     uint8_t           last_control;
+    /* See sio2.c for the throttle model — same code, different bit
+     * (TDRE = 0x02 here vs TxRDY = 0x01 on the 8251). */
+    int               baud;
+    LONGLONG          tx_interval;
+    LONGLONG          tx_ready_at;
 } sio88_channel_t;
 
 typedef struct {
@@ -28,6 +36,14 @@ typedef struct {
 } sio88_instance_t;
 
 static sio88_instance_t cards[MAX_SIO88_CARDS];
+
+static LONGLONG qpf_ticks_per_sec = 0;
+
+static LONGLONG qpc_now(void) {
+    LARGE_INTEGER c;
+    QueryPerformanceCounter(&c);
+    return c.QuadPart;
+}
 
 static void refresh_rx(sio88_channel_t *ch) {
     if (ch->has_pending) return;
@@ -40,9 +56,11 @@ static void refresh_rx(sio88_channel_t *ch) {
 
 static uint8_t channel_status(sio88_channel_t *ch) {
     refresh_rx(ch);
-    /* 6850: RDRF=bit 0, TDRE=bit 1. TDRE always set. */
-    uint8_t s = 0x02;
+    /* 6850: RDRF=bit 0, TDRE=bit 1. TDRE pinned high unless a baud
+     * throttle is active and we're inside the post-TX character window. */
+    uint8_t s = 0x00;
     if (ch->has_pending) s |= 0x01;
+    if (ch->baud == 0 || qpc_now() >= ch->tx_ready_at) s |= 0x02;
     return s;
 }
 
@@ -56,6 +74,11 @@ static uint8_t channel_data_in(sio88_channel_t *ch) {
 
 static void channel_data_out(sio88_channel_t *ch, uint8_t v) {
     if (ch->backend) ch->backend->tx(ch->backend, v);
+    if (ch->baud > 0) {
+        LONGLONG now = qpc_now();
+        LONGLONG base = (now > ch->tx_ready_at) ? now : ch->tx_ready_at;
+        ch->tx_ready_at = base + ch->tx_interval;
+    }
 }
 
 static sio88_instance_t *find_instance(uint8_t port) {
@@ -137,7 +160,9 @@ static s100_card_t sio88_card = {
 
 void sio88_init(uint8_t port_base,
                 serial_backend_t *cha,
-                serial_backend_t *chb) {
+                serial_backend_t *chb,
+                int               baud_a,
+                int               baud_b) {
     sio88_instance_t *s = NULL;
     for (int i = 0; i < MAX_SIO88_CARDS; i++) {
         if (!cards[i].active) { s = &cards[i]; break; }
@@ -148,22 +173,42 @@ void sio88_init(uint8_t port_base,
         return;
     }
 
+    if (qpf_ticks_per_sec == 0) {
+        LARGE_INTEGER f;
+        QueryPerformanceFrequency(&f);
+        qpf_ticks_per_sec = f.QuadPart;
+    }
+
     s->active           = 1;
     s->port_base        = port_base;
     s->chA.backend      = cha;
     s->chA.pending_rx   = 0;
     s->chA.has_pending  = 0;
+    s->chA.baud         = (baud_a > 0) ? baud_a : 0;
+    s->chA.tx_interval  = (baud_a > 0) ? (qpf_ticks_per_sec * 10 / baud_a) : 0;
+    s->chA.tx_ready_at  = 0;
     s->chB.backend      = chb;
     s->chB.pending_rx   = 0;
     s->chB.has_pending  = 0;
+    s->chB.baud         = (baud_b > 0) ? baud_b : 0;
+    s->chB.tx_interval  = (baud_b > 0) ? (qpf_ticks_per_sec * 10 / baud_b) : 0;
+    s->chB.tx_ready_at  = 0;
 
     uint8_t ports[4] = {
         port_base, port_base + 1, port_base + 2, port_base + 3
     };
     s100_register(&sio88_card, ports, sizeof ports, 0, 0);
 
-    fprintf(stderr, "88-2sio @ %02X: chA=%s chB=%s\n",
+    fprintf(stderr, "88-2sio @ %02X: chA=%s%s chB=%s%s\n",
             port_base,
             cha ? cha->name : "(none)",
-            chb ? chb->name : "(none)");
+            (baud_a > 0) ? " [baud-throttled]" : "",
+            chb ? chb->name : "(none)",
+            (baud_b > 0) ? " [baud-throttled]" : "");
+    if (baud_a > 0)
+        fprintf(stderr, "88-2sio @ %02X chA: TDRE throttle = %d baud\n",
+                port_base, baud_a);
+    if (baud_b > 0)
+        fprintf(stderr, "88-2sio @ %02X chB: TDRE throttle = %d baud\n",
+                port_base, baud_b);
 }

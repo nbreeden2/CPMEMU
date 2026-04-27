@@ -49,6 +49,21 @@ typedef struct {
     char     *sio88_chb_spec;
     char     *sio88b_cha_spec;
     char     *sio88b_chb_spec;
+    /* Optional per-channel baud-rate throttle. 0 (default, key absent)
+     * means TxRDY is always set — bytes go out as fast as the CPU can
+     * write them, which on an unlimited host CPU can overrun a downstream
+     * decoder (the Tek display at 19200 saw this with 200KB plot files).
+     * Non-zero gates TxRDY: after each transmitted byte, TxRDY clears
+     * for 10 bit-times at the configured baud (8N1 framing assumed)
+     * before clearing back. Range 1..1000000. */
+    int       sio2_cha_baud;
+    int       sio2_chb_baud;
+    int       sio2b_cha_baud;
+    int       sio2b_chb_baud;
+    int       sio88_cha_baud;
+    int       sio88_chb_baud;
+    int       sio88b_cha_baud;
+    int       sio88b_chb_baud;
     /* Absolute host path to the .unpacked disk-image tree the running
      * fdcServer is using. Set from DISKS_ROOT in the CNF; defaults to
      * <exe_dir>/disks when the key is absent (matches the standard

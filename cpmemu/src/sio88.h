@@ -25,8 +25,13 @@
  *
  * Up to two cards supported; common Altair systems used a single
  * 88-2SIO at port_base 0x10. */
+/* baud_a / baud_b: optional per-channel TxRDY (TDRE) throttle. Same
+ * semantics as sio2_init — see sio2.h. 0 = unthrottled (TDRE always
+ * set). */
 void sio88_init(uint8_t port_base,
                 serial_backend_t *cha,
-                serial_backend_t *chb);
+                serial_backend_t *chb,
+                int               baud_a,
+                int               baud_b);
 
 #endif
