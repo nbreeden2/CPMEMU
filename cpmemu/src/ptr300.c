@@ -48,7 +48,14 @@ static void ptr300_port_out(uint8_t port, uint8_t val) {
              * for an auto-FF. Disarm the timer so we don't follow up
              * with a second FF and eject a blank page. */
             g_ptr.idle_armed = 0;
-        } else {
+        } else if (val < 0x80) {
+            /* Page content (printable ASCII or standard control codes
+             * like CR/LF/Tab) arms the auto-FF timer. High-bit-set
+             * bytes — BIOS init commands (the cpm2260k cold-boot
+             * sends 0x80 once, see BIOS.ASM BO2:), escape-sequence
+             * continuations, printer-specific control bytes — do not
+             * arm. Without this filter the BIOS init byte triggers a
+             * blank page ejection at every cpmemu start. */
             g_ptr.idle_armed = 1;
             g_ptr.last_tx_ms = GetTickCount();
         }

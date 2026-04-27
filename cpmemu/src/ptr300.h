@@ -30,8 +30,9 @@
  *   page until they see a FF, so this lets PIP LST:=FILE.TXT print
  *   without the user manually appending one. 0 disables the feature
  *   (bytes pass through verbatim, no auto-FF). The timer is rearmed
- *   by every non-FF byte; if the user emits their own FF the timer
- *   disarms (we assume that FF was the intended page eject). */
+ *   only by *low-ASCII content* bytes (val < 0x80); printer command
+ *   bytes (0x80+) and explicit FFs don't arm — keeps the BIOS
+ *   cold-boot init byte (0x80) from triggering a blank page. */
 void ptr300_init(uint8_t port_base, serial_backend_t *backend, int idle_ms);
 
 #endif
