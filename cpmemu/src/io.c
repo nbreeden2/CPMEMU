@@ -4,8 +4,10 @@
 #include "serial.h"
 #include "serial_tcp.h"
 #include "serial_com.h"
+#include "serial_file.h"
 #include "sio2.h"
 #include "sio88.h"
+#include "ptr300.h"
 #include "sound.h"
 #include "config.h"
 
@@ -195,6 +197,22 @@ serial_backend_t *io_pick_backend(const char *spec) {
         return b;
     }
 
+    if (strncmp(spec, "file:", 5) == 0) {
+        /* file:PATH — append all TX bytes to a local file. Use this
+         * for routing CP/M's LIST device (printer) to disk, or any
+         * serial output you want to capture verbatim. PATH is taken
+         * literally — relative paths resolve against the cpmemu CWD,
+         * absolute paths just go where they say. */
+        const char *path = spec + 5;
+        if (!*path) {
+            fprintf(stderr, "SIO_BACKEND: file: form needs a PATH\n");
+            return NULL;
+        }
+        serial_backend_t *b = serial_file_new(path);
+        if (!b) fprintf(stderr, "SIO_BACKEND: serial_file_new failed for '%s'\n", spec);
+        return b;
+    }
+
     if (strncmp(spec, "com:", 4) == 0) {
         /* com:PORT[:baud[,DPS]]   PORT is "COMn", DPS is e.g. 8N1.
          * Defaults: 9600 baud, 8N1. */
@@ -244,7 +262,8 @@ serial_backend_t *io_pick_backend(const char *spec) {
     }
 
     fprintf(stderr, "SIO_BACKEND: unknown form '%s' "
-                    "(use cmd, tcp:HOST:PORT, tcp-listen:PORT, or com:COMn:baud,DPS)\n",
+                    "(use cmd, tcp:HOST:PORT, tcp-listen:PORT, com:COMn:baud,DPS, "
+                    "or file:PATH)\n",
             spec);
     return NULL;
 }
@@ -327,6 +346,19 @@ void io_init(void) {
 
     s100_register(&fif_card, fif_ports, sizeof fif_ports, 0, 0);
     s100_register(&cpa_card, cpa_ports, sizeof cpa_ports, 0, 0);
+
+    /* PTR-300 line printer card. Only installed if the user wired
+     * a backend in CPMEMU.CNF; otherwise the printer port stays
+     * unmapped and the BIOS sees the bus pull-up 0xFF (= "no
+     * printer attached"). */
+    if (g_config.ptr300_backend_spec) {
+        serial_backend_t *pb = io_pick_backend(g_config.ptr300_backend_spec);
+        if (pb) ptr300_init(g_config.ptr300_port, pb, g_config.ptr300_idle_ms);
+        else fprintf(stderr,
+                "ptr-300: backend spec '%s' failed; printer not installed\n",
+                g_config.ptr300_backend_spec);
+    }
+
     sound_init(g_config.sound_port,
                g_config.sound_host,        /* NULL ⇒ default 127.0.0.1 */
                g_config.sound_port_tcp);   /* 0    ⇒ default 13751     */

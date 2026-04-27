@@ -94,11 +94,19 @@ ROM = ..\..\rom\memon80.hex
 #                      8N1, 7E1, 8O2. Defaults: 9600,8N1. Use this to
 #                      drive a real VT100 / serial printer / external
 #                      modem from the emulator.
+#     file:PATH        Append all TX bytes to a local file. Useful for
+#                      capturing the LIST device (printer) to disk, or
+#                      logging anything written to a serial channel.
+#                      Relative paths resolve against the cpmemu CWD;
+#                      absolute paths go where they say. RX always
+#                      empty (a file sink has no input).
 #   Typos fall back to cmd so a bad spec doesn't lock out the console.
 # SIO_BACKEND = cmd
 # SIO_BACKEND = tcp:127.0.0.1:13780
 # SIO_BACKEND = tcp-listen:13781
 # SIO_BACKEND = com:COM4:9600,8N1
+# SIO_BACKEND = file:lpt-output.txt
+# SIO_BACKEND = tcp:192.168.1.120:9100   ; Brother network printer (raw 9100)
 
 # Proper UART card emulation — Phase 2B/2C.
 #   Up to two SIO-2 cards and two 88-2SIO cards. Each card has two
@@ -119,6 +127,43 @@ ROM = ..\..\rom\memon80.hex
 #     SIO88_*  card 1 at port base 10 — ports 10/11 (CHA), 12/13 (CHB)
 #     SIO88B_* card 2 at port base 14 — ports 14/15 (CHA), 16/17 (CHB)
 #
+# PTR300_BACKEND = form
+#   IMSAI PTR-300 line printer card. Single port (default 0xF6, see
+#   PTR300_PORT to override) used for both status reads and data writes,
+#   matching the protocol the cpm2260k BIOS expects on its LST: device.
+#   Same backend syntax as SIO_BACKEND — file: for capturing the print
+#   spool to disk, tcp: for a JetDirect-compatible network printer (HP,
+#   Brother, Canon — most network printers accept raw text on port 9100),
+#   com: for a real serial printer on a USB-to-RS232 dongle.
+#
+#   Status read returns 0xFF if no backend is wired (= "no printer";
+#   BIOS gracefully no-ops LST: output) or 0x04 (ready) when wired. We
+#   don't simulate "busy" — file appends never block, TCP send drops on
+#   backpressure rather than reporting it, so always-ready is honest.
+#
+# PTR300_BACKEND = file:lpt-output.txt
+# PTR300_BACKEND = tcp:192.168.1.120:9100   ; Brother network printer (raw 9100)
+# PTR300_BACKEND = com:COM4:9600,8N1        ; serial printer on COM4
+#
+# PTR300_PORT = nn
+#   Hex port (00-FF) the PTR-300 sits on. Default 0xF6 matches the
+#   IMSAI cpm2260k BIOS. Override only if your BIOS routes LST through
+#   a different port.
+# PTR300_PORT = F6
+#
+# PTR300_IDLE_MS = n
+#   Auto-FF idle timeout in milliseconds. After n ms with no LST
+#   traffic, the card emits a single form feed (0x0C) on the backend
+#   to flush the printer's page buffer — most network printers won't
+#   eject a page until they see one, and BDOS/PIP doesn't append one
+#   automatically. The timer rearms with every non-FF byte, and
+#   disarms if the user emits their own FF (so a polite app that
+#   already paginates correctly doesn't get extra blank pages). 0
+#   (default) disables the feature: bytes pass through verbatim.
+#   Range 0..600000 (ten minutes max). Reasonable values: 2000-5000
+#   for typical print jobs.
+# PTR300_IDLE_MS = 3000
+
 # SIO2_CHA   = cmd                 # 02/03 — TTY console
 # SIO2_CHB   = cmd                 # 04/05 — KBD
 # SIO2B_CHA  = tcp-listen:13781    # 22/23 — AUX

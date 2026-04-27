@@ -113,6 +113,7 @@ void config_free(void) {
     free(g_config.sio88_chb_spec);
     free(g_config.sio88b_cha_spec);
     free(g_config.sio88b_chb_spec);
+    free(g_config.ptr300_backend_spec);
     free(g_config.disks_root);
     memset(&g_config, 0, sizeof g_config);
 }
@@ -143,11 +144,13 @@ int config_load(const char *path) {
          * from zero. */
         g_config.control_port = 13760;
         g_config.sound_port   = 0x80;
+        g_config.ptr300_port  = 0xF6;
         g_config.disks_root = default_disks_root();
         return 1;
     }
     g_config.control_port = 13760;  /* default; overridden by CNF */
     g_config.sound_port   = 0x80;   /* default; overridden by CNF */
+    g_config.ptr300_port  = 0xF6;   /* default; overridden by CNF */
 
     char line[1024];
     int lineno = 0;
@@ -267,6 +270,29 @@ int config_load(const char *path) {
             else if (ieq(key, "SIO88_CHB_BAUD"))  g_config.sio88_chb_baud  = b;
             else if (ieq(key, "SIO88B_CHA_BAUD")) g_config.sio88b_cha_baud = b;
             else                                  g_config.sio88b_chb_baud = b;
+        } else if (ieq(key, "PTR300_BACKEND")) {
+            free(g_config.ptr300_backend_spec);
+            g_config.ptr300_backend_spec = dup_str(val);
+        } else if (ieq(key, "PTR300_PORT")) {
+            uint16_t p;
+            if (!parse_hex16(val, &p) || p > 0xFF) {
+                fprintf(stderr, "CPMEMU.CNF line %d: bad PTR300_PORT '%s' "
+                                "(want 1-2 hex digits, 00-FF)\n",
+                        lineno, val);
+                had_error = 1; continue;
+            }
+            g_config.ptr300_port = (uint8_t)p;
+        } else if (ieq(key, "PTR300_IDLE_MS")) {
+            char *end;
+            long n = strtol(val, &end, 10);
+            while (*end == ' ' || *end == '\t') end++;
+            if (*end != 0 || n < 0 || n > 600000) {
+                fprintf(stderr, "CPMEMU.CNF line %d: bad PTR300_IDLE_MS '%s' "
+                                "(want 0..600000 ms, 0=disabled)\n",
+                        lineno, val);
+                had_error = 1; continue;
+            }
+            g_config.ptr300_idle_ms = (int)n;
         } else if (ieq(key, "DISKS_ROOT")) {
             free(g_config.disks_root);
             g_config.disks_root = resolve_path(path, val);

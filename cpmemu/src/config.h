@@ -71,6 +71,21 @@ typedef struct {
      * verb so the bridge can write source files directly without
      * hard-coding a path. Always non-NULL after config_load. */
     char     *disks_root;
+    /* PTR-300 line printer card. PTR300_BACKEND uses the same spec
+     * syntax as SIO_BACKEND — file:PATH for capture, tcp:HOST:PORT
+     * for a JetDirect-style network printer, etc. NULL = key absent,
+     * card not installed (port stays unmapped, BIOS sees "no printer"
+     * via the bus pull-up 0xFF). PTR300_PORT defaults to 0xF6 (matches
+     * the IMSAI cpm2260k BIOS); override only if your BIOS uses a
+     * different port. */
+    char     *ptr300_backend_spec;
+    uint8_t   ptr300_port;          /* 0 ⇒ use default 0xF6 */
+    /* Auto-FF idle timeout in milliseconds. 0 (default, key absent) =
+     * disabled, bytes pass through verbatim. Non-zero arms an idle
+     * timer per LST byte; when the timer expires without further
+     * traffic, the card emits a single 0x0C to flush the network
+     * printer's page buffer. */
+    int       ptr300_idle_ms;
     /* Sound card I/O port. Set from SOUND_PORT in the CNF;
      * defaults to 0x80 if the key is absent. The card is always
      * registered; this only chooses where it sits on the bus. */
