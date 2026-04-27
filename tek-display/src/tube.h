@@ -65,6 +65,15 @@ extern int  defocussed;
 extern int  intensity;
 extern int  aplMode;
 
+/* Front-panel intensity knob (HUD-driven, 5..100, default 50). Acts as
+ * a write-current multiplier *on top of* the escape-stream-driven
+ * `intensity` global: at user_intensity=50 the visual matches the
+ * upstream tek4010's default brightness, at 100 vectors come out
+ * roughly 2x brighter (clamped to channel max), at 5 they're barely
+ * above the flood-gun BG. Period-correct write-current model — only
+ * affects newly drawn pixels, never retroactively. */
+extern int  user_intensity;
+
 extern int  plotPointMode;
 extern int  writeThroughMode;
 

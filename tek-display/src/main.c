@@ -398,7 +398,7 @@ static void hud_render(SDL_Renderer *ren) {
 
     /* INTENSITY readout next to the wheel. */
     char ilabel[24];
-    snprintf(ilabel, sizeof ilabel, "INTENSITY %3d", intensity);
+    snprintf(ilabel, sizeof ilabel, "INTENSITY %3d", user_intensity);
     SDL_SetRenderDrawColor(ren, 30, 200, 30, 255);
     hud_draw_text(ren, HUD_WHEEL_X + HUD_WHEEL_W + 12,
                   HUD_WHEEL_Y + (HUD_WHEEL_H - 16)/2, ilabel, 1);
@@ -481,15 +481,18 @@ static int hud_handle_click(SDL_Renderer *ren, float wx, float wy) {
         return 1;                                       /* ON half no-op */
     }
 
-    /* Thumbwheel */
+    /* Thumbwheel — drives user_intensity (HUD knob, range 5..100,
+     * default 50 = today's visual baseline). The escape-stream-driven
+     * `intensity` global is left alone so historic plot files that
+     * embed intensity escapes keep their own semantics. */
     if (lx >= HUD_WHEEL_X && lx < HUD_WHEEL_X + HUD_WHEEL_W &&
         ly >= HUD_WHEEL_Y && ly < HUD_WHEEL_Y + HUD_WHEEL_H) {
         if (ly < HUD_WHEEL_Y + HUD_WHEEL_H/2) {
-            intensity += 5;
-            if (intensity > 100) intensity = 100;
+            user_intensity += 5;
+            if (user_intensity > 100) user_intensity = 100;
         } else {
-            intensity -= 5;
-            if (intensity < 5) intensity = 5;
+            user_intensity -= 5;
+            if (user_intensity < 5) user_intensity = 5;
         }
         return 1;
     }

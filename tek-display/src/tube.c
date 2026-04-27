@@ -86,6 +86,7 @@ int  isGinMode = 0, isGinSuppress = 0;
 
 int  specialPlotMode = 0, defocussed = 0;
 int  intensity = 100, aplMode = 0;
+int  user_intensity = 50;       /* HUD knob; 50 ⇒ unity multiplier */
 
 int  plotPointMode = 0, writeThroughMode = 0;
 
@@ -450,16 +451,21 @@ void tube_drawVector(cairo_t *cr, cairo_t *cr2) {
         draw_line(pix_temp, pitch_temp_px, x0, y0, x1, y1,
                   bright, dp, don, 1);
     } else {
-        /* Permanent vector at intensity-modulated normal level. */
+        /* Permanent vector at intensity-modulated normal level.
+         * user_intensity (HUD knob, 5..100, 50 = unity) multiplies the
+         * escape-stream-driven intensity at write time. */
         double i_norm = BLACK_INTENSITY +
-                        ((NORMAL_INTENSITY - BLACK_INTENSITY) * intensity) / 100.0;
+                        ((NORMAL_INTENSITY - BLACK_INTENSITY) *
+                         intensity * user_intensity) / 5000.0;
         uint32_t perm = tube_color_argb(i_norm, NORMAL_SATURATION, 255);
         draw_line(pix_perm, pitch_perm_px, x0, y0, x1, y1,
                   perm, dp, don, 0);
 
-        /* Bright spot on temp at full intensity. */
-        uint32_t bright = tube_color_argb(BRIGHT_SPOT_INTENSITY,
-                                          BRIGHT_SPOT_SATURATION, 255);
+        /* Bright spot on temp, also scaled by the knob (the same beam
+         * draws both surfaces on real hardware). */
+        uint32_t bright = tube_color_argb(
+            (BRIGHT_SPOT_INTENSITY * user_intensity) / 50.0,
+            BRIGHT_SPOT_SATURATION, 255);
         draw_line(pix_temp, pitch_temp_px, x0, y0, x1, y1,
                   bright, dp, don, 1);
     }
@@ -471,15 +477,16 @@ void tube_drawPoint(cairo_t *cr, cairo_t *cr2) {
     if (!ready) return;
     int x = tube_x2, y = yflip(tube_y2);
 
-    /* Dim dot on permanent. */
+    /* Dim dot on permanent. user_intensity scales same as drawVector. */
     double i_norm = BLACK_INTENSITY +
-                    ((1.0 - BLACK_INTENSITY) * intensity) / 100.0;
+                    ((1.0 - BLACK_INTENSITY) *
+                     intensity * user_intensity) / 5000.0;
     uint32_t perm = tube_color_argb(i_norm, NORMAL_SATURATION, 255);
     put_pixel(pix_perm, pitch_perm_px, x, y, perm);
 
     /* Bright disc on temporary, radius 2 + defocus (matches upstream). */
     uint32_t bright = tube_color_argb(
-        (BRIGHT_SPOT_INTENSITY * intensity) / 100.0,
+        (BRIGHT_SPOT_INTENSITY * intensity * user_intensity) / 5000.0,
         BRIGHT_SPOT_SATURATION, 255);
     fill_disc(pix_temp, pitch_temp_px, x, y, 2 + defocussed, bright, 1);
     isBrightSpot = 1;
@@ -505,12 +512,15 @@ void tube_drawCharacter(cairo_t *cr, cairo_t *cr2, char ch) {
     int top_y      = baseline_y - vDotsPerChar + 1;
 
     /* Colour: NORMAL on permanent (intensity-modulated), bright on
-     * temporary so the just-typed character glints. */
+     * temporary so the just-typed character glints. user_intensity
+     * scales same as drawVector. */
     double i_norm = BLACK_INTENSITY +
-                    ((NORMAL_INTENSITY - BLACK_INTENSITY) * intensity) / 100.0;
+                    ((NORMAL_INTENSITY - BLACK_INTENSITY) *
+                     intensity * user_intensity) / 5000.0;
     uint32_t perm   = tube_color_argb(i_norm, NORMAL_SATURATION, 255);
-    uint32_t bright = tube_color_argb(BRIGHT_SPOT_INTENSITY,
-                                      BRIGHT_SPOT_SATURATION, 255);
+    uint32_t bright = tube_color_argb(
+        (BRIGHT_SPOT_INTENSITY * user_intensity) / 50.0,
+        BRIGHT_SPOT_SATURATION, 255);
 
     const uint8_t *glyph = font_8x16[code];
 
