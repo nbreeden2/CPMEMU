@@ -54,6 +54,14 @@ typedef struct {
     /* Active connection (both modes) */
     SOCKET           sock;
     int              connected;
+    /* Has this backend ever successfully connected? Used to suppress
+     * repeated "connected"/"peer closed" diagnostics on reconnect
+     * cycles — most network printers (Brother, HP JetDirect) close
+     * idle TCP sessions and we transparently reconnect on next tx.
+     * The user only cares about the *first* connect (config sanity
+     * check) and persistent failures, not the routine churn that
+     * would otherwise spam their CP/M console. */
+    int              has_ever_connected;
 
     /* RX ring */
     uint8_t          rx_buf[RX_BUFSZ];
@@ -195,8 +203,11 @@ static void start_connect(tcp_backend_t *t) {
     if (rc == 0) {
         t->connected      = 1;
         t->warned_unreach = 0;
-        fprintf(stderr, "%s: connected to %s:%u (sync)\n",
-                t->base.name, t->host, (unsigned)t->port_tcp);
+        if (!t->has_ever_connected) {
+            fprintf(stderr, "%s: connected to %s:%u (sync)\n",
+                    t->base.name, t->host, (unsigned)t->port_tcp);
+            t->has_ever_connected = 1;
+        }
         return;
     }
     int err = WSAGetLastError();
@@ -226,8 +237,11 @@ static void poll_connect(tcp_backend_t *t) {
                        (char *)&sockerr, &len) == 0 && sockerr == 0) {
             t->connected      = 1;
             t->warned_unreach = 0;
-            fprintf(stderr, "%s: connected to %s:%u\n",
-                    t->base.name, t->host, (unsigned)t->port_tcp);
+            if (!t->has_ever_connected) {
+                fprintf(stderr, "%s: connected to %s:%u\n",
+                        t->base.name, t->host, (unsigned)t->port_tcp);
+                t->has_ever_connected = 1;
+            }
             return;
         }
         warn_unreach(t);
@@ -247,8 +261,17 @@ static void pump_recv(tcp_backend_t *t) {
             continue;
         }
         if (got == 0) {
-            /* Orderly close by peer — drop and let reconnect fire. */
-            fprintf(stderr, "%s: peer closed\n", t->base.name);
+            /* Orderly close by peer — drop and let reconnect fire.
+             * Network printers do this on idle (Brother, HP, Canon
+             * all close 9100 sessions after some quiet time); the
+             * reconnect is automatic and the user shouldn't see
+             * anything in the CP/M console. The first peer-closed is
+             * worth flagging in case it indicates the remote end
+             * isn't accepting our protocol; subsequent ones are part
+             * of routine printer behavior. */
+            if (!t->has_ever_connected) {
+                fprintf(stderr, "%s: peer closed\n", t->base.name);
+            }
             close_sock(t);
             return;
         }
