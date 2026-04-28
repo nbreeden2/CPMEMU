@@ -264,7 +264,7 @@ static void sound_port_out(uint8_t port, uint8_t val) {
 }
 
 static void sound_reset(void) {
-    /* S-100 RESET broadcast (MON> R or cpu.reset over control protocol).
+    /* S-100 RESET broadcast (MON> RESET or cpu.reset over control protocol).
      * Send STOP best-effort and clear state. We don't disconnect — the
      * player stays connected so subsequent PLAYs work without reconnect. */
     (void)send_frame(FRAME_STOP, NULL, 0);
@@ -289,7 +289,7 @@ static void sound_shutdown(void) {
     }
 }
 
-/* One-line status string surfaced by MON> A. */
+/* One-line status string surfaced by MON> CARDS. */
 static const char *sound_status(void) {
     return (sock != INVALID_SOCKET) ? "[player connected]" : "[no player]";
 }

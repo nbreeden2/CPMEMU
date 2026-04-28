@@ -36,7 +36,7 @@ static void idle_hook(void) {
     control_tick();
 }
 
-/* Called by the monitor's Q command. Sets the main-loop exit flag; the
+/* Called by the monitor's QUIT command. Sets the main-loop exit flag; the
  * monitor returns normally and the outer loop tears down on next check. */
 void emulator_request_exit(void) {
     stop_flag = 1;
@@ -52,7 +52,7 @@ void emulator_request_exit(void) {
  * execution resumed.
  *
  * speed_session_reset() marks the next throttle call as the start of a
- * new window. The monitor's V command and monitor_enter both trigger it.
+ * new window. The monitor's CLOCK command and monitor_enter both trigger it.
  */
 static DWORD    speed_start_ms     = 0;
 static uint64_t speed_start_cycles = 0;
@@ -227,7 +227,7 @@ int main(int argc, char **argv) {
 
     /* Apply CPU personality from config — drives the disassembler,
      * register display, and 8080-mode opcode trap. Runtime-overridable
-     * via the monitor's M command (and the override survives R / G). */
+     * via the monitor's MODE command (and the override survives RESET / GO). */
     cpu_personality = (g_config.cpu_personality == 1) ? PERS_8080 : PERS_Z80;
     cpu_trap_mode   = (g_config.cpu_trap_mode == 1)   ? TRAP_TRAP : TRAP_NOP;
     if (cpu_personality == PERS_8080) {

@@ -34,7 +34,7 @@ ROM = ..\..\rom\memon80.hex
 
 # CPU = personality
 #   Selects the emulated CPU personality at startup. Runtime-
-#   adjustable via the monitor's M command. Default Z80.
+#   adjustable via the monitor's MODE command. Default Z80.
 #     Z80          full Zilog Z80 instruction set + common undocumented
 #                  opcodes (SLL, IXH/IXL/IYH/IYL halves, DDCB/FDCB
 #                  result-register forms). Mnemonics displayed in Zilog
@@ -62,7 +62,7 @@ ROM = ..\..\rom\memon80.hex
 #   like Tetris animate unplayably fast. Set to 2 for a period-
 #   authentic IMSAI, 4 for later Z80 systems. Tetris in particular
 #   expects 2 MHz (use its /4 switch if you run at 4 MHz). Runtime-
-#   adjustable via the monitor's V command.
+#   adjustable via the monitor's CLOCK command.
 # CPU_SPEED = 2
 
 # CONTROL_PORT = n

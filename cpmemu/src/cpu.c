@@ -78,7 +78,7 @@ static inline uint16_t pop16 (void)   { uint16_t v = mem_read16(cpu.sp); cpu.sp 
 /* ---- Personality state ------------------------------------------------- *
  *
  * cpu_personality / cpu_trap_mode are updated by config_load on startup
- * and by the monitor's M command at runtime. cpu_trap_reason is set by
+ * and by the monitor's MODE command at runtime. cpu_trap_reason is set by
  * the trap path below when an 8080-mode TRAP fires; monitor consumes
  * and clears it. */
 personality_t cpu_personality   = PERS_Z80;

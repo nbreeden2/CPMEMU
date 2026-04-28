@@ -7,7 +7,7 @@
  *   HEX_MODE_ROM — write directly into g_mem and mark each byte as ROM.
  *                  Used for the boot ROM; those addresses become read-only.
  *   HEX_MODE_RAM — go through mem_write; ROM-marked bytes are silently
- *                  skipped but counted. Used by the monitor's L command. */
+ *                  skipped but counted. Used by the monitor's LOAD command. */
 typedef enum {
     HEX_MODE_ROM = 0,
     HEX_MODE_RAM = 1,

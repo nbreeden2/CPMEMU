@@ -7,8 +7,8 @@
 
 /* The 64K address space plus three 1-bit-per-address masks:
  *   g_rom_bits   — set by a ROM= / --rom HEX load; cannot be cleared at runtime.
- *   g_prot_bits  — set by the monitor's P command (1K block granularity);
- *                  clearable with P -xxxx or P -.
+ *   g_prot_bits  — set by the monitor's PROTECT command (1K block granularity);
+ *                  clearable with PROTECT -xxxx or PROTECT -.
  *   g_watch_bits — set by s100_register() for cards that want to be
  *                  notified when an address in their watched range is
  *                  written (shadow-RAM cards like DAZZLER). Defined

@@ -6,7 +6,7 @@
 #include <string.h>
 
 /* Z80 disassembler using the classic x/y/z/p/q structural decoding pattern.
- * Not performance-critical — used only by the monitor's U command and T
+ * Not performance-critical — used only by the monitor's DISASS command and STEP
  * single-step output. One public entry point:
  *
  *   int disasm_one(uint16_t addr, char *buf, size_t bufsz);

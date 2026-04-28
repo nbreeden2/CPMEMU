@@ -251,7 +251,7 @@ async def cpu_pause() -> dict:
 
 @mcp.tool()
 async def cpu_reset() -> dict:
-    """Full system reset (equivalent to the monitor's R command).
+    """Full system reset (equivalent to the monitor's RESET command).
     CPU goes to PC=0, cards are reset, RAM contents preserved."""
     await ensure_connected()
     return await client.rpc("cpu.reset")
@@ -923,9 +923,11 @@ async def dazzler_snapshot() -> dict:
 
 @mcp.tool()
 async def monitor_command(command: str) -> dict:
-    """Execute a raw monitor command (like 'X', 'E F800 +20', etc.)
-    and return its captured output. Fallback for things not yet
-    exposed as structured tools. Note: may be unimplemented in the
+    """Execute a raw monitor command (like 'REGISTER', 'EX F800 +20',
+    'MODE 8080 TRAP') and return its captured output. Fallback for
+    things not yet exposed as structured tools. Commands use the
+    monitor's prefix-match scheme — type any unique prefix (>= 2
+    chars), or the full name. Note: may be unimplemented in the
     current cpmemu build — tracked."""
     await ensure_connected()
     return await client.rpc("monitor.execute", {"command": command})

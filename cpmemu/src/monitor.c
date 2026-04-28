@@ -314,7 +314,7 @@ static void cmd_deposit(const char *p) {
     if (skipped > 0) {
         mon_printf("? %d bytes skipped (protected)\r\n", skipped);
     }
-    trace_printf("MON: D %04X..%04X (%d bytes)", write_addr, cur_addr, count);
+    trace_printf("MON: DEPOSIT %04X..%04X (%d bytes)", write_addr, cur_addr, count);
 }
 
 /* Decode F into an 8-letter flag display. The Z80 names are SZ5H3PNC;
@@ -476,7 +476,7 @@ static void cmd_regs(const char *p) {
     if (*after != 0) { mon_puts("?\r\n"); return; }
 
     if (!setter(val)) { mon_puts("? value\r\n"); return; }
-    trace_printf("MON: X %s=%04X", name, val);
+    trace_printf("MON: REGISTER %s=%04X", name, val);
     show_regs();
 }
 
@@ -603,7 +603,7 @@ static void cmd_nstep(const char *p) {
                         while (*after == ' ' || *after == '\t') after++;
                         if (*after == 0) {
                             io_set_switches(val);
-                            trace_printf("MON: N/K switches=%02X", val);
+                            trace_printf("MON: NEXT/KEY switches=%02X", val);
                         } else mon_puts("?\r\n");
                     } else mon_puts("?\r\n");
                 }
@@ -656,7 +656,7 @@ static void cmd_nmi_raise(void) {
     trace_printf("MON: NMI");
 }
 
-/* MON> M [Z80 | 8080 [NOP|TRAP]] — show or set the CPU personality.
+/* MON> MODE [Z80 | 8080 [NOP|TRAP]] — show or set the CPU personality.
  *
  *   M               show current
  *   M Z80           Z80 mode (full Zilog set, default)
@@ -692,7 +692,7 @@ static void cmd_mode(const char *p) {
         if (*p) { mon_puts("?\r\n"); return; }
         cpu_personality = PERS_Z80;
         mon_puts("CPU: Z80\r\n");
-        trace_printf("MON: M Z80");
+        trace_printf("MON: MODE Z80");
         return;
     }
     if (strcmp(tok, "8080") == 0) {
@@ -713,7 +713,7 @@ static void cmd_mode(const char *p) {
         cpu_personality = PERS_8080;
         cpu_trap_mode   = newt;
         mon_printf("CPU: 8080 %s\r\n", newt == TRAP_TRAP ? "TRAP" : "NOP");
-        trace_printf("MON: M 8080 %s", newt == TRAP_TRAP ? "TRAP" : "NOP");
+        trace_printf("MON: MODE 8080 %s", newt == TRAP_TRAP ? "TRAP" : "NOP");
         return;
     }
     mon_puts("?\r\n");
@@ -804,7 +804,7 @@ static void cmd_fill(const char *p) {
         (unsigned)start, (unsigned)end, (unsigned)count, count == 1 ? "" : "s");
     if (skipped > 0) mon_printf(", %d protected", skipped);
     mon_puts("\r\n");
-    trace_printf("MON: F %04X..%04X=%02X skipped=%d",
+    trace_printf("MON: FILL %04X..%04X=%02X skipped=%d",
         start, end, val, skipped);
 }
 
@@ -846,7 +846,7 @@ static void cmd_copy(const char *p) {
         (unsigned)(d + len - 1), (unsigned)len, len == 1 ? "" : "s");
     if (skipped > 0) mon_printf(", %d protected", skipped);
     mon_puts("\r\n");
-    trace_printf("MON: C %04X..%04X -> %04X skipped=%d",
+    trace_printf("MON: COPY %04X..%04X -> %04X skipped=%d",
         s, e, d, skipped);
 }
 
@@ -940,7 +940,7 @@ static void cmd_write_hex(const char *p) {
     uint32_t total = (uint32_t)end - (uint32_t)start + 1;
     mon_printf("Wrote %04X-%04X (%u bytes) to %s\r\n",
         (unsigned)start, (unsigned)end, (unsigned)total, fname);
-    trace_printf("MON: W %04X..%04X -> %s", start, end, fname);
+    trace_printf("MON: WRITE %04X..%04X -> %s", start, end, fname);
 }
 
 /* Print one line: "AAAA  BB BB BB BB  MNEMONIC". Returns instruction
@@ -1052,7 +1052,7 @@ static void cmd_switches(const char *p) {
     while (*after == ' ' || *after == '\t') after++;
     if (*after != 0) { mon_puts("?\r\n"); return; }
     io_set_switches(val);
-    trace_printf("MON: K switches=%02X", val);
+    trace_printf("MON: KEY switches=%02X", val);
 }
 
 /* Input a byte from an I/O port and display it. Reads are real — they
@@ -1065,7 +1065,7 @@ static void cmd_port_in(const char *p) {
     if (*q != 0) { mon_puts("?\r\n"); return; }
     uint8_t v = io_in(port);
     mon_printf("port %02X -> %02X\r\n", (unsigned)port, (unsigned)v);
-    trace_printf("MON: I %02X = %02X", port, v);
+    trace_printf("MON: INP %02X = %02X", port, v);
 }
 
 /* Output a byte to an I/O port. */
@@ -1078,7 +1078,7 @@ static void cmd_port_out(const char *p) {
     if (*q != 0) { mon_puts("?\r\n"); return; }
     io_out(port, val);
     mon_printf("port %02X <- %02X\r\n", (unsigned)port, (unsigned)val);
-    trace_printf("MON: O %02X = %02X", port, val);
+    trace_printf("MON: OUTP %02X = %02X", port, val);
 }
 
 /* Write-protect 1K blocks, mirroring the IMSAI CP-A's PROTECT switch.
@@ -1158,7 +1158,7 @@ static void cmd_speed(const char *p) {
     if (*p != 0) { mon_puts("?\r\n"); return; }
     g_config.cpu_speed_mhz = n;
     speed_session_reset();
-    trace_printf("MON: V cpu_speed=%d", n);
+    trace_printf("MON: CLOCK cpu_speed=%d", n);
     if (n == 0) mon_puts("CPU speed: unlimited\r\n");
     else mon_printf("CPU speed: %d MHz\r\n", n);
 }
@@ -1185,7 +1185,7 @@ static void cmd_trace(const char *p) {
         while (*p == ' ' || *p == '\t') p++;
         if (*p != 0) { mon_puts("?\r\n"); return; }
         if (!trace_path()) { mon_puts("trace not active\r\n"); return; }
-        trace_printf("MON: Y - stopping trace");
+        trace_printf("MON: TRACE - stopping trace");
         trace_close();
         return;
     }
@@ -1196,7 +1196,7 @@ static void cmd_trace(const char *p) {
         mon_puts("? cannot open trace file\r\n");
         return;
     }
-    trace_printf("MON: Y %s starting trace", fname);
+    trace_printf("MON: TRACE %s starting trace", fname);
     mon_printf("tracing to %s\r\n", fname);
 }
 
@@ -1251,62 +1251,6 @@ static void cmd_bp(const char *p) {
     while (*after == ' ' || *after == '\t') after++;
     if (*after != 0) { mon_puts("?\r\n"); return; }
     bp_set(addr);
-}
-
-static void cmd_help(void) {
-    mon_puts("Commands:\r\n");
-    mon_puts("  G xxxx      run from hex address xxxx\r\n");
-    mon_puts("  G           resume CPU from current PC\r\n");
-    mon_puts("  R           reset (PC=0000)\r\n");
-    mon_puts("  L <file>    load Intel HEX file into RAM\r\n");
-    mon_puts("  E xxxx      examine byte at xxxx\r\n");
-    mon_puts("  E           examine next byte\r\n");
-    mon_puts("  E +nn       dump nn (decimal) bytes from current\r\n");
-    mon_puts("  E xxxx +nn  dump nn (decimal) bytes from xxxx\r\n");
-    mon_puts("  E ssss eeee dump inclusive range ssss..eeee\r\n");
-    mon_puts("  D xxxx vv.. deposit bytes at xxxx (3-4 digit addr)\r\n");
-    mon_puts("  D vv ..     deposit bytes at current+1 (1-2 digit)\r\n");
-    mon_puts("  X           show CPU registers\r\n");
-    mon_puts("  X reg val   set register (A, BC, IX, IM, A', AF', ...)\r\n");
-    mon_puts("  T           single-step one instruction (needs 132-col window)\r\n");
-    mon_puts("  T +nn       single-step nn (decimal) instructions\r\n");
-    mon_puts("  N           interactive step (needs 132-col window)\r\n");
-    mon_puts("  N xxxx      set PC=xxxx, then interactive step\r\n");
-    mon_puts("  IRQ [nn]    raise maskable interrupt (data byte FF default)\r\n");
-    mon_puts("  NMI         raise non-maskable interrupt (vector 0066)\r\n");
-    mon_puts("  M           show CPU personality (Z80 / 8080)\r\n");
-    mon_puts("  M Z80       Z80 personality\r\n");
-    mon_puts("  M 8080 [NOP|TRAP]   8080 personality (default NOP)\r\n");
-    mon_puts("  B           list breakpoints\r\n");
-    mon_puts("  B xxxx      set breakpoint at xxxx\r\n");
-    mon_puts("  B -xxxx     clear breakpoint at xxxx\r\n");
-    mon_puts("  B -         clear all breakpoints\r\n");
-    mon_puts("  F ssss eeee vv     fill range with byte\r\n");
-    mon_puts("  C ssss eeee dddd   copy range to dddd\r\n");
-    mon_puts("  S ssss eeee v..    search range for byte pattern\r\n");
-    mon_puts("  W ssss eeee file   write range to Intel HEX\r\n");
-    mon_puts("  I pp        input from port pp, show value\r\n");
-    mon_puts("  O pp vv     output vv to port pp\r\n");
-    mon_puts("  K           show CP-A DATA switches (port FF input)\r\n");
-    mon_puts("  K vv        set DATA switches to vv\r\n");
-    mon_puts("  P           list protected 1K blocks\r\n");
-    mon_puts("  P xxxx      protect 1K block containing xxxx\r\n");
-    mon_puts("  P -xxxx     unprotect block\r\n");
-    mon_puts("  P -         unprotect all blocks\r\n");
-    mon_puts("  U           disassemble one instruction at PC\r\n");
-    mon_puts("  U xxxx      disassemble one instruction at xxxx\r\n");
-    mon_puts("  U +nn       disassemble nn (decimal) instructions from PC\r\n");
-    mon_puts("  U xxxx +nn  disassemble nn (decimal) instructions from xxxx\r\n");
-    mon_puts("  U ssss eeee disassemble inclusive range\r\n");
-    mon_puts("  Y           show trace status\r\n");
-    mon_puts("  Y file      start tracing to file\r\n");
-    mon_puts("  Y -         stop tracing\r\n");
-    mon_puts("  V           show CPU clock speed\r\n");
-    mon_puts("  V n         throttle CPU to n MHz (0 = unlimited)\r\n");
-    mon_puts("  A           list registered S-100 cards and their ports\r\n");
-    mon_puts("  CART        ask the sound-player what's loaded in its cart\r\n");
-    mon_puts("  Q           quit emulator\r\n");
-    mon_puts("  ? or H      this help\r\n");
 }
 
 /* List every registered S-100 card with the I/O ports it claims.
@@ -1400,6 +1344,192 @@ static void system_reset(void) {
     trace_printf("MON: system reset, PC=0000");
 }
 
+/* Command dispatch return codes. Most commands return MON_CONTINUE to
+ * loop back to the MON> prompt. MON_RESUME exits the monitor so the
+ * outer run loop can step the CPU; MON_QUIT additionally signals the
+ * emulator to tear down. */
+#define MON_CONTINUE 0
+#define MON_RESUME   1
+#define MON_QUIT     2
+
+/* GO [xxxx] — resume CPU. Bare GO continues from current PC; GO xxxx
+ * sets PC first. Both clear the halted flag so a previous HALT or
+ * trap doesn't immediately re-stop. */
+static int cmd_go(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p == 0) {
+        cpu.halted = 0;
+        trace_printf("MON: GO (resume at PC=%04X)", cpu.pc);
+        return MON_RESUME;
+    }
+    uint16_t addr;
+    if (parse_hex4(p, &addr)) {
+        cpu.pc = addr;
+        cpu.halted = 0;
+        trace_printf("MON: GO %04X", addr);
+        return MON_RESUME;
+    }
+    mon_puts("?\r\n");
+    return MON_CONTINUE;
+}
+
+/* RESET — pulse the CPU's RESET line + broadcast to S-100 cards.
+ * Stays at MON> prompt (period-correct: a real CP-A RESET doesn't
+ * automatically restart the CPU; the user has to GO). */
+static int cmd_reset(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != 0) { mon_puts("?\r\n"); return MON_CONTINUE; }
+    system_reset();
+    return MON_CONTINUE;
+}
+
+/* QUIT — exit the emulator cleanly. */
+static int cmd_quit(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != 0) { mon_puts("?\r\n"); return MON_CONTINUE; }
+    mon_puts("goodbye\r\n");
+    trace_printf("MON: QUIT");
+    emulator_request_exit();
+    return MON_QUIT;
+}
+
+/* HELP / ? — print the grouped command summary (defined further down,
+ * forward-declared for the dispatch table). */
+static void cmd_help(void);
+static int cmd_help_disp(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != 0) { mon_puts("?\r\n"); return MON_CONTINUE; }
+    cmd_help();
+    return MON_CONTINUE;
+}
+
+/* Forward decl: cmd_load is defined further down (the file's been
+ * grown additively); needed up here for the wrapper that the CMDS
+ * table references. */
+static void cmd_load(const char *fname);
+static int wrap_load(const char *p) { cmd_load(p); return MON_CONTINUE; }
+
+/* Trivial wrappers around existing void-returning handlers so they
+ * fit the cmd_fn_t signature. */
+static int wrap_examine(const char *p) { cmd_examine(p);    return MON_CONTINUE; }
+static int wrap_deposit(const char *p) { cmd_deposit(p);    return MON_CONTINUE; }
+static int wrap_regs   (const char *p) { cmd_regs(p);       return MON_CONTINUE; }
+static int wrap_step   (const char *p) { cmd_step(p);       return MON_CONTINUE; }
+static int wrap_nstep  (const char *p) { cmd_nstep(p);      return MON_CONTINUE; }
+static int wrap_bp     (const char *p) { cmd_bp(p);         return MON_CONTINUE; }
+static int wrap_fill   (const char *p) { cmd_fill(p);       return MON_CONTINUE; }
+static int wrap_copy   (const char *p) { cmd_copy(p);       return MON_CONTINUE; }
+static int wrap_search (const char *p) { cmd_search(p);     return MON_CONTINUE; }
+static int wrap_write  (const char *p) { cmd_write_hex(p);  return MON_CONTINUE; }
+static int wrap_pin    (const char *p) { cmd_port_in(p);    return MON_CONTINUE; }
+static int wrap_pout   (const char *p) { cmd_port_out(p);   return MON_CONTINUE; }
+static int wrap_switch (const char *p) { cmd_switches(p);   return MON_CONTINUE; }
+static int wrap_protect(const char *p) { cmd_protect(p);    return MON_CONTINUE; }
+static int wrap_unasm  (const char *p) { cmd_unasm(p);      return MON_CONTINUE; }
+static int wrap_trace  (const char *p) { cmd_trace(p);      return MON_CONTINUE; }
+static int wrap_speed  (const char *p) { cmd_speed(p);      return MON_CONTINUE; }
+static int wrap_cards  (const char *p) { cmd_cards(p);      return MON_CONTINUE; }
+static int wrap_cart   (const char *p) { cmd_cart(p);       return MON_CONTINUE; }
+static int wrap_irq    (const char *p) { cmd_irq(p);        return MON_CONTINUE; }
+static int wrap_nmi    (const char *p) { (void)p; cmd_nmi_raise(); return MON_CONTINUE; }
+static int wrap_mode   (const char *p) { cmd_mode(p);       return MON_CONTINUE; }
+
+/* Command dispatch table.
+ *
+ * Each row defines a verb name, the minimum number of characters the
+ * user must type to select it (must be enough that no other entry
+ * shares that prefix), and the handler. Lookup is case-insensitive,
+ * prefix-match: typing 2+ chars (more if needed for uniqueness) at
+ * MON> picks the corresponding entry. The two single-letter
+ * exceptions are HELP (also matched by `?` via special-case) and
+ * QUIT, both with min_chars=1 for muscle-memory convenience.
+ *
+ * Ambiguous prefixes:
+ *   RE → RESET vs REGISTER. Need 3 chars (RES / REG).
+ *   CA → CART vs CARDS. Need 4 chars (CART / CARD).
+ *
+ * Add new commands here; the dispatcher picks them up automatically
+ * and the help generator iterates the same table. */
+typedef int (*cmd_fn_t)(const char *args);
+
+typedef struct {
+    const char *name;       /* full uppercase command name */
+    int         min_chars;  /* minimum unique prefix length */
+    cmd_fn_t    fn;
+    const char *syntax;     /* one-line summary for HELP */
+    int         group;      /* 0 = execution, 1 = memory, 2 = cpu, 3 = i/o, 4 = system */
+} cmd_entry_t;
+
+#define G_EXEC   0
+#define G_MEM    1
+#define G_CPU    2
+#define G_IO     3
+#define G_SYS    4
+
+static const cmd_entry_t CMDS[] = {
+    /* Execution */
+    { "GO",       2, cmd_go,         "GO [xxxx]              run from xxxx (or resume from PC)",                                G_EXEC },
+    { "RESET",    3, cmd_reset,      "RESET                  pulse CPU reset (PC=0); stays at MON>",                            G_EXEC },
+    { "STEP",     2, wrap_step,      "STEP [+nn]             single-step one (or nn decimal) instructions",                     G_EXEC },
+    { "NEXT",     2, wrap_nstep,     "NEXT [xxxx]            interactive step (SPACE=next, ESC=exit)",                          G_EXEC },
+    { "BREAK",    2, wrap_bp,        "BREAK [xxxx | -xxxx | -]  list / set / clear breakpoints",                                G_EXEC },
+    { "IRQ",      2, wrap_irq,       "IRQ [nn]               raise maskable interrupt (data byte FF default)",                  G_EXEC },
+    { "NMI",      2, wrap_nmi,       "NMI                    raise non-maskable interrupt (vector 0066)",                       G_EXEC },
+
+    /* Memory */
+    { "EXAMINE",  2, wrap_examine,   "EXAMINE [xxxx | xxxx +nn | ssss eeee]   show byte / dump",                                G_MEM  },
+    { "DEPOSIT",  2, wrap_deposit,   "DEPOSIT [xxxx] vv ..   write bytes at xxxx (or current+1)",                                G_MEM  },
+    { "FILL",     2, wrap_fill,      "FILL ssss eeee vv      fill range with byte",                                              G_MEM  },
+    { "COPY",     2, wrap_copy,      "COPY ssss eeee dddd    copy range to dddd",                                                G_MEM  },
+    { "SEARCH",   2, wrap_search,    "SEARCH ssss eeee v..   search range for byte pattern",                                     G_MEM  },
+    { "LOAD",     2, wrap_load,      "LOAD <file>            load Intel HEX file into RAM",                                      G_MEM  },
+    { "WRITE",    2, wrap_write,     "WRITE ssss eeee file   write range to Intel HEX",                                          G_MEM  },
+    { "PROTECT",  2, wrap_protect,   "PROTECT [xxxx | -xxxx | -]  list / set / clear 1K write protect",                          G_MEM  },
+
+    /* CPU state */
+    { "REGISTER", 3, wrap_regs,      "REGISTER [reg val]     show registers / set one",                                          G_CPU  },
+    { "DISASS",   2, wrap_unasm,     "DISASS [xxxx | xxxx +nn | ssss eeee]    disassemble at PC / addr / range",                G_CPU  },
+    { "MODE",     2, wrap_mode,      "MODE [Z80 | 8080 [NOP|TRAP]]   show / set CPU personality",                                G_CPU  },
+    { "CLOCK",    2, wrap_speed,     "CLOCK [n]              show / set CPU clock (MHz; 0 = unlimited)",                         G_CPU  },
+
+    /* I/O & front panel */
+    { "INP",      2, wrap_pin,       "INP pp                 input from port pp",                                                G_IO   },
+    { "OUTP",     2, wrap_pout,      "OUTP pp vv             output vv to port pp",                                              G_IO   },
+    { "KEY",      2, wrap_switch,    "KEY [vv]               show / set CP-A DATA switches (port FF input)",                     G_IO   },
+
+    /* System */
+    { "CARDS",    4, wrap_cards,     "CARDS                  list registered S-100 cards and their ports",                      G_SYS  },
+    { "CART",     4, wrap_cart,      "CART                   ask the sound-player what's loaded in its cart",                   G_SYS  },
+    { "TRACE",    2, wrap_trace,     "TRACE [file | -]       show / start / stop tracing",                                       G_SYS  },
+    { "QUIT",     1, cmd_quit,       "QUIT (Q)               exit emulator",                                                     G_SYS  },
+    { "HELP",     1, cmd_help_disp,  "HELP (H, ?)            this help",                                                         G_SYS  },
+};
+
+#define CMDS_N ((int)(sizeof CMDS / sizeof CMDS[0]))
+
+/* Print the command summary, grouped by category. The names and
+ * one-liners are pulled from the CMDS table so adding a command
+ * automatically updates this. */
+static void cmd_help(void) {
+    static const char *GROUP_NAMES[5] = {
+        "Execution",
+        "Memory",
+        "CPU state",
+        "I/O & front panel",
+        "System",
+    };
+    mon_puts("Commands - type any unique prefix (>= 2 chars; HELP, ? and Q\r\n"
+             "are 1-char). RE = ambiguous (use RES or REG); CA = ambiguous\r\n"
+             "(use CART or CARD). Hex addresses; counts after `+` are decimal.\r\n");
+    for (int g = 0; g < 5; g++) {
+        mon_printf("\r\n%s:\r\n", GROUP_NAMES[g]);
+        for (int i = 0; i < CMDS_N; i++) {
+            if (CMDS[i].group != g) continue;
+            mon_printf("  %s\r\n", CMDS[i].syntax);
+        }
+    }
+}
+
 /* Load a HEX file into RAM (paper-tape style). Filename is taken as-is
  * from the command line with no case folding — mixed-case paths work. */
 static void cmd_load(const char *fname) {
@@ -1414,12 +1544,12 @@ static void cmd_load(const char *fname) {
          * host console — echo a short confirmation to the emulated TTY so
          * the user sees something at the monitor prompt. */
         mon_puts("? load failed\r\n");
-        trace_printf("MON: L %s failed", fname);
+        trace_printf("MON: LOAD %s failed", fname);
         return;
     }
     if (!r.any_loaded) {
         mon_puts("? empty hex\r\n");
-        trace_printf("MON: L %s — empty", fname);
+        trace_printf("MON: LOAD %s — empty", fname);
         return;
     }
     mon_printf("Loaded %04X-%04X, %u bytes\r\n",
@@ -1428,7 +1558,7 @@ static void cmd_load(const char *fname) {
         mon_printf("? %u bytes skipped (protected)\r\n",
                    (unsigned)r.skipped);
     }
-    trace_printf("MON: L %s loaded=%u skipped=%u",
+    trace_printf("MON: LOAD %s loaded=%u skipped=%u",
                  fname, (unsigned)r.bytes_loaded, (unsigned)r.skipped);
 }
 
@@ -1470,177 +1600,49 @@ void monitor_enter(void) {
 
         const char *p = line;
         while (*p == ' ' || *p == '\t') p++;
+        if (*p == 0) continue;                 /* blank line */
 
-        /* Keyword commands first — multi-letter forms that would
-         * otherwise dispatch to a single-letter command (CART vs C,
-         * IRQ vs I, NMI vs N). End of word is EOL, space, or tab. */
-        {
-            static const char KW[] = "CART";
-            const char *q = p;
-            int i = 0;
-            while (KW[i] && q[i] && toupper((unsigned char)q[i]) == KW[i]) i++;
-            if (KW[i] == 0 && (q[i] == 0 || q[i] == ' ' || q[i] == '\t')) {
-                cmd_cart(q + i);
-                continue;
-            }
-        }
-        {
-            static const char KW[] = "IRQ";
-            const char *q = p;
-            int i = 0;
-            while (KW[i] && q[i] && toupper((unsigned char)q[i]) == KW[i]) i++;
-            if (KW[i] == 0 && (q[i] == 0 || q[i] == ' ' || q[i] == '\t')) {
-                cmd_irq(q + i);
-                continue;
-            }
-        }
-        {
-            static const char KW[] = "NMI";
-            const char *q = p;
-            int i = 0;
-            while (KW[i] && q[i] && toupper((unsigned char)q[i]) == KW[i]) i++;
-            if (KW[i] == 0 && (q[i] == 0 || q[i] == ' ' || q[i] == '\t')) {
-                cmd_nmi_raise();
-                continue;
-            }
-        }
-        /* M [args] — CPU personality. Single-letter prefix; require
-         * the next character to be whitespace or EOL so we don't
-         * shadow a future 2+ letter command starting with M. */
-        if ((p[0] == 'M' || p[0] == 'm') &&
-            (p[1] == 0 || p[1] == ' ' || p[1] == '\t')) {
-            cmd_mode(p + 1);
+        /* `?` is a special-case alias for HELP since it's the one
+         * non-alphabetic command name. Everything else is the
+         * verb-name prefix-match dispatch below. */
+        if (*p == '?') {
+            int rc = cmd_help_disp(p + 1);
+            if (rc == MON_RESUME || rc == MON_QUIT) return;
             continue;
         }
 
-        char cmd = (char)toupper((unsigned char)*p);
-        if (*p) p++;
+        /* Extract the command word (letters only, up to whitespace
+         * or EOL). Anything else after it goes to the handler. */
+        char tok[24];
+        int tn = 0;
+        while (p[tn] && p[tn] != ' ' && p[tn] != '\t' &&
+               tn + 1 < (int)sizeof tok) {
+            tok[tn] = (char)toupper((unsigned char)p[tn]);
+            tn++;
+        }
+        tok[tn] = 0;
+        const char *args = p + tn;
 
-        if (cmd == 'G') {
-            const char *q = p;
-            while (*q == ' ' || *q == '\t') q++;
-            if (*q == 0) {
-                /* Bare G — resume from current PC. */
-                cpu.halted = 0;
-                trace_printf("MON: G (resume at PC=%04X)", cpu.pc);
-                return;
+        /* Walk the CMDS table for a unique prefix match. min_chars
+         * per entry guarantees no ambiguity once typed long enough;
+         * if the user types fewer chars than min, no entry matches. */
+        const cmd_entry_t *match = NULL;
+        for (int i = 0; i < CMDS_N; i++) {
+            const cmd_entry_t *e = &CMDS[i];
+            if (tn < e->min_chars) continue;
+            int j = 0;
+            while (j < tn && e->name[j] && tok[j] == e->name[j]) j++;
+            if (j == tn) {                  /* tok is a prefix of name */
+                match = e;
+                break;
             }
-            uint16_t addr;
-            if (parse_hex4(p, &addr)) {
-                cpu.pc = addr;
-                cpu.halted = 0;
-                trace_printf("MON: G %04X", addr);
-                return;
-            }
+        }
+        if (!match) {
             mon_puts("?\r\n");
             continue;
         }
-        if (cmd == 'A') {
-            cmd_cards(p);
-            continue;
-        }
-        if (cmd == 'R') {
-            /* R takes no argument. Reset the CPU and broadcast to
-             * the S-100 cards, then stay at the monitor prompt — the
-             * MON> prompt is the "stopped" state, like an IMSAI front
-             * panel with STOP held. The user types G (or G xxxx) to
-             * actually run from PC=0. Releasing the CPU here would
-             * let it execute NOPs from 0x0000 until it hit the BIOS
-             * vector and unintentionally launch whatever's there. */
-            while (*p == ' ' || *p == '\t') p++;
-            if (*p != 0) { mon_puts("?\r\n"); continue; }
-            system_reset();
-            continue;
-        }
-        if (cmd == 'L') {
-            /* Filename is the rest of the line, preserved verbatim so
-             * mixed-case paths survive. Empty filename → error. */
-            cmd_load(p);
-            continue;
-        }
-        if (cmd == 'E') {
-            cmd_examine(p);
-            continue;
-        }
-        if (cmd == 'D') {
-            cmd_deposit(p);
-            continue;
-        }
-        if (cmd == 'X') {
-            cmd_regs(p);
-            continue;
-        }
-        if (cmd == 'Y') {
-            cmd_trace(p);
-            continue;
-        }
-        if (cmd == 'V') {
-            cmd_speed(p);
-            continue;
-        }
-        if (cmd == 'T') {
-            cmd_step(p);
-            continue;
-        }
-        if (cmd == 'N') {
-            cmd_nstep(p);
-            continue;
-        }
-        if (cmd == 'B') {
-            cmd_bp(p);
-            continue;
-        }
-        if (cmd == 'F') {
-            cmd_fill(p);
-            continue;
-        }
-        if (cmd == 'C') {
-            cmd_copy(p);
-            continue;
-        }
-        if (cmd == 'S') {
-            cmd_search(p);
-            continue;
-        }
-        if (cmd == 'W') {
-            cmd_write_hex(p);
-            continue;
-        }
-        if (cmd == 'I') {
-            cmd_port_in(p);
-            continue;
-        }
-        if (cmd == 'O') {
-            cmd_port_out(p);
-            continue;
-        }
-        if (cmd == 'K') {
-            cmd_switches(p);
-            continue;
-        }
-        if (cmd == 'P') {
-            cmd_protect(p);
-            continue;
-        }
-        if (cmd == 'U') {
-            cmd_unasm(p);
-            continue;
-        }
-        if (cmd == '?' || cmd == 'H') {
-            while (*p == ' ' || *p == '\t') p++;
-            if (*p != 0) { mon_puts("?\r\n"); continue; }
-            cmd_help();
-            continue;
-        }
-        if (cmd == 'Q') {
-            while (*p == ' ' || *p == '\t') p++;
-            if (*p != 0) { mon_puts("?\r\n"); continue; }
-            mon_puts("goodbye\r\n");
-            trace_printf("MON: Q quit requested");
-            emulator_request_exit();
-            return;
-        }
-        if (cmd == 0) continue;                 /* blank line */
-        mon_puts("?\r\n");
+
+        int rc = match->fn(args);
+        if (rc == MON_RESUME || rc == MON_QUIT) return;
     }
 }

@@ -18,15 +18,15 @@ and setting, trace-to-file.
 4. [The prompt and the banner](#4-the-prompt-and-the-banner)
 5. [Concepts: three cursors, two bitmaps](#5-concepts)
 6. Commands
-   1. [Execution — G, R, T, N](#61-execution)
-   2. [Memory inspection — E, U](#62-memory-inspection)
-   3. [Memory modification — D, F, C](#63-memory-modification)
-   4. [Search, paper-tape I/O — S, L, W](#64-search-paper-tape-io)
-   5. [CPU state — X](#65-cpu-state)
-   6. [Breakpoints — B](#66-breakpoints)
-   7. [I/O and front panel — I, O, K, P](#67-io-and-front-panel)
-   8. [Tracing — Y](#68-tracing)
-   9. [Admin — Q, H, ?](#69-admin)
+   1. [Execution — GO, RESET, STEP, NEXT](#61-execution)
+   2. [Memory inspection — EXAMINE, DISASS](#62-memory-inspection)
+   3. [Memory modification — DEPOSIT, FILL, COPY](#63-memory-modification)
+   4. [Search, paper-tape I/O — SEARCH, LOAD, WRITE](#64-search-paper-tape-io)
+   5. [CPU state — REGISTER](#65-cpu-state)
+   6. [Breakpoints — BREAK](#66-breakpoints)
+   7. [I/O and front panel — INP, OUTP, KEY, PROTECT](#67-io-and-front-panel)
+   8. [Tracing — TRACE](#68-tracing)
+   9. [Admin — QUIT, HELP](#69-admin)
 7. [Walkthroughs](#7-walkthroughs)
 8. [Reference](#8-reference)
 
@@ -171,7 +171,7 @@ The monitor is entered automatically in four situations:
 | **Power-on** (no `AUTOSTART`) | Fresh boot, CPU hasn't run yet |
 | **`HALT` instruction** | The emulated Z80 executed `HALT` |
 | **Ctrl-\\** at any time | User-initiated break from a running CP/M session |
-| **Breakpoint hit** | PC reached an address set with `B` |
+| **Breakpoint hit** | PC reached an address set with `BREAK` |
 
 In every case the monitor prints:
 
@@ -183,7 +183,7 @@ MON>
 ```
 
 The third line is a disassembly of the instruction at the current PC —
-the instruction that *would* execute next if you typed `G`, or the
+the instruction that *would* execute next if you typed `GO`, or the
 `HALT` that just stopped you.
 
 **Ctrl-Break** (Ctrl-ScrollLock on most Windows keyboards) exits the
@@ -195,13 +195,14 @@ physical terminal.
 ## 4. The prompt and the banner
 
 Every command is typed at the `MON>` prompt. Input is line-editing with
-**Backspace/Delete** only; no history. Commands are one letter (or a
-short word for a few special ones) followed by arguments:
+**Backspace/Delete** only; no history. Commands are verb words; you can
+type the shortest unambiguous prefix (usually 2 chars) followed by
+arguments:
 
 ```
-MON> G F800              run from F800
-MON> E 0100 +20          dump 32 bytes from 0100
-MON> D 0100 3E 42 C9     deposit three bytes at 0100
+MON> GO F800             run from F800
+MON> EX 0100 +20         dump 32 bytes from 0100
+MON> DE 0100 3E 42 C9    deposit three bytes at 0100
 ```
 
 **All numbers are hex.** Addresses are 4 digits (0000..FFFF), bytes are
@@ -224,13 +225,14 @@ Several commands track their own position between invocations:
 
 | Cursor | Used by | Represents |
 |---|---|---|
-| `cur_addr` | `E`, `D` | Last byte examined / deposited |
-| `dis_addr` | `U` | Next instruction to disassemble |
-| `cpu.pc` | `G`, `R`, `T`, `N`, the CPU | The real Z80 program counter |
+| `cur_addr` | `EXAMINE`, `DEPOSIT` | Last byte examined / deposited |
+| `dis_addr` | `DISASS` | Next instruction to disassemble |
+| `cpu.pc` | `GO`, `RESET`, `STEP`, `NEXT`, the CPU | The real Z80 program counter |
 
-`E` and `U` are inspection cursors — they move only when you use those
-commands. `cpu.pc` is the actual CPU program counter — changed only by
-`G`, `R`, `N xxxx`, `X PC xxxx`, or the CPU itself during execution.
+`EXAMINE` and `DISASS` are inspection cursors — they move only when you
+use those commands. `cpu.pc` is the actual CPU program counter — changed
+only by `GO`, `RESET`, `NEXT xxxx`, `REGISTER PC xxxx`, or the CPU
+itself during execution.
 
 ### ROM and write protection
 
@@ -238,12 +240,13 @@ Each of the 64K addresses is writable, ROM, or user-protected:
 
 - **ROM** — bytes loaded via `ROM=` in the CNF (or `--rom`). Marked
   at startup and cannot be cleared. Writes are silently dropped.
-- **Protected** — 1K blocks marked by the `P` command. Writes
-  dropped the same way. Can be unprotected with `P -`.
+- **Protected** — 1K blocks marked by the `PROTECT` command. Writes
+  dropped the same way. Can be unprotected with `PR -`.
 - **RAM** — everything else; freely writable.
 
-Any command that writes memory (`D`, `F`, `C`, `L`) counts how many
-bytes it couldn't store and reports `? N bytes skipped (protected)`.
+Any command that writes memory (`DEPOSIT`, `FILL`, `COPY`, `LOAD`)
+counts how many bytes it couldn't store and reports
+`? N bytes skipped (protected)`.
 
 ### Port FF — LEDs and switches
 
@@ -253,64 +256,88 @@ Port `FF` on the IMSAI CP-A is **two independent latches**:
   LEDs are active-low: bit = 0 lights the LED, bit = 1 darkens it.
 - **Input** (`IN A,(FF)`) reads the 8 DATA/SENSE switches.
 
-The emulator holds them separately. The monitor's `K` command sets the
-switch state; `O FF vv` drives the LEDs (and produces the `[LEDs ...]`
-display described under the `O` command below).
+The emulator holds them separately. The monitor's `KEY` command sets
+the switch state; `OU FF vv` drives the LEDs (and produces the
+`[LEDs ...]` display described under the `OUTP` command below).
 
 ---
 
 ## 6. Commands
 
+### Command syntax
+
+Commands are verb words in the RT-11/VMS style. You can type the
+shortest unambiguous prefix — usually just **2 characters**:
+
+- `EX` for `EXAMINE`, `ST` for `STEP`, `MO` for `MODE`, `BR` for
+  `BREAK`, etc. The full name always works too.
+- **One-char exceptions:** `H` and `?` both mean `HELP`; `Q` is
+  `QUIT`. These don't need a second letter.
+- **Two ambiguous prefixes need 3 characters:**
+  - `RE` is ambiguous (RESET vs REGISTER) — use `RES` or `REG`.
+  - `CA` is ambiguous (CART vs CARDS) — use `CART` or `CARD`/`CARDS`.
+- All other 2-char prefixes are unique (e.g., `IN` vs `IR`, `NE`
+  vs `NM` diverge at the second letter).
+- Numbers: addresses are **hex** (4 digits), bytes are **hex**
+  (1–2 digits); counts after `+` are **decimal** (e.g., `EX +20`
+  dumps 20 bytes decimal). All are case-insensitive.
+
+The examples below use the shortest unambiguous prefix to make
+typing easy; the full word always works in any position.
+
 ### 6.1 Execution
 
-#### `G` — run / resume
+#### `GO` — run / resume
 
 ```
-G          resume CPU from current PC
-G xxxx     set PC=xxxx, clear HALT, run
+GO         resume CPU from current PC
+GO xxxx    set PC=xxxx, clear HALT, run
 ```
 
-`G` is the S-100 `RUN` switch. The CPU executes until it hits a
+`GO` is the S-100 `RUN` switch. The CPU executes until it hits a
 breakpoint, a `HALT`, or the user presses Ctrl-\\.
 
 ```
-MON> G F800                ← boot MEMON/80 (for example)
+MON> GO F800               ← boot MEMON/80 (for example)
 ... CP/M runs ...
                            ← user presses Ctrl-\
 
 *** MONITOR ***
 Z80 STOPPED at PC=FB42
 FB42  CD 1E F9     CALL F91E
-MON> G                     ← resume where we left off
+MON> GO                    ← resume where we left off
 ```
 
-#### `R` — reset
+#### `RESET` — reset
 
 ```
-R          drive the Z80 RESET line (PC=0000, IM=0, IFF cleared) and
+RES        drive the Z80 RESET line (PC=0000, IM=0, IFF cleared) and
            broadcast reset to every registered S-100 card
 ```
 
 Same as the CP-A `RESET` switch with `STOP` held: the CPU and every
 S-100 card reset, but the CPU does **not** start running. Control
-returns to the `MON>` prompt — type `G` (or `G xxxx`) to actually
+returns to the `MON>` prompt — type `GO` (or `GO xxxx`) to actually
 release the CPU. RAM contents and protect bits are not touched.
+
+`RE` alone is ambiguous (RESET vs REGISTER); type `RES` or the full
+`RESET`.
 
 The S-100 broadcast goes through `s100_reset_all()`, calling each
 registered card's `.reset` callback. Cards without one are skipped.
 Same code path as the control protocol's `cpu.reset` RPC.
 
 ```
-MON> R
-MON>            (CPU stopped at PC=0000; all cards reset)
-MON> G          (release the CPU from PC=0000)
-MON> G F800     (release the CPU from a different address)
+MON> RES
+MON>             (CPU stopped at PC=0000; all cards reset)
+MON> GO          (release the CPU from PC=0000)
+MON> GO F800     (release the CPU from a different address)
 ```
 
-#### `A` — list S-100 cards
+#### `CARDS` — list S-100 cards
 
 ```
-A          list every registered card and the I/O ports it claims
+CARD       list every registered card and the I/O ports it claims
 ```
 
 Walks the `s100_register` list in registration order. Contiguous
@@ -321,8 +348,11 @@ their status string appended after the port list. Memory ranges
 aren't shown today — no card claims one yet; the column will
 appear when one does.
 
+`CA` alone is ambiguous (CARDS vs CART); type `CARD`, `CARDS`,
+or `CART` as appropriate.
+
 ```
-MON> A
+MON> CARD
   SIO      ports: 02-05 22-25
   FIF      ports: FD
   CP-A     ports: FF
@@ -339,7 +369,7 @@ CART       ask the running sound-player to describe its cart
 Sends a `CART_QUERY` frame to the sound-player and prints the
 returned slot table — slot index, format (MIDI / SID / WAV), and
 filename. Use after a fresh boot to confirm which songs are
-addressable; pair with `MON> O 80 1n` to play slot `n`.
+addressable; pair with `MON> OU 80 1n` to play slot `n`.
 
 Synchronous (blocks up to ~500 ms for the reply). If the player
 isn't reachable, prints `(no response from sound-player)` and
@@ -359,18 +389,18 @@ SOUND cart: 7 slot(s) loaded
   slot  6  SID   6.sid
 ```
 
-#### `T` — single-step (non-interactive)
+#### `STEP` — single-step (non-interactive)
 
 ```
-T               step one instruction
-T +nn           step nn (decimal) instructions
+ST              step one instruction
+ST +nn          step nn (decimal) instructions
 ```
 
 Runs `nn` instructions one at a time, printing a single-line trace
 after each: address, opcode bytes, mnemonic, and the full register
 snapshot after the instruction has run. Count is **decimal** (same
-convention as `E +nn` and `U +nn` — addresses are hex, counts after
-`+` are decimal). Breakpoints are ignored during `T` — single-step
+convention as `EX +nn` and `DI +nn` — addresses are hex, counts after
+`+` are decimal). Breakpoints are ignored during `STEP` — single-step
 always makes progress. Stops early on `HALT`.
 
 The trace line is ~91 columns, so **the terminal needs to be at
@@ -379,9 +409,9 @@ CMD window is 80 — right-click the title bar → Properties →
 Layout → Window Size → Width 132).
 
 ```
-MON> D 0100 3E 42 3C 76
-MON> X PC 100
-MON> T +4
+MON> DE 0100 3E 42 3C 76
+MON> REG PC 100
+MON> ST +4
 0100  3E 42        LD A,42       PC=0102 SP=F7A2 A=42 F=00(--------) BC=0000 DE=0000 HL=0000
 0102  3C           INC A         PC=0103 SP=F7A2 A=43 F=00(--------) BC=0000 DE=0000 HL=0000
 0103  76           HALT          PC=0103 SP=F7A2 A=43 F=00(--------) BC=0000 DE=0000 HL=0000 [HALTED]
@@ -390,11 +420,11 @@ MON> T +4
 The third step hits `HALT` and the loop exits early, even though we
 asked for 4.
 
-#### `N` — interactive single-step
+#### `NEXT` — interactive single-step
 
 ```
-N          start stepping from current PC
-N xxxx     set PC=xxxx, clear HALT, then step
+NE         start stepping from current PC
+NE xxxx    set PC=xxxx, clear HALT, then step
 ```
 
 Enters an interactive mode. The instruction at the current PC is
@@ -414,10 +444,10 @@ The "registers on the previous line" arrangement means the values you
 see on a given line are the inputs to the instruction shown on the
 line below — handy for tracing data flow.
 
-Same ~91-column width as `T` — **needs a 132-column terminal**.
+Same ~91-column width as `STEP` — **needs a 132-column terminal**.
 
 ```
-MON> N 0100
+MON> NE 0100
 Single-step: SPACE = next, K = set switches, ESC = exit
 <Current Registers>              PC=0100 SP=FFFF A=00 F=00(--------) BC=0000 DE=0000 HL=0000
 0100  3E 42        LD A,42         ← preview, cursor here
@@ -436,16 +466,16 @@ The first line — labeled `<Current Registers>` — shows the register
 state going into the very first instruction, since by the
 "registers-on-line-N-feed-instruction-on-line-N+1" rule, the first
 instruction's inputs need a row of their own. Full state including
-IX/IY/shadow registers is one ESC + `X` away.
+IX/IY/shadow registers is one ESC + `REG` away.
 
-#### `M` — CPU personality (Z80 / 8080)
+#### `MODE` — CPU personality (Z80 / 8080)
 
 ```
-M               show current personality
-M Z80           Z80 mode (full Zilog set, default)
-M 8080          8080 mode, Z80-only opcodes treated as NOPs
-M 8080 NOP      same as above (explicit)
-M 8080 TRAP     8080 mode, halt+monitor on Z80-only opcodes
+MO              show current personality
+MO Z80          Z80 mode (full Zilog set, default)
+MO 8080         8080 mode, Z80-only opcodes treated as NOPs
+MO 8080 NOP     same as above (explicit)
+MO 8080 TRAP    8080 mode, halt+monitor on Z80-only opcodes
 ```
 
 Toggles between Z80 and Intel 8080 emulation. The setting controls
@@ -457,28 +487,28 @@ three things at once:
    NOPs; in TRAP mode they halt with a `8080: Z80-only opcode XX at
    YYYY` reason that the monitor banner prints.
 
-2. **Disassembly.** All `T`/`N`/`U` output switches between Zilog
-   and Intel mnemonics: `LD A,(HL)` → `MOV A,M`, `JP NZ,...` →
+2. **Disassembly.** All `STEP`/`NEXT`/`DISASS` output switches between
+   Zilog and Intel mnemonics: `LD A,(HL)` → `MOV A,M`, `JP NZ,...` →
    `JNZ ...`, `INC HL` → `INX H`, etc. The 12 Z80-only opcodes
    render as `DB nn` in 8080 mode.
 
-3. **Register display.** `X` and the `T`/`N` register suffix drop
-   IX/IY, the shadow set, I/R, IM, and IFF1/IFF2 in 8080 mode. The
-   flag letter pattern switches to `SZ0A0P1C` (Intel convention,
-   bit 5 = always 0, bit 3 = always 0, bit 1 = always 1).
+3. **Register display.** `REGISTER` and the `STEP`/`NEXT` register
+   suffix drop IX/IY, the shadow set, I/R, IM, and IFF1/IFF2 in 8080
+   mode. The flag letter pattern switches to `SZ0A0P1C` (Intel
+   convention, bit 5 = always 0, bit 3 = always 0, bit 1 = always 1).
 
-Survives `R` (CPU reset). The `CPU = ...` CNF key sets the boot
-default; the `M` command overrides it for the current session.
+Survives `RESET` (CPU reset). The `CPU = ...` CNF key sets the boot
+default; the `MODE` command overrides it for the current session.
 
 ```
-MON> M
+MON> MO
 CPU: Z80
-MON> M 8080 TRAP
+MON> MO 8080 TRAP
 CPU: 8080 TRAP
-MON> X
+MON> REG
 PC=0000 SP=FFFF  A=00 F=00(--------)  BC=0000 DE=0000 HL=0000
-MON> D 0000 ED 76
-MON> T
+MON> DE 0000 ED 76
+MON> ST
 8080: Z80-only opcode ED at 0000
 0000  ED 76        DB ED
 ```
@@ -497,7 +527,7 @@ NMI             raise non-maskable interrupt
 ```
 
 Sets a pending flag that the CPU samples at the next instruction
-boundary (i.e. the next `T`/`N` step or the next batch of `G`).
+boundary (i.e. the next `STEP`/`NEXT` step or the next batch of `GO`).
 
 `IRQ` is gated by `IFF1`: if interrupts are masked (DI in effect)
 the request stays pending until enabled. On acceptance the CPU
@@ -516,46 +546,46 @@ will eventually use cpmemu's `cpu_irq()` / `cpu_nmi()` C entry
 points (none ship today; printers, serial, FIF are all polled).
 
 ```
-MON> D 0000 76               ← put HALT at 0000
-MON> X PC 0
-MON> T                       ← execute HALT, CPU halts
+MON> DE 0000 76              ← put HALT at 0000
+MON> REG PC 0
+MON> ST                      ← execute HALT, CPU halts
 MON> NMI                     ← raise NMI
-MON> T                       ← wake + dispatch: PC pushed, jumps to 0066
+MON> ST                      ← wake + dispatch: PC pushed, jumps to 0066
 ```
 
 ---
 
 ### 6.2 Memory inspection
 
-#### `E` — examine memory
+#### `EXAMINE` — examine memory
 
 ```
-E xxxx          examine byte at xxxx
-E               examine next byte (advance cur_addr by 1)
-E +nn           dump nn (decimal) bytes from cur_addr
-E xxxx +nn      dump nn (decimal) bytes starting at xxxx
-E ssss eeee     dump inclusive range ssss..eeee
+EX xxxx         examine byte at xxxx
+EX              examine next byte (advance cur_addr by 1)
+EX +nn          dump nn (decimal) bytes from cur_addr
+EX xxxx +nn     dump nn (decimal) bytes starting at xxxx
+EX ssss eeee    dump inclusive range ssss..eeee
 ```
 
-`E` is the CP-A `EXAMINE` and `EXAMINE NEXT` switches, expanded with
-bulk-dump forms. Addresses are hex; the count after `+` is **decimal**
-(addresses follow the disassembly's number system; "how many do I
-want" reads more naturally in decimal). All forms advance `cur_addr`
-so successive commands continue naturally.
+`EXAMINE` is the CP-A `EXAMINE` and `EXAMINE NEXT` switches, expanded
+with bulk-dump forms. Addresses are hex; the count after `+` is
+**decimal** (addresses follow the disassembly's number system; "how
+many do I want" reads more naturally in decimal). All forms advance
+`cur_addr` so successive commands continue naturally.
 
 **Single-byte examine** — shows one byte:
 
 ```
-MON> E 0100
+MON> EX 0100
 0100: 3E
-MON> E              ← bare E: advance and show
+MON> EX             ← bare EX: advance and show
 0101: 42
 ```
 
 **Dump N bytes** — count is decimal:
 
 ```
-MON> E 0100 +32
+MON> EX 0100 +32
 0100: 3E 42 3C 76 00 00 00 00  00 00 00 00 00 00 00 00  >B<v............
 0110: 00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  ................
 ```
@@ -563,44 +593,44 @@ MON> E 0100 +32
 **Dump inclusive range**:
 
 ```
-MON> E 0100 0107
+MON> EX 0100 0107
 0100: 3E 42 3C 76 00 00 00 00                           >B<v....
 ```
 
-**Zero count and `E +` alone are errors** — the monitor is strict about
-requiring an explicit count:
+**Zero count and `EX +` alone are errors** — the monitor is strict
+about requiring an explicit count:
 
 ```
-MON> E +
+MON> EX +
 ?
-MON> E +0
+MON> EX +0
 ?
 ```
 
 Ranges past FFFF stop at FFFF rather than wrapping. The byte cursor is
-left at the last address shown, so a subsequent `E` reads the next
+left at the last address shown, so a subsequent `EX` reads the next
 byte after the dump.
 
-#### `U` — unassemble (disassemble)
+#### `DISASS` — disassemble
 
 ```
-U               disassemble one instruction at PC
-U xxxx          disassemble one instruction at xxxx
-U +nn           disassemble nn (decimal) instructions starting at PC
-U xxxx +nn      disassemble nn (decimal) instructions starting at xxxx
-U ssss eeee     disassemble every instruction whose start is in
+DI              disassemble one instruction at PC
+DI xxxx         disassemble one instruction at xxxx
+DI +nn          disassemble nn (decimal) instructions starting at PC
+DI xxxx +nn     disassemble nn (decimal) instructions starting at xxxx
+DI ssss eeee    disassemble every instruction whose start is in
                 ssss..eeee (the last may extend past eeee)
 ```
 
 Addresses are hex; the count after `+` is **decimal** (same convention
-as `E`). The default address when no `xxxx` is given is always the
-current PC, so `U` and `U +6` show what the CPU will execute next —
-composes naturally with `T` and `N` (which step the PC). The
-disassembler handles the full documented Z80 set plus SLL,
+as `EXAMINE`). The default address when no `xxxx` is given is always
+the current PC, so `DI` and `DI +6` show what the CPU will execute
+next — composes naturally with `STEP` and `NEXT` (which step the PC).
+The disassembler handles the full documented Z80 set plus SLL,
 IXH/IXL/IYH/IYL halves, and the DDCB/FDCB result-register forms.
 
 ```
-MON> U F800 +6
+MON> DI F800 +6
 F800  F3           DI
 F801  AF           XOR A
 F802  57           LD D,A
@@ -612,8 +642,8 @@ F809  C3 D4 FD     JP FDD4
 Index-register forms with displacement:
 
 ```
-MON> D 0200 DD 21 00 80 DD 7E 05 DD 36 10 55 FD 21 00 90 CB 27 ED B0
-MON> U 0200 +6
+MON> DE 0200 DD 21 00 80 DD 7E 05 DD 36 10 55 FD 21 00 90 CB 27 ED B0
+MON> DI 0200 +6
 0200  DD 21 00 80  LD IX,8000
 0204  DD 7E 05     LD A,(IX+05)
 0207  DD 36 10 55  LD (IX+10),55
@@ -626,11 +656,11 @@ MON> U 0200 +6
 
 ### 6.3 Memory modification
 
-#### `D` — deposit
+#### `DEPOSIT` — deposit
 
 ```
-D xxxx vv [vv...]    write bytes starting at xxxx
-D vv [vv...]         deposit-next: advance cur_addr by 1, then write
+DE xxxx vv [vv...]   write bytes starting at xxxx
+DE vv [vv...]        deposit-next: advance cur_addr by 1, then write
 ```
 
 This is the CP-A `DEPOSIT` / `DEPOSIT NEXT`. Disambiguation is by the
@@ -640,64 +670,64 @@ This is the CP-A `DEPOSIT` / `DEPOSIT NEXT`. Disambiguation is by the
 - 1–2 hex digits → byte value (e.g. `00`, `FF`, `42`)
 
 ```
-MON> D 0100 3E 42 3C 76       ← deposit 4 bytes at 0100
-MON> E 0100 +4
+MON> DE 0100 3E 42 3C 76      ← deposit 4 bytes at 0100
+MON> EX 0100 +4
 0100: 3E 42 3C 76                                       >B<v
 
-MON> D 11 22 33               ← continuing (cur_addr was 0103)
-MON> E 0104 +3
+MON> DE 11 22 33              ← continuing (cur_addr was 0103)
+MON> EX 0104 +3
 0104: 11 22 33                                          ."3
 ```
 
 Errors and edge cases:
 
 ```
-MON> D                        ← no args
+MON> DE                       ← no args
 ?
-MON> D 1000                   ← address with no values
+MON> DE 1000                  ← address with no values
 ?
-MON> D 1234 FFF               ← FFF is 3 digits — not a byte
+MON> DE 1234 FFF              ← FFF is 3 digits — not a byte
 ?
-MON> D FFFE 11 22 33          ← would run past FFFF
+MON> DE FFFE 11 22 33         ← would run past FFFF
 ? overflow
-MON> D F800 55                ← F800 is in ROM
+MON> DE F800 55               ← F800 is in ROM
 ? 1 bytes skipped (protected)
 ```
 
 Writes are **all-or-nothing**: if any target would fall past FFFF, the
 whole command is rejected and nothing is written.
 
-#### `F` — fill
+#### `FILL` — fill
 
 ```
-F ssss eeee vv        fill inclusive range with byte
+FI ssss eeee vv       fill inclusive range with byte
 ```
 
 ```
-MON> F 0100 01FF 00           ← zero a page
+MON> FI 0100 01FF 00          ← zero a page
 Filled 0100-01FF, 256 bytes
 
-MON> F F800 F80F 00           ← try to zero part of ROM
+MON> FI F800 F80F 00          ← try to zero part of ROM
 Filled F800-F80F, 16 bytes, 16 protected
 ```
 
 The "N protected" suffix is a count of bytes that hit ROM or a
 protected block and were dropped.
 
-#### `C` — copy
+#### `COPY` — copy
 
 ```
-C ssss eeee dddd      copy ssss..eeee to dddd (memmove-safe)
+CO ssss eeee dddd     copy ssss..eeee to dddd (memmove-safe)
 ```
 
 Copy direction is chosen automatically so overlapping regions work
 without self-corruption:
 
 ```
-MON> D 0100 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F
-MON> C 0100 010F 0108         ← dst overlaps source tail
+MON> DE 0100 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F
+MON> CO 0100 010F 0108        ← dst overlaps source tail
 Copied 0100-010F to 0108-0117, 16 bytes
-MON> E 0100 0117
+MON> EX 0100 0117
 0100: 00 01 02 03 04 05 06 07  00 01 02 03 04 05 06 07  ................
 0110: 08 09 0A 0B 0C 0D 0E 0F                           ........
 ```
@@ -705,7 +735,7 @@ MON> E 0100 0117
 Destination overflow past FFFF is rejected:
 
 ```
-MON> C 0100 01FF FF00
+MON> CO 0100 01FF FF00
 ? overflow
 ```
 
@@ -713,16 +743,16 @@ MON> C 0100 01FF FF00
 
 ### 6.4 Search, paper-tape I/O
 
-#### `S` — search
+#### `SEARCH` — search
 
 ```
-S ssss eeee v [v...]  search range for a byte pattern (1..64 bytes)
+SE ssss eeee v [v...] search range for a byte pattern (1..64 bytes)
 ```
 
 Prints matching **start** addresses, 8 per line, followed by a count.
 
 ```
-MON> S F800 FEDB C3           ← find every JP opcode in MEMON/80
+MON> SE F800 FEDB C3          ← find every JP opcode in MEMON/80
 F803 F806 F809 F80C F80F F812 F815 F81C
 F82A F83F F84C ...
 27 matches
@@ -731,15 +761,15 @@ F82A F83F F84C ...
 Multi-byte patterns let you find specific sequences:
 
 ```
-MON> S F800 FEDB CD 1E F9     ← "CALL F91E" (little-endian)
+MON> SE F800 FEDB CD 1E F9    ← "CALL F91E" (little-endian)
 F844 F9A1
 2 matches
 ```
 
-#### `L` — load (paper-tape read)
+#### `LOAD` — load (paper-tape read)
 
 ```
-L <file>              load Intel HEX file into RAM
+LO <file>             load Intel HEX file into RAM
 ```
 
 Emulates punching a paper tape in and running it through the reader.
@@ -747,30 +777,30 @@ The HEX file's own addresses decide where bytes land. ROM-protected
 addresses are skipped with a warning.
 
 ```
-MON> L ..\rom\xybasic.hex
+MON> LO ..\rom\xybasic.hex
 Loaded 0100-04FF, 1024 bytes
-MON> G 0100
+MON> GO 0100
                           ← XYBASIC boots...
 ```
 
-`L` does **not** change PC. To run what you loaded, follow with `G xxxx`
-(where `xxxx` is the entry point). Many Intel HEX files include an
-entry-point record, but the monitor doesn't currently honor it — you
-pick the address yourself.
+`LOAD` does **not** change PC. To run what you loaded, follow with
+`GO xxxx` (where `xxxx` is the entry point). Many Intel HEX files
+include an entry-point record, but the monitor doesn't currently
+honor it — you pick the address yourself.
 
-#### `W` — write (paper-tape punch)
+#### `WRITE` — write (paper-tape punch)
 
 ```
-W ssss eeee file      write memory range to Intel HEX file
+WR ssss eeee file     write memory range to Intel HEX file
 ```
 
-Inverse of `L`. Produces standard Intel HEX with 16-byte type-00
+Inverse of `LOAD`. Produces standard Intel HEX with 16-byte type-00
 records and a type-01 EOF:
 
 ```
-MON> F 0100 010F AB
+MON> FI 0100 010F AB
 Filled 0100-010F, 16 bytes
-MON> W 0100 010F test.hex
+MON> WR 0100 010F test.hex
 Wrote 0100-010F (16 bytes) to test.hex
 ```
 
@@ -781,14 +811,14 @@ The resulting file:
 :00000001FF
 ```
 
-Round-trips through `L`:
+Round-trips through `LOAD`:
 
 ```
-MON> F 0100 010F 00           ← clear it
+MON> FI 0100 010F 00          ← clear it
 Filled 0100-010F, 16 bytes
-MON> L test.hex
+MON> LO test.hex
 Loaded 0100-010F, 16 bytes
-MON> E 0100 +10
+MON> EX 0100 +10
 0100: AB AB AB AB AB AB AB AB  AB AB AB AB AB AB AB AB  ................
 ```
 
@@ -798,17 +828,20 @@ Filename is the rest-of-line, so paths may contain spaces.
 
 ### 6.5 CPU state
 
-#### `X` — registers
+#### `REGISTER` — registers
 
 ```
-X               show all registers
-X reg val       set a register (full state re-shown)
+REG             show all registers
+REG reg val     set a register (full state re-shown)
 ```
+
+`RE` alone is ambiguous (REGISTER vs RESET); type `REG` or the full
+`REGISTER`.
 
 **Display:**
 
 ```
-MON> X
+MON> REG
 PC=F822 SP=FFFF  A=00 F=44(-Z---P--)  BC=0000 DE=0000 HL=FE1B
 IX=0000 IY=0000  AF'=0000 BC'=0000 DE'=0000 HL'=0000
 I=00 R=03 IM=0 IFF1=0 IFF2=0
@@ -833,25 +866,25 @@ main, index, control, flags, and the shadow set:
 Names are case-insensitive.
 
 ```
-MON> X A 42
+MON> REG A 42
 PC=F822 SP=FFFF  A=42 F=44(-Z---P--)  BC=0000 DE=0000 HL=FE1B
 IX=0000 IY=0000  AF'=0000 BC'=0000 DE'=0000 HL'=0000
 I=00 R=03 IM=0 IFF1=0 IFF2=0
 
-MON> X HL 1234
-MON> X IX FFFF
-MON> X AF' DEAD
-MON> X IM 2
+MON> REG HL 1234
+MON> REG IX FFFF
+MON> REG AF' DEAD
+MON> REG IM 2
 ```
 
 Value range is checked:
 
 ```
-MON> X A 100                   ← too big for a byte
+MON> REG A 100                 ← too big for a byte
 ? value
-MON> X IM 5                    ← valid IM is 0, 1, or 2
+MON> REG IM 5                  ← valid IM is 0, 1, or 2
 ? value
-MON> X FOO 12                  ← not a register
+MON> REG FOO 12                ← not a register
 ?
 ```
 
@@ -859,33 +892,35 @@ MON> X FOO 12                  ← not a register
 
 ### 6.6 Breakpoints
 
+#### `BREAK` — breakpoints
+
 ```
-B               list set breakpoints
-B xxxx          set a breakpoint at xxxx
-B -xxxx         clear one
-B -             clear all
+BR              list set breakpoints
+BR xxxx         set a breakpoint at xxxx
+BR -xxxx        clear one
+BR -            clear all
 ```
 
 Up to 65536 breakpoints (one per address) are supported via a bitmap.
 Overhead is zero when none are set (the run loop fast-paths the check).
 
 ```
-MON> B F800                   ← stop right before MEMON/80 starts
-MON> B FB42
-MON> B
+MON> BR F800                  ← stop right before MEMON/80 starts
+MON> BR FB42
+MON> BR
 breakpoints (2):
   F800
   FB42
-MON> G                        ← run, but stop at F800
+MON> GO                       ← run, but stop at F800
 *** MONITOR ***
 Z80 STOPPED at PC=F800
 F800  F3           DI
-MON> G                        ← resume past the BP; stops at FB42
+MON> GO                       ← resume past the BP; stops at FB42
 *** MONITOR ***
 Z80 STOPPED at PC=FB42
 FB42  CD 1E F9     CALL F91E
-MON> B -FB42                  ← drop the inner BP
-MON> B -                      ← clear everything
+MON> BR -FB42                 ← drop the inner BP
+MON> BR -                     ← clear everything
 cleared 1 breakpoint
 ```
 
@@ -893,33 +928,33 @@ Notes:
 
 - Breakpoints trigger **before** the instruction at that address
   executes — the banner shows "about to run", not "just ran".
-- Hitting `G` from a BP'd PC **steps past** the instruction once
+- Hitting `GO` from a BP'd PC **steps past** the instruction once
   before re-arming, so you don't get trapped in a loop.
-- `T` and `N` single-step bypass breakpoints entirely — stepping
-  always makes progress.
+- `STEP` and `NEXT` single-step bypass breakpoints entirely —
+  stepping always makes progress.
 
 ---
 
 ### 6.7 I/O and front panel
 
-#### `I` — input from port
+#### `INP` — input from port
 
 ```
-I pp            read port pp, show value
+IN pp           read port pp, show value
 ```
 
 Reads go through `io_in` — they are **real** and may have side effects
 (e.g. consuming a queued TTY byte).
 
 ```
-MON> I 03                     ← TTY status port
+MON> IN 03                    ← TTY status port
 port 03 -> 01
 ```
 
-#### `O` — output to port
+#### `OUTP` — output to port
 
 ```
-O pp vv         write vv to port pp
+OU pp vv        write vv to port pp
 ```
 
 Equivalent to the CPU executing `OUT (pp),vv`. Write-and-forget —
@@ -928,43 +963,43 @@ device dictates (e.g. port FF drives the LED display; port FD is
 the FIF disk controller).
 
 ```
-MON> O FF 00                  ← light all 8 LEDs
+MON> OU FF 00                 ← light all 8 LEDs
 [LEDs ########][00]
 ```
 
-#### `K` — CP-A DATA switches
+#### `KEY` — CP-A DATA switches
 
 ```
-K               show switch state
-K vv            set the 8 DATA switches to vv
+KE              show switch state
+KE vv           set the 8 DATA switches to vv
 ```
 
 The 8 DATA switches on the CP-A live at port FF's *input* side. The
-emulator boots with all switches down (00). Setting them with `K` is
+emulator boots with all switches down (00). Setting them with `KEY` is
 "flipping the physical switches":
 
 ```
-MON> K
+MON> KE
 switches ........ (00)
 
-MON> K 9F
-MON> K
+MON> KE 9F
+MON> KE
 switches #..##### (9F)        ← # = red ■ in the actual display
 ```
 
 Once set, a CPU `IN A,(FF)` reads them:
 
 ```
-MON> D 0100 DB FF 76          ← IN A,(FF) / HALT
-MON> G 0100
+MON> DE 0100 DB FF 76         ← IN A,(FF) / HALT
+MON> GO 0100
 *** MONITOR ***
 Z80 HALTED at PC=0102
 0102  76           HALT
-MON> X
+MON> REG
 PC=0102 ...  A=9F ...
 ```
 
-**During `N` interactive step**, press **K** to change switches
+**During `NEXT` interactive step**, press **K** to change switches
 without leaving step mode:
 
 ```
@@ -977,7 +1012,7 @@ switches (hex): A5<enter>
 
 #### The LED display
 
-Any write to port FF (whether from CP/M code or from an `O FF vv`
+Any write to port FF (whether from CP/M code or from an `OU FF vv`
 monitor command) prints a decorated bar like this:
 
 ```
@@ -991,76 +1026,80 @@ monitor command) prints a decorated bar like this:
   two pieces are complementary: visual = what you'd see on the
   panel, hex = what your program put there.
 
-Quick sanity check: `O FF 00` → all 8 lit, `[LEDs ########][00]`;
-`O FF FF` → all dark, `[LEDs ........][FF]`.
+Quick sanity check: `OU FF 00` → all 8 lit, `[LEDs ########][00]`;
+`OU FF FF` → all dark, `[LEDs ........][FF]`.
 
-#### `P` — 1K write protect
+#### `PROTECT` — 1K write protect
 
 ```
-P               list protected blocks
-P xxxx          protect the 1K block containing xxxx
-P -xxxx         unprotect that block
-P -             unprotect all blocks
+PR              list protected blocks
+PR xxxx         protect the 1K block containing xxxx
+PR -xxxx        unprotect that block
+PR -            unprotect all blocks
 ```
 
 The CP-A's PROTECT switch, on a per-1K-block basis. The block base is
-`xxxx & 0xFC00`, so `P 0200` and `P 03FF` protect the same block
+`xxxx & 0xFC00`, so `PR 0200` and `PR 03FF` protect the same block
 (`0000-03FF`... actually `0000-03FF` if xxxx was in that range —
-`P 0400` covers `0400-07FF`).
+`PR 0400` covers `0400-07FF`).
 
 ```
-MON> P 0400
-MON> P 8000
-MON> P
+MON> PR 0400
+MON> PR 8000
+MON> PR
 protected blocks:
   0400-07FF
   8000-83FF
 
-MON> D 0400 FF
+MON> DE 0400 FF
 ? 1 bytes skipped (protected)
-MON> P -0400
-MON> D 0400 FF                ← now writable
+MON> PR -0400
+MON> DE 0400 FF               ← now writable
 ```
 
-Protect and ROM are independent. `P -` clears protect but does **not**
-clear ROM marks — those are permanent for the program's lifetime.
+Protect and ROM are independent. `PR -` clears protect but does
+**not** clear ROM marks — those are permanent for the program's
+lifetime.
 
 ---
 
 ### 6.8 Tracing
 
+#### `TRACE` — trace to file
+
 ```
-Y               show trace status
-Y file          start tracing to file
-Y -             stop tracing
+TR              show trace status
+TR file         start tracing to file
+TR -            stop tracing
 ```
 
 Trace is a lightweight append-to-file log of framework events (monitor
 commands, FIF disk controller chatter, startup info, unknown opcodes).
 It does **not** log every CPU instruction — if you need that, use
-`T` or `N` single-step, which print one line per instruction executed.
+`STEP` or `NEXT` single-step, which print one line per instruction
+executed.
 
 ```
-MON> Y
+MON> TR
 trace OFF
-MON> Y session.log
+MON> TR session.log
 tracing to session.log
-MON> B F800
-MON> G
+MON> BR F800
+MON> GO
 *** MONITOR ***
 Z80 STOPPED at PC=F800
 F800  F3           DI
-MON> Y -
+MON> TR -
 ```
 
 `session.log` will contain the monitor actions:
 
 ```
-MON: Y session.log starting trace
-MON: B set F800
-MON: G (resume at PC=0000)
+MON: TR session.log starting trace
+MON: BR set F800
+MON: GO (resume at PC=0000)
 MON: entered at PC=F800 halted=0
-MON: Y - stopping trace
+MON: TR - stopping trace
 ```
 
 Starting a trace while one is already open replaces it (the previous
@@ -1070,24 +1109,30 @@ file is closed).
 
 ### 6.9 Admin
 
-#### `Q` — quit
+#### `QUIT` — quit
 
 ```
-Q
+Q                            (single letter accepted)
+QU
+QUIT
 ```
 
 Exits the emulator cleanly (FIF disconnect, trace flushed, console
-restored). Ctrl-Break at any time does the same thing.
+restored). Ctrl-Break at any time does the same thing. `Q` alone is
+the documented one-char shortcut.
 
-#### `H` or `?` — help
+#### `HELP` — help
 
 ```
-H
-?
+H                            (single letter accepted)
+?                            (also accepted)
+HE
+HELP
 ```
 
-Lists every command with a one-line description. Good for a quick
-reminder when you've forgotten a letter.
+Lists every command with a one-line description, grouped into the
+five categories shown in the reference. Good for a quick reminder
+when you've forgotten the verb.
 
 ---
 
@@ -1102,7 +1147,7 @@ start:
 *** MONITOR ***
 Z80 STOPPED at PC=0000
 0000  00           NOP
-MON> G F800
+MON> GO F800
 IMSAI 8080 MEMON/80 2.2
 MEMON/80> B              ← MEMON's boot command
 ... CP/M loads ...
@@ -1121,13 +1166,13 @@ A CP/M TPA program that loads 0x42, increments it, writes to the LEDs,
 and halts:
 
 ```
-MON> D 0100 3E 42 3C D3 FF 76
-MON> U 0100 +4
+MON> DE 0100 3E 42 3C D3 FF 76
+MON> DI 0100 +4
 0100  3E 42        LD A,42
 0102  3C           INC A
 0103  D3 FF        OUT (FF),A
 0105  76           HALT
-MON> N 0100
+MON> NE 0100
 Single-step: SPACE = next, K = set switches, ESC = exit
 0100  3E 42        LD A,42
   PC=0102 SP=FFFF A=42 F=00(--------) BC=0000 DE=0000 HL=0000
@@ -1149,35 +1194,35 @@ everything else.
 ### 7.3 Find every `CALL F91E` in MEMON/80 and break on the first
 
 ```
-MON> S F800 FEDB CD 1E F9
+MON> SE F800 FEDB CD 1E F9
 F844 F9A1
 2 matches
-MON> B F844
-MON> G F800
+MON> BR F844
+MON> GO F800
 *** MONITOR ***
 Z80 STOPPED at PC=F844
 F844  CD 1E F9     CALL F91E
-MON> X
+MON> REG
 PC=F844 SP=FF9E  A=00 F=44(-Z---P--)  BC=0000 DE=FE3A HL=FE1B
 IX=0000 IY=0000  AF'=0000 BC'=0000 DE'=0000 HL'=0000
 I=00 R=05 IM=0 IFF1=0 IFF2=0
-MON> T                        ← step into the call
+MON> ST                       ← step into the call
 F844  CD 1E F9     CALL F91E  PC=F91E A=00 F=44(-Z---P--)
-MON> G                        ← finish execution
+MON> GO                       ← finish execution
 ```
 
 ### 7.4 Save a chunk of RAM to a HEX file and reload it
 
 ```
-MON> F 2000 20FF A5           ← pattern-fill 256 bytes
+MON> FI 2000 20FF A5          ← pattern-fill 256 bytes
 Filled 2000-20FF, 256 bytes
-MON> W 2000 20FF pattern.hex
+MON> WR 2000 20FF pattern.hex
 Wrote 2000-20FF (256 bytes) to pattern.hex
-MON> F 2000 20FF 00           ← wipe
+MON> FI 2000 20FF 00          ← wipe
 Filled 2000-20FF, 256 bytes
-MON> L pattern.hex
+MON> LO pattern.hex
 Loaded 2000-20FF, 256 bytes
-MON> E 2000 +10
+MON> EX 2000 +10
 2000: A5 A5 A5 A5 A5 A5 A5 A5  A5 A5 A5 A5 A5 A5 A5 A5  ................
 ```
 
@@ -1187,12 +1232,12 @@ If a piece of code is mis-writing into your data area, make the area
 read-only to catch the culprit:
 
 ```
-MON> F 3000 33FF 5A           ← seed known values
-MON> P 3000                   ← 3000-33FF now protected
-MON> P
+MON> FI 3000 33FF 5A          ← seed known values
+MON> PR 3000                  ← 3000-33FF now protected
+MON> PR
 protected blocks:
   3000-33FF
-MON> G F800
+MON> GO F800
                               ← runaway code hits a protected byte
 ```
 
@@ -1210,8 +1255,8 @@ MON>                          ← user pressed Ctrl-\ during run
 *** MONITOR ***
 Z80 STOPPED at PC=1208
 1208  DB FF        IN A,(FF)
-MON> K 42
-MON> G
+MON> KE 42
+MON> GO
                               ← program moves past the poll
 ```
 
@@ -1221,32 +1266,62 @@ MON> G
 
 ### 8.1 Command summary
 
-| Cmd | Forms | Purpose |
-|---|---|---|
-| `G` | `G`, `G xxxx` | Run / resume CPU |
-| `R` |  | Reset |
-| `T` | `T`, `T nn` | Step nn instructions (non-interactive) |
-| `N` | `N`, `N xxxx` | Interactive single-step |
-| `E` | `E`, `E xxxx`, `E +nn`, `E xxxx +nn`, `E ssss eeee` | Examine byte / dump memory |
-| `D` | `D xxxx vv...`, `D vv...` | Deposit bytes |
-| `F` | `F ssss eeee vv` | Fill range |
-| `C` | `C ssss eeee dddd` | Copy range (memmove-safe) |
-| `S` | `S ssss eeee v...` | Search for byte pattern |
-| `U` | `U`, `U xxxx`, `U +nn`, `U xxxx +nn`, `U ssss eeee` | Disassemble |
-| `X` | `X`, `X reg val` | Show / set registers |
-| `B` | `B`, `B xxxx`, `B -xxxx`, `B -` | Breakpoints |
-| `L` | `L file` | Load Intel HEX into RAM |
-| `W` | `W ssss eeee file` | Write Intel HEX from memory |
-| `I` | `I pp` | Input from I/O port |
-| `O` | `O pp vv` | Output to I/O port |
-| `K` | `K`, `K vv` | CP-A DATA switches |
-| `P` | `P`, `P xxxx`, `P -xxxx`, `P -` | 1K write protect |
-| `Y` | `Y`, `Y file`, `Y -` | Trace on/off |
-| `V` | `V`, `V n` | Show / set CPU clock (n in **decimal** MHz; 0 = unlimited) |
-| `A` |  | List registered S-100 cards and their port claims |
-| `CART` |  | Show the sound-player's cart contents |
-| `Q` |  | Quit emulator |
-| `H`, `?` |  | Help |
+Commands are verb words; the **minimum prefix** is shown in
+`[brackets]`. For most commands two characters suffice. Two prefixes
+are ambiguous and need three (`RES` and `REG`; `CART` and `CARD`/
+`CARDS`). `Q`, `H`, and `?` are accepted as one-character forms.
+
+#### Execution
+
+| Command | Min | Forms | Purpose |
+|---|---|---|---|
+| `GO` | `[GO]` | `GO`, `GO xxxx` | Run / resume CPU |
+| `RESET` | `[RES]` | `RESET` | Reset CPU + all S-100 cards |
+| `STEP` | `[ST]` | `ST`, `ST +nn` | Step nn instructions (non-interactive) |
+| `NEXT` | `[NE]` | `NE`, `NE xxxx` | Interactive single-step |
+| `BREAK` | `[BR]` | `BR`, `BR xxxx`, `BR -xxxx`, `BR -` | Breakpoints |
+| `IRQ` | `[IR]` | `IRQ`, `IRQ nn` | Raise maskable interrupt |
+| `NMI` | `[NM]` | `NMI` | Raise non-maskable interrupt |
+
+#### Memory
+
+| Command | Min | Forms | Purpose |
+|---|---|---|---|
+| `EXAMINE` | `[EX]` | `EX`, `EX xxxx`, `EX +nn`, `EX xxxx +nn`, `EX ssss eeee` | Examine / dump memory |
+| `DEPOSIT` | `[DE]` | `DE xxxx vv...`, `DE vv...` | Deposit bytes |
+| `FILL` | `[FI]` | `FI ssss eeee vv` | Fill range |
+| `COPY` | `[CO]` | `CO ssss eeee dddd` | Copy range (memmove-safe) |
+| `SEARCH` | `[SE]` | `SE ssss eeee v...` | Search for byte pattern |
+| `LOAD` | `[LO]` | `LO file` | Load Intel HEX into RAM |
+| `WRITE` | `[WR]` | `WR ssss eeee file` | Write Intel HEX from memory |
+| `PROTECT` | `[PR]` | `PR`, `PR xxxx`, `PR -xxxx`, `PR -` | 1K write protect |
+
+#### CPU state
+
+| Command | Min | Forms | Purpose |
+|---|---|---|---|
+| `REGISTER` | `[REG]` | `REG`, `REG reg val` | Show / set registers |
+| `DISASS` | `[DI]` | `DI`, `DI xxxx`, `DI +nn`, `DI xxxx +nn`, `DI ssss eeee` | Disassemble |
+| `MODE` | `[MO]` | `MO`, `MO Z80`, `MO 8080 [NOP\|TRAP]` | CPU personality (Z80 / 8080) |
+| `CLOCK` | `[CL]` | `CL`, `CL n` | Show / set CPU clock (n in **decimal** MHz; 0 = unlimited) |
+
+#### I/O & front panel
+
+| Command | Min | Forms | Purpose |
+|---|---|---|---|
+| `INP` | `[IN]` | `IN pp` | Input from I/O port |
+| `OUTP` | `[OU]` | `OU pp vv` | Output to I/O port |
+| `KEY` | `[KE]` | `KE`, `KE vv` | CP-A DATA switches |
+
+#### System
+
+| Command | Min | Forms | Purpose |
+|---|---|---|---|
+| `CARDS` | `[CARD]` | `CARD` | List registered S-100 cards and their port claims |
+| `CART` | `[CART]` | `CART` | Show the sound-player's cart contents |
+| `TRACE` | `[TR]` | `TR`, `TR file`, `TR -` | Trace on/off |
+| `QUIT` | `[Q]` | `Q`, `QU`, `QUIT` | Quit emulator |
+| `HELP` | `[H]` | `H`, `?`, `HE`, `HELP` | Help (categorized listing) |
 
 ### 8.2 Keys
 
@@ -1257,9 +1332,9 @@ MON> G
 | Ctrl-C | running CP/M | Passed through to CP/M |
 | Backspace / Delete | `MON>` prompt | Erase one char |
 | Enter | `MON>` prompt | Submit command |
-| SPACE | in `N` | Step one instruction |
-| K | in `N` | Inline prompt: set switches |
-| ESC | in `N` | Return to `MON>` |
+| SPACE | in `NEXT` | Step one instruction |
+| K | in `NEXT` | Inline prompt: set switches |
+| ESC | in `NEXT` | Return to `MON>` |
 
 ### 8.3 Number format
 
@@ -1278,14 +1353,14 @@ All numbers are hex; leading zeros optional.
 | `?` | Syntax error, unknown register, or unparseable token |
 | `? value` | Byte too big for target, IM out of 0..2, IFF not 0/1 |
 | `? overflow` | Operation would run past address FFFF |
-| `? no bp` | `B -xxxx` where no breakpoint was set |
-| `? not protected` | `P -xxxx` where no protect was active |
-| `? cannot open file` | `L`/`W`/`Y` couldn't fopen the path |
-| `? load failed` | HEX parse error in `L` (details on stderr) |
-| `? empty hex` | `L` loaded zero bytes |
-| `? write error` | `W` failed mid-write |
+| `? no bp` | `BR -xxxx` where no breakpoint was set |
+| `? not protected` | `PR -xxxx` where no protect was active |
+| `? cannot open file` | `LOAD`/`WRITE`/`TRACE` couldn't fopen the path |
+| `? load failed` | HEX parse error in `LOAD` (details on stderr) |
+| `? empty hex` | `LOAD` loaded zero bytes |
+| `? write error` | `WRITE` failed mid-write |
 | `? too many` | Deposit/search list exceeded buffer (64 items) |
-| `? N bytes skipped (protected)` | `D`/`F`/`C`/`L` hit ROM or protected bytes |
+| `? N bytes skipped (protected)` | `DEPOSIT`/`FILL`/`COPY`/`LOAD` hit ROM or protected bytes |
 
 ---
 
