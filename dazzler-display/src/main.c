@@ -148,6 +148,13 @@ int main(int argc, char **argv) {
         fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError());
         return 1;
     }
+    /* Lock the window to a 1:1 aspect ratio (FB is 64x64). Without
+     * this the user could drag to any rectangle and INTEGER_SCALE
+     * would letterbox huge bands of black; pinning aspect keeps the
+     * pixels square at every size. min == max == 1.0 fixes it. */
+    SDL_SetWindowAspectRatio(win, 1.0f, 1.0f);
+    /* Floor: 4x scale = 256x256, still readable. */
+    SDL_SetWindowMinimumSize(win, FB_W * 4, FB_H * 4);
 
     SDL_Renderer *ren = SDL_CreateRenderer(win, NULL);
     if (!ren) {
