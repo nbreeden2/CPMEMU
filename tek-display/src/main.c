@@ -423,12 +423,44 @@ static void hud_render(SDL_Renderer *ren) {
     }
 }
 
-/* Capture the storage-tube area (1024 x 780, logical coords) to a
- * timestamped BMP next to the exe. Called between rendering the plot
- * textures and rendering the HUD, so the saved image is plot-only. */
-static void hud_save_hardcopy(SDL_Renderer *ren) {
-    SDL_Rect r = { 0, 0, TEK_W, TEK_H };
-    SDL_Surface *surf = SDL_RenderReadPixels(ren, &r);
+/* Capture the storage-tube area to a timestamped BMP next to the exe.
+ * Always saves at the canonical 1024 x 780 Tek resolution regardless of
+ * the current window size — by rendering the storage textures into an
+ * offscreen target of that size and reading pixels from it. The naive
+ * approach (SDL_RenderReadPixels on the backbuffer with a 1024x780
+ * rect) would only capture the upper-left fragment when the user has
+ * resized the window larger, since the rect is in physical window
+ * pixels and the storage tube is now scaled to a bigger region. */
+static void hud_save_hardcopy(SDL_Renderer *ren,
+                              SDL_Texture *perm,
+                              SDL_Texture *temp) {
+    SDL_Texture *cap = SDL_CreateTexture(ren,
+        SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, TEK_W, TEK_H);
+    if (!cap) {
+        hud_set_status("create target failed: %s", SDL_GetError());
+        return;
+    }
+
+    SDL_Texture *prev_target = SDL_GetRenderTarget(ren);
+    if (!SDL_SetRenderTarget(ren, cap)) {
+        hud_set_status("set target failed: %s", SDL_GetError());
+        SDL_DestroyTexture(cap);
+        return;
+    }
+
+    /* Re-render the storage tube into the offscreen target at full
+     * canonical size. tex_perm and tex_temp are themselves TEK_W x
+     * TEK_H, so NULL src/dst lets SDL composite them 1:1. */
+    SDL_SetRenderDrawColor(ren, BG_R, BG_G, BG_B, 255);
+    SDL_RenderClear(ren);
+    SDL_RenderTexture(ren, perm, NULL, NULL);
+    SDL_RenderTexture(ren, temp, NULL, NULL);
+
+    SDL_Surface *surf = SDL_RenderReadPixels(ren, NULL);
+
+    SDL_SetRenderTarget(ren, prev_target);
+    SDL_DestroyTexture(cap);
+
     if (!surf) {
         hud_set_status("read failed: %s", SDL_GetError());
         return;
@@ -724,7 +756,7 @@ int main(int argc, char *argv[]) {
         /* Hardcopy capture point: between plot render and HUD render so
          * the saved BMP is plot-only (no controls on it). */
         if (g_hardcopy_pending) {
-            hud_save_hardcopy(ren);
+            hud_save_hardcopy(ren, tex_perm, tex_temp);
             g_hardcopy_pending = 0;
         }
 
