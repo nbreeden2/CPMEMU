@@ -3,15 +3,22 @@
  *
  * Listens on a TCP port (default 13750). When cpmemu connects, it
  * streams fixed-size 2054-byte packets describing the DAZZLER card's
- * current state (enable, mode, FBBASE) plus the 2K framebuffer. This
- * program decodes the quadrant-packed 64x64 16-color layout and paints
- * it to an SDL window.
+ * current state (enable, mode, FBBASE) plus the 2K framebuffer. The
+ * mode byte selects one of four pixel-grid layouts and we decode
+ * accordingly; switching modes mid-session recreates the streaming
+ * texture and SDL logical presentation at the new resolution.
+ *
+ * Supported DAZZLER modes (port 0F bits 5-6):
+ *   0x00  64x64 mono     1 bit/pixel,  single 512-byte quadrant
+ *   0x20  32x32 color    4 bits/pixel, single 512-byte quadrant
+ *   0x40  128x128 mono   1 bit/pixel,  4-quadrant X4 (4x2 px/byte)
+ *   0x60  64x64 color    4 bits/pixel, 4-quadrant 16-color (default)
  *
  * Protocol (see cpmemu/src/dazzler.c for emitter):
  *   byte  0     magic 'D' = 0x44
  *   byte  1     version = 1
  *   byte  2     enable (0/1)
- *   byte  3     mode byte (informational)
+ *   byte  3     mode byte
  *   bytes 4-5   FBBASE, little-endian (informational)
  *   bytes 6-2053  framebuffer (2048 bytes)
  *
@@ -33,11 +40,12 @@
 #include <string.h>
 
 #define DEFAULT_PORT   13750
-#define WIN_SCALE      8
-#define FB_W           64
-#define FB_H           64
 #define MSG_SIZE       2054
 #define FB_OFFSET      6       /* offset of framebuffer bytes in a message */
+#define FB_MAX_W       128     /* largest pixel grid (X4 mode) */
+#define FB_MAX_H       128
+#define WIN_DEFAULT_W  512     /* 64x64 * 8x scale, also 128x128 * 4x */
+#define WIN_DEFAULT_H  512
 
 /* DAZZLER 16-color palette (approximate RGB for the dim/bright scheme
  * documented by Cromemco). Entry 8 is "also black" in the hardware,
@@ -61,26 +69,160 @@ static const uint32_t PALETTE[16] = {
     0xFFFFFFFF,  /*15 WHITE    */
 };
 
-/* Decode a 64x64 16-color quadrant-packed framebuffer into a linear
- * ARGB8888 pixel array. Per the DAZZLER memory model:
- *   Q0 (0-31, 0-31)    offset 0
- *   Q1 (32-63, 0-31)   offset 512
- *   Q2 (0-31, 32-63)   offset 1024
- *   Q3 (32-63, 32-63)  offset 1536
- * Within each 512-byte quadrant: 32 rows × 16 bytes, 2 pixels per byte.
- * Even-X pixel in the low nibble, odd-X pixel in the high nibble. */
-static void decode_64x64_16color(const uint8_t *fb, uint32_t *pixels) {
-    for (int y = 0; y < FB_H; y++) {
+/* DAZZLER mode register (port 0F write):
+ *   bits 0-3: foreground color nibble (used in mono modes; for color
+ *             modes the per-pixel nibble in framebuffer wins)
+ *   bit 4:    0 = monochrome (1 bit/pixel), 1 = color (4 bits/pixel)
+ *   bit 5:    0 = low resolution (32 base), 1 = high resolution (64 base)
+ *   bit 6:    0 = normal, 1 = X4 mode (forces 128x128 monochrome)
+ *   bit 7:    unused
+ *
+ * Cross-checked against the GRAPHX library's CHARMSET routine and
+ * the d128b.mac / fix-pixel-mapping.md docs. The library defines
+ * three resolution modes that produce these mode bytes (with `c` =
+ * foreground color in the low nibble):
+ *   R64BW (mode 0x20+c): bit5    set         → 64x64 mono
+ *   R64   (mode 0x30+c): bits5,4 set         → 64x64 color
+ *   R128  (mode 0x70+c): bits6,5,4 set       → 128x128 mono (X4)
+ *
+ * Five distinct pixel grids in total. Dispatch:
+ *   - bit 6 set                → 128x128 mono (X4 wins regardless)
+ *   - else (bit 5, bit 4)      → 32 or 64 base, mono or color
+ */
+
+/* X4 (128x128 mono) bit layout within a 4x2 block byte. Indexed by
+ * (dzy & 1) * 4 + (dzx & 3). Even line: D0 D1 D4 D5; odd line: D2 D3
+ * D6 D7. Cross-referenced against the d128b.mac BITMASK table. */
+static const uint8_t BITMASK_X4[8] = {
+    0x01, 0x02, 0x10, 0x20,    /* even line: px=0..3 */
+    0x04, 0x08, 0x40, 0x80     /* odd line:  px=0..3 */
+};
+
+/* 64x64 16-color (mode 0x60). Four 512-byte quadrants, 2 pixels per
+ * byte, low nibble = even X, high nibble = odd X. The historical
+ * dazzler-display only supported this mode. */
+static void decode_64x64_color(const uint8_t *fb, uint32_t *pixels, uint8_t mode) {
+    (void)mode;
+    for (int y = 0; y < 64; y++) {
         int yo = (y & 32) ? 1024 : 0;
         int ly = y & 31;
-        for (int x = 0; x < FB_W; x++) {
+        for (int x = 0; x < 64; x++) {
             int xo = (x & 32) ? 512 : 0;
             int lx = x & 31;
             uint8_t byte  = fb[xo + yo + ly * 16 + (lx >> 1)];
             uint8_t color = (lx & 1) ? (byte >> 4) : (byte & 0x0F);
-            pixels[y * FB_W + x] = PALETTE[color];
+            pixels[y * 64 + x] = PALETTE[color];
         }
     }
+}
+
+/* 32x32 16-color (mode 0x20). Single 512-byte quadrant, same in-byte
+ * layout as 64x64 color but no quadrant split. */
+static void decode_32x32_color(const uint8_t *fb, uint32_t *pixels, uint8_t mode) {
+    (void)mode;
+    for (int y = 0; y < 32; y++) {
+        for (int x = 0; x < 32; x++) {
+            uint8_t byte  = fb[y * 16 + (x >> 1)];
+            uint8_t color = (x & 1) ? (byte >> 4) : (byte & 0x0F);
+            pixels[y * 32 + x] = PALETTE[color];
+        }
+    }
+}
+
+/* 32x32 monochrome (mode 0x00). Same 512-byte single-quadrant
+ * memory layout as 32x32 color — 2 nibbles per byte — but the
+ * library writes 0x00 or 0x0F/0xF0 nibble masks rather than palette
+ * indices. Render: any non-zero nibble = foreground, zero = bg.
+ * Foreground color comes from the mode register's low nibble. */
+static void decode_32x32_mono(const uint8_t *fb, uint32_t *pixels, uint8_t mode) {
+    uint32_t fg = PALETTE[mode & 0x0F];
+    uint32_t bg = PALETTE[0];
+    for (int y = 0; y < 32; y++) {
+        for (int x = 0; x < 32; x++) {
+            uint8_t byte   = fb[y * 16 + (x >> 1)];
+            uint8_t nibble = (x & 1) ? (byte >> 4) : (byte & 0x0F);
+            pixels[y * 32 + x] = nibble ? fg : bg;
+        }
+    }
+}
+
+/* 64x64 monochrome (mode 0x20). Same 4-quadrant 2K layout as 64x64
+ * color (verified against GRAPHX library's PIXADDR routine, which
+ * returns a nibble mask of 0x0F or 0xF0 in B/W mode — i.e. it sets
+ * an entire color nibble, not a single bit). Render: any non-zero
+ * nibble = foreground, zero = bg. Foreground color comes from the
+ * mode register's low nibble. */
+static void decode_64x64_mono(const uint8_t *fb, uint32_t *pixels, uint8_t mode) {
+    uint32_t fg = PALETTE[mode & 0x0F];
+    uint32_t bg = PALETTE[0];
+    for (int y = 0; y < 64; y++) {
+        int yo = (y & 32) ? 1024 : 0;
+        int ly = y & 31;
+        for (int x = 0; x < 64; x++) {
+            int xo = (x & 32) ? 512 : 0;
+            int lx = x & 31;
+            uint8_t byte   = fb[xo + yo + ly * 16 + (lx >> 1)];
+            uint8_t nibble = (lx & 1) ? (byte >> 4) : (byte & 0x0F);
+            pixels[y * 64 + x] = nibble ? fg : bg;
+        }
+    }
+}
+
+/* 128x128 monochrome (mode 0x40, "X4" mode). Four 512-byte quadrants
+ * at offsets 0/512/1024/1536, each covering a 64x64 region. Each byte
+ * within a quadrant covers a 4-wide x 2-tall pixel block, with bits
+ * arranged so that even and odd lines share the same byte addresses:
+ *   Even line: D0 D1 D4 D5
+ *   Odd line:  D2 D3 D6 D7
+ * (The Cromemco-defined layout that the d128b.mac library targets;
+ * see fix-pixel-mapping.md for the derivation.) */
+static void decode_128x128_mono(const uint8_t *fb, uint32_t *pixels, uint8_t mode) {
+    uint32_t fg = PALETTE[mode & 0x0F];
+    uint32_t bg = PALETTE[0];
+    for (int y = 0; y < 128; y++) {
+        int yo  = (y & 64) ? 1024 : 0;
+        int dzy = y & 63;
+        for (int x = 0; x < 128; x++) {
+            int xo  = (x & 64) ? 512 : 0;
+            int dzx = x & 63;
+            int byte_off = xo + yo + (dzx >> 2) + ((dzy & 0xFE) << 3);
+            int bit_idx  = ((dzy & 1) << 2) | (dzx & 3);
+            uint8_t mask = BITMASK_X4[bit_idx];
+            pixels[y * 128 + x] = (fb[byte_off] & mask) ? fg : bg;
+        }
+    }
+}
+
+typedef void (*decode_fn)(const uint8_t *, uint32_t *, uint8_t);
+
+typedef struct {
+    int          w, h;
+    decode_fn    decode;
+    const char  *name;
+} dz_mode_t;
+
+#define MODE_32_MONO   0
+#define MODE_32_COLOR  1
+#define MODE_64_MONO   2
+#define MODE_64_COLOR  3
+#define MODE_128_MONO  4
+
+static const dz_mode_t MODES[5] = {
+    {  32,  32, decode_32x32_mono,    "32x32 mono"   },
+    {  32,  32, decode_32x32_color,   "32x32 color"  },
+    {  64,  64, decode_64x64_mono,    "64x64 mono"   },
+    {  64,  64, decode_64x64_color,   "64x64 color"  },
+    { 128, 128, decode_128x128_mono,  "128x128 mono" },
+};
+
+/* Map a mode-register byte to a MODES[] index. X4 (bit 6) wins
+ * regardless of the other resolution/color bits, since X4 forces
+ * 128x128 monochrome. Otherwise bits 5+4 select among the four
+ * non-X4 grids. */
+static int mode_index_for(uint8_t mode) {
+    if (mode & 0x40) return MODE_128_MONO;
+    /* bits 5,4: 00=32 mono, 01=32 color, 10=64 mono, 11=64 color */
+    return (mode >> 4) & 3;
 }
 
 /* ------------------------------------------------------------ network */
@@ -142,19 +284,20 @@ int main(int argc, char **argv) {
 
     SDL_Window *win = SDL_CreateWindow(
         "DAZZLER - waiting for emulator",
-        FB_W * WIN_SCALE, FB_H * WIN_SCALE,
+        WIN_DEFAULT_W, WIN_DEFAULT_H,
         SDL_WINDOW_RESIZABLE);
     if (!win) {
         fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError());
         return 1;
     }
-    /* Lock the window to a 1:1 aspect ratio (FB is 64x64). Without
-     * this the user could drag to any rectangle and INTEGER_SCALE
-     * would letterbox huge bands of black; pinning aspect keeps the
-     * pixels square at every size. min == max == 1.0 fixes it. */
+    /* Lock the window to a 1:1 aspect ratio. All four DAZZLER modes
+     * have square pixel grids (32x32, 64x64, 128x128), so the window
+     * stays square at every size. INTEGER_SCALE then gives the
+     * largest integer scale that fits — chunky and pixel-perfect. */
     SDL_SetWindowAspectRatio(win, 1.0f, 1.0f);
-    /* Floor: 4x scale = 256x256, still readable. */
-    SDL_SetWindowMinimumSize(win, FB_W * 4, FB_H * 4);
+    /* Floor: 256x256 — at the highest resolution (128x128) that's a
+     * 2x scale (still readable); at lower resolutions it gets chunkier. */
+    SDL_SetWindowMinimumSize(win, 256, 256);
 
     SDL_Renderer *ren = SDL_CreateRenderer(win, NULL);
     if (!ren) {
@@ -163,20 +306,13 @@ int main(int argc, char **argv) {
     }
     SDL_SetRenderVSync(ren, 1);
 
-    /* 64x64 streaming texture; SDL scales via SDL_RenderTexture with
-     * NULL dst rect. INTEGER_SCALE gives pixel-perfect scaling — what
-     * we want for authentic chunky pixels. */
-    SDL_SetRenderLogicalPresentation(
-        ren, FB_W, FB_H, SDL_LOGICAL_PRESENTATION_INTEGER_SCALE);
-
-    SDL_Texture *tex = SDL_CreateTexture(
-        ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
-        FB_W, FB_H);
-    if (!tex) {
-        fprintf(stderr, "SDL_CreateTexture: %s\n", SDL_GetError());
-        return 1;
-    }
-    SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
+    /* The texture and logical presentation are recreated whenever the
+     * emulator changes mode — the pixel grid size has to match. Start
+     * in 64x64 color (the historical default; matches what most demos
+     * configure on first OUT 0F). cur_mode_idx==-1 forces the first
+     * frame to set things up properly, even if mode arrives as 0x60. */
+    int          cur_mode_idx = -1;
+    SDL_Texture *tex          = NULL;
 
     SOCKET lsock = listener_open(port);
     if (lsock == INVALID_SOCKET) return 2;
@@ -185,7 +321,9 @@ int main(int argc, char **argv) {
     SOCKET csock = INVALID_SOCKET;
     uint8_t msg[MSG_SIZE];
     size_t  msg_have = 0;
-    uint32_t pixels[FB_W * FB_H];
+    /* Sized for the largest mode (128x128). Smaller modes use the
+     * leading w*h entries; the rest are unused. */
+    uint32_t pixels[FB_MAX_W * FB_MAX_H];
     memset(pixels, 0, sizeof pixels);
     int last_enable = -1;    /* sentinel to force initial title update */
 
@@ -242,32 +380,68 @@ int main(int argc, char **argv) {
                     fprintf(stderr, "bad magic/version: %02X %02X\n",
                             msg[0], msg[1]);
                 } else {
-                    int enable = msg[2];
-                    if (enable != last_enable) {
+                    int     enable   = msg[2];
+                    uint8_t mode     = msg[3];
+                    int     mode_idx = mode_index_for(mode);
+
+                    /* Mode change → recreate texture + logical
+                     * presentation at the new pixel grid size. The
+                     * window itself is unchanged; INTEGER_SCALE will
+                     * pick a new integer scale factor automatically. */
+                    int mode_changed = (mode_idx != cur_mode_idx);
+                    if (mode_changed) {
+                        cur_mode_idx = mode_idx;
+                        if (tex) SDL_DestroyTexture(tex);
+                        const dz_mode_t *m = &MODES[mode_idx];
+                        SDL_SetRenderLogicalPresentation(
+                            ren, m->w, m->h,
+                            SDL_LOGICAL_PRESENTATION_INTEGER_SCALE);
+                        tex = SDL_CreateTexture(
+                            ren, SDL_PIXELFORMAT_ARGB8888,
+                            SDL_TEXTUREACCESS_STREAMING, m->w, m->h);
+                        if (!tex) {
+                            fprintf(stderr,
+                                "SDL_CreateTexture(%dx%d): %s\n",
+                                m->w, m->h, SDL_GetError());
+                            running = 0;
+                            break;
+                        }
+                        SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
+                        memset(pixels, 0, (size_t)m->w * m->h * 4);
+                        printf("DAZZLER mode -> %s (mode byte 0x%02X)\n",
+                               m->name, mode);
+                    }
+
+                    if (enable != last_enable || mode_changed) {
                         last_enable = enable;
-                        SDL_SetWindowTitle(win, enable
-                            ? "DAZZLER - connected (on)"
-                            : "DAZZLER - connected (off)");
+                        char tbuf[64];
+                        snprintf(tbuf, sizeof tbuf,
+                                 "DAZZLER - %s, %s",
+                                 enable ? "on" : "off",
+                                 MODES[cur_mode_idx].name);
+                        SDL_SetWindowTitle(win, tbuf);
                     }
+
+                    const dz_mode_t *m = &MODES[cur_mode_idx];
                     if (enable) {
-                        decode_64x64_16color(&msg[FB_OFFSET], pixels);
+                        m->decode(&msg[FB_OFFSET], pixels, mode);
                     } else {
-                        memset(pixels, 0, sizeof pixels);
+                        memset(pixels, 0, (size_t)m->w * m->h * 4);
                     }
-                    SDL_UpdateTexture(tex, NULL, pixels, FB_W * 4);
+                    SDL_UpdateTexture(tex, NULL, pixels, m->w * 4);
                 }
             }
         }
 
         /* Repaint. VSync-capped by SDL_SetRenderVSync above. */
         SDL_RenderClear(ren);
-        SDL_RenderTexture(ren, tex, NULL, NULL);
+        if (tex) SDL_RenderTexture(ren, tex, NULL, NULL);
         SDL_RenderPresent(ren);
     }
 
     if (csock != INVALID_SOCKET) closesocket(csock);
     closesocket(lsock);
-    SDL_DestroyTexture(tex);
+    if (tex) SDL_DestroyTexture(tex);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();
