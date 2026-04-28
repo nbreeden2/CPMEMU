@@ -23,6 +23,7 @@ extern void speed_session_reset(void);
 #include <stdio.h>
 #include <stdarg.h>
 #include <stdlib.h>
+#include <string.h>
 #include <ctype.h>
 
 /* Parse a decimal count (1..65535) starting at *p. Skips leading
@@ -1456,7 +1457,8 @@ typedef struct {
     const char *name;       /* full uppercase command name */
     int         min_chars;  /* minimum unique prefix length */
     cmd_fn_t    fn;
-    const char *syntax;     /* one-line summary for HELP */
+    const char *usage;      /* "VERB [args]" — left column of HELP */
+    const char *desc;       /* description — right column of HELP */
     int         group;      /* 0 = execution, 1 = memory, 2 = cpu, 3 = i/o, 4 = system */
 } cmd_entry_t;
 
@@ -1468,48 +1470,50 @@ typedef struct {
 
 static const cmd_entry_t CMDS[] = {
     /* Execution */
-    { "GO",       2, cmd_go,         "GO [xxxx]              run from xxxx (or resume from PC)",                                G_EXEC },
-    { "RESET",    3, cmd_reset,      "RESET                  pulse CPU reset (PC=0); stays at MON>",                            G_EXEC },
-    { "STEP",     2, wrap_step,      "STEP [+nn]             single-step one (or nn decimal) instructions",                     G_EXEC },
-    { "NEXT",     2, wrap_nstep,     "NEXT [xxxx]            interactive step (SPACE=next, ESC=exit)",                          G_EXEC },
-    { "BREAK",    2, wrap_bp,        "BREAK [xxxx | -xxxx | -]  list / set / clear breakpoints",                                G_EXEC },
-    { "IRQ",      2, wrap_irq,       "IRQ [nn]               raise maskable interrupt (data byte FF default)",                  G_EXEC },
-    { "NMI",      2, wrap_nmi,       "NMI                    raise non-maskable interrupt (vector 0066)",                       G_EXEC },
+    { "GO",       2, cmd_go,         "GO [xxxx]",                              "run from xxxx (or resume from PC)",            G_EXEC },
+    { "RESET",    3, cmd_reset,      "RESET",                                  "pulse CPU reset (PC=0); stays at MON>",        G_EXEC },
+    { "STEP",     2, wrap_step,      "STEP [+nn]",                             "single-step one (or nn decimal) instructions", G_EXEC },
+    { "NEXT",     2, wrap_nstep,     "NEXT [xxxx]",                            "interactive step (SPACE=next, ESC=exit)",      G_EXEC },
+    { "BREAK",    2, wrap_bp,        "BREAK [xxxx | -xxxx | -]",               "list / set / clear breakpoints",               G_EXEC },
+    { "IRQ",      2, wrap_irq,       "IRQ [nn]",                               "raise maskable interrupt (data byte FF default)", G_EXEC },
+    { "NMI",      2, wrap_nmi,       "NMI",                                    "raise non-maskable interrupt (vector 0066)",   G_EXEC },
 
     /* Memory */
-    { "EXAMINE",  2, wrap_examine,   "EXAMINE [xxxx | xxxx +nn | ssss eeee]   show byte / dump",                                G_MEM  },
-    { "DEPOSIT",  2, wrap_deposit,   "DEPOSIT [xxxx] vv ..   write bytes at xxxx (or current+1)",                                G_MEM  },
-    { "FILL",     2, wrap_fill,      "FILL ssss eeee vv      fill range with byte",                                              G_MEM  },
-    { "COPY",     2, wrap_copy,      "COPY ssss eeee dddd    copy range to dddd",                                                G_MEM  },
-    { "SEARCH",   2, wrap_search,    "SEARCH ssss eeee v..   search range for byte pattern",                                     G_MEM  },
-    { "LOAD",     2, wrap_load,      "LOAD <file>            load Intel HEX file into RAM",                                      G_MEM  },
-    { "WRITE",    2, wrap_write,     "WRITE ssss eeee file   write range to Intel HEX",                                          G_MEM  },
-    { "PROTECT",  2, wrap_protect,   "PROTECT [xxxx | -xxxx | -]  list / set / clear 1K write protect",                          G_MEM  },
+    { "EXAMINE",  2, wrap_examine,   "EXAMINE [xxxx | xxxx +nn | ssss eeee]",  "show byte / dump",                             G_MEM  },
+    { "DEPOSIT",  2, wrap_deposit,   "DEPOSIT [xxxx] vv ..",                   "write bytes at xxxx (or current+1)",           G_MEM  },
+    { "FILL",     2, wrap_fill,      "FILL ssss eeee vv",                      "fill range with byte",                         G_MEM  },
+    { "COPY",     2, wrap_copy,      "COPY ssss eeee dddd",                    "copy range to dddd",                           G_MEM  },
+    { "SEARCH",   2, wrap_search,    "SEARCH ssss eeee v..",                   "search range for byte pattern",                G_MEM  },
+    { "LOAD",     2, wrap_load,      "LOAD <file>",                            "load Intel HEX file into RAM",                 G_MEM  },
+    { "WRITE",    2, wrap_write,     "WRITE ssss eeee file",                   "write range to Intel HEX",                     G_MEM  },
+    { "PROTECT",  2, wrap_protect,   "PROTECT [xxxx | -xxxx | -]",             "list / set / clear 1K write protect",          G_MEM  },
 
     /* CPU state */
-    { "REGISTER", 3, wrap_regs,      "REGISTER [reg val]     show registers / set one",                                          G_CPU  },
-    { "DISASS",   2, wrap_unasm,     "DISASS [xxxx | xxxx +nn | ssss eeee]    disassemble at PC / addr / range",                G_CPU  },
-    { "MODE",     2, wrap_mode,      "MODE [Z80 | 8080 [NOP|TRAP]]   show / set CPU personality",                                G_CPU  },
-    { "CLOCK",    2, wrap_speed,     "CLOCK [n]              show / set CPU clock (MHz; 0 = unlimited)",                         G_CPU  },
+    { "REGISTER", 3, wrap_regs,      "REGISTER [reg val]",                     "show registers / set one",                     G_CPU  },
+    { "DISASS",   2, wrap_unasm,     "DISASS [xxxx | xxxx +nn | ssss eeee]",   "disassemble at PC / addr / range",             G_CPU  },
+    { "MODE",     2, wrap_mode,      "MODE [Z80 | 8080 [NOP|TRAP]]",           "show / set CPU personality",                   G_CPU  },
+    { "CLOCK",    2, wrap_speed,     "CLOCK [n]",                              "show / set CPU clock (MHz; 0 = unlimited)",    G_CPU  },
 
     /* I/O & front panel */
-    { "INP",      2, wrap_pin,       "INP pp                 input from port pp",                                                G_IO   },
-    { "OUTP",     2, wrap_pout,      "OUTP pp vv             output vv to port pp",                                              G_IO   },
-    { "KEY",      2, wrap_switch,    "KEY [vv]               show / set CP-A DATA switches (port FF input)",                     G_IO   },
+    { "INP",      2, wrap_pin,       "INP pp",                                 "input from port pp",                           G_IO   },
+    { "OUTP",     2, wrap_pout,      "OUTP pp vv",                             "output vv to port pp",                         G_IO   },
+    { "KEY",      2, wrap_switch,    "KEY [vv]",                               "show / set CP-A DATA switches (port FF input)", G_IO  },
 
     /* System */
-    { "CARDS",    4, wrap_cards,     "CARDS                  list registered S-100 cards and their ports",                      G_SYS  },
-    { "CART",     4, wrap_cart,      "CART                   ask the sound-player what's loaded in its cart",                   G_SYS  },
-    { "TRACE",    2, wrap_trace,     "TRACE [file | -]       show / start / stop tracing",                                       G_SYS  },
-    { "QUIT",     1, cmd_quit,       "QUIT (Q)               exit emulator",                                                     G_SYS  },
-    { "HELP",     1, cmd_help_disp,  "HELP (H, ?)            this help",                                                         G_SYS  },
+    { "CARDS",    4, wrap_cards,     "CARDS",                                  "list registered S-100 cards and their ports",  G_SYS  },
+    { "CART",     4, wrap_cart,      "CART",                                   "ask the sound-player what's loaded in its cart", G_SYS },
+    { "TRACE",    2, wrap_trace,     "TRACE [file | -]",                       "show / start / stop tracing",                  G_SYS  },
+    { "QUIT",     1, cmd_quit,       "QUIT (Q)",                               "exit emulator",                                G_SYS  },
+    { "HELP",     1, cmd_help_disp,  "HELP (H, ?)",                            "this help",                                    G_SYS  },
 };
 
 #define CMDS_N ((int)(sizeof CMDS / sizeof CMDS[0]))
 
-/* Print the command summary, grouped by category. The names and
- * one-liners are pulled from the CMDS table so adding a command
- * automatically updates this. */
+/* Print the command summary, grouped by category. The usage and
+ * description are pulled from the CMDS table so adding a command
+ * automatically updates this. Each group's description column is
+ * left-aligned within that group — wider USAGE strings push the
+ * column right; narrower groups stay tight. */
 static void cmd_help(void) {
     static const char *GROUP_NAMES[5] = {
         "Execution",
@@ -1522,10 +1526,18 @@ static void cmd_help(void) {
              "are 1-char). RE = ambiguous (use RES or REG); CA = ambiguous\r\n"
              "(use CART or CARD). Hex addresses; counts after `+` are decimal.\r\n");
     for (int g = 0; g < 5; g++) {
+        /* First pass: find the widest USAGE in this group. */
+        int max_w = 0;
+        for (int i = 0; i < CMDS_N; i++) {
+            if (CMDS[i].group != g) continue;
+            int n = (int)strlen(CMDS[i].usage);
+            if (n > max_w) max_w = n;
+        }
+        /* Second pass: emit each row left-padded to max_w + 2-space gap. */
         mon_printf("\r\n%s:\r\n", GROUP_NAMES[g]);
         for (int i = 0; i < CMDS_N; i++) {
             if (CMDS[i].group != g) continue;
-            mon_printf("  %s\r\n", CMDS[i].syntax);
+            mon_printf("  %-*s  %s\r\n", max_w, CMDS[i].usage, CMDS[i].desc);
         }
     }
 }
