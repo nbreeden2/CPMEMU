@@ -438,6 +438,41 @@ state going into the very first instruction, since by the
 instruction's inputs need a row of their own. Full state including
 IX/IY/shadow registers is one ESC + `X` away.
 
+#### `IRQ` / `NMI` — raise an interrupt
+
+```
+IRQ             raise maskable interrupt with default data byte FF
+IRQ nn          raise maskable interrupt with hex data byte nn
+NMI             raise non-maskable interrupt
+```
+
+Sets a pending flag that the CPU samples at the next instruction
+boundary (i.e. the next `T`/`N` step or the next batch of `G`).
+
+`IRQ` is gated by `IFF1`: if interrupts are masked (DI in effect)
+the request stays pending until enabled. On acceptance the CPU
+pushes PC, clears IFF1/IFF2, and dispatches per `cpu.im`:
+- **IM 0** — `nn` interpreted as a RST opcode (0xC7, 0xCF, …, 0xFF
+  pattern); other byte values vector to 0x0038
+- **IM 1** — vector to 0x0038, `nn` ignored
+- **IM 2** — vector pointer = `(I << 8) | nn`, target = mem[ptr]
+
+`NMI` is non-maskable: vectors to 0x0066, saves IFF1 into IFF2 (so
+`RETN` can restore it), clears IFF1. Wakes the CPU from `HALT`.
+
+Useful for testing interrupt handlers, externally pausing a running
+CP/M session for an NMI-driven debugger, or driving cards that
+will eventually use cpmemu's `cpu_irq()` / `cpu_nmi()` C entry
+points (none ship today; printers, serial, FIF are all polled).
+
+```
+MON> D 0000 76               ← put HALT at 0000
+MON> X PC 0
+MON> T                       ← execute HALT, CPU halts
+MON> NMI                     ← raise NMI
+MON> T                       ← wake + dispatch: PC pushed, jumps to 0066
+```
+
 ---
 
 ### 6.2 Memory inspection

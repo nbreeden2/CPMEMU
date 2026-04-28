@@ -34,4 +34,25 @@ extern z80_t cpu;
 void cpu_reset(uint16_t start_pc);
 int  cpu_step(void);   /* returns T-states of this instruction */
 
+/* Raise a maskable interrupt. The CPU samples at instruction
+ * boundaries: at the next cpu_step() entry, if IFF1 is set, the
+ * interrupt is accepted (current PC pushed, IFF1/IFF2 cleared,
+ * dispatch per cpu.im). If IFF1 is clear (DI in effect) the request
+ * stays pending until enabled or cleared. The optional `data` byte
+ * is the opcode byte the device would have placed on the bus; only
+ * meaningful in IM 0 (interpreted as a RST opcode) and IM 2 (low
+ * half of the vector pointer paired with cpu.i). Ignored in IM 1.
+ *
+ * Edge-triggered semantics: each call queues one pending interrupt;
+ * a second call before delivery overwrites the data byte but does
+ * not stack. Devices with continuously-asserted lines should re-call
+ * cpu_irq each tick until the CPU services the device. */
+void cpu_irq(uint8_t data);
+
+/* Raise a non-maskable interrupt — bypasses IFF1, vector to 0x0066,
+ * preserves IFF2 (so RETN restores IFF1=IFF2 for nested-EI patterns).
+ * Wakes the CPU from HALT. Used by debuggers for "pause from
+ * outside" and by hardware fault handlers. */
+void cpu_nmi(void);
+
 #endif

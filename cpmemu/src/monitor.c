@@ -591,6 +591,36 @@ static void cmd_nstep(const char *p) {
     }
 }
 
+/* MON> IRQ [nn] — raise a maskable interrupt at the next instruction
+ * boundary. Optional data byte (hex, default FF) is meaningful only
+ * for IM 0 / IM 2; ignored in IM 1. Useful for testing interrupt
+ * handlers and "pause from outside" debugger flows. The CPU defers
+ * acceptance until IFF1 is set, so an IRQ raised under DI sits
+ * pending until the next EI. */
+static void cmd_irq(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+    uint8_t data = 0xFF;
+    if (*p) {
+        const char *after;
+        if (!parse_byte(p, &data, &after)) { mon_puts("?\r\n"); return; }
+        while (*after == ' ' || *after == '\t') after++;
+        if (*after) { mon_puts("?\r\n"); return; }
+    }
+    cpu_irq(data);
+    mon_printf("IRQ raised (data=%02X, im=%d, iff1=%d)\r\n",
+               (unsigned)data, cpu.im, cpu.iff1);
+    trace_printf("MON: IRQ data=%02X im=%d iff1=%d", data, cpu.im, cpu.iff1);
+}
+
+/* MON> NMI — raise a non-maskable interrupt at the next instruction
+ * boundary. Bypasses IFF1, vectors to 0x0066, wakes from HALT. The
+ * canonical "external pause" trigger for an NMI-driven debugger. */
+static void cmd_nmi_raise(void) {
+    cpu_nmi();
+    mon_puts("NMI raised\r\n");
+    trace_printf("MON: NMI");
+}
+
 /* Single-step one or more instructions. Two forms:
  *   T           — step one instruction
  *   T +nn       — step nn (decimal) instructions
@@ -1144,6 +1174,8 @@ static void cmd_help(void) {
     mon_puts("  T +nn       single-step nn (decimal) instructions\r\n");
     mon_puts("  N           interactive step (needs 132-col window)\r\n");
     mon_puts("  N xxxx      set PC=xxxx, then interactive step\r\n");
+    mon_puts("  IRQ [nn]    raise maskable interrupt (data byte FF default)\r\n");
+    mon_puts("  NMI         raise non-maskable interrupt (vector 0066)\r\n");
     mon_puts("  B           list breakpoints\r\n");
     mon_puts("  B xxxx      set breakpoint at xxxx\r\n");
     mon_puts("  B -xxxx     clear breakpoint at xxxx\r\n");
@@ -1329,9 +1361,9 @@ void monitor_enter(void) {
         const char *p = line;
         while (*p == ' ' || *p == '\t') p++;
 
-        /* Keyword commands first (CART is multi-letter; would otherwise
-         * dispatch to single-letter `C` = copy). End of word is EOL,
-         * space, or tab. */
+        /* Keyword commands first — multi-letter forms that would
+         * otherwise dispatch to a single-letter command (CART vs C,
+         * IRQ vs I, NMI vs N). End of word is EOL, space, or tab. */
         {
             static const char KW[] = "CART";
             const char *q = p;
@@ -1339,6 +1371,26 @@ void monitor_enter(void) {
             while (KW[i] && q[i] && toupper((unsigned char)q[i]) == KW[i]) i++;
             if (KW[i] == 0 && (q[i] == 0 || q[i] == ' ' || q[i] == '\t')) {
                 cmd_cart(q + i);
+                continue;
+            }
+        }
+        {
+            static const char KW[] = "IRQ";
+            const char *q = p;
+            int i = 0;
+            while (KW[i] && q[i] && toupper((unsigned char)q[i]) == KW[i]) i++;
+            if (KW[i] == 0 && (q[i] == 0 || q[i] == ' ' || q[i] == '\t')) {
+                cmd_irq(q + i);
+                continue;
+            }
+        }
+        {
+            static const char KW[] = "NMI";
+            const char *q = p;
+            int i = 0;
+            while (KW[i] && q[i] && toupper((unsigned char)q[i]) == KW[i]) i++;
+            if (KW[i] == 0 && (q[i] == 0 || q[i] == ' ' || q[i] == '\t')) {
+                cmd_nmi_raise();
                 continue;
             }
         }

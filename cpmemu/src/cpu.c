@@ -75,6 +75,31 @@ static inline uint16_t fetch16(void) {
 static inline void push16(uint16_t v) { cpu.sp -= 2; mem_write16(cpu.sp, v); }
 static inline uint16_t pop16 (void)   { uint16_t v = mem_read16(cpu.sp); cpu.sp += 2; return v; }
 
+/* ---- Interrupt request state ------------------------------------------- *
+ *
+ * Pending flags + data byte set by cpu_irq()/cpu_nmi(); sampled at the
+ * top of cpu_step(). See cpu.h for semantics.
+ *
+ * NB: the EI-delay nuance of real Z80 hardware (interrupts deferred
+ * one instruction after EI to make `EI; RET` atomic) is NOT modeled.
+ * The pattern that matters most — `EI; HALT` waking on next IRQ —
+ * works anyway because IFF1 is set immediately by EI, and HALT is
+ * the next instruction we execute, and the IRQ check at the start of
+ * the cpu_step *after* HALT correctly fires. Add EI delay if anything
+ * is observed to depend on it. */
+static int     g_irq_pending = 0;
+static uint8_t g_irq_data    = 0xFF;   /* default RST 38h on IM 0 */
+static int     g_nmi_pending = 0;
+
+void cpu_irq(uint8_t data) {
+    g_irq_pending = 1;
+    g_irq_data    = data;
+}
+
+void cpu_nmi(void) {
+    g_nmi_pending = 1;
+}
+
 /* ---- 8-bit register access by 3-bit field (index 6 = (HL), caller-handled) */
 static uint8_t* reg8(int idx) {
     switch (idx) {
@@ -369,6 +394,61 @@ static int exec_xy(uint16_t *ireg);
 /* ====================================================================== */
 int cpu_step(void) {
     if (!parity_initialized) parity_init();
+
+    /* Interrupt sampling at the instruction boundary.
+     *
+     * NMI is non-maskable: always delivered if pending. Pushes PC,
+     * IFF2 saves IFF1 (so RETN can restore it), IFF1 clears, vector
+     * to 0x0066. Cost: 11 T-states. Wakes from HALT. */
+    if (g_nmi_pending) {
+        g_nmi_pending = 0;
+        cpu.iff2 = cpu.iff1;
+        cpu.iff1 = 0;
+        cpu.halted = 0;
+        push16(cpu.pc);
+        cpu.pc = 0x0066;
+        cpu.cycles += 11;
+        return 11;
+    }
+
+    /* Maskable IRQ — delivered only when IFF1 is set. Pushes PC,
+     * clears both IFFs, dispatches per cpu.im. Wakes from HALT. */
+    if (g_irq_pending && cpu.iff1) {
+        g_irq_pending = 0;
+        cpu.iff1 = cpu.iff2 = 0;
+        cpu.halted = 0;
+        push16(cpu.pc);
+        switch (cpu.im) {
+        default:
+        case 0:
+            /* IM 0: device puts an opcode on the bus; CPU executes
+             * it. The canonical use is RST n (opcodes 0xC7, 0xCF,
+             * ..., 0xFF — pattern 11nnn111). We extract n*8 from a
+             * RST-shaped opcode; anything else falls back to vector
+             * 0x0038. Full IM 0 (executing arbitrary opcodes from
+             * the IRQ data byte) isn't needed by anything we run. */
+            if ((g_irq_data & 0xC7) == 0xC7) {
+                cpu.pc = (uint16_t)(g_irq_data & 0x38);
+            } else {
+                cpu.pc = 0x0038;
+            }
+            cpu.cycles += 13;
+            return 13;
+        case 1:
+            cpu.pc = 0x0038;
+            cpu.cycles += 13;
+            return 13;
+        case 2: {
+            /* Vector pointer = (I << 8) | data; read 16-bit target. */
+            uint16_t vec = ((uint16_t)cpu.i << 8) | g_irq_data;
+            uint16_t lo  = mem_read(vec);
+            uint16_t hi  = mem_read((uint16_t)(vec + 1));
+            cpu.pc = (uint16_t)(lo | (hi << 8));
+            cpu.cycles += 19;
+            return 19;
+        }
+        }
+    }
 
     if (cpu.halted) {
         cpu.cycles += 4;
@@ -1120,4 +1200,8 @@ void cpu_reset(uint16_t start_pc) {
     cpu.im = 0;
     cpu.halted = 0;
     cpu.f = 0;
+    /* Drop any pending interrupt requests — RESET clears the line. */
+    g_irq_pending = 0;
+    g_nmi_pending = 0;
+    g_irq_data    = 0xFF;
 }
