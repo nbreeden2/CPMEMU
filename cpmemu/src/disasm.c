@@ -1,5 +1,6 @@
 #include "disasm.h"
 #include "memory.h"
+#include "cpu.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -386,4 +387,189 @@ static int disasm_idx_cb(uint16_t addr, char idx, char *buf, size_t bufsz) {
         break;
     }
     return 2;
+}
+
+/* ---------- 8080 (Intel) disassembler -----------------------------------
+ *
+ * Period-correct Intel mnemonic style: MOV, MVI, LXI, INX, INR, DCR, DAD,
+ * ADI, SUI, ANI, ORI, XRI, CPI, ADD/ADC/SUB/SBB/ANA/XRA/ORA/CMP r,
+ * JMP, JNZ/JZ/JNC/JC/JPO/JPE/JP/JM nn, CALL/CNZ/CZ/...,
+ * RET/RNZ/RZ/..., LDAX B|D, STAX B|D, LDA/STA/LHLD/SHLD nn,
+ * RLC/RRC/RAL/RAR, DAA, CMA, STC, CMC, NOP, HLT, EI, DI, IN, OUT,
+ * PCHL, SPHL, XCHG, XTHL, PUSH/POP B|D|H|PSW, RST.
+ *
+ * The 12 opcodes the 8080 left undocumented but the Z80 redefined are
+ * emitted as "DB nn" — matches what real 8080 assemblers/disassemblers
+ * do for those bytes. */
+
+static const char * const REG8_8080[8]  = {"B","C","D","E","H","L","M","A"};
+static const char * const RP_8080[4]    = {"B","D","H","SP"};
+static const char * const RP2_8080[4]   = {"B","D","H","PSW"};
+static const char * const CC_8080[8]    = {"NZ","Z","NC","C","PO","PE","P","M"};
+static const char * const ALU_R_8080[8] = {"ADD ","ADC ","SUB ","SBB ","ANA ","XRA ","ORA ","CMP "};
+static const char * const ALU_I_8080[8] = {"ADI","ACI","SUI","SBI","ANI","XRI","ORI","CPI"};
+static const char * const ROT_8080[8]   = {"RLC","RRC","RAL","RAR","DAA","CMA","STC","CMC"};
+
+int disasm_one_8080(uint16_t addr, char *buf, size_t bufsz) {
+    uint8_t op = mem_read(addr);
+
+    /* The 12 Z80-only opcodes — render as a data byte. */
+    switch (op) {
+    case 0x08: case 0x10: case 0x18: case 0x20:
+    case 0x28: case 0x30: case 0x38:
+    case 0xCB: case 0xD9: case 0xDD: case 0xED: case 0xFD:
+        snprintf(buf, bufsz, "DB %02X", op);
+        return 1;
+    }
+
+    int x = op >> 6;
+    int y = (op >> 3) & 7;
+    int z = op & 7;
+    int p = y >> 1;
+    int q = y & 1;
+
+    switch (x) {
+    case 0:
+        switch (z) {
+        case 0:
+            /* y=0 = NOP; y=1..7 here are the 0x08/10/18/20/28/30/38
+             * Z80-only set, already handled above. */
+            strcpy(buf, "NOP");
+            return 1;
+        case 1:
+            if (q == 0) {
+                uint16_t nn = (uint16_t)(mem_read((uint16_t)(addr+1)) |
+                                         (mem_read((uint16_t)(addr+2)) << 8));
+                snprintf(buf, bufsz, "LXI %s,%04X", RP_8080[p], nn);
+                return 3;
+            }
+            snprintf(buf, bufsz, "DAD %s", RP_8080[p]);
+            return 1;
+        case 2:
+            if (q == 0) {
+                if (p == 0) { strcpy(buf, "STAX B"); return 1; }
+                if (p == 1) { strcpy(buf, "STAX D"); return 1; }
+                uint16_t nn = (uint16_t)(mem_read((uint16_t)(addr+1)) |
+                                         (mem_read((uint16_t)(addr+2)) << 8));
+                if (p == 2) { snprintf(buf, bufsz, "SHLD %04X", nn); return 3; }
+                snprintf(buf, bufsz, "STA %04X", nn); return 3;
+            }
+            if (p == 0) { strcpy(buf, "LDAX B"); return 1; }
+            if (p == 1) { strcpy(buf, "LDAX D"); return 1; }
+            {
+                uint16_t nn = (uint16_t)(mem_read((uint16_t)(addr+1)) |
+                                         (mem_read((uint16_t)(addr+2)) << 8));
+                if (p == 2) { snprintf(buf, bufsz, "LHLD %04X", nn); return 3; }
+                snprintf(buf, bufsz, "LDA %04X", nn); return 3;
+            }
+        case 3:
+            snprintf(buf, bufsz, q ? "DCX %s" : "INX %s", RP_8080[p]);
+            return 1;
+        case 4:
+            snprintf(buf, bufsz, "INR %s", REG8_8080[y]);
+            return 1;
+        case 5:
+            snprintf(buf, bufsz, "DCR %s", REG8_8080[y]);
+            return 1;
+        case 6:
+            snprintf(buf, bufsz, "MVI %s,%02X", REG8_8080[y],
+                     mem_read((uint16_t)(addr+1)));
+            return 2;
+        case 7:
+            strcpy(buf, ROT_8080[y]);
+            return 1;
+        }
+        break;
+
+    case 1:
+        if (op == 0x76) { strcpy(buf, "HLT"); return 1; }
+        snprintf(buf, bufsz, "MOV %s,%s", REG8_8080[y], REG8_8080[z]);
+        return 1;
+
+    case 2:
+        snprintf(buf, bufsz, "%s%s", ALU_R_8080[y], REG8_8080[z]);
+        return 1;
+
+    case 3:
+        switch (z) {
+        case 0:
+            snprintf(buf, bufsz, "R%s", CC_8080[y]);
+            return 1;
+        case 1:
+            if (q == 0) {
+                snprintf(buf, bufsz, "POP %s", RP2_8080[p]);
+                return 1;
+            }
+            /* p=1 (0xD9 EXX) was caught by the Z80-only check above. */
+            if (p == 0) { strcpy(buf, "RET");  return 1; }
+            if (p == 2) { strcpy(buf, "PCHL"); return 1; }
+            if (p == 3) { strcpy(buf, "SPHL"); return 1; }
+            break;
+        case 2: {
+            uint16_t nn = (uint16_t)(mem_read((uint16_t)(addr+1)) |
+                                     (mem_read((uint16_t)(addr+2)) << 8));
+            snprintf(buf, bufsz, "J%s %04X", CC_8080[y], nn);
+            return 3;
+        }
+        case 3:
+            switch (y) {
+            case 0: {
+                uint16_t nn = (uint16_t)(mem_read((uint16_t)(addr+1)) |
+                                         (mem_read((uint16_t)(addr+2)) << 8));
+                snprintf(buf, bufsz, "JMP %04X", nn);
+                return 3;
+            }
+            /* y=1 (0xCB) Z80-only — caught above. */
+            case 2:
+                snprintf(buf, bufsz, "OUT %02X", mem_read((uint16_t)(addr+1)));
+                return 2;
+            case 3:
+                snprintf(buf, bufsz, "IN %02X", mem_read((uint16_t)(addr+1)));
+                return 2;
+            case 4: strcpy(buf, "XTHL"); return 1;
+            case 5: strcpy(buf, "XCHG"); return 1;
+            case 6: strcpy(buf, "DI");   return 1;
+            case 7: strcpy(buf, "EI");   return 1;
+            }
+            break;
+        case 4: {
+            uint16_t nn = (uint16_t)(mem_read((uint16_t)(addr+1)) |
+                                     (mem_read((uint16_t)(addr+2)) << 8));
+            snprintf(buf, bufsz, "C%s %04X", CC_8080[y], nn);
+            return 3;
+        }
+        case 5:
+            if (q == 0) {
+                snprintf(buf, bufsz, "PUSH %s", RP2_8080[p]);
+                return 1;
+            }
+            /* p=1,2,3 are 0xDD/0xED/0xFD Z80-only — caught above. */
+            if (p == 0) {
+                uint16_t nn = (uint16_t)(mem_read((uint16_t)(addr+1)) |
+                                         (mem_read((uint16_t)(addr+2)) << 8));
+                snprintf(buf, bufsz, "CALL %04X", nn);
+                return 3;
+            }
+            break;
+        case 6:
+            snprintf(buf, bufsz, "%s %02X", ALU_I_8080[y],
+                     mem_read((uint16_t)(addr+1)));
+            return 2;
+        case 7:
+            snprintf(buf, bufsz, "RST %02X", y * 8);
+            return 1;
+        }
+        break;
+    }
+
+    /* Unreachable — every documented 8080 opcode is covered. */
+    snprintf(buf, bufsz, "DB %02X", op);
+    return 1;
+}
+
+int disasm_one_personality(uint16_t addr, char *buf, size_t bufsz) {
+    if (cpu_personality == PERS_8080) {
+        return disasm_one_8080(addr, buf, bufsz);
+    }
+    return disasm_one(addr, buf, bufsz);
 }

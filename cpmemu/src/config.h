@@ -22,6 +22,14 @@ typedef struct {
      * speed). main.c throttles the run loop to this rate via Sleep
      * when non-zero. Runtime-adjustable via the monitor's V command. */
     int       cpu_speed_mhz;
+    /* CPU personality and 8080-mode trap behavior. Defaults: Z80, NOP.
+     *   "Z80"        → cpu_pers = Z80
+     *   "8080"       → cpu_pers = 8080, trap_mode = NOP
+     *   "8080-NOP"   → same as 8080
+     *   "8080-TRAP"  → cpu_pers = 8080, trap_mode = TRAP
+     * Runtime-adjustable via the monitor's M command. */
+    int       cpu_personality;       /* 0=Z80, 1=8080 (matches enum) */
+    int       cpu_trap_mode;         /* 0=NOP, 1=TRAP */
     /* Control protocol TCP listener port. 0 = disabled. Default 13760
      * set by config_load when key absent. */
     uint16_t  control_port;

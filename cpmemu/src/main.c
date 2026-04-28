@@ -225,6 +225,18 @@ int main(int argc, char **argv) {
      * FIF module will lazily retry on the next disk access. */
     (void)fif_init(fdc_host, fdc_port);
 
+    /* Apply CPU personality from config — drives the disassembler,
+     * register display, and 8080-mode opcode trap. Runtime-overridable
+     * via the monitor's M command (and the override survives R / G). */
+    cpu_personality = (g_config.cpu_personality == 1) ? PERS_8080 : PERS_Z80;
+    cpu_trap_mode   = (g_config.cpu_trap_mode == 1)   ? TRAP_TRAP : TRAP_NOP;
+    if (cpu_personality == PERS_8080) {
+        fprintf(stderr, "CPU: 8080 %s\n",
+                cpu_trap_mode == TRAP_TRAP ? "TRAP" : "NOP");
+    } else {
+        fprintf(stderr, "CPU: Z80\n");
+    }
+
     /* Power-on: CPU in reset state at 0000. If AUTOSTART was requested
      * we jump straight to that address and begin running; otherwise we
      * drop into the front-panel monitor the way a real turnkey system

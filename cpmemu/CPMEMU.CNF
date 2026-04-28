@@ -32,6 +32,30 @@ ROM = ..\..\rom\memon80.hex
 #   Host must be a dotted-quad IPv4 address (no DNS yet).
 # DAZZLER_DISPLAY = 127.0.0.1:13750
 
+# CPU = personality
+#   Selects the emulated CPU personality at startup. Runtime-
+#   adjustable via the monitor's M command. Default Z80.
+#     Z80          full Zilog Z80 instruction set + common undocumented
+#                  opcodes (SLL, IXH/IXL/IYH/IYL halves, DDCB/FDCB
+#                  result-register forms). Mnemonics displayed in Zilog
+#                  style ("LD A,(HL)", "JR NZ,..."). Full register set
+#                  shown on X (IX/IY/shadow/I/R/IM/IFF1/IFF2).
+#     8080         Intel 8080 personality. The 12 opcodes the 8080 left
+#                  undocumented but Z80 redefined (08, 10, 18, 20, 28,
+#                  30, 38, CB, D9, DD, ED, FD) become single-byte NOPs.
+#                  Mnemonics displayed in Intel style ("MOV A,M",
+#                  "JNZ ..."). Register dump drops Z80-only state.
+#                  Note: DAA still uses Z80 semantics — minor edge-case
+#                  drift from real 8080 hardware.
+#     8080-NOP     same as 8080 (explicit).
+#     8080-TRAP    8080 personality, but hitting a Z80-only opcode
+#                  HALTS the CPU at that PC and drops to the monitor
+#                  with a "Z80-only opcode XX at YYYY" message. Useful
+#                  for catching accidental Z80 code in 8080 programs.
+# CPU = Z80
+# CPU = 8080
+# CPU = 8080-TRAP
+
 # CPU_SPEED = n
 #   Emulated 8080/Z80 clock speed in MHz. 0 (default) lets the CPU run
 #   at host speed — fine for benchmarks, but makes graphical programs

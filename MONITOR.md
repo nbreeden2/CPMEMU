@@ -438,6 +438,56 @@ state going into the very first instruction, since by the
 instruction's inputs need a row of their own. Full state including
 IX/IY/shadow registers is one ESC + `X` away.
 
+#### `M` — CPU personality (Z80 / 8080)
+
+```
+M               show current personality
+M Z80           Z80 mode (full Zilog set, default)
+M 8080          8080 mode, Z80-only opcodes treated as NOPs
+M 8080 NOP      same as above (explicit)
+M 8080 TRAP     8080 mode, halt+monitor on Z80-only opcodes
+```
+
+Toggles between Z80 and Intel 8080 emulation. The setting controls
+three things at once:
+
+1. **Instruction execution.** The 12 opcodes the 8080 left
+   undocumented but the Z80 redefined — `08 10 18 20 28 30 38 CB D9
+   DD ED FD` — are gated. In NOP mode they become single-byte 4-cycle
+   NOPs; in TRAP mode they halt with a `8080: Z80-only opcode XX at
+   YYYY` reason that the monitor banner prints.
+
+2. **Disassembly.** All `T`/`N`/`U` output switches between Zilog
+   and Intel mnemonics: `LD A,(HL)` → `MOV A,M`, `JP NZ,...` →
+   `JNZ ...`, `INC HL` → `INX H`, etc. The 12 Z80-only opcodes
+   render as `DB nn` in 8080 mode.
+
+3. **Register display.** `X` and the `T`/`N` register suffix drop
+   IX/IY, the shadow set, I/R, IM, and IFF1/IFF2 in 8080 mode. The
+   flag letter pattern switches to `SZ0A0P1C` (Intel convention,
+   bit 5 = always 0, bit 3 = always 0, bit 1 = always 1).
+
+Survives `R` (CPU reset). The `CPU = ...` CNF key sets the boot
+default; the `M` command overrides it for the current session.
+
+```
+MON> M
+CPU: Z80
+MON> M 8080 TRAP
+CPU: 8080 TRAP
+MON> X
+PC=0000 SP=FFFF  A=00 F=00(--------)  BC=0000 DE=0000 HL=0000
+MON> D 0000 ED 76
+MON> T
+8080: Z80-only opcode ED at 0000
+0000  ED 76        DB ED
+```
+
+**DAA caveat:** Z80 DAA semantics are kept in 8080 mode for v1. Real
+8080 DAA differs in subtle ways (no N flag, slightly different
+correction rules). Most programs don't hit edge cases; if anything
+breaks we can add an 8080-correct DAA path.
+
 #### `IRQ` / `NMI` — raise an interrupt
 
 ```

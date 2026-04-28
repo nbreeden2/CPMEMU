@@ -75,6 +75,29 @@ static inline uint16_t fetch16(void) {
 static inline void push16(uint16_t v) { cpu.sp -= 2; mem_write16(cpu.sp, v); }
 static inline uint16_t pop16 (void)   { uint16_t v = mem_read16(cpu.sp); cpu.sp += 2; return v; }
 
+/* ---- Personality state ------------------------------------------------- *
+ *
+ * cpu_personality / cpu_trap_mode are updated by config_load on startup
+ * and by the monitor's M command at runtime. cpu_trap_reason is set by
+ * the trap path below when an 8080-mode TRAP fires; monitor consumes
+ * and clears it. */
+personality_t cpu_personality   = PERS_Z80;
+trap_mode_t   cpu_trap_mode     = TRAP_NOP;
+char          cpu_trap_reason[80] = {0};
+
+/* The 12 opcodes the 8080 left undocumented but the Z80 redefined.
+ * In 8080 mode we either NOP-and-advance or halt+trap depending on
+ * cpu_trap_mode. */
+static int z80_only_opcode(uint8_t op) {
+    switch (op) {
+    case 0x08: case 0x10: case 0x18: case 0x20:
+    case 0x28: case 0x30: case 0x38:
+    case 0xCB: case 0xD9: case 0xDD: case 0xED: case 0xFD:
+        return 1;
+    }
+    return 0;
+}
+
 /* ---- Interrupt request state ------------------------------------------- *
  *
  * Pending flags + data byte set by cpu_irq()/cpu_nmi(); sampled at the
@@ -453,6 +476,27 @@ int cpu_step(void) {
     if (cpu.halted) {
         cpu.cycles += 4;
         return 4;
+    }
+
+    /* 8080 personality: peek the next opcode; if it's a Z80-only one,
+     * either advance over it (NOP) or halt with a reason (TRAP). Done
+     * before fetch8() so a TRAP leaves PC pointing at the offending
+     * byte for the monitor's disassembly to land on. */
+    if (cpu_personality == PERS_8080) {
+        uint8_t peek = mem_read(cpu.pc);
+        if (z80_only_opcode(peek)) {
+            if (cpu_trap_mode == TRAP_TRAP) {
+                snprintf(cpu_trap_reason, sizeof cpu_trap_reason,
+                         "8080: Z80-only opcode %02X at %04X", peek, cpu.pc);
+                cpu.halted = 1;
+                cpu.cycles += 4;
+                return 4;
+            }
+            /* NOP: consume the byte, 4 cycles, no other effect. */
+            cpu.pc++;
+            cpu.cycles += 4;
+            return 4;
+        }
     }
 
     uint8_t op = fetch8();

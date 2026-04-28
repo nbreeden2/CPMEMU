@@ -317,10 +317,11 @@ static void cmd_deposit(const char *p) {
     trace_printf("MON: D %04X..%04X (%d bytes)", write_addr, cur_addr, count);
 }
 
-/* Decode F into the standard 8-letter Z80 flag display: SZ5H3PNC where
- * each slot is the letter if the bit is set or '-' if clear. Writes 9
- * chars (8 letters + NUL) to out. */
-static void decode_flags(uint8_t f, char *out) {
+/* Decode F into an 8-letter flag display. The Z80 names are SZ5H3PNC;
+ * the 8080 names are SZ0A0P1C — same bit positions but the always-0
+ * bits 5/3 are labeled "0" and the always-1 bit 1 is "1" per Intel
+ * docs. Each slot shows the letter if set, '-' if clear. */
+static void decode_flags_z80(uint8_t f, char *out) {
     static const char names[8] = "SZ5H3PNC";
     for (int i = 0; i < 8; i++) {
         uint8_t bit = (uint8_t)(0x80u >> i);
@@ -329,9 +330,23 @@ static void decode_flags(uint8_t f, char *out) {
     out[8] = 0;
 }
 
-static void show_regs(void) {
+static void decode_flags_8080(uint8_t f, char *out) {
+    static const char names[8] = "SZ0A0P1C";
+    for (int i = 0; i < 8; i++) {
+        uint8_t bit = (uint8_t)(0x80u >> i);
+        out[i] = (f & bit) ? names[i] : '-';
+    }
+    out[8] = 0;
+}
+
+static void decode_flags(uint8_t f, char *out) {
+    if (cpu_personality == PERS_8080) decode_flags_8080(f, out);
+    else                              decode_flags_z80(f, out);
+}
+
+static void show_regs_z80(void) {
     char flags[9];
-    decode_flags(cpu.f, flags);
+    decode_flags_z80(cpu.f, flags);
 
     uint16_t bc = (uint16_t)((cpu.b << 8) | cpu.c);
     uint16_t de = (uint16_t)((cpu.d << 8) | cpu.e);
@@ -348,6 +363,26 @@ static void show_regs(void) {
     mon_printf("I=%02X R=%02X IM=%d IFF1=%d IFF2=%d%s\r\n",
         cpu.i, cpu.r, cpu.im, cpu.iff1, cpu.iff2,
         cpu.halted ? "  [HALTED]" : "");
+}
+
+/* 8080-flavored register dump: only the 8080-visible state. No IX/IY,
+ * no shadow set, no I/R/IM/IFF — those don't exist on a real 8080. */
+static void show_regs_8080(void) {
+    char flags[9];
+    decode_flags_8080(cpu.f, flags);
+
+    uint16_t bc = (uint16_t)((cpu.b << 8) | cpu.c);
+    uint16_t de = (uint16_t)((cpu.d << 8) | cpu.e);
+    uint16_t hl = (uint16_t)((cpu.h << 8) | cpu.l);
+
+    mon_printf("PC=%04X SP=%04X  A=%02X F=%02X(%s)  BC=%04X DE=%04X HL=%04X%s\r\n",
+        cpu.pc, cpu.sp, cpu.a, cpu.f, flags, bc, de, hl,
+        cpu.halted ? "  [HALTED]" : "");
+}
+
+static void show_regs(void) {
+    if (cpu_personality == PERS_8080) show_regs_8080();
+    else                              show_regs_z80();
 }
 
 /* Register setters — one trivial function per name. Macros keep the
@@ -460,7 +495,7 @@ static int parse_byte(const char *p, uint8_t *out, const char **after);
  * "before-and-after" reads as one continuous line. */
 static void print_nstep_prefix(uint16_t addr) {
     char mnemonic[48], bytes[16];
-    int len = disasm_one(addr, mnemonic, sizeof mnemonic);
+    int len = disasm_one_personality(addr, mnemonic, sizeof mnemonic);
     int off = 0;
     for (int j = 0; j < len; j++) {
         off += snprintf(bytes + off, sizeof bytes - off, "%s%02X",
@@ -619,6 +654,69 @@ static void cmd_nmi_raise(void) {
     cpu_nmi();
     mon_puts("NMI raised\r\n");
     trace_printf("MON: NMI");
+}
+
+/* MON> M [Z80 | 8080 [NOP|TRAP]] — show or set the CPU personality.
+ *
+ *   M               show current
+ *   M Z80           Z80 mode (full Zilog set, default)
+ *   M 8080          8080 mode, NOP-and-advance on Z80-only opcodes
+ *   M 8080 NOP      same as above (explicit)
+ *   M 8080 TRAP     8080 mode, halt on Z80-only opcodes with reason
+ *
+ * Affects: instruction execution (12 Z80-only opcodes), the
+ * disassembler (Intel mnemonics in 8080 mode), and the register
+ * display (drops IX/IY/shadow/I/R/IM/IFF in 8080 mode, swaps Z80
+ * flag letter pattern for SZ0A0P1C). Survives R / G / etc.; the
+ * CPU CNF key sets the boot default. */
+static void cmd_mode(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p == 0) {
+        if (cpu_personality == PERS_Z80) {
+            mon_puts("CPU: Z80\r\n");
+        } else {
+            mon_printf("CPU: 8080 %s\r\n",
+                       cpu_trap_mode == TRAP_TRAP ? "TRAP" : "NOP");
+        }
+        return;
+    }
+    /* First token: Z80 or 8080. */
+    char tok[16];
+    int i = 0;
+    while (*p && *p != ' ' && *p != '\t' && i + 1 < (int)sizeof tok) {
+        tok[i++] = (char)toupper((unsigned char)*p++);
+    }
+    tok[i] = 0;
+    if (strcmp(tok, "Z80") == 0) {
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p) { mon_puts("?\r\n"); return; }
+        cpu_personality = PERS_Z80;
+        mon_puts("CPU: Z80\r\n");
+        trace_printf("MON: M Z80");
+        return;
+    }
+    if (strcmp(tok, "8080") == 0) {
+        trap_mode_t newt = TRAP_NOP;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p) {
+            i = 0;
+            while (*p && *p != ' ' && *p != '\t' && i + 1 < (int)sizeof tok) {
+                tok[i++] = (char)toupper((unsigned char)*p++);
+            }
+            tok[i] = 0;
+            if      (strcmp(tok, "NOP")  == 0) newt = TRAP_NOP;
+            else if (strcmp(tok, "TRAP") == 0) newt = TRAP_TRAP;
+            else { mon_puts("?\r\n"); return; }
+            while (*p == ' ' || *p == '\t') p++;
+            if (*p) { mon_puts("?\r\n"); return; }
+        }
+        cpu_personality = PERS_8080;
+        cpu_trap_mode   = newt;
+        mon_printf("CPU: 8080 %s\r\n", newt == TRAP_TRAP ? "TRAP" : "NOP");
+        trace_printf("MON: M 8080 %s", newt == TRAP_TRAP ? "TRAP" : "NOP");
+        return;
+    }
+    mon_puts("?\r\n");
 }
 
 /* Single-step one or more instructions. Two forms:
@@ -849,7 +947,7 @@ static void cmd_write_hex(const char *p) {
  * length so the caller can advance through a range. */
 static int disasm_line(uint16_t addr) {
     char mnemonic[48];
-    int n = disasm_one(addr, mnemonic, sizeof mnemonic);
+    int n = disasm_one_personality(addr, mnemonic, sizeof mnemonic);
     char bytes[16];
     int off = 0;
     for (int i = 0; i < n; i++) {
@@ -1176,6 +1274,9 @@ static void cmd_help(void) {
     mon_puts("  N xxxx      set PC=xxxx, then interactive step\r\n");
     mon_puts("  IRQ [nn]    raise maskable interrupt (data byte FF default)\r\n");
     mon_puts("  NMI         raise non-maskable interrupt (vector 0066)\r\n");
+    mon_puts("  M           show CPU personality (Z80 / 8080)\r\n");
+    mon_puts("  M Z80       Z80 personality\r\n");
+    mon_puts("  M 8080 [NOP|TRAP]   8080 personality (default NOP)\r\n");
     mon_puts("  B           list breakpoints\r\n");
     mon_puts("  B xxxx      set breakpoint at xxxx\r\n");
     mon_puts("  B -xxxx     clear breakpoint at xxxx\r\n");
@@ -1335,7 +1436,16 @@ void monitor_enter(void) {
     char line[64];
 
     mon_puts("\r\n*** MONITOR ***\r\n");
-    mon_puts(cpu.halted ? "Z80 HALTED at PC=" : "Z80 STOPPED at PC=");
+    /* Halt-source banner. The personality drives the prefix (Z80 vs
+     * 8080); if the halt was an 8080-mode opcode trap, also emit the
+     * specific reason string and clear it (one-shot). */
+    if (cpu_trap_reason[0]) {
+        mon_printf("%s\r\n", cpu_trap_reason);
+        cpu_trap_reason[0] = 0;
+    }
+    const char *cpu_name = (cpu_personality == PERS_8080) ? "8080" : "Z80";
+    mon_printf("%s %s at PC=", cpu_name,
+               cpu.halted ? "HALTED" : "STOPPED");
     mon_hex4(cpu.pc);
     mon_puts("\r\n");
     /* Show the instruction at the current PC for immediate context. For
@@ -1393,6 +1503,14 @@ void monitor_enter(void) {
                 cmd_nmi_raise();
                 continue;
             }
+        }
+        /* M [args] — CPU personality. Single-letter prefix; require
+         * the next character to be whitespace or EOL so we don't
+         * shadow a future 2+ letter command starting with M. */
+        if ((p[0] == 'M' || p[0] == 'm') &&
+            (p[1] == 0 || p[1] == ' ' || p[1] == '\t')) {
+            cmd_mode(p + 1);
+            continue;
         }
 
         char cmd = (char)toupper((unsigned char)*p);

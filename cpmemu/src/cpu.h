@@ -31,6 +31,30 @@ typedef struct {
 
 extern z80_t cpu;
 
+/* CPU personality. Z80 is the historical default and supports the full
+ * documented Z80 instruction set + the undocumented opcodes the
+ * disassembler knows about. 8080 mode rejects (or NOPs) the 12 opcodes
+ * the 8080 left undocumented but Z80 redefined:
+ *   08 10 18 20 28 30 38 CB D9 DD ED FD
+ * In TRAP mode hitting any of those halts the CPU with a message; in
+ * NOP mode the opcode is consumed as a single-byte NOP (4 cycles) and
+ * the CPU continues. The setting affects the disassembler and register
+ * display via the monitor too — Intel mnemonics, 8080-only registers. */
+typedef enum {
+    PERS_Z80  = 0,
+    PERS_8080 = 1,
+} personality_t;
+
+typedef enum {
+    TRAP_NOP  = 0,   /* default in 8080 mode */
+    TRAP_TRAP = 1,
+} trap_mode_t;
+
+extern personality_t cpu_personality;
+extern trap_mode_t   cpu_trap_mode;
+/* Set when an 8080-mode trap fires. Monitor reads + clears it. */
+extern char          cpu_trap_reason[80];
+
 void cpu_reset(uint16_t start_pc);
 int  cpu_step(void);   /* returns T-states of this instruction */
 

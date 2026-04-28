@@ -191,6 +191,17 @@ int config_load(const char *path) {
                 had_error = 1; continue;
             }
             g_config.control_port = (uint16_t)n;
+        } else if (ieq(key, "CPU")) {
+            if      (ieq(val, "Z80"))       { g_config.cpu_personality = 0; g_config.cpu_trap_mode = 0; }
+            else if (ieq(val, "8080"))      { g_config.cpu_personality = 1; g_config.cpu_trap_mode = 0; }
+            else if (ieq(val, "8080-NOP"))  { g_config.cpu_personality = 1; g_config.cpu_trap_mode = 0; }
+            else if (ieq(val, "8080-TRAP")) { g_config.cpu_personality = 1; g_config.cpu_trap_mode = 1; }
+            else {
+                fprintf(stderr, "CPMEMU.CNF line %d: bad CPU '%s' "
+                                "(want Z80, 8080, 8080-NOP, or 8080-TRAP)\n",
+                        lineno, val);
+                had_error = 1; continue;
+            }
         } else if (ieq(key, "CPU_SPEED")) {
             /* Integer MHz, 0 = unlimited. */
             char *end;
