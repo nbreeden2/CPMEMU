@@ -1561,7 +1561,7 @@ static void cmd_load(const char *fname) {
     }
     if (!r.any_loaded) {
         mon_puts("? empty hex\r\n");
-        trace_printf("MON: LOAD %s — empty", fname);
+        trace_printf("MON: LOAD %s - empty", fname);
         return;
     }
     mon_printf("Loaded %04X-%04X, %u bytes\r\n",

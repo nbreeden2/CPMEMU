@@ -48,6 +48,16 @@ struct serial_backend {
      * tick. Backends that need their own pacing (TCP reconnect timers,
      * draining OS read buffers) do work here. */
     void    (*tick)    (serial_backend_t *b);
+
+    /* Optional. Returns 1 if the backend is asserting carrier (the
+     * "modem on the other end of the line" is connected to a remote
+     * peer), 0 otherwise. NULL ⇒ the SIO-2 / 88-2SIO host card leaves
+     * its carrier-status bit at the "no carrier signal exposed"
+     * baseline. CP/M comm software (BYE, MEX) checks the host card's
+     * carrier bit to detect line loss; only the modem backend has a
+     * meaningful answer to give, so the other backends leave this
+     * NULL and behave exactly as they did before this hook existed. */
+    int     (*get_carrier)(serial_backend_t *b);
 };
 
 /* CMD backend: host console via tty.c. Singleton — there is only one

@@ -124,6 +124,19 @@ ROM = ..\..\rom\memon80.hex
 #                      Relative paths resolve against the cpmemu CWD;
 #                      absolute paths go where they say. RX always
 #                      empty (a file sink has no input).
+#     modem:[opts]     Hayes Smartmodem-compatible AT-command modem
+#                      with telnet-as-phone-line. CP/M comm software
+#                      (BYE, MEX, QTERM) drives it unmodified. Options
+#                      (comma-separated key=value):
+#                        phonebook=PATH    phonebook file (default
+#                                          modem-phonebook.txt)
+#                        listen=PORT       accept inbound calls on
+#                                          127.0.0.1:PORT (RING/ATA/
+#                                          S0 auto-answer)
+#                        connect-rate=N    speed reported in CONNECT
+#                                          (300/1200/2400/9600,
+#                                          default 2400)
+#                      See MODEM_CARD.md for the full design.
 #   Typos fall back to cmd so a bad spec doesn't lock out the console.
 # SIO_BACKEND = cmd
 # SIO_BACKEND = tcp:127.0.0.1:13780
@@ -192,6 +205,12 @@ ROM = ..\..\rom\memon80.hex
 # SIO2_CHB   = cmd                 # 04/05 — KBD
 # SIO2B_CHA  = tcp-listen:13781    # 22/23 — AUX
 # SIO2B_CHB  = com:COM4:9600,8N1   # 24/25 — USR
+#
+# Modem example: QT-IMSAI on the comms disk targets ports 22/23
+# (SIO-2 card 2, channel A). listen=2323 enables inbound calls
+# (telnet 127.0.0.1 2323 from the host to "ring" CP/M's modem).
+# Drop the listen= clause for outbound-only.
+# SIO2B_CHA  = modem:listen=2323
 
 # Per-channel TxRDY / TDRE throttle.
 #   Real 8251/6850 chips drain their TX register at the configured baud

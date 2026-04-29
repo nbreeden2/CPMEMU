@@ -7,20 +7,32 @@ rem ---------------------------------------------------------------
 
 if defined VSCMD_ARG_TGT_ARCH goto :have_msvc
 
+set "vsroot="
+
+rem First try vswhere — it's the supported way to find a VS install.
 set "vswhere=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 if not exist "%vswhere%" set "vswhere=%ProgramFiles%\Microsoft Visual Studio\Installer\vswhere.exe"
-if not exist "%vswhere%" (
-    echo ERROR: vswhere.exe not found.
-    echo Run this script from an "x64 Native Tools Command Prompt for VS",
-    echo or install Visual Studio 2017 or later.
-    exit /b 1
+rem In a subroutine because cmd's parser misparses "(x86)" inside parenthesised
+rem if-blocks; isolating the for/f keeps it robust if this code is ever moved.
+if exist "%vswhere%" call :run_vswhere
+
+rem Fallback: vswhere can lag a fresh VS release (we've seen this with VS 18 —
+rem the installer-shipped vswhere returns empty even though VC tools are
+rem present). Probe the canonical install layout directly.
+if not defined vsroot (
+    for %%V in (18 17 16 15) do (
+        for %%E in (Community Professional Enterprise BuildTools Preview) do (
+            call :try_vsroot "%ProgramFiles%\Microsoft Visual Studio\%%V\%%E"
+            call :try_vsroot "%ProgramFiles(x86)%\Microsoft Visual Studio\%%V\%%E"
+        )
+    )
 )
 
-set "vsroot="
-for /f "usebackq tokens=*" %%i in (`"%vswhere%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "vsroot=%%i"
-
 if not defined vsroot (
-    echo ERROR: no VS installation with C++ tools found.
+    echo ERROR: no Visual Studio with C++ tools found.
+    echo Tried vswhere and canonical install paths under
+    echo "%ProgramFiles%\Microsoft Visual Studio\" and
+    echo "%ProgramFiles(x86)%\Microsoft Visual Studio\".
     exit /b 1
 )
 
@@ -32,6 +44,17 @@ if not exist "%vsroot%\VC\Auxiliary\Build\vcvarsall.bat" (
 call "%vsroot%\VC\Auxiliary\Build\vcvarsall.bat" x64
 if errorlevel 1 exit /b 1
 
+goto :have_msvc
+
+:run_vswhere
+for /f "usebackq tokens=*" %%i in (`"%vswhere%" -latest -prerelease -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2^>nul`) do set "vsroot=%%i"
+exit /b 0
+
+:try_vsroot
+if defined vsroot exit /b 0
+if exist "%~1\VC\Auxiliary\Build\vcvarsall.bat" set "vsroot=%~1"
+exit /b 0
+
 :have_msvc
 pushd "%~dp0"
 
@@ -39,16 +62,20 @@ if not exist build mkdir build
 
 cl /nologo /W3 /O2 /D_CRT_SECURE_NO_WARNINGS ^
    /Fe:build\cpmemu.exe /Fo:build\\ ^
-   src\main.c src\cpu.c src\memory.c src\io.c src\tty.c src\hex.c src\fif.c src\trace.c src\monitor.c src\config.c src\bp.c src\disasm.c src\s100.c src\dazzler.c src\control.c src\serial_cmd.c src\serial_tcp.c src\serial_com.c src\serial_file.c src\sio2.c src\sio88.c src\ptr300.c src\sound.c ^
+   src\main.c src\cpu.c src\memory.c src\io.c src\tty.c src\hex.c src\fif.c src\trace.c src\monitor.c src\config.c src\bp.c src\disasm.c src\s100.c src\dazzler.c src\control.c src\serial_cmd.c src\serial_tcp.c src\serial_com.c src\serial_file.c src\serial_modem.c src\sio2.c src\sio88.c src\ptr300.c src\sound.c ^
    /link kernel32.lib user32.lib ws2_32.lib winmm.lib
 
 set RC=%ERRORLEVEL%
 
-rem Install the sample CPMEMU.CNF next to the exe on first build. We never
-rem overwrite a CNF the user has already customized - that's their config.
+rem Install the sample CPMEMU.CNF and modem-phonebook.txt next to the exe on
+rem first build. We never overwrite either if the user has already customized
+rem theirs - those are their config files.
 if %RC% equ 0 (
     if exist CPMEMU.CNF (
         if not exist build\CPMEMU.CNF copy /Y CPMEMU.CNF build\CPMEMU.CNF >NUL
+    )
+    if exist modem-phonebook.txt (
+        if not exist build\modem-phonebook.txt copy /Y modem-phonebook.txt build\modem-phonebook.txt >NUL
     )
 )
 

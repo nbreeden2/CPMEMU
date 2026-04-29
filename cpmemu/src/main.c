@@ -180,7 +180,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "ROM: %s  %04X-%04X (%u bytes)\n",
                 rom_path, r.first_addr, r.last_addr, (unsigned)r.bytes_loaded);
     } else {
-        fprintf(stderr, "ROM: (none) — 64K RAM\n");
+        fprintf(stderr, "ROM: (none) - 64K RAM\n");
     }
 
     if (trace_path_cli) {

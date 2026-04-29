@@ -84,6 +84,13 @@ static uint8_t channel_status(sio2_channel_t *ch) {
     if (ch->baud == 0 || qpc_now() >= ch->tx_ready_at) {
         s |= 0x01 | 0x04;
     }
+    /* DSR (bit 7) reflects the backend's carrier signal when one is
+     * exposed. NULL get_carrier ⇒ bit stays 0 (current behavior for
+     * cmd:, tcp:, file:, com:); only the modem backend asserts it. */
+    if (ch->backend && ch->backend->get_carrier &&
+        ch->backend->get_carrier(ch->backend)) {
+        s |= 0x80;
+    }
     return s;
 }
 

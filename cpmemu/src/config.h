@@ -35,7 +35,8 @@ typedef struct {
     uint16_t  control_port;
     /* SIO_BACKEND — the placeholder SIO card. NULL = key absent
      * (io_init treats as "cmd"). Known forms: cmd, tcp:HOST:PORT,
-     * tcp-listen:PORT, com:COMn:baud,DPS. io.c owns the parsing.
+     * tcp-listen:PORT, com:COMn:baud,DPS, file:PATH,
+     * modem:[opts]. io.c owns the parsing.
      * The placeholder is suppressed when any of the SIO2_xxx /
      * SIO88_xxx keys below are present — proper-card path takes over. */
     char     *sio_backend_spec;

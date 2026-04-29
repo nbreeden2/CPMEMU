@@ -61,6 +61,14 @@ static uint8_t channel_status(sio88_channel_t *ch) {
     uint8_t s = 0x00;
     if (ch->has_pending) s |= 0x01;
     if (ch->baud == 0 || qpc_now() >= ch->tx_ready_at) s |= 0x02;
+    /* DCD (bit 2) on the 6850 is active LOW: bit set ⇒ carrier lost.
+     * We leave it clear ("carrier present") unless the backend exposes
+     * get_carrier and reports no carrier — preserves current behavior
+     * for non-modem backends, which never had a way to signal loss. */
+    if (ch->backend && ch->backend->get_carrier &&
+        !ch->backend->get_carrier(ch->backend)) {
+        s |= 0x04;
+    }
     return s;
 }
 

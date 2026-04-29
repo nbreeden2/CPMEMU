@@ -310,10 +310,46 @@ async def breakpoint_list() -> dict:
 @mcp.tool()
 async def console_send(text: str) -> dict:
     """Inject `text` into the emulated SIO keyboard queue, as if the
-    user had typed it. Use \\r (0Dh) for CP/M line ending. Each
-    character is converted to its byte value."""
+    user had typed it.
+
+    The text is encoded byte-by-byte as the user typed it, with two
+    backslash escape sequences interpreted on the bridge side:
+
+      \\r  → 0x0D  (CR — CP/M line ending)
+      \\n  → 0x0A  (LF)
+      \\t  → 0x09  (TAB)
+      \\\\ → 0x5C  (literal backslash)
+      \\xHH → byte HH in hex (any byte 0x00..0xFF)
+
+    Use the \\r form for CP/M line endings rather than a real CR
+    character — some MCP transports normalize raw CR/LF in JSON
+    string values, so a literal CR may arrive at the bridge as LF.
+    The two-character escape is transport-stable.
+
+    Any other character passes through as its Unicode codepoint
+    truncated to a byte."""
     await ensure_connected()
-    hex_str = "".join(f"{ord(c):02x}" for c in text)
+    out = bytearray()
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == '\\' and i + 1 < n:
+            nxt = text[i + 1]
+            if nxt == 'r': out.append(0x0D); i += 2; continue
+            if nxt == 'n': out.append(0x0A); i += 2; continue
+            if nxt == 't': out.append(0x09); i += 2; continue
+            if nxt == '\\': out.append(0x5C); i += 2; continue
+            if nxt == 'x' and i + 3 < n:
+                try:
+                    out.append(int(text[i + 2:i + 4], 16))
+                    i += 4
+                    continue
+                except ValueError:
+                    pass
+            # Unknown escape — pass the backslash through literally.
+        out.append(ord(c) & 0xFF)
+        i += 1
+    hex_str = out.hex()
     return await client.rpc("console.input", {"bytes": hex_str})
 
 

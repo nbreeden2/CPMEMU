@@ -5,6 +5,7 @@
 #include "serial_tcp.h"
 #include "serial_com.h"
 #include "serial_file.h"
+#include "serial_modem.h"
 #include "sio2.h"
 #include "sio88.h"
 #include "ptr300.h"
@@ -155,13 +156,17 @@ void    io_out(uint8_t port, uint8_t val) { s100_port_out(port, val); }
 /* ---- Init — called once from main after s100_init() ------------------ */
 
 /* Parse an SIO_BACKEND-style spec string into a backend.
- * See io.h for documentation. */
+ * See io.h for documentation.
+ *
+ * Prefix matches are case-insensitive — `MODEM:`, `Tcp:`, `cmd` and
+ * `CMD` all work. Argument bytes after the prefix (hostnames, paths,
+ * COM port names) keep their original case. */
 serial_backend_t *io_pick_backend(const char *spec) {
     if (!spec || !*spec) return serial_cmd_get();
 
-    if (strcmp(spec, "cmd") == 0) return serial_cmd_get();
+    if (_stricmp(spec, "cmd") == 0) return serial_cmd_get();
 
-    if (strncmp(spec, "tcp-listen:", 11) == 0) {
+    if (_strnicmp(spec, "tcp-listen:", 11) == 0) {
         int port = atoi(spec + 11);
         if (port <= 0 || port > 65535) {
             fprintf(stderr, "SIO_BACKEND: bad port in '%s'\n", spec);
@@ -172,7 +177,7 @@ serial_backend_t *io_pick_backend(const char *spec) {
         return b;
     }
 
-    if (strncmp(spec, "tcp:", 4) == 0) {
+    if (_strnicmp(spec, "tcp:", 4) == 0) {
         const char *rest = spec + 4;
         const char *colon = strrchr(rest, ':');
         if (!colon || colon == rest) {
@@ -197,7 +202,7 @@ serial_backend_t *io_pick_backend(const char *spec) {
         return b;
     }
 
-    if (strncmp(spec, "file:", 5) == 0) {
+    if (_strnicmp(spec, "file:", 5) == 0) {
         /* file:PATH — append all TX bytes to a local file. Use this
          * for routing CP/M's LIST device (printer) to disk, or any
          * serial output you want to capture verbatim. PATH is taken
@@ -213,7 +218,18 @@ serial_backend_t *io_pick_backend(const char *spec) {
         return b;
     }
 
-    if (strncmp(spec, "com:", 4) == 0) {
+    if (_strnicmp(spec, "modem:", 6) == 0) {
+        /* modem:[opt=val[,opt=val]...] — Hayes-compatible modem
+         * with telnet-as-phone-line. Options parsed by the backend
+         * itself (phonebook=, listen=, connect-rate=). See
+         * serial_modem.h. */
+        const char *opts = spec + 6;
+        serial_backend_t *b = serial_modem_new(opts);
+        if (!b) fprintf(stderr, "SIO_BACKEND: serial_modem_new failed for '%s'\n", spec);
+        return b;
+    }
+
+    if (_strnicmp(spec, "com:", 4) == 0) {
         /* com:PORT[:baud[,DPS]]   PORT is "COMn", DPS is e.g. 8N1.
          * Defaults: 9600 baud, 8N1. */
         const char *rest = spec + 4;
@@ -263,7 +279,7 @@ serial_backend_t *io_pick_backend(const char *spec) {
 
     fprintf(stderr, "SIO_BACKEND: unknown form '%s' "
                     "(use cmd, tcp:HOST:PORT, tcp-listen:PORT, com:COMn:baud,DPS, "
-                    "or file:PATH)\n",
+                    "file:PATH, or modem:[opts])\n",
             spec);
     return NULL;
 }
@@ -296,7 +312,7 @@ void io_init(void) {
     if (has_proper) {
         if (g_config.sio_backend_spec) {
             fprintf(stderr,
-              "config: SIO_BACKEND ignored — SIO2_/SIO88_ keys take precedence\n");
+              "config: SIO_BACKEND ignored - SIO2_/SIO88_ keys take precedence\n");
         }
         /* For per-channel keys an absent spec means "channel not
          * installed" (backend = NULL), unlike SIO_BACKEND where

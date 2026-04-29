@@ -1,0 +1,28 @@
+# CPMEMU modem phonebook.
+#
+# Format: three whitespace-separated columns per entry.
+#   digits           host[:port]                  name
+#
+# - digits: form-3 dial-string lookup key (ATDT 5551212).
+#   Whitespace and dashes in the dial string are stripped before
+#   matching, so ATDT 1-555-555-1212 reduces to 15555551212.
+# - host[:port]: destination. Default port 23 (telnet) if :port omitted.
+# - name: form-4 lookup key (ATDT fozztexx). Case-insensitive,
+#   single token (use - or _ if you want a multi-word name).
+#
+# Lines starting with # and blank lines are ignored.
+# A trailing # introduces a comment to end-of-line.
+#
+# Edit and `MON> R` (S-100 RESET) to reload without restarting cpmemu.
+#
+# Verified-up BBSes as of 2026-04-28. Re-verify before each release —
+# BBSes come and go. The 555-prefix digits below are placeholders for
+# period-software dialer compatibility; nothing is hard-wired to them.
+
+5551212  bbs.fozztexx.com              fozztexx     # Foz's BBS / Level 29
+5551313  heatwave.ddns.net:9640        heatwave     # Heatwave!
+5551414  particlesbbs.dyndns.org:6400  particles    # Particles
+5551515  a80sappleiibbs.ddns.net:6502  apple2       # 80s Apple II BBS
+5551616  blackflag.acid.org            blackflag    # Black Flag / ACiD
+5551717  dura-bbs.net:6359             dura         # Dura-BBS
+5551818  cavebbs.homeip.net            cave         # Cave BBS
