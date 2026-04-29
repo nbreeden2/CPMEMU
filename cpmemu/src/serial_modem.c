@@ -45,7 +45,12 @@
  * See MODEM_CARD.md for the full design. */
 
 #define CMD_LINE_MAX        256
-#define TO_DTE_RING         1024
+#define TO_DTE_RING         16384  /* must be a power of 2 if you switch
+                                    * the index math; current code uses
+                                    * % so any size works. 16K absorbs a
+                                    * typical full-screen ANSI BBS menu
+                                    * (~2-4KB) plus several seconds of
+                                    * follow-on data without filling. */
 #define DEFAULT_RATE        2400
 #define CONNECT_TIMEOUT_MS  30000
 #define DIAL_HOST_MAX       128
@@ -1231,9 +1236,23 @@ static void mm_tick(serial_backend_t *b) {
      * TCP buffer and flow on the next ATO — that's standard Hayes
      * behavior. Each byte goes through the telnet IAC filter so
      * negotiation triples and subnegotiation blocks never reach the
-     * DTE ring; option responses get sent back to the server here. */
+     * DTE ring; option responses get sent back to the server here.
+     *
+     * Backpressure: the to_dte ring is finite, and a fast BBS can
+     * spray a full-screen menu in one TCP packet before CP/M's CPU
+     * has time to drain it through QTERM's VT100 parser. Stop
+     * pulling from the socket once the ring has less than one
+     * recv buffer's worth of slack — TCP's receive window will
+     * close naturally and the far end will throttle. The IAC parser
+     * produces at most one DTE byte per recv byte, so a 64-byte
+     * recv needs 64 bytes of headroom in the ring. */
     if (m->mode == MM_DATA && m->connected) {
         for (;;) {
+            int used = (m->to_dte_tail - m->to_dte_head + TO_DTE_RING)
+                       % TO_DTE_RING;
+            int free_space = TO_DTE_RING - 1 - used;
+            if (free_space < 64) return;   /* let CP/M catch up */
+
             uint8_t buf[64];
             int got = recv(m->sock, (char *)buf, sizeof buf, 0);
             if (got > 0) {
