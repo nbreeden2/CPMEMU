@@ -1,0 +1,21 @@
+# Profile: dazzler
+#
+# Cromemco DAZZLER graphics setup. Frames stream to the separate
+# dazzler-display program over TCP at 127.0.0.1:13750. Sound card
+# is always registered and connects to the sound-player at the
+# default 127.0.0.1:13751 if it's running, so this profile also
+# covers the Tetris-with-music demo.
+#
+# Launch (in this order):
+#   1. dazzler-display\build\dazzler-display.exe
+#   2. sound-player\build\sound-player.exe   (optional, for audio)
+#   3. cpmemu --profile dazzler
+
+ROM       = ..\..\..\rom\memon80.hex
+CPU_SPEED = 4
+
+DAZZLER_DISPLAY = 127.0.0.1:13750
+
+[SIO2]
+CHA_BAUD = 9600
+CHA      = cmd

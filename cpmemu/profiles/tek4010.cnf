@@ -1,0 +1,23 @@
+# Profile: tek4010
+#
+# Tektronix 4010 storage-tube terminal setup. SIO-2 channel B is
+# wired to a tcp-listen on 13770 — the tek-display program connects
+# in as the "wire" and renders 4010 vector / character commands sent
+# from CP/M (PLOT2.C, FORTRAN PLOT10, MUMPS graphics, etc.).
+#
+# CHB throttled to 1200 baud so a 200KB plot file streams at a
+# realistic period cadence — at unlimited host speed the renderer
+# can fall behind. Bump to 9600 if you want it fast.
+#
+# Launch (in this order):
+#   1. cpmemu --profile tek4010
+#   2. tek-display\build\tek-display.exe       (it'll connect in)
+
+ROM       = ..\..\..\rom\memon80.hex
+CPU_SPEED = 4
+
+[SIO2]
+CHA_BAUD = 9600
+CHA      = cmd
+CHB_BAUD = 1200
+CHB      = tcp-listen:13770
