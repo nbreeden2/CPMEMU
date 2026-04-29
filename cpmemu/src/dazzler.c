@@ -302,6 +302,12 @@ static void dazzler_shutdown(void) {
     close_socket();
 }
 
+void dazzler_get_state(int *enable, uint16_t *fbbase, uint8_t *mode) {
+    if (enable) *enable = dz.enable ? 1 : 0;
+    if (fbbase) *fbbase = dz.fbbase;
+    if (mode)   *mode   = dz.mode;
+}
+
 static s100_card_t dazzler_card = {
     .name     = "DAZZLER",
     .reset    = dazzler_reset,

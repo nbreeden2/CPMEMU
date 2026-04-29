@@ -7,6 +7,7 @@
 #include "disasm.h"
 #include "s100.h"
 #include "config.h"
+#include "dazzler.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -858,21 +859,27 @@ static char *m_console_input(const char *p, int pl, char *e, size_t es) {
 
 static char *m_dazzler_state(const char *p, int pl, char *e, size_t es) {
     (void)p; (void)pl; (void)e; (void)es;
-    /* Card-specific state inspection isn't exposed yet (TODO: add an
-     * s100 card.status() callback). For v1 we return what we can see
-     * from outside: the port 0E read byte (mixed bit 6 vsync + bit 7
-     * enable) and the 2K memory region at 0xF000, which is Tetris's
-     * FBBASE. Programs that use a different base will need an updated
-     * dazzler_state once the card status hook lands. */
+    /* Pulls the live DAZZLER register shadow (enable, fbbase, mode) so
+     * the bridge can decode the framebuffer without guessing. fbbase
+     * follows the program's most recent OUT 0E (Tetris uses F000;
+     * d128b.mac demos use 0000; etc.). port_0e mirrors the read-side
+     * byte, which mixes the enable bit and the active-scan flag. */
     uint8_t port_0e = s100_port_in(0x0E);
-    size_t cap = 2048 * 2 + 128;
+    int      enable  = 0;
+    uint16_t fbbase  = 0;
+    uint8_t  mode    = 0;
+    dazzler_get_state(&enable, &fbbase, &mode);
+
+    size_t cap = 2048 * 2 + 192;
     char *out = (char *)malloc(cap);
     if (!out) { snprintf(e, es, "oom"); return NULL; }
-    int off = snprintf(out, cap, "{\"port_0e\":%u,\"fbbase\":61440,"
-                       "\"framebuffer\":\"", (unsigned)port_0e);
+    int off = snprintf(out, cap,
+        "{\"port_0e\":%u,\"enable\":%d,\"mode\":%u,\"fbbase\":%u,"
+        "\"framebuffer\":\"",
+        (unsigned)port_0e, enable, (unsigned)mode, (unsigned)fbbase);
     static const char hex[] = "0123456789abcdef";
     for (int i = 0; i < 2048; i++) {
-        uint8_t b = g_mem[(uint16_t)(0xF000 + i)];
+        uint8_t b = g_mem[(uint16_t)(fbbase + i)];
         out[off++] = hex[b >> 4];
         out[off++] = hex[b & 0xF];
     }

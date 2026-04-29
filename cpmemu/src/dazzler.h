@@ -23,4 +23,11 @@
  */
 void dazzler_init(const char *host_or_null, uint16_t port);
 
+/* Live state read out by the control protocol's dazzler.state RPC.
+ * fbbase is the actual 512-byte-aligned framebuffer base derived from
+ * the most recent OUT 0E (in [0x0000, 0xFE00]). mode is the most
+ * recent OUT 0F (resolution + foreground color). enable is bit 7 of
+ * port 0E. */
+void dazzler_get_state(int *enable, uint16_t *fbbase, uint8_t *mode);
+
 #endif

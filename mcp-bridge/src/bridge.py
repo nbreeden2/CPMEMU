@@ -16,12 +16,14 @@ import asyncio
 import json
 import os
 import re
+import struct
 import time
+import zlib
 from typing import Optional
 
 import httpx
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import FastMCP, Image
 
 
 # ------------------------------------------------------------ config
@@ -948,13 +950,200 @@ async def disks_root() -> dict:
 
 @mcp.tool()
 async def dazzler_snapshot() -> dict:
-    """Return the current DAZZLER state: port 0E read byte (bit 7 =
-    enable, bit 6 = active scan), assumed FBBASE (F000h for now),
-    and the full 2 KB framebuffer as a hex string. Decode with
-    the DAZZLER quadrant scheme (32×32 per quadrant, 2 pixels per
-    byte, low nibble = even-X) to render."""
+    """Return the live DAZZLER register shadow: enable flag, mode
+    byte (port 0F), FBBASE (the program's actual 512-byte-aligned
+    base, not a guess), the port 0E read byte (mixes enable and
+    active-scan flag), and the 2 KB framebuffer at FBBASE as a hex
+    string. For a rendered PNG, use dazzler_screenshot instead."""
     await ensure_connected()
     return await client.rpc("dazzler.state")
+
+
+# DAZZLER 16-color palette as (R, G, B, A) tuples — same dim/bright
+# scheme dazzler-display uses, including the "entry 8 is also BLACK"
+# Cromemco quirk that the d128b.mac docs mention.
+_DZ_PALETTE = [
+    (0x00, 0x00, 0x00, 0xFF),  # 0 BLACK
+    (0x80, 0x00, 0x00, 0xFF),  # 1 DRED
+    (0x00, 0x80, 0x00, 0xFF),  # 2 DGREEN
+    (0x80, 0x80, 0x00, 0xFF),  # 3 DYELLOW
+    (0x00, 0x00, 0x80, 0xFF),  # 4 DBLUE
+    (0x80, 0x00, 0x80, 0xFF),  # 5 DPURPLE
+    (0x00, 0x80, 0x80, 0xFF),  # 6 DCYAN
+    (0x80, 0x80, 0x80, 0xFF),  # 7 GREY
+    (0x00, 0x00, 0x00, 0xFF),  # 8 also BLACK
+    (0xFF, 0x00, 0x00, 0xFF),  # 9 BRED
+    (0x00, 0xFF, 0x00, 0xFF),  # 10 BGREEN
+    (0xFF, 0xFF, 0x00, 0xFF),  # 11 BYELLOW
+    (0x00, 0x00, 0xFF, 0xFF),  # 12 BBLUE
+    (0xFF, 0x00, 0xFF, 0xFF),  # 13 BPURPLE
+    (0x00, 0xFF, 0xFF, 0xFF),  # 14 BCYAN
+    (0xFF, 0xFF, 0xFF, 0xFF),  # 15 WHITE
+]
+
+# X4 (128x128 mono) bit layout within a 4x2 block byte. Indexed by
+# (dzy & 1) * 4 + (dzx & 3). Even line: D0 D1 D4 D5; odd line: D2 D3
+# D6 D7. Mirrors dazzler-display's BITMASK_X4.
+_BITMASK_X4 = [0x01, 0x02, 0x10, 0x20,
+               0x04, 0x08, 0x40, 0x80]
+
+
+def _dz_mode_index(mode: int) -> int:
+    """Mirrors dazzler-display's mode_index_for(): bit 6 (X4) wins
+    and forces 128x128 mono; otherwise bits 5+4 select among 32-mono
+    (00), 32-color (01), 64-mono (10), 64-color (11)."""
+    if mode & 0x40:
+        return 4   # 128x128 mono
+    return (mode >> 4) & 3
+
+
+def _decode_dazzler(fb: bytes, mode: int):
+    """Decode the 2KB DAZZLER framebuffer into a (width, height,
+    pixels) tuple. pixels is a flat bytearray of R,G,B,A bytes in
+    row-major top-to-bottom order, suitable for direct PNG IDAT
+    after row-prefix filtering."""
+    idx = _dz_mode_index(mode)
+    if idx == 0:    # 32x32 mono
+        w = h = 32
+        fg = _DZ_PALETTE[mode & 0x0F]
+        bg = _DZ_PALETTE[0]
+        pix = bytearray(w * h * 4)
+        for y in range(32):
+            for x in range(32):
+                byte = fb[y * 16 + (x >> 1)]
+                nib = (byte >> 4) if (x & 1) else (byte & 0x0F)
+                rgba = fg if nib else bg
+                o = (y * w + x) * 4
+                pix[o:o + 4] = bytes(rgba)
+        return w, h, pix, "32x32 mono"
+    if idx == 1:    # 32x32 color
+        w = h = 32
+        pix = bytearray(w * h * 4)
+        for y in range(32):
+            for x in range(32):
+                byte = fb[y * 16 + (x >> 1)]
+                color = (byte >> 4) if (x & 1) else (byte & 0x0F)
+                o = (y * w + x) * 4
+                pix[o:o + 4] = bytes(_DZ_PALETTE[color])
+        return w, h, pix, "32x32 color"
+    if idx == 2:    # 64x64 mono
+        w = h = 64
+        fg = _DZ_PALETTE[mode & 0x0F]
+        bg = _DZ_PALETTE[0]
+        pix = bytearray(w * h * 4)
+        for y in range(64):
+            yo = 1024 if (y & 32) else 0
+            ly = y & 31
+            for x in range(64):
+                xo = 512 if (x & 32) else 0
+                lx = x & 31
+                byte = fb[xo + yo + ly * 16 + (lx >> 1)]
+                nib = (byte >> 4) if (lx & 1) else (byte & 0x0F)
+                rgba = fg if nib else bg
+                o = (y * w + x) * 4
+                pix[o:o + 4] = bytes(rgba)
+        return w, h, pix, "64x64 mono"
+    if idx == 3:    # 64x64 color
+        w = h = 64
+        pix = bytearray(w * h * 4)
+        for y in range(64):
+            yo = 1024 if (y & 32) else 0
+            ly = y & 31
+            for x in range(64):
+                xo = 512 if (x & 32) else 0
+                lx = x & 31
+                byte = fb[xo + yo + ly * 16 + (lx >> 1)]
+                color = (byte >> 4) if (lx & 1) else (byte & 0x0F)
+                o = (y * w + x) * 4
+                pix[o:o + 4] = bytes(_DZ_PALETTE[color])
+        return w, h, pix, "64x64 color"
+    # idx == 4: 128x128 mono X4
+    w = h = 128
+    fg = _DZ_PALETTE[mode & 0x0F]
+    bg = _DZ_PALETTE[0]
+    pix = bytearray(w * h * 4)
+    for y in range(128):
+        yo = 1024 if (y & 64) else 0
+        dzy = y & 63
+        for x in range(128):
+            xo = 512 if (x & 64) else 0
+            dzx = x & 63
+            byte_off = xo + yo + (dzx >> 2) + ((dzy & 0xFE) << 3)
+            bit_idx = ((dzy & 1) << 2) | (dzx & 3)
+            on = fb[byte_off] & _BITMASK_X4[bit_idx]
+            rgba = fg if on else bg
+            o = (y * w + x) * 4
+            pix[o:o + 4] = bytes(rgba)
+    return w, h, pix, "128x128 mono"
+
+
+def _encode_png(width: int, height: int, rgba: bytes,
+                scale: int = 1) -> bytes:
+    """Minimal PNG encoder. RGBA8 (color type 6, bit depth 8). Each
+    PNG row is prefixed with a one-byte filter type (0 = None) per
+    spec. scale is a nearest-neighbor pixel multiplier so a 32x32
+    framebuffer renders at 128x128 / 256x256 / 512x512 — easier to
+    look at than the raw 32-pixel grid. zlib with default level for
+    IDAT compression. ~30 lines, no Pillow dependency."""
+    if scale < 1:
+        scale = 1
+    out_w = width * scale
+    out_h = height * scale
+
+    # Build the raw scanlines for the scaled image.
+    raw = bytearray()
+    for y in range(height):
+        row_in = rgba[y * width * 4: (y + 1) * width * 4]
+        # Horizontal scaling: repeat each 4-byte pixel `scale` times.
+        if scale == 1:
+            row_out = row_in
+        else:
+            scaled = bytearray(out_w * 4)
+            for x in range(width):
+                px = row_in[x * 4: x * 4 + 4]
+                base = x * scale * 4
+                for k in range(scale):
+                    scaled[base + k * 4: base + k * 4 + 4] = px
+            row_out = bytes(scaled)
+        # Vertical scaling: each scanline is repeated `scale` times,
+        # each prefixed with the filter byte 0.
+        for _ in range(scale):
+            raw.append(0)
+            raw.extend(row_out)
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(tag + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", crc)
+
+    # PNG signature.
+    sig = b"\x89PNG\r\n\x1a\n"
+    # IHDR: width, height, bit depth, color type, compression, filter, interlace.
+    ihdr = struct.pack(">IIBBBBB", out_w, out_h, 8, 6, 0, 0, 0)
+    idat = zlib.compress(bytes(raw), 9)
+    iend = b""
+    return sig + chunk(b"IHDR", ihdr) + chunk(b"IDAT", idat) + chunk(b"IEND", iend)
+
+
+@mcp.tool()
+async def dazzler_screenshot(scale: int = 4) -> Image:
+    """Render the current DAZZLER frame as a PNG and return it as
+    an image visible in the conversation. The DAZZLER mode register
+    selects the resolution (32x32, 64x64, or 128x128) and color vs.
+    monochrome; the framebuffer is read from the program's actual
+    FBBASE. `scale` (default 4) is a nearest-neighbor multiplier so
+    a 32x32 grid renders at 128x128, 64x64 at 256x256, etc — easier
+    to inspect than the raw pixel grid. Use scale=1 for the native
+    framebuffer dimensions."""
+    await ensure_connected()
+    state = await client.rpc("dazzler.state")
+    fb_hex = state.get("framebuffer", "")
+    fb = bytes.fromhex(fb_hex)
+    if len(fb) < 2048:
+        fb = fb + bytes(2048 - len(fb))
+    mode = int(state.get("mode", 0))
+    w, h, pix, mode_name = _decode_dazzler(fb, mode)
+    png = _encode_png(w, h, bytes(pix), scale=max(1, int(scale)))
+    return Image(data=png, format="png")
 
 
 @mcp.tool()
