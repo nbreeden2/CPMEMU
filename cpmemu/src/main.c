@@ -26,6 +26,7 @@ static const char *trace_path_cli = NULL;   /* --trace FILE from the CLI */
 static const char *fdc_host       = "127.0.0.1";
 static int         fdc_port     = 13740;
 static int         no_config    = 0;
+static const char *profile_cli  = NULL;     /* --profile NAME — load profiles/NAME.cnf */
 
 static volatile int stop_flag = 0;
 
@@ -103,6 +104,7 @@ static void usage(const char *argv0) {
         "Usage: %s [options]\n"
         "  --rom PATH     Intel HEX file to load as ROM (overrides CNF ROM=)\n"
         "  --no-config    ignore CPMEMU.CNF; start with 64K RAM, no autostart\n"
+        "  --profile NAME load profiles/NAME.cnf (next to the exe) instead of CPMEMU.CNF\n"
         "  --trace FILE   write opcode + FIF trace to FILE\n"
         "  --host H       fdcServer host (default 127.0.0.1)\n"
         "  --port N       fdcServer port (default 13740)\n"
@@ -122,6 +124,8 @@ static int parse_args(int argc, char **argv) {
             rom_path_cli = argv[++i];
         } else if (strcmp(argv[i], "--no-config") == 0) {
             no_config = 1;
+        } else if (strcmp(argv[i], "--profile") == 0 && i + 1 < argc) {
+            profile_cli = argv[++i];
         } else if (strcmp(argv[i], "--trace") == 0 && i + 1 < argc) {
             trace_path_cli = argv[++i];
         } else if (strcmp(argv[i], "--host") == 0 && i + 1 < argc) {
@@ -149,18 +153,30 @@ int main(int argc, char **argv) {
      * files that don't set the corresponding keys. */
     g_config.control_port = 13760;
 
-    /* Locate and load CPMEMU.CNF next to the exe, unless --no-config. */
+    /* Locate and load the config next to the exe, unless --no-config.
+     * --profile NAME redirects to profiles/NAME.cnf; otherwise the
+     * default CPMEMU.CNF loads. */
     if (!no_config) {
         char cnf_path[MAX_PATH];
-        if (config_path_next_to_exe(cnf_path, sizeof cnf_path) == 0) {
+        int got;
+        if (profile_cli) {
+            got = config_path_for_profile(profile_cli, cnf_path, sizeof cnf_path);
+        } else {
+            got = config_path_next_to_exe(cnf_path, sizeof cnf_path);
+        }
+        if (got == 0) {
             int rc = config_load(cnf_path);
             if (rc == 0) {
                 fprintf(stderr, "config: loaded %s\n", cnf_path);
             } else if (rc < 0) {
                 fprintf(stderr, "config: errors in %s\n", cnf_path);
                 return 2;
+            } else if (rc == 1 && profile_cli) {
+                /* Missing profile file is fatal; missing default CPMEMU.CNF
+                 * is fine (defaults apply). */
+                fprintf(stderr, "config: profile not found: %s\n", cnf_path);
+                return 2;
             }
-            /* rc == 1 (not present) is fine — defaults apply. */
         }
     }
 

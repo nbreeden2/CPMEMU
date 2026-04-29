@@ -101,6 +101,27 @@ int config_path_next_to_exe(char *buf, unsigned bufsz) {
     return 0;
 }
 
+int config_path_for_profile(const char *name, char *buf, unsigned bufsz) {
+    if (!name || !*name) return 1;
+    DWORD n = GetModuleFileNameA(NULL, buf, bufsz);
+    if (n == 0 || n >= bufsz) return 1;
+    /* Replace the exe filename with "profiles\<name>.cnf". */
+    char *sep = NULL;
+    for (char *p = buf; *p; p++) if (*p == '\\' || *p == '/') sep = p;
+    if (!sep) return 1;
+    size_t dirlen   = (size_t)(sep - buf) + 1;
+    size_t name_len = strlen(name);
+    /* "profiles\" + name + ".cnf" + NUL */
+    size_t need = dirlen + 9 + name_len + 4 + 1;
+    if (need > bufsz) return 1;
+    char *p = buf + dirlen;
+    memcpy(p, "profiles\\", 9); p += 9;
+    memcpy(p, name, name_len);  p += name_len;
+    memcpy(p, ".cnf", 4);       p += 4;
+    *p = 0;
+    return 0;
+}
+
 void config_free(void) {
     free(g_config.rom_path);
     free(g_config.dazzler_host);
@@ -152,23 +173,100 @@ int config_load(const char *path) {
     g_config.sound_port   = 0x80;   /* default; overridden by CNF */
     g_config.ptr300_port  = 0xF6;   /* default; overridden by CNF */
 
+    /* Pull the basename of `path` for error messages — much more useful
+     * than a hardcoded "CPMEMU.CNF" when the file is a profile. */
+    const char *fname = path;
+    for (const char *p = path; *p; p++) {
+        if (*p == '\\' || *p == '/') fname = p + 1;
+    }
+
     char line[1024];
     int lineno = 0;
     int had_error = 0;
+
+    /* Active INI section as a key prefix (e.g. "SIO2_"). Empty when
+     * outside any section. Updated when a "[name]" header is seen.
+     * Bare keys inside a section get the prefix prepended before the
+     * dispatch chain runs; fully-qualified keys (already starting with
+     * the prefix) pass through unchanged so legacy flat CNFs still
+     * parse correctly even when wrapped in a section header. */
+    char section_prefix[64] = "";
 
     while (fgets(line, sizeof line, f)) {
         lineno++;
         char *s = trim(line);
         if (*s == 0 || *s == '#' || *s == ';') continue;
 
+        /* Section header: [NAME] sets section_prefix to "NAME_".
+         * [] (empty) clears it. Any text after the closing bracket on
+         * the same line is treated as a comment-style trailing tag. */
+        if (*s == '[') {
+            char *close = strchr(s, ']');
+            if (!close) {
+                fprintf(stderr, "%s line %d: unterminated [section]\n",
+                        fname, lineno);
+                had_error = 1; continue;
+            }
+            *close = 0;
+            char *name = trim(s + 1);
+            if (*name == 0) {
+                section_prefix[0] = 0;
+                continue;
+            }
+            size_t len = strlen(name);
+            if (len + 2 > sizeof section_prefix) {
+                fprintf(stderr, "%s line %d: section name too long\n",
+                        fname, lineno);
+                had_error = 1; continue;
+            }
+            for (size_t i = 0; i < len; i++) {
+                section_prefix[i] = (char)toupper((unsigned char)name[i]);
+            }
+            section_prefix[len]     = '_';
+            section_prefix[len + 1] = 0;
+            continue;
+        }
+
         char *eq = strchr(s, '=');
         if (!eq) {
-            fprintf(stderr, "CPMEMU.CNF line %d: no '='\n", lineno);
+            fprintf(stderr, "%s line %d: no '='\n", fname, lineno);
             had_error = 1; continue;
         }
         *eq = 0;
-        char *key = trim(s);
-        char *val = trim(eq + 1);
+        char *raw_key = trim(s);
+        char *val     = trim(eq + 1);
+
+        /* Apply the section prefix to bare keys. A key that already
+         * starts with the active prefix passes through unchanged so
+         * fully-qualified keys keep working inside or outside their
+         * section (lenient — legacy CNFs survive section migration). */
+        char key_buf[128];
+        char *key;
+        size_t plen = strlen(section_prefix);
+        if (plen > 0) {
+            int already_prefixed = 1;
+            for (size_t i = 0; i < plen; i++) {
+                if (toupper((unsigned char)raw_key[i]) != section_prefix[i]) {
+                    already_prefixed = 0;
+                    break;
+                }
+            }
+            if (already_prefixed) {
+                key = raw_key;
+            } else {
+                size_t klen = strlen(raw_key);
+                if (plen + klen + 1 > sizeof key_buf) {
+                    fprintf(stderr, "%s line %d: key '%s' too long with section prefix\n",
+                            fname, lineno, raw_key);
+                    had_error = 1; continue;
+                }
+                memcpy(key_buf, section_prefix, plen);
+                memcpy(key_buf + plen, raw_key, klen + 1);
+                key = key_buf;
+            }
+        } else {
+            key = raw_key;
+        }
 
         if (ieq(key, "ROM")) {
             free(g_config.rom_path);
@@ -176,7 +274,7 @@ int config_load(const char *path) {
         } else if (ieq(key, "AUTOSTART")) {
             uint16_t a;
             if (!parse_hex16(val, &a)) {
-                fprintf(stderr, "CPMEMU.CNF line %d: bad AUTOSTART value '%s'\n", lineno, val);
+                fprintf(stderr, "%s line %d: bad AUTOSTART value '%s'\n", fname, lineno, val);
                 had_error = 1; continue;
             }
             g_config.autostart = a;
@@ -186,8 +284,8 @@ int config_load(const char *path) {
             long n = strtol(val, &end, 10);
             while (*end == ' ' || *end == '\t') end++;
             if (*end != 0 || n < 0 || n > 65535) {
-                fprintf(stderr, "CPMEMU.CNF line %d: bad CONTROL_PORT '%s'\n",
-                        lineno, val);
+                fprintf(stderr, "%s line %d: bad CONTROL_PORT '%s'\n",
+                        fname, lineno, val);
                 had_error = 1; continue;
             }
             g_config.control_port = (uint16_t)n;
@@ -197,9 +295,9 @@ int config_load(const char *path) {
             else if (ieq(val, "8080-NOP"))  { g_config.cpu_personality = 1; g_config.cpu_trap_mode = 0; }
             else if (ieq(val, "8080-TRAP")) { g_config.cpu_personality = 1; g_config.cpu_trap_mode = 1; }
             else {
-                fprintf(stderr, "CPMEMU.CNF line %d: bad CPU '%s' "
+                fprintf(stderr, "%s line %d: bad CPU '%s' "
                                 "(want Z80, 8080, 8080-NOP, or 8080-TRAP)\n",
-                        lineno, val);
+                        fname, lineno, val);
                 had_error = 1; continue;
             }
         } else if (ieq(key, "CPU_SPEED")) {
@@ -208,9 +306,9 @@ int config_load(const char *path) {
             long n = strtol(val, &end, 10);
             while (*end == ' ' || *end == '\t') end++;
             if (*end != 0 || n < 0 || n > 1000) {
-                fprintf(stderr, "CPMEMU.CNF line %d: bad CPU_SPEED '%s' "
+                fprintf(stderr, "%s line %d: bad CPU_SPEED '%s' "
                                 "(use 0=unlimited, else MHz 1-1000)\n",
-                        lineno, val);
+                        fname, lineno, val);
                 had_error = 1; continue;
             }
             g_config.cpu_speed_mhz = (int)n;
@@ -218,13 +316,13 @@ int config_load(const char *path) {
             /* Format: host:port (IPv4 host, decimal port). */
             char *colon = strrchr(val, ':');
             if (!colon || colon == val) {
-                fprintf(stderr, "CPMEMU.CNF line %d: DAZZLER_DISPLAY must be host:port\n", lineno);
+                fprintf(stderr, "%s line %d: DAZZLER_DISPLAY must be host:port\n", fname, lineno);
                 had_error = 1; continue;
             }
             *colon = 0;
             int portnum = atoi(colon + 1);
             if (portnum <= 0 || portnum > 65535) {
-                fprintf(stderr, "CPMEMU.CNF line %d: bad port '%s'\n", lineno, colon + 1);
+                fprintf(stderr, "%s line %d: bad port '%s'\n", fname, lineno, colon + 1);
                 had_error = 1; continue;
             }
             free(g_config.dazzler_host);
@@ -267,9 +365,9 @@ int config_load(const char *path) {
             long n = strtol(val, &end, 10);
             while (*end == ' ' || *end == '\t') end++;
             if (*end != 0 || n < 0 || n > 1000000) {
-                fprintf(stderr, "CPMEMU.CNF line %d: bad %s '%s' "
+                fprintf(stderr, "%s line %d: bad %s '%s' "
                                 "(want 0..1000000, 0=unthrottled)\n",
-                        lineno, key, val);
+                        fname, lineno, key, val);
                 had_error = 1; continue;
             }
             int b = (int)n;
@@ -287,9 +385,9 @@ int config_load(const char *path) {
         } else if (ieq(key, "PTR300_PORT")) {
             uint16_t p;
             if (!parse_hex16(val, &p) || p > 0xFF) {
-                fprintf(stderr, "CPMEMU.CNF line %d: bad PTR300_PORT '%s' "
+                fprintf(stderr, "%s line %d: bad PTR300_PORT '%s' "
                                 "(want 1-2 hex digits, 00-FF)\n",
-                        lineno, val);
+                        fname, lineno, val);
                 had_error = 1; continue;
             }
             g_config.ptr300_port = (uint8_t)p;
@@ -298,9 +396,9 @@ int config_load(const char *path) {
             long n = strtol(val, &end, 10);
             while (*end == ' ' || *end == '\t') end++;
             if (*end != 0 || n < 0 || n > 600000) {
-                fprintf(stderr, "CPMEMU.CNF line %d: bad PTR300_IDLE_MS '%s' "
+                fprintf(stderr, "%s line %d: bad PTR300_IDLE_MS '%s' "
                                 "(want 0..600000 ms, 0=disabled)\n",
-                        lineno, val);
+                        fname, lineno, val);
                 had_error = 1; continue;
             }
             g_config.ptr300_idle_ms = (int)n;
@@ -310,9 +408,9 @@ int config_load(const char *path) {
         } else if (ieq(key, "SOUND_PORT")) {
             uint16_t p;
             if (!parse_hex16(val, &p) || p > 0xFF) {
-                fprintf(stderr, "CPMEMU.CNF line %d: bad SOUND_PORT '%s' "
+                fprintf(stderr, "%s line %d: bad SOUND_PORT '%s' "
                                 "(want 1-2 hex digits, 00-FF)\n",
-                        lineno, val);
+                        fname, lineno, val);
                 had_error = 1; continue;
             }
             g_config.sound_port = (uint8_t)p;
@@ -324,14 +422,14 @@ int config_load(const char *path) {
             long n = strtol(val, &end, 10);
             while (*end == ' ' || *end == '\t') end++;
             if (*end != 0 || n <= 0 || n > 65535) {
-                fprintf(stderr, "CPMEMU.CNF line %d: bad SOUND_PORT_TCP '%s' "
+                fprintf(stderr, "%s line %d: bad SOUND_PORT_TCP '%s' "
                                 "(want 1..65535)\n",
-                        lineno, val);
+                        fname, lineno, val);
                 had_error = 1; continue;
             }
             g_config.sound_port_tcp = (uint16_t)n;
         } else {
-            fprintf(stderr, "CPMEMU.CNF line %d: unknown key '%s'\n", lineno, key);
+            fprintf(stderr, "%s line %d: unknown key '%s'\n", fname, lineno, key);
             had_error = 1;
         }
     }

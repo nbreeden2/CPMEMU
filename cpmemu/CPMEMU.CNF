@@ -4,6 +4,26 @@
 # Command-line --no-config ignores this file entirely.
 # Lines starting with # or ; are comments. Keys are case-insensitive.
 #
+# Profiles: pass --profile NAME on the command line to load
+# profiles\NAME.cnf next to the exe instead of CPMEMU.CNF (e.g.
+# `cpmemu --profile comms`). Profiles are full configurations, not
+# overlays; see the example files in cpmemu\profiles\ for reference.
+#
+# Section syntax: keys may optionally be grouped under [SECTION] headers
+# for readability. A bare key inside [SIO2] resolves to SIO2_<key>, so
+#
+#     [SIO2]
+#     CHA      = cmd
+#     CHA_BAUD = 9600
+#
+# is identical to the flat form
+#
+#     SIO2_CHA      = cmd
+#     SIO2_CHA_BAUD = 9600
+#
+# Both styles can be mixed freely. Sections are syntactic sugar; they
+# do not change which keys exist or what they mean.
+#
 # build.bat copies this file to build\CPMEMU.CNF on first build (never
 # overwriting an existing one), so the paths below are written relative
 # to that install location (cpmemu\build\).

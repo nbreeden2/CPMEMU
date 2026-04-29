@@ -1,0 +1,15 @@
+# Profile: quiet
+#
+# Minimal setup with no network listeners — just CP/M on the
+# console. Useful when you want a clean run that doesn't bind
+# extra ports (e.g. another cpmemu instance is already using
+# 2323 for its modem) or for simple development work.
+#
+# Launch with:    cpmemu --profile quiet
+
+ROM       = ..\..\..\rom\memon80.hex
+CPU_SPEED = 4
+
+[SIO2]
+CHA_BAUD = 9600
+CHA      = cmd

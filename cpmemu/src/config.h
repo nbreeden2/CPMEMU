@@ -124,6 +124,12 @@ int config_load(const char *path);
  * is too small. */
 int config_path_next_to_exe(char *buf, unsigned bufsz);
 
+/* Fill absolute path to <exe_dir>/profiles/<name>.cnf for the given
+ * profile name. Returns 0 on success, non-zero if the exe path could
+ * not be determined or the buffer is too small. The file does not need
+ * to exist; config_load() reports missing-file separately. */
+int config_path_for_profile(const char *name, char *buf, unsigned bufsz);
+
 void config_free(void);
 
 #endif

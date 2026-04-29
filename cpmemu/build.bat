@@ -67,15 +67,21 @@ cl /nologo /W3 /O2 /D_CRT_SECURE_NO_WARNINGS ^
 
 set RC=%ERRORLEVEL%
 
-rem Install the sample CPMEMU.CNF and modem-phonebook.txt next to the exe on
-rem first build. We never overwrite either if the user has already customized
-rem theirs - those are their config files.
+rem Install the sample CPMEMU.CNF, modem-phonebook.txt, and profiles\*.cnf
+rem next to the exe on first build. We never overwrite anything that already
+rem exists - those are the user's config files.
 if %RC% equ 0 (
     if exist CPMEMU.CNF (
         if not exist build\CPMEMU.CNF copy /Y CPMEMU.CNF build\CPMEMU.CNF >NUL
     )
     if exist modem-phonebook.txt (
         if not exist build\modem-phonebook.txt copy /Y modem-phonebook.txt build\modem-phonebook.txt >NUL
+    )
+    if exist profiles (
+        if not exist build\profiles mkdir build\profiles
+        for %%P in (profiles\*.cnf) do (
+            if not exist build\%%P copy /Y %%P build\%%P >NUL
+        )
     )
 )
 
