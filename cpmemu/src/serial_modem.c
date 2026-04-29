@@ -104,7 +104,7 @@ typedef enum {
     MM_RINGING          /* Step 4+: inbound caller, awaiting ATA */
 } modem_mode_t;
 
-typedef struct {
+typedef struct mm_s {
     serial_backend_t base;          /* vtable — must be first */
     char             name_buf[64];
 
@@ -173,7 +173,14 @@ typedef struct {
     DWORD            ring_started_ms;
     DWORD            last_ring_ms;
     int              rings_emitted;
+
+    /* Singly-linked list of all live modem instances. Used by
+     * MON> MODEM to iterate every modem regardless of which SIO-2 /
+     * 88-2SIO channel it's wired to. */
+    struct mm_s     *next;
 } mm_t;
+
+static mm_t *modem_list_head = NULL;
 
 /* ---- WSA singleton init -------------------------------------------- */
 
@@ -1271,6 +1278,12 @@ static void mm_shutdown(serial_backend_t *b) {
         closesocket(m->listen_sock);
         m->listen_sock = INVALID_SOCKET;
     }
+
+    /* Drop from the global list before free. */
+    mm_t **pp = &modem_list_head;
+    while (*pp && *pp != m) pp = &(*pp)->next;
+    if (*pp == m) *pp = m->next;
+
     phonebook_clear(m);
     free(m->phonebook_path);
     free(m);
@@ -1374,5 +1387,39 @@ serial_backend_t *serial_modem_new(const char *opts) {
             m->phonebook_path ? ", phonebook=" : "",
             m->phonebook_path ? m->phonebook_path : "");
     phonebook_load(m);
+
+    /* Add to the global list so MON> MODEM can find this instance. */
+    m->next = modem_list_head;
+    modem_list_head = m;
     return &m->base;
+}
+
+/* ---- Public status API (for the MON> MODEM monitor command) -------- */
+
+int serial_modem_count(void) {
+    int n = 0;
+    for (mm_t *m = modem_list_head; m; m = m->next) n++;
+    return n;
+}
+
+int serial_modem_status(int idx, serial_modem_status_t *out) {
+    if (!out) return -1;
+    int n = 0;
+    for (mm_t *m = modem_list_head; m; m = m->next, n++) {
+        if (n != idx) continue;
+        out->backend_name    = m->name_buf;
+        out->mode            = (serial_modem_mode_t)m->mode;
+        out->connected       = m->connected;
+        out->listen_port     = m->listen_port;
+        out->connect_rate    = m->connect_rate;
+        out->listening       = (m->listen_sock != INVALID_SOCKET);
+        out->dialed_host     = m->dialed_host;
+        out->dialed_port     = (int)m->dialed_port;
+        out->s0              = m->s_regs[0];
+        out->phonebook_count = m->phonebook_count;
+        int used = (m->to_dte_tail - m->to_dte_head + TO_DTE_RING) % TO_DTE_RING;
+        out->to_dte_queued   = used;
+        return 0;
+    }
+    return -1;
 }

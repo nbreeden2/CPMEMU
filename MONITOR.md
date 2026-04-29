@@ -389,6 +389,29 @@ SOUND cart: 7 slot(s) loaded
   slot  6  SID   6.sid
 ```
 
+#### `MODEM` — list modem backends and state
+
+```
+MODEM      one line per modem instance with its current state
+```
+
+Iterates every `modem:` backend currently wired into a SIO-2 or
+88-2SIO channel (multiple modems are supported — one per channel).
+For each, prints the backend's URL form, current mode, listen-port
+binding (if `listen=` was configured), peer connection state, the
+`S0` auto-answer ring count, phonebook size, and the byte queue
+depth from the modem to the DTE (RING strings, AT echoes, result
+codes that haven't yet been read by the SIO channel).
+
+`MO` alone matches `MODE` (the CPU-personality switch); type the
+full word `MODEM` to disambiguate.
+
+```
+MON> MODEM
+  modem #0  modem:listen=2323,rate=2400  mode=DATA  listen=2323  peer=(inbound)  S0=001  phonebook=7  queued=0
+  modem #1  modem:rate=2400               mode=COMMAND                                    S0=000  phonebook=7  queued=0
+```
+
 #### `STEP` — single-step (non-interactive)
 
 ```
@@ -1319,6 +1342,7 @@ are ambiguous and need three (`RES` and `REG`; `CART` and `CARD`/
 |---|---|---|---|
 | `CARDS` | `[CARD]` | `CARD` | List registered S-100 cards and their port claims |
 | `CART` | `[CART]` | `CART` | Show the sound-player's cart contents |
+| `MODEM` | `[MODEM]` | `MODEM` | List modem backends and their state |
 | `TRACE` | `[TR]` | `TR`, `TR file`, `TR -` | Trace on/off |
 | `QUIT` | `[Q]` | `Q`, `QU`, `QUIT` | Quit emulator |
 | `HELP` | `[H]` | `H`, `?`, `HE`, `HELP` | Help (categorized listing) |

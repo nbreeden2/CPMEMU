@@ -10,6 +10,7 @@
 #include "config.h"
 #include "s100.h"
 #include "sound.h"
+#include "serial_modem.h"
 
 /* Defined in main.c. Asks the outer run loop to shut down. */
 extern void emulator_request_exit(void);
@@ -1302,6 +1303,43 @@ static void cmd_cards(const char *p) {
     }
 }
 
+/* List every live modem backend with one line per instance — its
+ * mode (CMD/DATA/RING), whether the listen socket is bound, the
+ * dialed-host (if a session is up or was), the S0 auto-answer ring
+ * count, and how many bytes are queued from the modem to the DTE
+ * (RING strings, AT echoes, result codes that haven't yet been read
+ * by the SIO-2 channel). Useful for "is the modem actually talking?"
+ * diagnostics without bringing up QTERM. */
+static void cmd_modem(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != 0) { mon_puts("?\r\n"); return; }
+
+    int n = serial_modem_count();
+    if (n == 0) { mon_puts("(no modem backends installed)\r\n"); return; }
+
+    for (int i = 0; i < n; i++) {
+        serial_modem_status_t s;
+        if (serial_modem_status(i, &s) < 0) continue;
+        const char *mode_name =
+            s.mode == MM_STATUS_DATA    ? "DATA"    :
+            s.mode == MM_STATUS_RINGING ? "RINGING" :
+                                          "COMMAND";
+        mon_printf("  modem #%d  %s  mode=%s",
+                   i, s.backend_name ? s.backend_name : "(unnamed)", mode_name);
+        if (s.listen_port > 0) {
+            mon_printf("  listen=%d%s", s.listen_port,
+                       s.listening ? "" : "(bind failed)");
+        }
+        if (s.connected && s.dialed_host && *s.dialed_host) {
+            mon_printf("  peer=%s:%d", s.dialed_host, s.dialed_port);
+        } else if (s.connected) {
+            mon_puts("  peer=(inbound)");
+        }
+        mon_printf("  S0=%u  phonebook=%d  queued=%d\r\n",
+                   (unsigned)s.s0, s.phonebook_count, s.to_dte_queued);
+    }
+}
+
 /* Ask the running sound-player what's loaded in its cart, print a
  * table. Synchronous query — the helper blocks up to 500ms for the
  * CART_INFO frame to arrive. No-player and timeout both surface as
@@ -1431,6 +1469,7 @@ static int wrap_trace  (const char *p) { cmd_trace(p);      return MON_CONTINUE;
 static int wrap_speed  (const char *p) { cmd_speed(p);      return MON_CONTINUE; }
 static int wrap_cards  (const char *p) { cmd_cards(p);      return MON_CONTINUE; }
 static int wrap_cart   (const char *p) { cmd_cart(p);       return MON_CONTINUE; }
+static int wrap_modem  (const char *p) { cmd_modem(p);      return MON_CONTINUE; }
 static int wrap_irq    (const char *p) { cmd_irq(p);        return MON_CONTINUE; }
 static int wrap_nmi    (const char *p) { (void)p; cmd_nmi_raise(); return MON_CONTINUE; }
 static int wrap_mode   (const char *p) { cmd_mode(p);       return MON_CONTINUE; }
@@ -1448,6 +1487,8 @@ static int wrap_mode   (const char *p) { cmd_mode(p);       return MON_CONTINUE;
  * Ambiguous prefixes:
  *   RE → RESET vs REGISTER. Need 3 chars (RES / REG).
  *   CA → CART vs CARDS. Need 4 chars (CART / CARD).
+ *   MODE prefix-matches both MODE and MODEM, so MODEM requires the
+ *   full 5-char name (min_chars=5); short prefixes still pick MODE.
  *
  * Add new commands here; the dispatcher picks them up automatically
  * and the help generator iterates the same table. */
@@ -1502,6 +1543,7 @@ static const cmd_entry_t CMDS[] = {
     /* System */
     { "CARDS",    4, wrap_cards,     "CARDS",                                  "list registered S-100 cards and their ports",  G_SYS  },
     { "CART",     4, wrap_cart,      "CART",                                   "ask the sound-player what's loaded in its cart", G_SYS },
+    { "MODEM",    5, wrap_modem,     "MODEM",                                  "list modem backends and their state",          G_SYS  },
     { "TRACE",    2, wrap_trace,     "TRACE [file | -]",                       "show / start / stop tracing",                  G_SYS  },
     { "QUIT",     1, cmd_quit,       "QUIT (Q)",                               "exit emulator",                                G_SYS  },
     { "HELP",     1, cmd_help_disp,  "HELP (H, ?)",                            "this help",                                    G_SYS  },

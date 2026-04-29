@@ -1,6 +1,9 @@
 # CPMEMU Modem — Design Specification
 
-*Status: draft for discussion. Nothing is built from this yet.*
+*Status: shipped 2026-04-29 (Steps 1-6 complete). Verified end-to-end
+against QTERM v4.3e on the comms disk: dial-out, telnet IAC handling,
+inbound RING/ATA, S0 auto-answer, +++ escape, ATH hangup, phonebook.
+Status inspection via `MON> MODEM`.*
 
 The Phase 4 modem is, in essence, a **Hayes Smartmodem 1200 living
 on the far end of one of the SIO-2 / 88-2SIO channels** — except the
@@ -494,29 +497,45 @@ settled (2026-04-28). Recorded here for traceability:
 
 ---
 
-*All design questions resolved. Implementation order:*
+## 12. Implementation history
 
-1. *`cpmemu/src/serial_modem.{c,h}` skeleton — backend plumbing,
-   AT parser in command mode, echo-back and result codes, no
-   socket yet. CNF parsing for `modem:` URL. Add the optional
-   `get_carrier()` callback to `serial_backend_t` (NULL on all
-   existing backends; modem returns 0 until step 2 lands). Hook
-   it into the SIO-2 8251 modem-status read path.*
-2. *Outbound dial: synchronous DNS + non-blocking TCP connect on
-   `ATDT host[:port]`. Raw passthrough in data mode. `+++` escape
-   with guard timer. `ATH` to hang up. Verify against one BBS
-   from the §6 list (`ATDT bbs.fozztexx.com` form, no phonebook
-   yet).*
-3. *Telnet IAC stripping + minimal negotiation responses (§7).
-   Verify ANSI display is clean against two or three live BBSes
-   from the §6 list.*
-4. *Inbound calling: `listen=PORT` URL option, listener in
-   `tick()`, ringing state, `RING` cadence, S0 honored, `ATA`.
-   Edge cases per §8 (second caller while connected, answer
-   timeout, caller hangup before answer).*
-5. *Phonebook loader (3-column format), digit + name lookup
-   (forms 3 & 4), sample `modem-phonebook.txt` seeded from the
-   verified BBS list. Polish: `AT&V` summary, S-register
-   read/write surface, monitor command for modem status
-   (`MON> M`?).*
-6. *Documentation pass + memory note + roadmap update.*
+All six implementation steps shipped. In order:
+
+1. **Step 1** — `serial_modem.{c,h}` skeleton: AT command parser
+   (E/Q/V/X/M/L/Z/H/O/A/I/S/&F/&V), result codes, S-register table,
+   DTE output ring; `get_carrier()` callback on `serial_backend_t`
+   (NULL on cmd/tcp/com/file backends; reflected on SIO-2 DSR bit
+   and 88-2SIO DCD bit). CNF wires the `modem:` URL prefix.
+2. **Step 2** — Outbound dial: `AF_UNSPEC` getaddrinfo, non-blocking
+   TCP connect with idle-hook spin, `CONNECT/BUSY/NO ANSWER` result
+   codes, `+++` escape with S2/S12 guard timing, `ATH`/`ATO`,
+   far-end-EOF emits `NO CARRIER`. Dial-string forms 1-2 (host,
+   `host:port`, `telnet://` prefix). Verified against
+   `bbs.fozztexx.com`.
+3. **Step 3** — Telnet IAC filter on the rx pump. Whitelist accepts
+   BINARY (both directions), WILL ECHO, WILL SGA; declines
+   everything else. Outbound 0xFF doubled per RFC 854. Verified
+   ANSI is clean against multiple live BBSes.
+4. **Step 4** — Inbound listener (`listen=PORT` URL option). Binds
+   `127.0.0.1:PORT` with `SO_REUSEADDR`. New `MM_RINGING` state
+   emits `RING\r\n` at 4s cadence. `ATA` answers manually; `S0=N`
+   auto-answers after N rings. Edge cases all covered:
+   caller-hangup-before-answer reverts silently, second-caller-
+   while-busy is accepted-and-immediately-closed,
+   answer-timeout (30s) drops the call.
+5. **Step 5** — Phonebook (3-column whitespace-separated text:
+   digits, `host[:port]`, name). Default `modem-phonebook.txt`,
+   override with `phonebook=PATH`. Sample ships seven verified
+   BBSes. Hayes phone-modifier stripping (`W`/`@`/`,`) scoped to
+   the digit-form lookup path so hostnames containing `w` (e.g.
+   `heatwave.ddns.net`) aren't corrupted. Reloads on S-100 RESET.
+6. **Step 6** — Docs/polish: this implementation history, status
+   header, `MON> MODEM` monitor command for live introspection
+   (one line per modem instance: mode, listen port, peer,
+   S0, phonebook size, DTE queue depth), CPMEMU.CNF documentation
+   for the `modem:` form and the `listen=` example, em-dash
+   cleanup in stderr strings (CP437 console code page), and the
+   `mcp-bridge/src/bridge.py` backslash-escape interpreter so AT
+   commands can be driven from Claude Code.
+
+End-to-end verified via QTERM v4.3e on the comms disk.
