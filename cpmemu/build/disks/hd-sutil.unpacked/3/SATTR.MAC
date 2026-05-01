@@ -1,0 +1,871 @@
+	TITLE	'SATTR v1.0 - File Attribute Viewer/Editor for CP/M'
+;
+;========================================================
+; SATTR - View or modify file attributes on CP/M 2.2
+;         and CP/M 3.0 (CP/M Plus).
+;
+; Usage:
+;   SATTR [d:]filename.ext
+;           - View current attributes
+;   SATTR [d:]filename.ext [+-]R [+-]S [+-]A [+-]1..4
+;           - Modify specified attributes
+;
+; Flags:
+;   +R / -R   Read-Only  (T1')
+;   +S / -S   System     (T2', hidden from DIR)
+;   +A / -A   Archive    (T3')
+;   +1 / -1   User flag  (F1', free for application use)
+;   +2 / -2   User flag  (F2', free for application use)
+;   +3 / -3   User flag  (F3', free for application use)
+;   +4 / -4   User flag  (F4', free for application use)
+;
+; Target:    Intel 8080 / CP/M 2.2 or 3.0
+; Assembler: Microsoft M80 Macro Assembler
+; Linker:    Microsoft L80
+;
+; Build:     M80 =SATTR
+;            L80 SATTR,SATTR/N/E
+;
+; Notes on the implementation:
+;   The attribute bits live in bit 7 of the 11-character
+;   name+extension bytes of the directory entry (and of
+;   the FCB). BDOS function 30 rewrites all 11 of those
+;   bits from the caller's FCB, so we must first Search
+;   First (BDOS 17) to read the CURRENT bits, copy bytes
+;   1-11 of the matched directory record back into our
+;   FCB, then OR/AND only the specific bit being changed.
+;   Skipping that read-back would clobber every attribute
+;   we did not intend to touch.
+;========================================================
+;
+;--------------------------------------------------------
+; BDOS Function Codes
+;--------------------------------------------------------
+BOOT	EQU	0
+CONOUT	EQU	2
+PRINT	EQU	9
+SELDSK	EQU	14
+SRCHF	EQU	17
+SETDMA	EQU	26
+SETATR	EQU	30
+CURDSK	EQU	25
+USRCOD	EQU	32
+;
+;--------------------------------------------------------
+; Constants
+;--------------------------------------------------------
+BDOS	EQU	0005H
+CMDTL	EQU	0080H
+;
+CR	EQU	0DH
+LF	EQU	0AH
+SPC	EQU	20H
+NSPC	EQU	0FFH
+;
+; Operation bitmap bits (used in OPSET / OPCLR)
+BIT$R	EQU	01H		;Read-Only  (T1')
+BIT$S	EQU	02H		;System     (T2')
+BIT$A	EQU	04H		;Archive    (T3')
+BIT$1	EQU	08H		;User flag  (F1')
+BIT$2	EQU	10H		;User flag  (F2')
+BIT$3	EQU	20H		;User flag  (F3')
+BIT$4	EQU	40H		;User flag  (F4')
+;
+;========================================================
+	ASEG
+	ORG	100H
+;========================================================
+;
+; START - Entry point
+;
+START:
+	LXI	SP,STACK
+	CALL	GSTATE		;Save current drive/user
+	CALL	PARSE		;Parse command tail
+	JC	ERRSYN		;Bad syntax
+	CALL	CHKFLG		;Validate flags vs version
+	JC	ERROR		;DE = error message
+	CALL	FINDFL		;Search for file, read attrs
+	JC	ERROR
+	LDA	ANYMOD
+	ORA	A
+	JZ	DOVIEW		;No flags -> view only
+	CALL	APPLY		;OR/AND requested bits
+	CALL	DOSET		;Commit via BDOS 30
+	JC	ERROR
+DOVIEW:
+	CALL	DISP		;Print name + attribute state
+	CALL	RESTOR
+	JMP	EXIT
+;
+;========================================================
+; GSTATE - Save current drive and user area
+;========================================================
+GSTATE:
+	MVI	C,CURDSK
+	CALL	BDOS
+	STA	CDRV
+	MVI	C,USRCOD
+	MVI	E,0FFH
+	CALL	BDOS
+	STA	CUSR
+	RET
+;
+;========================================================
+; SETSRC - Select target drive (user unchanged)
+;========================================================
+SETSRC:
+	LDA	SDRV
+	CPI	NSPC
+	RZ
+	MVI	C,SELDSK
+	MOV	E,A
+	CALL	BDOS
+	RET
+;
+;========================================================
+; RESTOR - Restore original drive and user area
+;========================================================
+RESTOR:
+	LDA	CUSR
+	MVI	C,USRCOD
+	MOV	E,A
+	CALL	BDOS
+	LDA	CDRV
+	MVI	C,SELDSK
+	MOV	E,A
+	CALL	BDOS
+	RET
+;
+;========================================================
+; PARSE - Parse command line
+; Grammar: [d:]name.ext [flag ...]
+;   flag = +R | -R | +S | -S | +A | -A
+; Output: Carry set on syntax error
+;========================================================
+PARSE:
+	LXI	H,CMDTL+1
+	LDA	CMDTL
+	MOV	B,A
+	CALL	SKPSPC
+	SHLD	TXTPT
+	MOV	A,B
+	STA	TXTCNT
+	ORA	A
+	JZ	PSERR		;Empty command tail
+	;--- Parse filespec ---
+	CALL	PSPEC
+	RC
+	LXI	H,TFN
+	CALL	CHKFN
+	JC	PSERR		;No filename given
+	;--- Parse flag list (may be empty) ---
+PS$FL:
+	LHLD	TXTPT
+	LDA	TXTCNT
+	MOV	B,A
+	CALL	SKPSPC
+	SHLD	TXTPT
+	MOV	A,B
+	STA	TXTCNT
+	ORA	A
+	JZ	PSOK		;End of input
+	;Need at least 2 chars: sign + letter
+	MOV	A,B
+	CPI	2
+	JC	PSERR
+	;First char must be '+' or '-'
+	MOV	A,M
+	CPI	'+'
+	JZ	PS$FS
+	CPI	'-'
+	JNZ	PSERR
+	;'-' : set clear-mask, fall through
+	LDA	OPCLR
+	JMP	PS$FL1
+PS$FS:
+	;'+' : set set-mask
+	LDA	OPSET
+PS$FL1:
+	MOV	C,A		;C = current mask byte
+	PUSH	H		;save HL
+	PUSH	B		;save count
+	;advance past sign char
+	INX	H
+	DCR	B
+	MOV	A,M		;flag letter
+	CALL	TOUPR
+	MVI	D,0		;D = bit value
+	CPI	'R'
+	JZ	PS$R
+	CPI	'S'
+	JZ	PS$S
+	CPI	'A'
+	JZ	PS$A
+	CPI	'1'
+	JZ	PS$F1
+	CPI	'2'
+	JZ	PS$F2
+	CPI	'3'
+	JZ	PS$F3
+	CPI	'4'
+	JZ	PS$F4
+	;unknown letter
+	POP	B
+	POP	H
+	JMP	PSERR
+PS$R:
+	MVI	D,BIT$R
+	JMP	PS$MRG
+PS$S:
+	MVI	D,BIT$S
+	JMP	PS$MRG
+PS$A:
+	MVI	D,BIT$A
+	JMP	PS$MRG
+PS$F1:
+	MVI	D,BIT$1
+	JMP	PS$MRG
+PS$F2:
+	MVI	D,BIT$2
+	JMP	PS$MRG
+PS$F3:
+	MVI	D,BIT$3
+	JMP	PS$MRG
+PS$F4:
+	MVI	D,BIT$4
+PS$MRG:
+	MOV	A,C
+	ORA	D		;accumulated mask
+	STA	TMPMSK		;POP B below clobbers C, so stash it
+	;Decide which mask to store into based on earlier sign
+	;by re-reading the saved sign char from the stack.
+	POP	B		;restore count
+	POP	H		;restore HL (still at sign)
+	MOV	A,M		;sign char
+	PUSH	H
+	PUSH	B
+	CPI	'+'
+	JZ	PS$STS
+	LDA	TMPMSK
+	STA	OPCLR
+	JMP	PS$NXT
+PS$STS:
+	LDA	TMPMSK
+	STA	OPSET
+PS$NXT:
+	POP	B
+	POP	H
+	;advance 2 chars: sign + letter
+	INX	H
+	DCR	B
+	INX	H
+	DCR	B
+	MVI	A,1
+	STA	ANYMOD		;At least one modification
+	SHLD	TXTPT
+	MOV	A,B
+	STA	TXTCNT
+	JMP	PS$FL
+;
+;========================================================
+; PSPEC - Parse [drive:]name.ext into SDRV + TFN
+; Input:  TXTPT/TXTCNT
+; Output: SDRV = drive (NSPC = default)
+;         TFN  = 11-byte filename
+;         TXTPT/TXTCNT advanced past filespec
+;         Carry set on error
+;========================================================
+PSPEC:
+	;Initialize outputs
+	MVI	A,NSPC
+	STA	SDRV
+	LXI	H,TFN
+	MVI	B,11
+	MVI	A,SPC
+PS$I:
+	MOV	M,A
+	INX	H
+	DCR	B
+	JNZ	PS$I
+	;
+	LHLD	TXTPT
+	LDA	TXTCNT
+	MOV	B,A
+	ORA	A
+	JZ	PSERR
+	;Check for drive prefix: letter + ':'
+	MOV	A,B
+	CPI	2
+	JC	PS$FN		;too short for "X:"
+	MOV	A,M
+	CALL	TOUPR
+	CPI	'A'
+	JC	PS$FN
+	CPI	'P'+1
+	JNC	PS$FN
+	PUSH	H
+	INX	H
+	MOV	A,M
+	POP	H
+	CPI	':'
+	JNZ	PS$FN
+	;Drive letter followed by ':'
+	MOV	A,M
+	CALL	TOUPR
+	SUI	'A'
+	STA	SDRV
+	INX	H
+	INX	H
+	DCR	B
+	DCR	B
+PS$FN:
+	;Now parse filename chars into TFN[0..7]
+	LXI	D,TFN
+	MVI	C,8
+PS$FL2:
+	MOV	A,B
+	ORA	A
+	JZ	PSOK
+	MOV	A,M
+	CPI	SPC
+	JZ	PSOK		;End of filespec token
+	CPI	'.'
+	JZ	PS$DOT
+	CALL	TOUPR
+	STAX	D
+	INX	D
+	INX	H
+	DCR	B
+	DCR	C
+	JNZ	PS$FL2
+	;Filename full - allow optional '.' next
+	MOV	A,B
+	ORA	A
+	JZ	PSOK
+	MOV	A,M
+	CPI	SPC
+	JZ	PSOK
+	CPI	'.'
+	JNZ	PSERR
+PS$DOT:
+	INX	H
+	DCR	B
+	LXI	D,TFN+8		;extension position
+	MVI	C,3
+PS$EL:
+	MOV	A,B
+	ORA	A
+	JZ	PSOK
+	MOV	A,M
+	CPI	SPC
+	JZ	PSOK
+	CALL	TOUPR
+	STAX	D
+	INX	D
+	INX	H
+	DCR	B
+	DCR	C
+	JNZ	PS$EL
+	JMP	PSOK		;update TXTPT/TXTCNT, clear carry
+;
+PSOK:
+	SHLD	TXTPT
+	MOV	A,B
+	STA	TXTCNT
+	ORA	A		;Clear carry
+	RET
+PSERR:
+	STC
+	RET
+;
+;========================================================
+; TOUPR / SKPSPC / CHKFN - Copied from SREN conventions
+;========================================================
+TOUPR:
+	CPI	'a'
+	RC
+	CPI	'z'+1
+	RNC
+	SUI	20H
+	RET
+;
+SKPSPC:
+	MOV	A,B
+	ORA	A
+	RZ
+SK$1:
+	MOV	A,M
+	CPI	SPC
+	RNZ
+	INX	H
+	DCR	B
+	JNZ	SK$1
+	XRA	A
+	RET
+;
+CHKFN:
+	MVI	C,11
+CHK$1:
+	MOV	A,M
+	ANI	7FH		;mask attribute bit
+	CPI	SPC
+	JNZ	CHK$2
+	INX	H
+	DCR	C
+	JNZ	CHK$1
+	STC			;All spaces = no filename
+	RET
+CHK$2:
+	ORA	A		;Clear carry
+	RET
+;
+;========================================================
+; CHKFLG - Validate flag combinations
+; Output: Carry set + DE = error message if invalid
+;========================================================
+CHKFLG:
+	;Reject setting same bit in both OPSET and OPCLR
+	LDA	OPSET
+	MOV	B,A
+	LDA	OPCLR
+	ANA	B
+	JNZ	CF$CON		;Conflict
+	ORA	A		;Clear carry
+	RET
+CF$CON:
+	LXI	D,MECONF
+	STC
+	RET
+;
+;========================================================
+; FINDFL - Search for file, copy current attrs into WRKFCB
+; Uses:   SDRV, TFN
+; Output: WRKFCB bytes 1-11 hold the LIVE attribute bits
+;         Carry set + DE = error if not found
+;========================================================
+FINDFL:
+	CALL	SETSRC		;Select drive if specified
+	;Set DMA to our 128-byte scratch buffer
+	LXI	D,DMABUF
+	MVI	C,SETDMA
+	CALL	BDOS
+	;Build search FCB from TFN
+	XRA	A
+	STA	WRKFCB		;drive byte = 0 (default = current)
+	LXI	H,TFN
+	LXI	D,WRKFCB+1
+	MVI	B,11
+FF$CP:
+	MOV	A,M
+	STAX	D
+	INX	H
+	INX	D
+	DCR	B
+	JNZ	FF$CP
+	;Clear FCB bytes 12-35 (extent + reserved + ALmap + CR)
+	MVI	B,24
+	XRA	A
+FF$CL:
+	STAX	D
+	INX	D
+	DCR	B
+	JNZ	FF$CL
+	;Call BDOS Search First
+	LXI	D,WRKFCB
+	MVI	C,SRCHF
+	CALL	BDOS
+	CPI	0FFH
+	JZ	FF$NF		;not found
+	;A = 0..3, index of matched record in DMABUF
+	;Compute DMABUF + A*32 -> HL
+	ADD	A		;*2
+	ADD	A		;*4
+	ADD	A		;*8
+	ADD	A		;*16
+	ADD	A		;*32
+	MOV	L,A
+	MVI	H,0
+	LXI	D,DMABUF
+	DAD	D		;HL -> matched 32-byte dir record
+	;Copy bytes 1-11 from dir record into WRKFCB+1..11
+	;This is the read-back that preserves every attribute
+	;bit we are not about to modify.
+	INX	H		;skip user-number byte
+	LXI	D,WRKFCB+1
+	MVI	B,11
+FF$C2:
+	MOV	A,M
+	STAX	D
+	INX	H
+	INX	D
+	DCR	B
+	JNZ	FF$C2
+	;Snapshot attribute state before any modification
+	LDA	WRKFCB+9	;T1' byte (R/O)
+	ANI	80H
+	STA	ATRBEF+0
+	LDA	WRKFCB+10	;T2' byte (Sys)
+	ANI	80H
+	STA	ATRBEF+1
+	LDA	WRKFCB+11	;T3' byte (Arc)
+	ANI	80H
+	STA	ATRBEF+2
+	LDA	WRKFCB+1	;F1'
+	ANI	80H
+	STA	ATRBEF+3
+	LDA	WRKFCB+2	;F2'
+	ANI	80H
+	STA	ATRBEF+4
+	LDA	WRKFCB+3	;F3'
+	ANI	80H
+	STA	ATRBEF+5
+	LDA	WRKFCB+4	;F4'
+	ANI	80H
+	STA	ATRBEF+6
+	ORA	A		;Clear carry
+	RET
+FF$NF:
+	LXI	D,MENOF
+	STC
+	RET
+;
+;========================================================
+; APPLY - Apply OPSET / OPCLR to the 7 attribute bytes in
+; WRKFCB. Each attribute lives in bit 7 of one FCB byte:
+;   F1'..F4' = WRKFCB+1..+4 (filename bytes 1-4)
+;   T1'..T3' = WRKFCB+9..+11 (extension bytes, R/S/A)
+; We OR 80H to set and AND 7FH to clear, leaving the low
+; 7 bits (the ASCII name character) alone.
+;========================================================
+APPLY:
+	MVI	A,BIT$R
+	LXI	H,WRKFCB+9
+	CALL	APPBIT
+	MVI	A,BIT$S
+	LXI	H,WRKFCB+10
+	CALL	APPBIT
+	MVI	A,BIT$A
+	LXI	H,WRKFCB+11
+	CALL	APPBIT
+	MVI	A,BIT$1
+	LXI	H,WRKFCB+1
+	CALL	APPBIT
+	MVI	A,BIT$2
+	LXI	H,WRKFCB+2
+	CALL	APPBIT
+	MVI	A,BIT$3
+	LXI	H,WRKFCB+3
+	CALL	APPBIT
+	MVI	A,BIT$4
+	LXI	H,WRKFCB+4
+	JMP	APPBIT		;tail call
+;
+;========================================================
+; APPBIT - Apply one attribute bit based on OPSET / OPCLR
+; Input:  A  = bit mask to test against OPSET/OPCLR
+;         HL -> FCB byte whose bit 7 holds the attribute
+;========================================================
+APPBIT:
+	MOV	B,A		;B = mask
+	LDA	OPSET
+	ANA	B
+	JZ	AB$CL
+	MOV	A,M
+	ORI	80H
+	MOV	M,A
+	RET
+AB$CL:
+	LDA	OPCLR
+	ANA	B
+	RZ
+	MOV	A,M
+	ANI	7FH
+	MOV	M,A
+	RET
+;
+;========================================================
+; DOSET - Commit attributes via BDOS function 30
+; Uses WRKFCB (bytes 1-11 already hold desired bits)
+;========================================================
+DOSET:
+	LXI	D,WRKFCB
+	MVI	C,SETATR
+	CALL	BDOS
+	CPI	0FFH
+	JZ	DS$ER
+	ORA	A		;Clear carry
+	RET
+DS$ER:
+	LXI	D,MESET
+	STC
+	RET
+;
+;========================================================
+; DISP - Print filename followed by attribute state
+;   FOO     .TXT   R/O DIR ARC ----
+;   FOO     .TXT   R/W SYS --- 1-34
+; Trailing 4 chars = F1'-F4' user flags (digit if set, '-' if clear).
+;
+; If attributes changed, also show "(was ...)" trailer.
+;========================================================
+DISP:
+	CALL	CRLF
+	LXI	H,WRKFCB+1
+	CALL	PRFN
+	MVI	A,SPC
+	CALL	COUT
+	MVI	A,SPC
+	CALL	COUT
+	;R/O or R/W
+	LDA	WRKFCB+9
+	ANI	80H
+	JZ	D$RW
+	LXI	D,MRO
+	CALL	PRMSG
+	JMP	D$SY
+D$RW:
+	LXI	D,MRW
+	CALL	PRMSG
+D$SY:
+	MVI	A,SPC
+	CALL	COUT
+	;SYS or DIR
+	LDA	WRKFCB+10
+	ANI	80H
+	JZ	D$DR
+	LXI	D,MSYS
+	CALL	PRMSG
+	JMP	D$AR
+D$DR:
+	LXI	D,MDIR
+	CALL	PRMSG
+D$AR:
+	MVI	A,SPC
+	CALL	COUT
+	LDA	WRKFCB+11
+	ANI	80H
+	JZ	D$NAR
+	LXI	D,MARC
+	CALL	PRMSG
+	JMP	D$FB
+D$NAR:
+	LXI	D,MNAR
+	CALL	PRMSG
+D$FB:
+	;F1'-F4' column: digit if set, '-' if clear
+	MVI	A,SPC
+	CALL	COUT
+	LDA	WRKFCB+1
+	MVI	B,'1'
+	CALL	PRFBIT
+	LDA	WRKFCB+2
+	MVI	B,'2'
+	CALL	PRFBIT
+	LDA	WRKFCB+3
+	MVI	B,'3'
+	CALL	PRFBIT
+	LDA	WRKFCB+4
+	MVI	B,'4'
+	CALL	PRFBIT
+D$DON:
+	CALL	CRLF
+	;If any modification was applied, also show what changed
+	LDA	ANYMOD
+	ORA	A
+	RZ
+	LXI	D,MWAS
+	CALL	PRMSG
+	;R bit was
+	LDA	ATRBEF+0
+	ORA	A		;LDA does not set flags on 8080
+	JZ	DW$RW
+	LXI	D,MRO
+	CALL	PRMSG
+	JMP	DW$SY
+DW$RW:
+	LXI	D,MRW
+	CALL	PRMSG
+DW$SY:
+	MVI	A,SPC
+	CALL	COUT
+	LDA	ATRBEF+1
+	ORA	A
+	JZ	DW$DR
+	LXI	D,MSYS
+	CALL	PRMSG
+	JMP	DW$AR
+DW$DR:
+	LXI	D,MDIR
+	CALL	PRMSG
+DW$AR:
+	MVI	A,SPC
+	CALL	COUT
+	LDA	ATRBEF+2
+	ORA	A
+	JZ	DW$NA
+	LXI	D,MARC
+	CALL	PRMSG
+	JMP	DW$FB
+DW$NA:
+	LXI	D,MNAR
+	CALL	PRMSG
+DW$FB:
+	;F1'-F4' column
+	MVI	A,SPC
+	CALL	COUT
+	LDA	ATRBEF+3
+	MVI	B,'1'
+	CALL	PRFBIT
+	LDA	ATRBEF+4
+	MVI	B,'2'
+	CALL	PRFBIT
+	LDA	ATRBEF+5
+	MVI	B,'3'
+	CALL	PRFBIT
+	LDA	ATRBEF+6
+	MVI	B,'4'
+	CALL	PRFBIT
+DW$DN:
+	MVI	A,')'
+	CALL	COUT
+	JMP	CRLF
+;
+;========================================================
+; PRFBIT - Print F-bit state for one byte
+; Input:  A = byte (bit 7 is the attribute flag)
+;         B = digit char to print when flag is set
+; Prints '-' if bit 7 clear, digit if set.
+;========================================================
+PRFBIT:
+	ANI	80H
+	JNZ	PFB$S
+	MVI	A,'-'
+	JMP	COUT		;tail call
+PFB$S:
+	MOV	A,B
+	JMP	COUT		;tail call
+;
+;========================================================
+; PRFN - Print 11-byte filename as NAME.EXT
+; Input: HL -> 11-byte name (may carry attribute bits)
+;========================================================
+PRFN:
+	MVI	B,8
+PF$N:
+	MOV	A,M
+	ANI	7FH		;strip attribute bit
+	CALL	COUT
+	INX	H
+	DCR	B
+	JNZ	PF$N
+	MVI	A,'.'
+	CALL	COUT
+	MVI	B,3
+PF$E:
+	MOV	A,M
+	ANI	7FH
+	CALL	COUT
+	INX	H
+	DCR	B
+	JNZ	PF$E
+	RET
+;
+;========================================================
+; COUT / CRLF / PRMSG - Console helpers
+;========================================================
+COUT:
+	PUSH	H
+	PUSH	D
+	PUSH	B
+	PUSH	PSW
+	MOV	E,A
+	MVI	C,CONOUT
+	CALL	BDOS
+	POP	PSW
+	POP	B
+	POP	D
+	POP	H
+	RET
+;
+CRLF:
+	MVI	A,CR
+	CALL	COUT
+	MVI	A,LF
+	JMP	COUT
+;
+PRMSG:
+	PUSH	H
+	PUSH	B
+	MVI	C,PRINT
+	CALL	BDOS
+	POP	B
+	POP	H
+	RET
+;
+;========================================================
+; Error Handlers
+;========================================================
+ERRSYN:
+	LXI	D,MESYN
+	JMP	ERROR
+;
+ERROR:
+	CALL	PRMSG		;print DE first - RESTOR clobbers DE
+	CALL	CRLF
+	CALL	RESTOR
+;
+EXIT:
+	JMP	BOOT
+;
+;========================================================
+; Message Strings
+;========================================================
+MESYN:
+	DB	CR,LF
+	DB	'Usage: SATTR [d:]name.ext [+-R] [+-S] [+-A] [+-1..4]$'
+MENOF:
+	DB	CR,LF
+	DB	'File not found$'
+MESET:
+	DB	CR,LF
+	DB	'Set attributes failed$'
+MECONF:
+	DB	CR,LF
+	DB	'Cannot both set and clear the same attribute$'
+MRO:	DB	'R/O$'
+MRW:	DB	'R/W$'
+MSYS:	DB	'SYS$'
+MDIR:	DB	'DIR$'
+MARC:	DB	'ARC$'
+MNAR:	DB	'---$'
+MWAS:	DB	'  (was $'
+;
+;========================================================
+; Data Area
+;========================================================
+CDRV:	DB	0		;Saved current drive
+CUSR:	DB	0		;Saved current user
+;
+SDRV:	DB	NSPC		;Target drive (NSPC = default)
+TFN:	DB	'           '	;11-byte filename+ext (parsed)
+;
+OPSET:	DB	0		;Bits to set (OR 80H into byte)
+OPCLR:	DB	0		;Bits to clear (AND 7FH)
+ANYMOD:	DB	0		;1 if any flag was parsed
+TMPMSK:	DB	0		;Scratch for PARSE mask carry
+;
+ATRBEF:	DB	0,0,0,0,0,0,0	;Pre-mod R/S/A/F1/F2/F3/F4 bit-7 state
+;
+TXTPT:	DW	0
+TXTCNT:	DB	0
+;
+;========================================================
+; Uninitialized working space
+;========================================================
+WRKFCB	EQU	$		;36-byte working FCB
+DMABUF	EQU	WRKFCB+36	;128-byte DMA buffer (4 dir recs)
+STACK	EQU	DMABUF+128+64
+;
+	END
+

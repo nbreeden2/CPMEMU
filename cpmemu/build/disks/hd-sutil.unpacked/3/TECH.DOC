@@ -1,0 +1,523 @@
+==============================================================================
+              SDIR / SREN / SATTR - Technical Reference
+==============================================================================
+
+Three CP/M 2.2 utilities written in 8080 assembly. Assembled with
+Microsoft M80 and linked with L80. All three share similar patterns
+for command-line parsing, file operations, and console I/O.
+
+  SDIR      Enhanced directory listing
+  SREN      File rename, including cross-user rename via BIOS
+  SATTR   Attribute viewer and editor
+
+Source files (one .MAC each), all standalone:
+
+  SDIR.MAC    ~1.8K COM
+  SREN.MAC    ~1.2K COM
+  SATTR.MAC ~0.9K COM
+
+
+==============================================================================
+Build
+==============================================================================
+
+------------------------------------------------------------------------------
+Native CP/M
+------------------------------------------------------------------------------
+
+  A>M80 =SDIR
+  A>L80 SDIR,SDIR/N/E
+
+  A>M80 =SREN
+  A>L80 SREN,SREN/N/E
+
+  A>M80 =SATTR
+  A>L80 SATTR,SATTR/N/E
+
+L80 switches:
+
+  /N    Generate a memory-image .COM file (not .PRL).
+  /E    Exit L80 immediately after producing the output file.
+
+BUILD.SUB runs the SDIR build sequence as a single SUBMIT batch:
+
+  A>SUBMIT BUILD
+
+------------------------------------------------------------------------------
+Cross-Build on Windows
+------------------------------------------------------------------------------
+
+  build-all.bat      Runs CPMFMT.PY, then M80 + L80 via cpmulator.exe
+  build-hdd.bat      Copies the .COM files onto a CP/M disk image
+
+CPMFMT.PY is a Python 3 preprocessor that:
+
+  - Normalises line endings to CR+LF.
+  - Appends a Ctrl-Z (1AH) EOF marker.
+  - Expands any INCLUDE directives inline (one level of nesting).
+
+Run CPMFMT.PY on any .MAC file after editing. M80 requires
+CR+LF and a trailing Ctrl-Z.
+
+
+==============================================================================
+BDOS Functions Used
+==============================================================================
+
+All three utilities call BDOS at address 0005H. The function
+code goes in C, the parameter in DE, and the return value
+comes back in A (and sometimes HL).
+
+  Fn  Name         Used by              Purpose
+  --  ----------   -----------------    -----------------------------------
+   0  P_TERMCPM    SDIR SREN SATTR    Warm boot / exit
+   1  C_READ       SDIR                 Console input (paging prompt)
+   2  C_WRITE      SDIR SREN SATTR    Write one character
+   9  C_WRITESTR   SDIR SREN SATTR    Print $-terminated string
+  14  DRV_SET      SDIR SREN SATTR    Select disk drive
+  17  F_SFIRST     SDIR SREN SATTR    Search for first directory match
+  18  F_SNEXT      SDIR SREN            Search for next match
+  23  F_RENAME     SREN                 Rename file (same user)
+  25  DRV_GET      SDIR SREN SATTR    Get current drive
+  26  F_DMAOFF     SDIR SREN SATTR    Set DMA buffer address
+  30  F_SETATR     SATTR              Set file attributes
+  31  DRV_DPB      SDIR                 Get Disk Parameter Block pointer
+  32  F_USERNUM    SDIR SREN SATTR    Get/set user area
+  35  F_SIZE       SDIR                 Compute file record count
+
+
+==============================================================================
+CP/M Data Structures
+==============================================================================
+
+------------------------------------------------------------------------------
+Directory Entry (32 bytes)
+------------------------------------------------------------------------------
+
+  Offset  Size  Field     Meaning
+  ------  ----  --------  --------------------------------------------
+    0      1    ST        User number (0-15) or E5H if deleted
+   1-8     8    F1'-F8'   Filename (space-padded). Bit 7 of each byte
+                          carries an attribute flag:
+                            F1'-F4' = user-definable (CP/M ignores)
+                            F5'-F8' = reserved
+   9-11    3    T1'-T3'   Extension (space-padded). Bit 7 carries:
+                            T1' = Read-Only
+                            T2' = System (hidden)
+                            T3' = Archive (CP/M 3) / user-defined 2.2
+   12      1    EX        Extent number (low)
+   13      1    S1        Reserved
+   14      1    S2        Extent number (high)
+   15      1    RC        Records used in this extent
+  16-31   16    AL        Allocation-block pointers
+
+Attribute bits live in bit 7 of the 11 filename+extension bytes.
+The low 7 bits always hold the ASCII character (uppercased).
+
+------------------------------------------------------------------------------
+FCB (File Control Block, 36 bytes)
+------------------------------------------------------------------------------
+
+Same layout as the directory entry for bytes 1-11. The FCB is
+what utilities pass to BDOS. BDOS calls like SRCHF and SETATR
+read or write bytes 1-11 from the caller-supplied FCB.
+
+  Offset 0       Drive (0 = default, 1..16 = A..P)
+  Offset 1-11    Name + extension with attribute bits
+  Offset 12-31   Extent / map / record number
+  Offset 32-35   Record number for random I/O (FCB is 36 bytes total;
+                 BDOS 35 returns the file record count here)
+
+
+==============================================================================
+SDIR - Directory Listing
+==============================================================================
+
+------------------------------------------------------------------------------
+Overall Flow
+------------------------------------------------------------------------------
+
+  1. Save current drive and user (BDOS 25, 32).
+  2. Parse command line: user, drive, filespec, /N flag.
+  3. For each target user area (one, or 0-15 in all-users mode):
+       a. Select drive and user (BDOS 14, 32).
+       b. Set DMA to internal 128-byte buffer (BDOS 26).
+       c. Scan directory (BDOS 17/18), deduplicating extents.
+       d. Call FILSIZ (BDOS 35) on each unique file.
+       e. Read the DPB (BDOS 31) for max directory count.
+       f. Count used directory entries via a separate all-? scan.
+       g. Bubble-sort the file list by 11-byte name.
+       h. Print header, 2-column listing, summary.
+  4. Restore original drive and user; warm-boot out.
+
+------------------------------------------------------------------------------
+Internal File Table Entry (14 bytes, ENTSZ)
+------------------------------------------------------------------------------
+
+  Offset  Size  Field
+  ------  ----  ------------------------------------------------
+   0-7     8    Filename chars (bit 7 masked off)
+   8-10    3    Extension chars (bit 7 masked off)
+  11-12    2    Record count (16-bit, from FILSIZ)
+   13      1    Packed attribute byte:
+                    bit 0 = R/O   (T1')
+                    bit 1 = Sys   (T2')
+                    bit 2 = Arc   (T3')
+                    bit 3 = unused
+                    bit 4 = F4'
+                    bit 5 = F3'
+                    bit 6 = F2'
+                    bit 7 = F1'
+
+F1'-F4' are packed into the high nibble deliberately so that
+PRATTR can mask with 0F0H and emit a single 2-hex-digit byte
+as the F-flag display.
+
+------------------------------------------------------------------------------
+Output Line Layout (79 chars total)
+------------------------------------------------------------------------------
+
+Positions are 0-based columns on the output line.
+
+   0-11   Name field (12 chars)
+  12      space
+  13-18   Bytes field (6 chars, right-justified K + 'k')
+  19      space
+  20-25   Recs field (6 chars, right-justified)
+  26      space
+  27-38   Attributes field (12 chars, left-justified)
+  39      column gap
+  40-51   Column 2 Name
+  52      space
+  53-58   Column 2 Bytes
+  59      space
+  60-65   Column 2 Recs
+  66      space
+  67-78   Column 2 Attributes
+
+PRATTR always emits exactly 12 chars, so both columns line up
+with the separator row of dashes.
+
+------------------------------------------------------------------------------
+Paging
+------------------------------------------------------------------------------
+
+Each CRLF decrements LNCNT. When LNCNT hits zero, PAGEWS
+prints the continue prompt, waits for a keystroke (BDOS 1),
+and either exits (E/e) or resets LNCNT to PAGELN (24).
+
+The /N switch sets NOPAG = 1, which makes CRLF skip the
+counter logic entirely.
+
+------------------------------------------------------------------------------
+All-Users Mode
+------------------------------------------------------------------------------
+
+Parsed when the drive spec is '*:' or 'X*:'. Sets ALLUSR = 1.
+
+The main loop iterates LUSR from 0 to 15, selecting each user
+in turn via BDOS 32 and calling DOLIST. A single header is
+printed once (PRHDA), with per-user "--- User N ---" separators
+between listings. Grand totals are accumulated in GTOTREC,
+GTOTKB, and GTOTFCN and printed at the end.
+
+
+==============================================================================
+SREN - File Rename
+==============================================================================
+
+------------------------------------------------------------------------------
+Overall Flow
+------------------------------------------------------------------------------
+
+  1. Save current drive/user.
+  2. Parse two filespecs: source and destination.
+  3. RESOLV: fill in defaults, validate.
+       - Unspecified fields default: dest drive = source drive,
+         dest user = source user, dest name = source name.
+       - Reject cross-drive rename.
+       - Reject wildcards.
+       - Reject identical source and destination.
+       - Verify source exists (SRCHF).
+       - Verify destination does NOT exist (SRCHF).
+  4. Dispatch:
+       - Same user number: SAMERN via BDOS 23.
+       - Different user number: XUSRRN via BIOS.
+  5. Restore drive/user; exit.
+
+------------------------------------------------------------------------------
+Same-User Rename (SAMERN)
+------------------------------------------------------------------------------
+
+Builds a 32-byte rename FCB:
+
+  Offset 0-15     Old name (drive byte + 11-byte name + 4 padding)
+  Offset 16-31    New name (drive byte + 11-byte name + 4 padding)
+
+Calls BDOS function 23 (RENAME) with DE pointing at the FCB.
+BDOS handles the directory update.
+
+------------------------------------------------------------------------------
+Cross-User Rename (XUSRRN)
+------------------------------------------------------------------------------
+
+BDOS 23 on CP/M 2.2 cannot change the user number of a file.
+SREN bypasses BDOS and edits the directory sector directly:
+
+  1. Read the BIOS base from the warm-boot vector (word at 0001H,
+     minus 3 to get the BIOS origin).
+  2. Call BIOS SELDSK (offset 27) to get the DPH pointer.
+  3. Parse the DPH for XLT (translate table) and DPB pointer.
+  4. Parse the DPB for SPT (sectors/track), DRM (max dir entry),
+     and OFF (reserved track offset).
+  5. Compute DIRSEC = (DRM + 1) / 4 (four entries per 128-byte
+     sector).
+  6. BIOS HOME (offset 24), then for sector 0..DIRSEC-1:
+       a. Track = OFF + sector / SPT
+       b. Sector-in-track = sector mod SPT
+       c. BIOS SETTRK (30), SETSEC (33) (after SECTRAN), SETDMA (36).
+       d. BIOS READ (39) into the 128-byte DIRBUF.
+       e. For each of 4 directory entries:
+            MATCH: does user byte = SUSR and 7-bit name = SFN?
+            If yes, MODENT: set user byte to DUSR; copy DFN to
+            bytes 1-11 while preserving each byte's bit 7 so the
+            attribute flags are not disturbed.
+       f. If any entry in this sector changed, BIOS WRITE (42)
+          with C = 0 (normal write).
+  7. If MODCNT is still 0 at end, error out.
+
+BIOS offsets relative to the BIOS base:
+
+  24    HOME
+  27    SELDSK       (entry 1)
+  30    SETTRK
+  33    SETSEC
+  36    SETDMA
+  39    READ
+  42    WRITE
+  48    SECTRAN
+
+Indirect BIOS call (BIOSCL):
+
+  Patches a self-modifying JMP instruction with BIOSBA + offset,
+  then falls through into the jump. This avoids computing the
+  target in HL at every call site.
+
+
+==============================================================================
+SATTR - Attribute Editor
+==============================================================================
+
+------------------------------------------------------------------------------
+Overall Flow
+------------------------------------------------------------------------------
+
+  1. Save current drive/user.
+  2. PARSE: filespec followed by zero or more +/- flag tokens.
+     Each flag accumulates one bit into OPSET (for '+') or
+     OPCLR (for '-').
+  3. CHKFLG: reject same bit in both OPSET and OPCLR.
+  4. FINDFL:
+       - Select the target drive.
+       - Set DMA to local buffer.
+       - BDOS 17 (SRCHF) to locate the file.
+       - Copy bytes 1-11 of the matched directory record back
+         into WRKFCB+1..11. This is critical: BDOS 30 rewrites
+         ALL 11 attribute bits, so the FCB must hold the current
+         state of every bit we are NOT changing.
+       - Snapshot the 7 attribute bits (R/S/A + F1-F4) into ATRBEF
+         for the "was" display.
+  5. If ANYMOD != 0:
+       - APPLY: iterate all 7 attribute bits, calling APPBIT
+         for each.
+       - DOSET: BDOS 30 writes the updated FCB to disk.
+  6. DISP: print current attributes (and "was" line if changed).
+  7. Restore drive/user; exit.
+
+------------------------------------------------------------------------------
+OPSET / OPCLR Bit Layout (SATTR-internal)
+------------------------------------------------------------------------------
+
+  bit 0   R    (BIT$R = 01H)
+  bit 1   S    (BIT$S = 02H)
+  bit 2   A    (BIT$A = 04H)
+  bit 3   F1   (BIT$1 = 08H)
+  bit 4   F2   (BIT$2 = 10H)
+  bit 5   F3   (BIT$3 = 20H)
+  bit 6   F4   (BIT$4 = 40H)
+
+Not to be confused with the CP/M-on-disk packing used by SDIR.
+These are just internal masks tracking which user-requested
+changes to make.
+
+------------------------------------------------------------------------------
+FCB Bytes Modified by APPLY
+------------------------------------------------------------------------------
+
+  Mask     FCB byte      Attribute
+  -------  ------------  -----------
+  BIT$R    WRKFCB+9      R/O (T1')
+  BIT$S    WRKFCB+10     Sys (T2')
+  BIT$A    WRKFCB+11     Arc (T3')
+  BIT$1    WRKFCB+1      F1' (name[0])
+  BIT$2    WRKFCB+2      F2' (name[1])
+  BIT$3    WRKFCB+3      F3' (name[2])
+  BIT$4    WRKFCB+4      F4' (name[3])
+
+APPBIT helper:
+
+  Input:   A  = mask (one of BIT$R..BIT$4)
+           HL -> FCB byte whose bit 7 carries the attribute
+  Action:  If A AND OPSET:    (HL) = (HL) OR 80H
+           else if A AND OPCLR:  (HL) = (HL) AND 7FH
+           else: no change.
+
+
+==============================================================================
+.COM File Memory Layout
+==============================================================================
+
+Code starts at ORG 100H under ASEG. Each .COM file is organised:
+
+  Segment             Emitted to .COM?   Notes
+  ------------------  -----------------  ------------------------------
+  Code (instructions) Yes                Main routines
+  Initialised data    Yes                DB / DW statements
+  Uninitialised data  No (EQU $)         Buffers declared via labels
+                                         that resolve to the current
+                                         location counter
+
+Typical uninitialised buffers (EQU-based):
+
+  SDIR     TMPFN  WRKFCB  DMABUF  FLIST  STACK
+  SREN     WRKFCB  RNMFCB  DMABUF  DIRBUF  STACK
+  SATTR  WRKFCB  DMABUF  STACK
+
+Because these are declared with EQU $ rather than DS, M80 does
+not emit zero-fill bytes for them. The loader simply does not
+clear that RAM, and the program overwrites it before reading.
+This trick keeps the .COM file as small as possible.
+
+
+==============================================================================
+Common Conventions
+==============================================================================
+
+------------------------------------------------------------------------------
+Unspecified Drive/User
+------------------------------------------------------------------------------
+
+All three utilities use NSPC (0FFH) as a "not specified" sentinel.
+Parsing leaves SDRV / SUSR at NSPC when no prefix was given.
+SETSRC / SETDST check for NSPC and skip the BDOS call, leaving
+the current drive/user alone.
+
+------------------------------------------------------------------------------
+FCB Drive Byte
+------------------------------------------------------------------------------
+
+  0     default - use BDOS's currently selected drive
+  1-16  explicit drive A-P
+
+SDIR and SATTR set the FCB drive byte to 0 AFTER having called
+BDOS 14 (SELDSK) to switch the drive. SREN does the same for
+its work FCBs.
+
+------------------------------------------------------------------------------
+$-Terminated Strings
+------------------------------------------------------------------------------
+
+Used with BDOS function 9 (C_WRITESTR). A literal '$' terminates
+the string. Never put a $ inside message text.
+
+------------------------------------------------------------------------------
+Register Preservation
+------------------------------------------------------------------------------
+
+  COUT    PUSHes HL, DE, BC, PSW on entry; POPs on exit.
+          A is preserved across console writes.
+
+  PRMSG   PUSHes HL and BC but uses DE as the string pointer.
+          DE is NOT preserved.
+
+  TOUPR   Only A is modified.
+
+  PRSPC   Takes C = count; prints C spaces. Clobbers A, C.
+
+
+==============================================================================
+8080 Pitfalls Worth Remembering
+==============================================================================
+
+------------------------------------------------------------------------------
+LDA Does Not Set Flags
+------------------------------------------------------------------------------
+
+  Wrong:
+          LDA     FOO
+          JZ      SOMEWHERE       ; Z reflects the PREVIOUS operation
+
+  Right:
+          LDA     FOO
+          ORA     A               ; now Z reflects A
+          JZ      SOMEWHERE
+
+MVI has the same issue - it never affects flags.
+
+------------------------------------------------------------------------------
+POP Restores Both Halves
+------------------------------------------------------------------------------
+
+  PUSH B stores BC; POP B restores BOTH B and C. You cannot
+  PUSH B, modify C, POP B, and expect C to survive. It won't -
+  POP restores the saved C as well.
+
+  If you need to carry a value across a POP, either:
+    - save it in a memory variable (see SATTR TMPMSK), or
+    - push PSW to preserve A through the POP.
+
+------------------------------------------------------------------------------
+RRC / RLC / RAR / RAL
+------------------------------------------------------------------------------
+
+Only the carry flag is affected. Z, S, and P are unchanged.
+Do not rely on the zero flag immediately after a rotate.
+
+------------------------------------------------------------------------------
+BDOS 30 Rewrites All 11 Attribute Bits
+------------------------------------------------------------------------------
+
+Function 30 writes bits 1-11 of your FCB, including their bit 7
+attribute flags, over every matching directory entry. If you
+want to flip ONE bit, you must first SRCHF the file, copy its
+live 11 bytes back into your FCB, modify the specific bit you
+want, and only then call BDOS 30. Skipping that read-back will
+clobber every other attribute bit on the file.
+
+
+==============================================================================
+File Inventory
+==============================================================================
+
+Distributed on disk:
+
+  SDIR.COM      Directory listing utility
+  SREN.COM      Rename utility
+  SATTR.COM   Attribute utility
+  SDIR.MAC      Source for SDIR
+  SREN.MAC      Source for SREN
+  SATTR.MAC   Source for SATTR
+  USER.DOC      End-user manual
+  TECH.DOC      This file
+  BUILD.SUB     SUBMIT batch to build all three on CP/M
+
+Windows build helpers (not shipped on CP/M disk):
+
+  CPMFMT.PY     Line-ending / Ctrl-Z / INCLUDE preprocessor
+  build-all.bat Orchestrates CPMFMT + M80 + L80 via cpmulator
+  build-hdd.bat Copies COM files to disk image
+  cpmulator.exe CP/M 2.2 emulator for cross-builds
+  M80.COM       Microsoft Macro-80 assembler
+  L80.COM       Microsoft L80 linker
+  SPEC.md       Original design spec for SDIR
+

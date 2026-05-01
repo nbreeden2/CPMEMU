@@ -1,0 +1,327 @@
+==============================================================================
+                SDIR / SREN / SATTR - User Guide
+==============================================================================
+
+Three small CP/M 2.2 utilities for directory listing, file renaming,
+and attribute management.
+
+  SDIR      Enhanced directory listing with sizes and full attribute info
+  SREN      File rename, including cross-user-area rename
+  SATTR   View or modify file attribute bits
+
+
+==============================================================================
+SDIR - Enhanced Directory Listing
+==============================================================================
+
+Displays files with sizes, record counts, and attributes in a two
+column format with summary totals.
+
+------------------------------------------------------------------------------
+Usage
+------------------------------------------------------------------------------
+
+  SDIR                    List current drive, current user area
+  SDIR filename.ext       List matching files (wildcards * and ? OK)
+  SDIR *.MAC              All .MAC files on current drive/user
+  SDIR B:                 All files on drive B
+  SDIR A3:                All files on drive A, user area 3
+  SDIR B3:*.COM           .COM files on drive B, user area 3
+  SDIR *:                 All files on current drive, every user (0-15)
+  SDIR B*:                All files on drive B, every user area
+  SDIR *.MAC /N           Disable page pausing
+
+The user number (0-15) precedes the drive letter; the drive letter
+(A-P) precedes the colon. Either or both may be omitted.
+
+------------------------------------------------------------------------------
+Options
+------------------------------------------------------------------------------
+
+  /N     Disable the "press a key" pause at 24-line page boundaries.
+
+------------------------------------------------------------------------------
+Output Format
+------------------------------------------------------------------------------
+
+Header, column labels, separator, file list, then a summary:
+
+  Directory For Drive A:  User  0
+
+      Name     Bytes   Recs   Attributes      Name ...
+  ------------ ------ ------ ------------ ----...
+  ASM      COM     8k     64 DIR RW    00 BIOS ...
+  ...
+
+  Total Bytes     =    217k  Total Records =    1562  Files Found =   41
+  Total 1k Blocks =    217   Used/Max Dir Entries For Drive A:   44/  64
+
+Columns per file:
+
+  Name          8.3 filename (8-char name, 1 space, 3-char extension)
+  Bytes         File size in K, rounded up, with lowercase 'k'
+  Recs          Number of 128-byte records (from BDOS FILSIZ)
+  Attributes    12-character attribute field, see below
+
+------------------------------------------------------------------------------
+Attribute Field (12 characters)
+------------------------------------------------------------------------------
+
+Layout, left to right:
+
+  DIR or SYS     (3 chars)  T2' bit: DIR = normal, SYS = hidden from DIR
+  space          (1 char)
+  RW or RO       (2 chars)  T1' bit: RO = read-only, RW = read/write
+  [space] [A]    (0 or 2)   T3' bit: " A" shown only when Archive set
+  padding                   4 spaces (no A) or 2 spaces (with A)
+  2 hex chars                F1'-F4' user flags as a hex byte
+
+Hex byte for F1'-F4':
+
+  F1' set -> bit 7 (80H)
+  F2' set -> bit 6 (40H)
+  F3' set -> bit 5 (20H)
+  F4' set -> bit 4 (10H)
+
+The low nibble is always 0. So the hex column shows values like:
+
+  00   no user flags set
+  80   F1' only
+  40   F2' only
+  70   F2' + F3' + F4'
+  F0   F1' + F2' + F3' + F4' all set
+
+Sample rows:
+
+  VIEW     COM     1k      4 DIR RW    00
+  README   TXT     4k     30 DIR RO    00
+  SDIR     COM     2k     13 SYS RW A  80
+  DATA     BAK     5k     40 DIR RW    F0
+
+------------------------------------------------------------------------------
+All-Users Mode
+------------------------------------------------------------------------------
+
+When the drive is followed by '*:' (e.g. B*: or just *:), SDIR
+scans user areas 0 through 15 on the drive and lists them under
+a single header, with "--- User N ---" separators. The grand-total
+summary at the end includes every user area.
+
+------------------------------------------------------------------------------
+Page Pausing
+------------------------------------------------------------------------------
+
+SDIR counts output lines and pauses after every 24 lines with:
+
+  Press a key to continue or press E to end
+
+Press E (or e) to exit. Press any other key to continue the listing.
+
+Use /N to disable pausing entirely.
+
+
+==============================================================================
+SREN - File Rename
+==============================================================================
+
+Renames files on the same drive. Can change the name, move between
+user areas, or both. Does NOT copy across drives.
+
+------------------------------------------------------------------------------
+Usage
+------------------------------------------------------------------------------
+
+  SREN source dest
+
+Where each of source and dest is in the form:
+
+  [user][drive:]filename.ext
+
+Examples:
+
+  SREN OLD.TXT NEW.TXT                Rename on current drive/user
+  SREN B:OLD.TXT NEW.TXT              Rename on B:, same user
+  SREN 3:FOO.COM 5:                   Move FOO.COM from user 3 to user 5
+  SREN A3:DATA.BAK A5:DATA.BAK        Explicit drive+user on both sides
+  SREN A3:FOO.TXT A5:                 Destination name defaults to source
+
+If the destination filespec omits the filename, the source
+filename is kept (useful for user-only moves).
+
+------------------------------------------------------------------------------
+Rules
+------------------------------------------------------------------------------
+
+  - Source file must exist.
+  - Destination file must NOT already exist.
+  - Source and destination must be on the same drive.
+  - Wildcards (* and ?) are NOT supported.
+  - Source and destination cannot be identical.
+
+Same-user rename uses BDOS function 23 (RENAME).
+Cross-user rename is performed by direct directory manipulation
+via BIOS calls, because BDOS 23 cannot change the user number.
+
+------------------------------------------------------------------------------
+Output
+------------------------------------------------------------------------------
+
+On success:
+
+  Renamed OLD     .TXT -> NEW     .TXT
+
+On failure, an error message is printed (see Errors section below).
+
+
+==============================================================================
+SATTR - File Attribute Viewer / Editor
+==============================================================================
+
+Displays or modifies the attribute bits on a single CP/M file.
+
+------------------------------------------------------------------------------
+Usage
+------------------------------------------------------------------------------
+
+  SATTR [d:]filename.ext                Show current attributes
+  SATTR [d:]filename.ext flag ...       Modify attributes
+
+Wildcards are NOT supported. One file per invocation.
+
+------------------------------------------------------------------------------
+Flags
+------------------------------------------------------------------------------
+
+Each flag is a + or - followed by a letter or digit. Multiple
+flags may be given, separated by spaces.
+
+  +R / -R     Set or clear Read-Only  (T1')
+  +S / -S     Set or clear System     (T2' - hidden from DIR)
+  +A / -A     Set or clear Archive    (T3')
+  +1 / -1     Set or clear user flag  (F1')
+  +2 / -2     Set or clear user flag  (F2')
+  +3 / -3     Set or clear user flag  (F3')
+  +4 / -4     Set or clear user flag  (F4')
+
+Attempting to both set and clear the same flag in one command
+(e.g. "+R -R") is rejected.
+
+------------------------------------------------------------------------------
+Display Format
+------------------------------------------------------------------------------
+
+  VIEW    .COM  R/W SYS --- 1--4
+
+  Fields:
+    VIEW    .COM     Filename (8.3, space-padded)
+    R/W or R/O       Read-only bit
+    SYS or DIR       System (hidden) bit
+    ARC or ---       Archive bit
+    4 chars          F1'-F4' state: digit if set, '-' if clear
+
+After a modification, SATTR prints a second line showing the
+previous state:
+
+  VIEW    .COM  R/W SYS --- 1--4
+    (was R/W DIR --- ----)
+
+------------------------------------------------------------------------------
+Examples
+------------------------------------------------------------------------------
+
+  SATTR VIEW.COM                  Show attributes
+  SATTR VIEW.COM +S               Mark System
+  SATTR VIEW.COM -S               Clear System
+  SATTR VIEW.COM +R -S            Set R/O, clear System
+  SATTR B:FOO.TXT -R              Clear R/O on B:FOO.TXT
+  SATTR DATA.BAK +A               Mark as archived
+  SATTR DATA.BAK -A               Clear archive flag
+  SATTR APP.COM +1 +4             Set user flags F1' and F4'
+  SATTR APP.COM -1 -2 -3 -4       Clear all user flags
+
+------------------------------------------------------------------------------
+Notes
+------------------------------------------------------------------------------
+
++A / -A is accepted on both CP/M 2.2 and CP/M 3. On CP/M 2.2
+the OS itself does not interpret the T3' bit, but a number of
+2.2-era backup utilities use it as a de-facto Archive marker,
+and CP/M 3 treats it as the formal Archive bit.
+
+F1'-F4' are user-definable attribute bits that CP/M never
+touches. Applications are free to use them for their own
+tagging - e.g. backed-up, modified, processed, etc. CP/M 2.2
+preserves them across every file operation.
+
+F5'-F8' are reserved and cannot be set via SATTR.
+
+
+==============================================================================
+Error Messages
+==============================================================================
+
+------------------------------------------------------------------------------
+SDIR
+------------------------------------------------------------------------------
+
+  Invalid file specification
+      Command-line syntax error in filespec, drive, or user.
+  No File Found.
+      No directory entries match the given filespec.
+
+------------------------------------------------------------------------------
+SREN
+------------------------------------------------------------------------------
+
+  Syntax: SREN source dest
+      Missing one or both arguments.
+  File not found
+      Source file does not exist.
+  Destination file already exists
+      The target name is already in use.
+  Cannot rename across drives
+      Source and dest drives differ.
+  Source and destination are the same
+      No actual change requested.
+  Wildcards not supported
+      * or ? appeared in a filespec.
+  Rename failed
+      BDOS RENAME returned an error (typically R/O file).
+  Drive select error
+      BIOS SELDSK returned zero (invalid drive).
+  Disk read error / Disk write error
+      BIOS I/O failed during cross-user directory update.
+  No directory entries modified
+      Cross-user scan completed but found no matching entries.
+
+------------------------------------------------------------------------------
+SATTR
+------------------------------------------------------------------------------
+
+  Usage: SATTR [d:]name.ext [+-R] [+-S] [+-A] [+-1..4]
+      Bad syntax in command tail.
+  File not found
+      Target file does not exist.
+  Set attributes failed
+      BDOS function 30 reported failure.
+  Cannot both set and clear the same attribute
+      Conflicting flags given (e.g. +R -R).
+
+
+==============================================================================
+Quick Reference
+==============================================================================
+
+SDIR     list                  SDIR [user][drive:][filespec] [/N]
+SREN     rename                SREN source dest
+SATTR  view attributes       SATTR [drive:]name.ext
+SATTR  modify                SATTR [drive:]name.ext flag ...
+
+Attribute bits at a glance:
+
+  T1'     R/O         Read-only: BDOS blocks writes and deletes.
+  T2'     Sys         System: hidden from DIR, usable from user 0.
+  T3'     Arc         Archive (CP/M 3) / user-defined on 2.2.
+  F1-F4'  user        Free for application use on both 2.2 and 3.
+  F5-F8'  reserved    Do not set.
+

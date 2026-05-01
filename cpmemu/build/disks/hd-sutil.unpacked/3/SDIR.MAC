@@ -1,4 +1,4 @@
-	TITLE	'SDIR v1.3 - Directory Listing for CP/M 2.2'
+	TITLE	'SDIR v1.4 - Directory Listing for CP/M 2.2'
 ;
 ;========================================================
 ; SDIR - Enhanced Directory Listing for CP/M 2.2
@@ -1291,6 +1291,7 @@ PF$END:
 ;   bit 7 = F1', bit 6 = F2', bit 5 = F3', bit 4 = F4'
 ; Format: "<DIR|SYS> <RW|RO>[ A]  <FX>" where FX is 2 hex
 ; digits encoding F1'-F4' in the upper nibble (F0 = all set).
+; If F1'-F4' are all clear, prints 2 spaces instead of "00".
 ;========================================================
 PRATTR:
 	PUSH	PSW		;save full attr byte
@@ -1328,7 +1329,9 @@ PA$PAD:
 	CALL	PRSPC
 	POP	PSW
 	ANI	0F0H		;isolate F-bits in high nibble
-	JMP	PRHEX		;tail call: prints 2 hex chars
+	JNZ	PRHEX		;non-zero -> print 2 hex chars
+	MVI	C,2		;all-zero -> 2 spaces (declutter)
+	JMP	PRSPC		;tail call
 ;
 ;========================================================
 ; PRHEX - Print A as 2 hex chars
