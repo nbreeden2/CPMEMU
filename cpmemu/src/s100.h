@@ -82,13 +82,16 @@ void    s100_port_out(uint8_t port, uint8_t val);
  * this whole header. */
 void s100_mem_write_notify(uint16_t addr, uint8_t val);
 
-/* Per-port I/O access counters. Every CPU IN/OUT (mapped or not) bumps
- * one of these. Counters survive system RESET — only s100_port_counts_clear
- * (driven by MON> PORTS C) zeroes them. Always-on; the increment is a
- * single uncontended add per I/O. The MON> PORTS command renders these
- * as a 16x16 grid for "what did this program touch?" diagnostics. */
-uint64_t s100_port_reads (uint8_t port);
-uint64_t s100_port_writes(uint8_t port);
-void     s100_port_counts_clear(void);
+/* Per-port last-value log. Each CPU IN/OUT (mapped or not) records
+ * the byte just read or written. Returned uint16: bit 8 = touched
+ * (1 = port has been accessed since the last clear), bits 0..7 =
+ * the byte value. A return of 0 means "never touched"; bit 8 set
+ * with bits 0..7 == 0 means "last value was 0x00". Survives system
+ * RESET — only s100_port_log_clear (driven by MON> PORTS C) zeroes
+ * the log. The MON> PORTS command renders this as a 16x16 grid for
+ * "what did this program touch and with what?" diagnostics. */
+uint16_t s100_port_last_read (uint8_t port);
+uint16_t s100_port_last_write(uint8_t port);
+void     s100_port_log_clear(void);
 
 #endif

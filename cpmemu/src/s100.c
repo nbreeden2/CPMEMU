@@ -28,22 +28,22 @@ static int           watch_count = 0;
  * addresses, so idle cards are free. */
 uint8_t g_watch_bits[0x10000 / 8];
 
-/* Per-port I/O access counters, bumped on every s100_port_in / _out.
- * uint64_t is overkill (a 4MHz CPU running flat-out at one I/O per
- * instruction would still take centuries to wrap a 64-bit count) but
- * forecloses any wrap discussion and costs nothing on x64. Survives
- * RESET — only zeroed by s100_init at startup or s100_port_counts_clear
+/* Per-port last-byte log, updated on every s100_port_in / _out.
+ * Bit 8 = touched flag, bits 0..7 = last value read or written.
+ * A zero entry means "never touched since clear"; bit 8 set with
+ * bits 0..7 == 0 means "last value was 0x00". Survives RESET —
+ * only zeroed by s100_init at startup or s100_port_log_clear
  * driven by MON> PORTS C. */
-static uint64_t g_port_reads [256];
-static uint64_t g_port_writes[256];
+static uint16_t g_port_last_read [256];
+static uint16_t g_port_last_write[256];
 
 void s100_init(void) {
     memset(port_cards, 0, sizeof port_cards);
     memset(all_cards, 0, sizeof all_cards);
     memset(watch_entries, 0, sizeof watch_entries);
     memset(g_watch_bits, 0, sizeof g_watch_bits);
-    memset(g_port_reads,  0, sizeof g_port_reads);
-    memset(g_port_writes, 0, sizeof g_port_writes);
+    memset(g_port_last_read,  0, sizeof g_port_last_read);
+    memset(g_port_last_write, 0, sizeof g_port_last_write);
     all_count   = 0;
     watch_count = 0;
 }
@@ -108,25 +108,25 @@ void s100_tick_all(void) {
 }
 
 uint8_t s100_port_in(uint8_t port) {
-    g_port_reads[port]++;
     s100_card_t *c = port_cards[port];
-    if (c && c->port_in) return c->port_in(port);
-    return 0xFF;          /* unmapped ports float high */
+    uint8_t v = (c && c->port_in) ? c->port_in(port) : 0xFF;
+    g_port_last_read[port] = (uint16_t)(0x100u | v);
+    return v;          /* unmapped ports float high (0xFF) */
 }
 
 void s100_port_out(uint8_t port, uint8_t val) {
-    g_port_writes[port]++;
+    g_port_last_write[port] = (uint16_t)(0x100u | val);
     s100_card_t *c = port_cards[port];
     if (c && c->port_out) c->port_out(port, val);
     /* writes to unmapped ports are silently dropped */
 }
 
-uint64_t s100_port_reads (uint8_t port) { return g_port_reads [port]; }
-uint64_t s100_port_writes(uint8_t port) { return g_port_writes[port]; }
+uint16_t s100_port_last_read (uint8_t port) { return g_port_last_read [port]; }
+uint16_t s100_port_last_write(uint8_t port) { return g_port_last_write[port]; }
 
-void s100_port_counts_clear(void) {
-    memset(g_port_reads,  0, sizeof g_port_reads);
-    memset(g_port_writes, 0, sizeof g_port_writes);
+void s100_port_log_clear(void) {
+    memset(g_port_last_read,  0, sizeof g_port_last_read);
+    memset(g_port_last_write, 0, sizeof g_port_last_write);
 }
 
 int s100_card_count(void) {
