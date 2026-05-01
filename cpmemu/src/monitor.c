@@ -1083,6 +1083,113 @@ static void cmd_port_out(const char *p) {
     trace_printf("MON: OUTP %02X = %02X", port, val);
 }
 
+/* Render one direction's per-port access grid. Counters live in s100.c,
+ * fetched per cell via the supplied accessor. Layout — total 66 cols,
+ * fits any 80-col terminal:
+ *
+ *   ============================ Reads ===============================
+ *     x0  x1  x2 ... xF       <- column header, 2-space prefix
+ *    --- --- --- ... ---       <- separator
+ *   0x   0   0 ...   0         <- row 0, label "0x", then 16 cells
+ *   ...
+ *   Fx   2 >>>   0 ...   0     <- ">>>" = count > 999
+ *    --- --- --- ... ---
+ *     x0  x1  x2 ... xF
+ *   ports touched: N   total: M
+ *
+ * Cell width is 4 chars (3-char value + 1 leading space). Common
+ * status-poll ports will saturate at >>> quickly — the visual map
+ * (which ports got touched at all) is the primary signal here. */
+static void render_port_grid(const char *dir, uint64_t (*get)(uint8_t)) {
+    int touched = 0;
+    uint64_t total = 0;
+    for (int i = 0; i < 256; i++) {
+        uint64_t v = get((uint8_t)i);
+        if (v) { touched++; total += v; }
+    }
+
+    /* Banner: 66 chars total, "==..== <dir> ==..==". */
+    int dlen = (int)strlen(dir);
+    int eq_total = 66 - dlen - 2;          /* 2 spaces flanking dir */
+    if (eq_total < 2) eq_total = 2;
+    int eq_left  = eq_total / 2;
+    int eq_right = eq_total - eq_left;
+    for (int i = 0; i < eq_left;  i++) tty_tx('=');
+    mon_printf(" %s ", dir);
+    for (int i = 0; i < eq_right; i++) tty_tx('=');
+    mon_puts("\r\n");
+
+    /* Top column header. */
+    mon_puts("  ");
+    for (int c = 0; c < 16; c++) mon_printf("  x%X", c);
+    mon_puts("\r\n");
+
+    /* Top separator. */
+    mon_puts("  ");
+    for (int c = 0; c < 16; c++) mon_puts(" ---");
+    mon_puts("\r\n");
+
+    /* 16 rows. */
+    for (int r = 0; r < 16; r++) {
+        mon_printf("%Xx", r);
+        for (int c = 0; c < 16; c++) {
+            uint64_t v = get((uint8_t)((r << 4) | c));
+            if      (v == 0)   mon_puts("   0");
+            else if (v <= 999) mon_printf(" %3u", (unsigned)v);
+            else               mon_puts(" >>>");
+        }
+        mon_puts("\r\n");
+    }
+
+    /* Bottom separator + repeat of column header (frames the grid). */
+    mon_puts("  ");
+    for (int c = 0; c < 16; c++) mon_puts(" ---");
+    mon_puts("\r\n");
+    mon_puts("  ");
+    for (int c = 0; c < 16; c++) mon_printf("  x%X", c);
+    mon_puts("\r\n");
+
+    mon_printf("ports touched: %d   total: %llu\r\n",
+               touched, (unsigned long long)total);
+}
+
+/* PORTS [R | W | C]
+ *
+ *   PORTS         — both grids stacked, reads then writes
+ *   PORTS R       — reads grid only
+ *   PORTS W       — writes grid only
+ *   PORTS C       — clear both counters, no grid
+ *
+ * Counters survive system RESET; only PORTS C zeroes them. The typical
+ * workflow is: PORTS C → G xxxx (let program run, halt or break) →
+ * PORTS R / PORTS W to see what bus addresses it touched. */
+static void cmd_ports(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+
+    if (*p == 0) {
+        render_port_grid("Reads",  s100_port_reads);
+        mon_puts("\r\n");
+        render_port_grid("Writes", s100_port_writes);
+        return;
+    }
+
+    char sub = (char)toupper((unsigned char)*p);
+    const char *q = p + 1;
+    while (*q == ' ' || *q == '\t') q++;
+    if (*q != 0) { mon_puts("?\r\n"); return; }
+
+    switch (sub) {
+    case 'R': render_port_grid("Reads",  s100_port_reads);  break;
+    case 'W': render_port_grid("Writes", s100_port_writes); break;
+    case 'C':
+        s100_port_counts_clear();
+        mon_puts("port counts cleared\r\n");
+        trace_printf("MON: PORTS C");
+        break;
+    default:  mon_puts("?\r\n"); break;
+    }
+}
+
 /* Write-protect 1K blocks, mirroring the IMSAI CP-A's PROTECT switch.
  *   P           list protected blocks
  *   P xxxx      protect the 1K block containing xxxx
@@ -1462,6 +1569,7 @@ static int wrap_search (const char *p) { cmd_search(p);     return MON_CONTINUE;
 static int wrap_write  (const char *p) { cmd_write_hex(p);  return MON_CONTINUE; }
 static int wrap_pin    (const char *p) { cmd_port_in(p);    return MON_CONTINUE; }
 static int wrap_pout   (const char *p) { cmd_port_out(p);   return MON_CONTINUE; }
+static int wrap_ports  (const char *p) { cmd_ports(p);      return MON_CONTINUE; }
 static int wrap_switch (const char *p) { cmd_switches(p);   return MON_CONTINUE; }
 static int wrap_protect(const char *p) { cmd_protect(p);    return MON_CONTINUE; }
 static int wrap_unasm  (const char *p) { cmd_unasm(p);      return MON_CONTINUE; }
@@ -1539,6 +1647,7 @@ static const cmd_entry_t CMDS[] = {
     { "INP",      2, wrap_pin,       "INP pp",                                 "input from port pp",                           G_IO   },
     { "OUTP",     2, wrap_pout,      "OUTP pp vv",                             "output vv to port pp",                         G_IO   },
     { "KEY",      2, wrap_switch,    "KEY [vv]",                               "show / set CP-A DATA switches (port FF input)", G_IO  },
+    { "PORTS",    2, wrap_ports,     "PORTS [R | W | C]",                      "per-port I/O access grid (reads/writes/clear)", G_IO  },
 
     /* System */
     { "CARDS",    4, wrap_cards,     "CARDS",                                  "list registered S-100 cards and their ports",  G_SYS  },

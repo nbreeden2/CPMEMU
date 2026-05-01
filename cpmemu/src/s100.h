@@ -82,4 +82,13 @@ void    s100_port_out(uint8_t port, uint8_t val);
  * this whole header. */
 void s100_mem_write_notify(uint16_t addr, uint8_t val);
 
+/* Per-port I/O access counters. Every CPU IN/OUT (mapped or not) bumps
+ * one of these. Counters survive system RESET — only s100_port_counts_clear
+ * (driven by MON> PORTS C) zeroes them. Always-on; the increment is a
+ * single uncontended add per I/O. The MON> PORTS command renders these
+ * as a 16x16 grid for "what did this program touch?" diagnostics. */
+uint64_t s100_port_reads (uint8_t port);
+uint64_t s100_port_writes(uint8_t port);
+void     s100_port_counts_clear(void);
+
 #endif
