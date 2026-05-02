@@ -173,8 +173,13 @@ def handle_play(sock, slots, payload, state, midi, sid) -> None:
             return
         slot  = payload[0]
         flags = payload[1]
-        loop  = bool(flags & 0x01)
-        mode  = "loop" if loop else "once"
+        # The protocol carries an once/loop flag, but the player always
+        # loops: a song should keep playing until the game sends another
+        # PLAY (or a STOP). Otherwise short pieces leave dead air between
+        # game events. The flag is logged for visibility only.
+        requested_loop = bool(flags & 0x01)
+        loop  = True
+        mode  = "loop" if requested_loop else "once→loop (forced)"
 
         if slot >= MAX_SLOTS or slot not in slots:
             logging.info("PLAY slot=%d (%s) → empty (no file at this slot)",
