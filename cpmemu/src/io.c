@@ -1,6 +1,7 @@
 #include "io.h"
 #include "fif.h"
 #include "s100.h"
+#include "bpio.h"
 #include "serial.h"
 #include "serial_tcp.h"
 #include "serial_com.h"
@@ -148,10 +149,102 @@ static s100_card_t cpa_card = {
     .port_out = cpa_port_out,
 };
 
+/* ---- Per-port write log (MON> LOGIO) --------------------------------- */
+
+/* Per-port write log slots. Each opened via io_logio_open() from the
+ * LOGIO monitor command, hooked into io_out() below. fflush per write
+ * so the file is usable while emulation runs and survives an abrupt
+ * kill — the user explicitly accepted the slowdown.
+ *
+ * Multiple ports can be logged simultaneously (LOGIO_MAX slots).
+ * Re-opening an already-watched port replaces that slot's file. */
+typedef struct {
+    FILE   *fp;
+    uint8_t port;
+    char    path[128];
+} logio_slot_t;
+
+static logio_slot_t g_logio[LOGIO_MAX];
+
+static logio_slot_t *logio_find(uint8_t port) {
+    for (int i = 0; i < LOGIO_MAX; i++)
+        if (g_logio[i].fp && g_logio[i].port == port) return &g_logio[i];
+    return NULL;
+}
+
+static logio_slot_t *logio_alloc(void) {
+    for (int i = 0; i < LOGIO_MAX; i++)
+        if (!g_logio[i].fp) return &g_logio[i];
+    return NULL;
+}
+
+int io_logio_open(uint8_t port, const char *path) {
+    /* Re-opening the same port replaces its file in place. */
+    logio_slot_t *s = logio_find(port);
+    if (s) { fclose(s->fp); s->fp = NULL; }
+    else   { s = logio_alloc(); if (!s) return -2; }
+
+    FILE *fp = fopen(path, "w");
+    if (!fp) return -1;
+    s->fp   = fp;
+    s->port = port;
+    size_t n = strlen(path);
+    if (n >= sizeof s->path) n = sizeof s->path - 1;
+    memcpy(s->path, path, n);
+    s->path[n] = 0;
+    return 0;
+}
+
+int io_logio_close_port(uint8_t port) {
+    logio_slot_t *s = logio_find(port);
+    if (!s) return 0;
+    fclose(s->fp);
+    s->fp = NULL;
+    s->path[0] = 0;
+    return 1;
+}
+
+void io_logio_close_all(void) {
+    for (int i = 0; i < LOGIO_MAX; i++) {
+        if (g_logio[i].fp) { fclose(g_logio[i].fp); g_logio[i].fp = NULL; }
+        g_logio[i].path[0] = 0;
+    }
+}
+
+int io_logio_get(int idx, uint8_t *port_out, const char **path_out) {
+    if (idx < 0 || idx >= LOGIO_MAX) return 0;
+    if (!g_logio[idx].fp) return 0;
+    if (port_out) *port_out = g_logio[idx].port;
+    if (path_out) *path_out = g_logio[idx].path;
+    return 1;
+}
+
 /* ---- Thin CPU I/O wrappers ------------------------------------------- */
 
-uint8_t io_in (uint8_t port)              { return s100_port_in(port); }
-void    io_out(uint8_t port, uint8_t val) { s100_port_out(port, val); }
+/* These are the CPU's only I/O entry points. BPIO checks live here
+ * (not in s100_port_*) so that direct s100_port_in/_out calls from
+ * MCP / monitor inspection do NOT fire a port breakpoint — only
+ * actual emulated-CPU I/O does. */
+uint8_t io_in(uint8_t port) {
+    uint8_t v = s100_port_in(port);
+    if (g_bpio_active) bpio_check(port, BPIO_DIR_R, v);
+    return v;
+}
+
+void io_out(uint8_t port, uint8_t val) {
+    s100_port_out(port, val);
+    if (g_bpio_active) bpio_check(port, BPIO_DIR_W, val);
+    /* Walk LOGIO slots. Small fixed array — fast in the common case
+     * where no slot is active, and at most LOGIO_MAX comparisons when
+     * one is. A port can appear in at most one slot. */
+    for (int i = 0; i < LOGIO_MAX; i++) {
+        if (g_logio[i].fp && g_logio[i].port == port) {
+            fprintf(g_logio[i].fp, "%02X\n", (unsigned)val);
+            fflush(g_logio[i].fp);
+            break;
+        }
+    }
+}
 
 /* ---- Init — called once from main after s100_init() ------------------ */
 
@@ -285,6 +378,10 @@ serial_backend_t *io_pick_backend(const char *spec) {
 }
 
 void io_init(void) {
+    /* Make sure the LOGIO files are flushed/closed even on a path that
+     * skips the explicit shutdown chain in main.c. */
+    atexit(io_logio_close_all);
+
     static const uint8_t sio_ports[] = {
         0x02, 0x03, 0x04, 0x05, 0x22, 0x23, 0x24, 0x25
     };

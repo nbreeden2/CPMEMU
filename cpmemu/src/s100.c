@@ -1,5 +1,6 @@
 #include "s100.h"
 #include "memory.h"
+#include "bpio.h"
 
 #include <string.h>
 
@@ -46,6 +47,7 @@ void s100_init(void) {
     memset(g_port_last_write, 0, sizeof g_port_last_write);
     all_count   = 0;
     watch_count = 0;
+    bpio_init();
 }
 
 void s100_register(s100_card_t *card,

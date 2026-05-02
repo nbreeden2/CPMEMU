@@ -28,4 +28,16 @@ void    io_out(uint8_t port, uint8_t value);
 uint8_t io_get_switches(void);
 void    io_set_switches(uint8_t v);
 
+/* Per-port write log (MON> LOGIO command). Up to LOGIO_MAX ports can
+ * be logged simultaneously, each to its own file. Re-opening a port
+ * already being logged replaces that slot's file. Each byte the CPU
+ * writes to a watched port is appended as "%02X\n" and fflush'd so the
+ * file is durable even if the emulator is killed. */
+#define LOGIO_MAX 4
+
+int  io_logio_open(uint8_t port, const char *path);   /* 0 ok, -1 fopen failed, -2 no free slot */
+int  io_logio_close_port(uint8_t port);               /* 1 if was active, 0 otherwise */
+void io_logio_close_all(void);
+int  io_logio_get(int idx, uint8_t *port_out, const char **path_out); /* 1 if slot idx active */
+
 #endif

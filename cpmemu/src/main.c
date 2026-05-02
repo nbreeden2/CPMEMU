@@ -8,6 +8,7 @@
 #include "monitor.h"
 #include "config.h"
 #include "bp.h"
+#include "bpio.h"
 #include "s100.h"
 #include "dazzler.h"
 #include "control.h"
@@ -283,6 +284,12 @@ int main(int argc, char **argv) {
             skip_bp_once = 0;
             if (should_check && bp_is_set(cpu.pc)) { hit_bp = 1; break; }
             cpu_step();
+            /* BPIO trips inside io_in/io_out (called from cpu_step).
+             * The I/O has already executed when we see the flag — the
+             * "next instr after I/O" PC is what got captured. No
+             * skip-once logic needed: resume executes the next
+             * instruction, only re-trips on the next matching I/O. */
+            if (g_bpio_hit) break;
             if (cpu.halted) break;
             if (control_pause_requested()) { pause_request = 1; break; }
         }
@@ -290,12 +297,12 @@ int main(int argc, char **argv) {
             control_clear_pause_request();
             control_event_cpu_stopped("pause");
         }
-        if (hit_bp) {
+        if (hit_bp || g_bpio_hit) {
             control_event_cpu_stopped("breakpoint");
         } else if (cpu.halted) {
             control_event_cpu_stopped("halt");
         }
-        if (hit_bp || cpu.halted || tty_monitor_requested() || pause_request) {
+        if (hit_bp || g_bpio_hit || cpu.halted || tty_monitor_requested() || pause_request) {
             tty_clear_monitor_request();
             /* Pause from control protocol does NOT enter the interactive
              * monitor — the CPU just stops and waits for the next

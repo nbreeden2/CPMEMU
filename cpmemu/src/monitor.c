@@ -9,6 +9,7 @@
 #include "disasm.h"
 #include "config.h"
 #include "s100.h"
+#include "bpio.h"
 #include "sound.h"
 #include "serial_modem.h"
 
@@ -1058,19 +1059,22 @@ static void cmd_switches(const char *p) {
 }
 
 /* Input a byte from an I/O port and display it. Reads are real — they
- * go through io_in and may have side effects (e.g. consuming a TTY byte). */
+ * go through the card and may have side effects (e.g. consuming a TTY
+ * byte). Goes through s100_port_in directly rather than io_in so that
+ * monitor inspection does not fire BPIO watches. */
 static void cmd_port_in(const char *p) {
     uint8_t port;
     const char *q;
     if (!parse_byte(p, &port, &q)) { mon_puts("?\r\n"); return; }
     while (*q == ' ' || *q == '\t') q++;
     if (*q != 0) { mon_puts("?\r\n"); return; }
-    uint8_t v = io_in(port);
+    uint8_t v = s100_port_in(port);
     mon_printf("port %02X -> %02X\r\n", (unsigned)port, (unsigned)v);
     trace_printf("MON: INP %02X = %02X", port, v);
 }
 
-/* Output a byte to an I/O port. */
+/* Output a byte to an I/O port. Bypasses BPIO for the same reason as
+ * cmd_port_in. */
 static void cmd_port_out(const char *p) {
     uint8_t port, val;
     const char *q;
@@ -1078,7 +1082,7 @@ static void cmd_port_out(const char *p) {
     if (!parse_byte(q, &val,  &q)) { mon_puts("?\r\n"); return; }
     while (*q == ' ' || *q == '\t') q++;
     if (*q != 0) { mon_puts("?\r\n"); return; }
-    io_out(port, val);
+    s100_port_out(port, val);
     mon_printf("port %02X <- %02X\r\n", (unsigned)port, (unsigned)val);
     trace_printf("MON: OUTP %02X = %02X", port, val);
 }
@@ -1163,6 +1167,265 @@ static void cmd_ports(const char *p) {
         trace_printf("MON: PORTS C");
         break;
     default:  mon_puts("?\r\n"); break;
+    }
+}
+
+/* LOGIO pp fname | LOGIO CLOSE [pp] | LOGIO
+ *
+ * Bare LOGIO          — list every active (port → file).
+ * LOGIO pp fname      — open fname (truncating) and log every byte the
+ *                       CPU OUTs to port pp, one "%02X\n" per write.
+ *                       fflush per write — slow but durable. Adds a
+ *                       slot; re-using pp replaces that slot's file.
+ * LOGIO CLOSE         — close every slot.
+ * LOGIO CLOSE pp      — close just port pp's slot.
+ *
+ * Up to LOGIO_MAX ports can be logged simultaneously. The hook is in
+ * io_out, so MCP/monitor port pokes do NOT show up — only real CPU I/O.
+ */
+static void cmd_logio(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+
+    /* Bare LOGIO — list all active slots. */
+    if (*p == 0) {
+        int any = 0;
+        for (int i = 0; i < LOGIO_MAX; i++) {
+            uint8_t port;
+            const char *path;
+            if (io_logio_get(i, &port, &path)) {
+                mon_printf("LOGIO: port %02X -> %s\r\n",
+                           (unsigned)port, path);
+                any = 1;
+            }
+        }
+        if (!any) mon_puts("LOGIO: not active\r\n");
+        return;
+    }
+
+    /* LOGIO CLOSE [pp] — case-insensitive. Checked before parse_byte
+     * because 'C' is a hex digit and would otherwise be eaten as a
+     * port number. */
+    if ((p[0] | 0x20) == 'c' && (p[1] | 0x20) == 'l' &&
+        (p[2] | 0x20) == 'o' && (p[3] | 0x20) == 's' &&
+        (p[4] | 0x20) == 'e') {
+        const char *q = p + 5;
+        while (*q == ' ' || *q == '\t') q++;
+
+        /* LOGIO CLOSE — close all. */
+        if (*q == 0) {
+            if (io_logio_get(0, NULL, NULL)) {
+                io_logio_close_all();
+                mon_puts("LOGIO closed\r\n");
+                trace_printf("MON: LOGIO CLOSE");
+            } else {
+                mon_puts("LOGIO: not active\r\n");
+            }
+            return;
+        }
+
+        /* LOGIO CLOSE pp — close one slot. */
+        uint8_t port;
+        const char *r;
+        if (parse_byte(q, &port, &r)) {
+            while (*r == ' ' || *r == '\t') r++;
+            if (*r == 0) {
+                if (io_logio_close_port(port)) {
+                    mon_printf("LOGIO: port %02X closed\r\n", (unsigned)port);
+                    trace_printf("MON: LOGIO CLOSE %02X", (unsigned)port);
+                } else {
+                    mon_printf("LOGIO: port %02X not active\r\n", (unsigned)port);
+                }
+                return;
+            }
+        }
+        /* Fell through — malformed. */
+        mon_puts("?\r\n");
+        return;
+    }
+
+    /* LOGIO pp fname */
+    uint8_t port;
+    const char *q;
+    if (!parse_byte(p, &port, &q)) { mon_puts("?\r\n"); return; }
+    while (*q == ' ' || *q == '\t') q++;
+    if (*q == 0) { mon_puts("? need filename\r\n"); return; }
+
+    /* Take everything after the port as the filename, trimming trailing
+     * whitespace. No quoting, no escapes — paths with spaces are taken
+     * literally up to EOL. */
+    size_t len = strlen(q);
+    while (len > 0 && (q[len-1] == ' ' || q[len-1] == '\t')) len--;
+    char fname[128];
+    if (len >= sizeof fname) { mon_puts("? path too long\r\n"); return; }
+    memcpy(fname, q, len);
+    fname[len] = 0;
+
+    int rc = io_logio_open(port, fname);
+    if (rc == -2) {
+        mon_printf("? all %d LOGIO slots in use; close one first\r\n", LOGIO_MAX);
+        return;
+    }
+    if (rc != 0) {
+        mon_printf("? cannot open %s\r\n", fname);
+        return;
+    }
+    mon_printf("LOGIO: port %02X -> %s\r\n", (unsigned)port, fname);
+    trace_printf("MON: LOGIO %02X %s", (unsigned)port, fname);
+}
+
+/* List one slot's BPIO state. Called per port for which the slot is
+ * active — silent when the slot is OFF. */
+static void bpio_list_slot(uint8_t port, uint8_t dir) {
+    uint8_t mode = bpio_mode(port, dir);
+    if (mode == BPIO_OFF) return;
+    char dch = (dir == BPIO_DIR_R) ? 'R' : 'W';
+    if (mode == BPIO_ANY) {
+        mon_printf("  %c %02X  any\r\n", dch, (unsigned)port);
+        return;
+    }
+    uint8_t vals[256];
+    int n = bpio_values(port, dir, vals, 256);
+    mon_printf("  %c %02X ", dch, (unsigned)port);
+    for (int i = 0; i < n; i++) {
+        mon_printf(" %02X", (unsigned)vals[i]);
+    }
+    mon_puts("\r\n");
+}
+
+/* List all BPIO slots in one direction (BPIO_DIR_R / BPIO_DIR_W) or
+ * both (BPIO_DIR_ALL). Empty means "no watches" — say so. */
+static void bpio_list(int dir) {
+    int dlo = (dir == BPIO_DIR_ALL) ? 0 : dir;
+    int dhi = (dir == BPIO_DIR_ALL) ? 1 : dir;
+    int found = 0;
+    for (int d = dlo; d <= dhi; d++) {
+        for (int p = 0; p < 256; p++) {
+            if (bpio_mode((uint8_t)p, (uint8_t)d) != BPIO_OFF) {
+                if (!found) mon_puts("BPIO watches:\r\n");
+                bpio_list_slot((uint8_t)p, (uint8_t)d);
+                found = 1;
+            }
+        }
+    }
+    if (!found) mon_puts("no BPIO watches\r\n");
+}
+
+/* Per-port I/O breakpoints with optional value-set filter.
+ *   BPIO                       list everything
+ *   BPIO R | W                 list one direction
+ *   BPIO -                     clear everything
+ *   BPIO R - | W -             clear one direction
+ *   BPIO -pp                   clear both directions on port pp
+ *   BPIO R -pp | W -pp         clear one direction on port pp
+ *   BPIO R pp | W pp           any-value watch on port pp
+ *   BPIO R pp v1 [v2..v16]     value-set watch (max 16 values)
+ *   BPIO W pp v1 [v2..v16]     same, writes
+ *
+ * On match, the CPU drops to MON> at the next instruction boundary
+ * with a banner identifying the triggering port and value. */
+static void cmd_bpio(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+
+    /* Bare BPIO: list both directions. */
+    if (*p == 0) { bpio_list(BPIO_DIR_ALL); return; }
+
+    /* Direction-less clear forms: BPIO -, BPIO -pp. */
+    if (*p == '-') {
+        p++;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == 0) {
+            int n = bpio_clear_dir(BPIO_DIR_ALL);
+            mon_printf("BPIO cleared (%d slot%s)\r\n",
+                       n, n == 1 ? "" : "s");
+            trace_printf("MON: BPIO clear all (%d)", n);
+            return;
+        }
+        uint8_t port;
+        const char *q;
+        if (!parse_byte(p, &port, &q)) { mon_puts("?\r\n"); return; }
+        while (*q == ' ' || *q == '\t') q++;
+        if (*q != 0) { mon_puts("?\r\n"); return; }
+        int n = bpio_clear_port(port, BPIO_DIR_ALL);
+        mon_printf("BPIO cleared port %02X (%d slot%s)\r\n",
+                   (unsigned)port, n, n == 1 ? "" : "s");
+        trace_printf("MON: BPIO clear port %02X (%d)", (unsigned)port, n);
+        return;
+    }
+
+    /* All other forms require an R/W direction. */
+    char dirch = (char)toupper((unsigned char)*p);
+    int dir;
+    if      (dirch == 'R') dir = BPIO_DIR_R;
+    else if (dirch == 'W') dir = BPIO_DIR_W;
+    else { mon_puts("?\r\n"); return; }
+    p++;
+    while (*p == ' ' || *p == '\t') p++;
+
+    /* List one direction: BPIO R / BPIO W (also accepts trailing `?`
+     * for users who think of it as a query form). */
+    if (*p == 0 || *p == '?') {
+        if (*p == '?') p++;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p != 0) { mon_puts("?\r\n"); return; }
+        bpio_list(dir);
+        return;
+    }
+
+    /* Clear forms: BPIO {R|W} -, BPIO {R|W} -pp. */
+    if (*p == '-') {
+        p++;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == 0) {
+            int n = bpio_clear_dir(dir);
+            mon_printf("BPIO %c cleared (%d slot%s)\r\n",
+                       dirch, n, n == 1 ? "" : "s");
+            trace_printf("MON: BPIO clear %c (%d)", dirch, n);
+            return;
+        }
+        uint8_t port;
+        const char *q;
+        if (!parse_byte(p, &port, &q)) { mon_puts("?\r\n"); return; }
+        while (*q == ' ' || *q == '\t') q++;
+        if (*q != 0) { mon_puts("?\r\n"); return; }
+        int n = bpio_clear_port(port, dir);
+        if (n == 0) { mon_puts("? no watch\r\n"); return; }
+        mon_printf("BPIO %c %02X cleared\r\n", dirch, (unsigned)port);
+        trace_printf("MON: BPIO clear %c %02X", dirch, (unsigned)port);
+        return;
+    }
+
+    /* Set form: BPIO {R|W} pp [v1..v16]. */
+    uint8_t port;
+    const char *q;
+    if (!parse_byte(p, &port, &q)) { mon_puts("?\r\n"); return; }
+    while (*q == ' ' || *q == '\t') q++;
+
+    uint8_t values[BPIO_MAX_VALUES];
+    int nvalues = 0;
+    while (*q != 0) {
+        if (nvalues >= BPIO_MAX_VALUES) {
+            mon_printf("? too many values (max %d)\r\n", BPIO_MAX_VALUES);
+            return;
+        }
+        uint8_t v;
+        if (!parse_byte(q, &v, &q)) { mon_puts("?\r\n"); return; }
+        values[nvalues++] = v;
+        while (*q == ' ' || *q == '\t') q++;
+    }
+
+    uint8_t mode = (nvalues == 0) ? BPIO_ANY : BPIO_SET;
+    if (bpio_set(port, (uint8_t)dir, mode, values, nvalues) != 0) {
+        mon_puts("?\r\n");
+        return;
+    }
+    if (mode == BPIO_ANY) {
+        mon_printf("BPIO %c %02X any\r\n", dirch, (unsigned)port);
+        trace_printf("MON: BPIO %c %02X any", dirch, (unsigned)port);
+    } else {
+        mon_printf("BPIO %c %02X (%d value%s)\r\n",
+                   dirch, (unsigned)port, nvalues, nvalues == 1 ? "" : "s");
+        trace_printf("MON: BPIO %c %02X set (%d)",
+                     dirch, (unsigned)port, nvalues);
     }
 }
 
@@ -1546,6 +1809,8 @@ static int wrap_write  (const char *p) { cmd_write_hex(p);  return MON_CONTINUE;
 static int wrap_pin    (const char *p) { cmd_port_in(p);    return MON_CONTINUE; }
 static int wrap_pout   (const char *p) { cmd_port_out(p);   return MON_CONTINUE; }
 static int wrap_ports  (const char *p) { cmd_ports(p);      return MON_CONTINUE; }
+static int wrap_bpio   (const char *p) { cmd_bpio(p);       return MON_CONTINUE; }
+static int wrap_logio  (const char *p) { cmd_logio(p);      return MON_CONTINUE; }
 static int wrap_switch (const char *p) { cmd_switches(p);   return MON_CONTINUE; }
 static int wrap_protect(const char *p) { cmd_protect(p);    return MON_CONTINUE; }
 static int wrap_unasm  (const char *p) { cmd_unasm(p);      return MON_CONTINUE; }
@@ -1571,6 +1836,7 @@ static int wrap_mode   (const char *p) { cmd_mode(p);       return MON_CONTINUE;
  * Ambiguous prefixes:
  *   RE → RESET vs REGISTER. Need 3 chars (RES / REG).
  *   CA → CART vs CARDS. Need 4 chars (CART / CARD).
+ *   LO → LOAD vs LOGIO. Need 3 chars (LOA / LOG).
  *   MODE prefix-matches both MODE and MODEM, so MODEM requires the
  *   full 5-char name (min_chars=5); short prefixes still pick MODE.
  *
@@ -1609,7 +1875,7 @@ static const cmd_entry_t CMDS[] = {
     { "FILL",     2, wrap_fill,      "FILL ssss eeee vv",                      "fill range with byte",                         G_MEM  },
     { "COPY",     2, wrap_copy,      "COPY ssss eeee dddd",                    "copy range to dddd",                           G_MEM  },
     { "SEARCH",   2, wrap_search,    "SEARCH ssss eeee v..",                   "search range for byte pattern",                G_MEM  },
-    { "LOAD",     2, wrap_load,      "LOAD <file>",                            "load Intel HEX file into RAM",                 G_MEM  },
+    { "LOAD",     3, wrap_load,      "LOAD <file>",                            "load Intel HEX file into RAM",                 G_MEM  },
     { "WRITE",    2, wrap_write,     "WRITE ssss eeee file",                   "write range to Intel HEX",                     G_MEM  },
     { "PROTECT",  2, wrap_protect,   "PROTECT [xxxx | -xxxx | -]",             "list / set / clear 1K write protect",          G_MEM  },
 
@@ -1624,6 +1890,8 @@ static const cmd_entry_t CMDS[] = {
     { "OUTP",     2, wrap_pout,      "OUTP pp vv",                             "output vv to port pp",                         G_IO   },
     { "KEY",      2, wrap_switch,    "KEY [vv]",                               "show / set CP-A DATA switches (port FF input)", G_IO  },
     { "PORTS",    2, wrap_ports,     "PORTS [R | W | C]",                      "per-port last-value grid (reads/writes/clear)", G_IO  },
+    { "BPIO",     2, wrap_bpio,      "BPIO [{R|W} [pp [v..]] | -pp | -]",      "I/O breakpoint (any value or value-set)",      G_IO  },
+    { "LOGIO",    3, wrap_logio,     "LOGIO pp fname | LOGIO CLOSE [pp]",      "log every byte written to port pp to a file",  G_IO  },
 
     /* System */
     { "CARDS",    4, wrap_cards,     "CARDS",                                  "list registered S-100 cards and their ports",  G_SYS  },
@@ -1711,6 +1979,18 @@ void monitor_enter(void) {
     if (cpu_trap_reason[0]) {
         mon_printf("%s\r\n", cpu_trap_reason);
         cpu_trap_reason[0] = 0;
+    }
+    /* BPIO banner. cpu.pc captured at trigger time points one past the
+     * IN/OUT instruction (which is always 2 bytes — `D3 nn` / `DB nn`
+     * for 8080 forms, `ED 4x` / `ED Nx` for Z80 register/block forms),
+     * so PC-2 is the instruction that did the I/O. */
+    if (g_bpio_hit) {
+        mon_printf("BPIO %c %02X = %02X (I/O at %04X)\r\n",
+                   g_bpio_hit_dir == BPIO_DIR_R ? 'R' : 'W',
+                   (unsigned)g_bpio_hit_port,
+                   (unsigned)g_bpio_hit_value,
+                   (unsigned)((uint16_t)(g_bpio_hit_pc - 2)));
+        g_bpio_hit = 0;
     }
     const char *cpu_name = (cpu_personality == PERS_8080) ? "8080" : "Z80";
     mon_printf("%s %s at PC=", cpu_name,
