@@ -164,13 +164,13 @@ int config_load(const char *path) {
         /* Still set defaults for fields whose "unset" value differs
          * from zero. */
         g_config.control_port = 13760;
-        g_config.sound_port   = 0x80;
+        g_config.sound_port   = 0xB0;
         g_config.ptr300_port  = 0xF6;
         g_config.disks_root = default_disks_root();
         return 1;
     }
     g_config.control_port = 13760;  /* default; overridden by CNF */
-    g_config.sound_port   = 0x80;   /* default; overridden by CNF */
+    g_config.sound_port   = 0xB0;   /* default; overridden by CNF */
     g_config.ptr300_port  = 0xF6;   /* default; overridden by CNF */
 
     /* Pull the basename of `path` for error messages — much more useful

@@ -4,7 +4,7 @@ CPMEMU sound-card audio renderer. Listens on a TCP socket for the
 emulator's sound card to connect and decodes the wire protocol from
 [SOUND_CARD.md](../SOUND_CARD.md). Loads a *cart* — a directory of
 song files indexed `0.<ext>` .. `15.<ext>` — at startup; cpmemu's
-`OUT 80h, 0x1n` arrives here as a `PLAY n` frame, and the player
+`OUT B0h, 0x1n` arrives here as a `PLAY n` frame, and the player
 decodes whatever's in slot `n` and pumps audio.
 
 ```

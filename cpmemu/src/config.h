@@ -96,7 +96,7 @@ typedef struct {
      * printer's page buffer. */
     int       ptr300_idle_ms;
     /* Sound card I/O port. Set from SOUND_PORT in the CNF;
-     * defaults to 0x80 if the key is absent. The card is always
+     * defaults to 0xB0 if the key is absent. The card is always
      * registered; this only chooses where it sits on the bus. */
     uint8_t   sound_port;
     /* Sound-player TCP target. SOUND_HOST defaults to "127.0.0.1",

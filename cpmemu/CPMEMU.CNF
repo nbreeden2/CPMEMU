@@ -104,9 +104,9 @@ ROM = ..\..\rom\memon80.hex
 
 # SOUND_PORT = nn
 #   Hex port (00-FF) where the sound card sits on the S-100 bus.
-#   Default 80. The card is always registered; this only chooses
+#   Default B0. The card is always registered; this only chooses
 #   where it answers. See SOUND_CARD.md for the bus protocol.
-# SOUND_PORT = 80
+# SOUND_PORT = B0
 #
 # SOUND_HOST = host
 # SOUND_PORT_TCP = n
