@@ -474,10 +474,12 @@ class SidRenderer:
             if loop:
                 args = [str(self._exe), "-ol", "-q1", "-t0", str(sid_path)]
             else:
-                # No -ol, no -t0 — sidplayfp uses its default song length
-                # (from the SID header, or its built-in default for songs
-                # that don't declare one) and exits when finished.
-                args = [str(self._exe), "-q1", str(sid_path)]
+                # SID files have no length info; sidplayfp's compiled-in
+                # default is 3:30. Cap once-mode at 1:00 — no HVSC
+                # Songlengths DB ships with the player, so without -t we
+                # would always wait the full default before sending
+                # NOW_STOPPED.
+                args = [str(self._exe), "-q1", "-t1:00", str(sid_path)]
             try:
                 # Detach stdin so the player doesn't try to read keypresses
                 # for sub-tune skipping; capture stderr for diagnostics.
