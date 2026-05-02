@@ -269,6 +269,8 @@ class MidiRenderer:
         # We write to a temp file because FluidSynth's player loads
         # by path, and we don't want to overwrite the cart's source.
         self._tmp_path: Path | None = None
+        # Watcher thread (once-mode only). Daemon — we don't join it.
+        self._watcher: threading.Thread | None = None
         logging.info("audio: FluidSynth synth started with %s on '%s'",
                      soundfont_path.name, audio_driver)
 
@@ -298,10 +300,21 @@ class MidiRenderer:
         for ch in range(16):
             self._synth.all_notes_off(ch)
 
-    def play(self, midi_path: Path) -> None:
-        """Load and start looping playback of midi_path. Replaces any
-        currently-playing song. Caller is expected to send NOW_PLAYING
-        to cpmemu after this returns."""
+    def play(self, midi_path: Path, loop: bool = True,
+             on_end=None) -> None:
+        """Load and start playback of midi_path. Replaces any currently-
+        playing song. Caller is expected to send NOW_PLAYING to cpmemu
+        after this returns.
+
+        loop=True  : FluidSynth's player loops the file forever.
+        loop=False : Plays through once. When the song reaches its end
+                     a watcher thread fires `on_end()` so the caller
+                     can emit NOW_STOPPED to cpmemu.
+
+        on_end is ignored when loop=True. on_end runs on the watcher
+        thread, *not* the caller's thread; it must be safe to call
+        without holding the renderer's lock.
+        """
         with self._lock:
             self._release_player()
             self._release_temp()
@@ -328,8 +341,8 @@ class MidiRenderer:
             try:
                 if fluidsynth.fluid_player_add(ptr, str(tmp).encode("utf-8")) != 0:
                     raise RuntimeError(f"fluid_player_add failed for {tmp}")
-                # Loop forever — the spec says songs loop until stopped.
-                _fl_set_loop(ptr, -1)
+                # FluidSynth loop count: -1 = forever, 1 = play once.
+                _fl_set_loop(ptr, -1 if loop else 1)
                 if fluidsynth.fluid_player_play(ptr) != 0:
                     raise RuntimeError("fluid_player_play failed")
             except Exception:
@@ -338,6 +351,37 @@ class MidiRenderer:
                 raise
 
             self._player_ptr = ptr
+            # Once-mode: kick off a watcher that fires on_end when the
+            # song ends naturally. Loop-mode never ends naturally so no
+            # watcher is needed.
+            if not loop and on_end is not None:
+                self._watcher = threading.Thread(
+                    target=self._watch_end, args=(ptr, on_end), daemon=True)
+                self._watcher.start()
+            else:
+                self._watcher = None
+
+    def _watch_end(self, ptr, on_end) -> None:
+        """Worker thread (once-mode only). Block until the FluidSynth
+        player thread exits — that happens when the song reaches its
+        end OR when fluid_player_stop is called from _release_player.
+        Distinguish the two by checking, under the renderer lock,
+        whether self._player_ptr is still our ptr: if a concurrent
+        stop()/play() ran it'd have nulled or replaced the slot.
+        Only the natural-end case calls on_end."""
+        try:
+            fluidsynth.fluid_player_join(ptr)
+        except Exception as e:
+            logging.warning("MidiRenderer watcher join raised: %s", e)
+            return
+        with self._lock:
+            natural_end = (self._player_ptr == ptr)
+        if natural_end:
+            logging.debug("audio: MIDI song ended naturally; firing on_end")
+            try:
+                on_end()
+            except Exception as e:
+                logging.warning("MidiRenderer on_end raised: %s", e)
 
     def stop(self) -> None:
         with self._lock:
@@ -384,6 +428,8 @@ class SidRenderer:
         self._exe = sidplayer_path
         self._proc: subprocess.Popen | None = None
         self._lock = threading.Lock()
+        # Watcher thread (once-mode only). Daemon — we don't join it.
+        self._watcher: threading.Thread | None = None
         logging.info("audio: SID renderer ready (%s)", sidplayer_path)
 
     def _release_proc(self) -> None:
@@ -405,16 +451,33 @@ class SidRenderer:
                 logging.warning("audio: sidplayfp terminate failed: %s", e)
         self._proc = None
 
-    def play(self, sid_path: Path) -> None:
-        """Spawn sidplayfp.exe to loop sid_path forever. Replaces any
-        currently-playing SID."""
+    def play(self, sid_path: Path, loop: bool = True,
+             on_end=None) -> None:
+        """Spawn sidplayfp.exe to play sid_path. Replaces any currently-
+        playing SID.
+
+        loop=True  : -ol -t0 → endless looping.
+        loop=False : Single play-through using sidplayfp's default tune
+                     length. Subprocess exits when the song ends; the
+                     watcher thread fires `on_end()` so the caller can
+                     emit NOW_STOPPED.
+
+        on_end is ignored when loop=True. on_end runs on the watcher
+        thread, not the caller's thread.
+        """
         with self._lock:
             self._release_proc()
-            # -ol  : enable looping
             # -q1  : quiet (warnings/errors only — keeps stderr usable)
+            # -ol  : enable looping (loop mode only)
             # -t0  : play length 0 = endless (paired with -ol gives forever)
             # default sub-tune
-            args = [str(self._exe), "-ol", "-q1", "-t0", str(sid_path)]
+            if loop:
+                args = [str(self._exe), "-ol", "-q1", "-t0", str(sid_path)]
+            else:
+                # No -ol, no -t0 — sidplayfp uses its default song length
+                # (from the SID header, or its built-in default for songs
+                # that don't declare one) and exits when finished.
+                args = [str(self._exe), "-q1", str(sid_path)]
             try:
                 # Detach stdin so the player doesn't try to read keypresses
                 # for sub-tune skipping; capture stderr for diagnostics.
@@ -431,6 +494,39 @@ class SidRenderer:
                 raise
             logging.debug("audio: sidplayfp pid=%d args=%s",
                           self._proc.pid, args)
+            # Once-mode: watch for natural exit (song reached its end)
+            # and fire on_end. _release_proc() will null self._proc out
+            # from under the watcher to mark "we killed it, not natural".
+            if not loop and on_end is not None:
+                self._watcher = threading.Thread(
+                    target=self._watch_end,
+                    args=(self._proc, on_end),
+                    daemon=True,
+                )
+                self._watcher.start()
+            else:
+                self._watcher = None
+
+    def _watch_end(self, proc, on_end) -> None:
+        """Worker thread (once-mode only). Block on subprocess.wait()
+        until sidplayfp exits — naturally at end-of-song, or because
+        _release_proc() killed it. Distinguish by checking under the
+        renderer lock whether self._proc is still our `proc`: a
+        concurrent stop()/play() would have nulled or replaced it."""
+        try:
+            proc.wait()
+        except Exception as e:
+            logging.warning("SidRenderer watcher wait raised: %s", e)
+            return
+        with self._lock:
+            natural_end = (self._proc is proc)
+        if natural_end:
+            logging.debug("audio: SID song ended naturally (exit code %s); "
+                          "firing on_end", proc.returncode)
+            try:
+                on_end()
+            except Exception as e:
+                logging.warning("SidRenderer on_end raised: %s", e)
 
     def stop(self) -> None:
         with self._lock:

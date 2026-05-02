@@ -21,6 +21,7 @@ import logging
 import socket
 import struct
 import sys
+import threading
 from pathlib import Path
 
 # ---- Wire protocol constants (must match SOUND_CARD.md §6.1) ----------
@@ -123,81 +124,128 @@ def _stop_all(midi, sid):
             logging.warning("%s.stop() raised: %s", type(r).__name__, e)
 
 
+def _make_on_end(sock, state, slot):
+    """Build a callback the renderer's watcher thread will fire when a
+    once-mode song reaches its end. Sends NOW_STOPPED to cpmemu and
+    clears state["playing"]. The state["lock"] guard makes it safe
+    against concurrent handle_play / handle_stop on the dispatch thread,
+    and the slot check filters out stale callbacks from songs that have
+    already been superseded. (Stale callbacks are also filtered at the
+    renderer level via its self._lock + ptr/proc identity check, but
+    belt-and-braces here is cheap.)"""
+    def on_end():
+        with state["lock"]:
+            if state["playing"] != slot:
+                logging.debug("on_end for slot %d: already superseded "
+                              "(playing=%s); not sending NOW_STOPPED",
+                              slot, state["playing"])
+                return
+            logging.info("on_end: once-mode slot %d ended; sending NOW_STOPPED",
+                         slot)
+            state["playing"] = None
+            try:
+                send_frame(sock, FRAME_NOW_STOPPED)
+            except OSError as e:
+                logging.warning("on_end send_frame failed: %s", e)
+    return on_end
+
+
 def handle_play(sock, slots, payload, state, midi, sid) -> None:
-    if len(payload) != 1:
-        logging.warning("PLAY payload was %d bytes, expected 1; ignoring", len(payload))
-        send_frame(sock, FRAME_NOW_STOPPED)
-        state["playing"] = None
-        return
-    slot = payload[0]
-    if slot >= MAX_SLOTS or slot not in slots:
-        logging.info("PLAY slot=%d → empty (no file at this slot)", slot)
-        state["playing"] = None
-        send_frame(sock, FRAME_NOW_STOPPED)
-        return
-    file = slots[slot]
-    ext = file.suffix.lower()
-
-    # Format dispatch. Only one renderer can be sounding at a time —
-    # we always quiet the other before starting a new song.
-    if ext == ".mid":
-        if midi is None:
-            logging.info("PLAY slot=%d → %s (MIDI: no renderer; --soundfont "
-                         "not supplied; replying NOW_STOPPED)", slot, file.name)
-            state["playing"] = None
-            send_frame(sock, FRAME_NOW_STOPPED)
-            return
+    # Per SOUND_CARD.md §4.1, every PLAY reinitializes the cart's replay
+    # engine — i.e. any currently-playing song is halted before we even
+    # decide whether the new request is honourable. Hoisting _stop_all to
+    # the top makes that invariant uniform and fixes the "PLAY for an
+    # empty/missing slot left the previous song playing" bug, which used
+    # to bite every early-exit path below.
+    #
+    # state["lock"] serializes us against the renderer watcher threads
+    # (which fire on_end when a once-mode song ends naturally). Without
+    # the lock, an on_end firing mid-handle_play could send a stale
+    # NOW_STOPPED for the song we're about to replace.
+    with state["lock"]:
         _stop_all(midi, sid)
-        try:
-            midi.play(file)
-        except Exception as e:
-            logging.error("PLAY slot=%d → %s failed: %s", slot, file.name, e)
-            state["playing"] = None
-            send_frame(sock, FRAME_NOW_STOPPED)
-            return
-        logging.info("PLAY slot=%d → %s (MIDI, looping)", slot, file.name)
-        state["playing"] = slot
-        send_frame(sock, FRAME_NOW_PLAYING, bytes([slot]))
-        return
+        state["playing"] = None
 
-    if ext == ".sid":
-        if sid is None:
-            logging.info("PLAY slot=%d → %s (SID: no renderer; --sidplayer "
-                         "not supplied or sidplayfp.exe missing; replying "
-                         "NOW_STOPPED)", slot, file.name)
-            state["playing"] = None
+        if len(payload) != 2:
+            logging.warning("PLAY payload was %d bytes, expected 2; ignoring",
+                            len(payload))
             send_frame(sock, FRAME_NOW_STOPPED)
             return
-        _stop_all(midi, sid)
-        try:
-            sid.play(file)
-        except Exception as e:
-            logging.error("PLAY slot=%d → %s failed: %s", slot, file.name, e)
-            state["playing"] = None
-            send_frame(sock, FRAME_NOW_STOPPED)
-            return
-        logging.info("PLAY slot=%d → %s (SID, looping)", slot, file.name)
-        state["playing"] = slot
-        send_frame(sock, FRAME_NOW_PLAYING, bytes([slot]))
-        return
+        slot  = payload[0]
+        flags = payload[1]
+        loop  = bool(flags & 0x01)
+        mode  = "loop" if loop else "once"
 
-    # WAV and other extensions are placeholders for now. Stub-ack so
-    # cpmemu sees the slot as "playing" even though no audio comes out.
-    _stop_all(midi, sid)
-    logging.info("PLAY slot=%d → %s (%s decoder not yet wired; stub ack)",
-                 slot, file.name, ext or "no-ext")
-    state["playing"] = slot
-    send_frame(sock, FRAME_NOW_PLAYING, bytes([slot]))
+        if slot >= MAX_SLOTS or slot not in slots:
+            logging.info("PLAY slot=%d (%s) → empty (no file at this slot)",
+                         slot, mode)
+            send_frame(sock, FRAME_NOW_STOPPED)
+            return
+        file = slots[slot]
+        ext = file.suffix.lower()
+
+        # on_end is only consulted by the renderer in once mode.
+        on_end = _make_on_end(sock, state, slot) if not loop else None
+
+        # Format dispatch. Only one renderer can be sounding at a time
+        # and they were already quieted at the top of this block.
+        if ext == ".mid":
+            if midi is None:
+                logging.info("PLAY slot=%d → %s (MIDI: no renderer; --soundfont "
+                             "not supplied; replying NOW_STOPPED)", slot, file.name)
+                send_frame(sock, FRAME_NOW_STOPPED)
+                return
+            try:
+                midi.play(file, loop=loop, on_end=on_end)
+            except Exception as e:
+                logging.error("PLAY slot=%d → %s failed: %s", slot, file.name, e)
+                send_frame(sock, FRAME_NOW_STOPPED)
+                return
+            logging.info("PLAY slot=%d → %s (MIDI, %s)", slot, file.name, mode)
+            state["playing"] = slot
+            send_frame(sock, FRAME_NOW_PLAYING, bytes([slot, 0x01 if loop else 0x00]))
+            return
+
+        if ext == ".sid":
+            if sid is None:
+                logging.info("PLAY slot=%d → %s (SID: no renderer; --sidplayer "
+                             "not supplied or sidplayfp.exe missing; replying "
+                             "NOW_STOPPED)", slot, file.name)
+                send_frame(sock, FRAME_NOW_STOPPED)
+                return
+            try:
+                sid.play(file, loop=loop, on_end=on_end)
+            except Exception as e:
+                logging.error("PLAY slot=%d → %s failed: %s", slot, file.name, e)
+                send_frame(sock, FRAME_NOW_STOPPED)
+                return
+            logging.info("PLAY slot=%d → %s (SID, %s)", slot, file.name, mode)
+            state["playing"] = slot
+            send_frame(sock, FRAME_NOW_PLAYING, bytes([slot, 0x01 if loop else 0x00]))
+            return
+
+        # WAV and other extensions are placeholders for now. Stub-ack so
+        # cpmemu sees the slot as "playing" even though no audio comes out.
+        # Once-mode never auto-stops here because we have no decoder to
+        # detect end-of-song; callers will need to STOP explicitly.
+        logging.info("PLAY slot=%d → %s (%s decoder not yet wired; stub ack)",
+                     slot, file.name, ext or "no-ext")
+        state["playing"] = slot
+        send_frame(sock, FRAME_NOW_PLAYING, bytes([slot, 0x01 if loop else 0x00]))
 
 
 def handle_stop(sock, state, midi, sid) -> None:
-    if state["playing"] is None:
-        logging.debug("STOP (already stopped)")
-    else:
-        logging.info("STOP (was playing slot %d)", state["playing"])
-        _stop_all(midi, sid)
-    state["playing"] = None
-    send_frame(sock, FRAME_NOW_STOPPED)
+    # Same lock as handle_play — keeps renderer watcher threads from
+    # racing in a stale on_end NOW_STOPPED while we're processing the
+    # bus STOP.
+    with state["lock"]:
+        if state["playing"] is None:
+            logging.debug("STOP (already stopped)")
+        else:
+            logging.info("STOP (was playing slot %d)", state["playing"])
+            _stop_all(midi, sid)
+        state["playing"] = None
+        send_frame(sock, FRAME_NOW_STOPPED)
 
 
 def handle_ping(sock) -> None:
@@ -245,7 +293,9 @@ def dispatch(sock, slots, frame_type, payload, state, midi, sid) -> None:
 def serve_one(client: socket.socket, addr: tuple[str, int],
               slots: dict[int, Path], midi, sid) -> None:
     logging.info("client connected from %s:%d", *addr)
-    state: dict = {"playing": None}
+    # state["lock"] is held by handle_play / handle_stop and acquired
+    # by renderer watcher threads' on_end callbacks. See _make_on_end.
+    state: dict = {"playing": None, "lock": threading.Lock()}
     try:
         while True:
             header = recv_exact(client, 2)
@@ -266,10 +316,15 @@ def serve_one(client: socket.socket, addr: tuple[str, int],
     except ConnectionResetError:
         logging.info("client connection reset")
     finally:
-        if state["playing"] is not None:
-            _stop_all(midi, sid)
+        # Disconnect cleanup — quiet the renderers and prevent any
+        # watcher-thread on_end from trying to send on the closing
+        # socket. Lock keeps us coherent against an in-flight watcher.
+        with state["lock"]:
+            if state["playing"] is not None:
+                _stop_all(midi, sid)
+            state["playing"] = None
         client.close()
-        logging.info("client closed; state was playing=%s", state["playing"])
+        logging.info("client closed")
 
 # ---- Entry point ------------------------------------------------------
 

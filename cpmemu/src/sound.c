@@ -155,10 +155,14 @@ static int send_frame(uint8_t frame_type, const uint8_t *payload, size_t plen) {
 static void apply_frame(uint8_t type, const uint8_t *payload, size_t plen) {
     switch (type) {
     case FRAME_NOW_PLAYING:
-        if (plen == 1 && payload[0] < 16) {
-            state = (uint8_t)(0x10 | payload[0]);
-            trace_printf("SOUND: NOW_PLAYING %u → state=%02X",
-                         (unsigned)payload[0], (unsigned)state);
+        /* Payload is [u8 song, u8 flags] per SOUND_CARD.md §6.1.
+         * Flags bit 0 = 1 ⇒ loop mode (state bit 5 set). */
+        if (plen == 2 && payload[0] < 16) {
+            uint8_t loop_bit = (uint8_t)((payload[1] & 0x01) ? 0x20 : 0x00);
+            state = (uint8_t)(0x10 | loop_bit | payload[0]);
+            trace_printf("SOUND: NOW_PLAYING song=%u flags=%02X → state=%02X",
+                         (unsigned)payload[0], (unsigned)payload[1],
+                         (unsigned)state);
         }
         break;
     case FRAME_NOW_STOPPED:
@@ -241,22 +245,29 @@ static uint8_t sound_port_in(uint8_t port) {
 static void sound_port_out(uint8_t port, uint8_t val) {
     (void)port;
 
-    /* Bits 7..5 are spec'd "must be zero". Ignore writes that set them. */
-    if (val & 0xE0) return;
+    /* Bits 7..6 are spec'd "must be zero". Ignore writes that set them.
+     * Bit 5 is the loop modifier (only meaningful when bit 4 = 1); bit 4
+     * is the play/stop bit; bits 3..0 are the song index. */
+    if (val & 0xC0) return;
 
     if (val & 0x10) {
         /* PLAY song N. The state register is NOT updated here — we wait
          * for the player's NOW_PLAYING / NOW_STOPPED ack to set it. The
          * empty-slot case is an immediate NOW_STOPPED from the player,
-         * which leaves state = 0x00. */
-        uint8_t song = (uint8_t)(val & 0x0F);
-        if (send_frame(FRAME_PLAY, &song, 1) != 0) {
+         * which leaves state = 0x00.
+         *
+         * Wire payload is [u8 song, u8 flags] per SOUND_CARD.md §6.1;
+         * flags bit 0 = 1 means loop forever, 0 means play once. */
+        uint8_t payload[2];
+        payload[0] = (uint8_t)(val & 0x0F);
+        payload[1] = (uint8_t)((val & 0x20) ? 0x01 : 0x00);
+        if (send_frame(FRAME_PLAY, payload, 2) != 0) {
             /* Player offline / send failed: state stays at whatever the
              * last ack set it to (typically 0x00 after sock_close). */
             return;
         }
     } else {
-        /* STOP. */
+        /* STOP. Bit 5 and the low nibble are "don't care" on STOP. */
         if (send_frame(FRAME_STOP, NULL, 0) != 0) {
             return;
         }

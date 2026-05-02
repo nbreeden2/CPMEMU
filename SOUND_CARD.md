@@ -5,10 +5,11 @@
 The Phase 3 sound card is, in essence, a **stripped-down Commodore 64
 audio section on an S-100 card**: a slave 65C02 + a SID chip + a
 ROM cartridge holding up to 16 pre-burned songs. The CP/M-side 8080
-talks to it through one byte at one port — start a song by index,
-stop. That's it. The card has no dependency on CP/M memory, no DMA,
-no protocol negotiation. From the 8080's perspective it behaves
-exactly like a printer port that happens to make music.
+talks to it through one byte at one port — start a song by index
+(once or looping), stop, and poll for end-of-song. That's it. The
+card has no dependency on CP/M memory, no DMA, no protocol
+negotiation. From the 8080's perspective it behaves exactly like a
+printer port that happens to make music.
 
 This is a card that could be physically built today (65C02 + 6581/8580
 + EPROM + 8255-class S-100 latch) and we hold the emulated card to
@@ -36,9 +37,11 @@ the same constraints.
 - **Authentic 1980s sound** without burning the 8080's ~2 MHz cycle
   budget on synthesis. Slave-processor card model — same shape real
   S-100 SID cards used.
-- **Trivial CP/M-side API.** Two operations, one byte each: stop,
-  play song N. Inline assembly fits in ~6 bytes. No driver, no
-  buffer, no state machine on the 8080 side.
+- **Trivial CP/M-side API.** Three operations, one byte each: stop,
+  play song N once, play song N looping. A read tells you whether
+  a song is still playing and in which mode. Inline assembly fits in
+  a handful of bytes. No driver, no buffer, no state machine on the
+  8080 side.
 - **Cartridge metaphor.** Songs live in firmware (the cart). The
   CP/M program asks for "song 3" and the cart firmware knows what
   song 3 is. Format details (SID vs MIDI vs WAV) are entirely a
@@ -78,8 +81,8 @@ the same constraints.
                   (S-100 emulation)            (separate TCP-client
                                                     program)
    ┌─────────┐    ┌──────────────────┐         ┌─────────────────┐
-   │ OUT 80h │ ─→ │  sound card      │ ──TCP─→ │ cart loader     │
-   │ IN  80h │ ←─ │  (one-byte       │   sock  │ + format dispatch│
+   │ OUT B0h │ ─→ │  sound card      │ ──TCP─→ │ cart loader     │
+   │ IN  B0h │ ←─ │  (one-byte       │   sock  │ + format dispatch│
    └─────────┘    │   command/status)│         │ (SID, MIDI, WAV)│
                   └──────────────────┘         │ → sounddevice    │
                                                └─────────────────┘
@@ -95,9 +98,10 @@ the same constraints.
 Three independent processes:
 
 1. **CP/M program / 8080 firmware** — writes a single byte to one
-   S-100 port to start or stop a song.
+   S-100 port to start (once or looping) or stop a song; reads the
+   same port to poll the current playing state.
 2. **cpmemu sound card emulation** — registers one port (default
-   80h), translates the bus byte into a TCP frame, mirrors the
+   B0h), translates the bus byte into a TCP frame, mirrors the
    currently-acknowledged state on the read side. Keeps no song
    data of its own.
 3. **Audio player** — owns the cart directory, the synth libraries,
@@ -119,42 +123,43 @@ receiving STOP on the bus — see [§7](#7-behavior-edge-cases).
 
 ## 4. Bus interface
 
-The card claims **one port, default `80h`**, configurable in
-`CPMEMU.CNF` as `SOUND_PORT=80`. Not memory-mapped.
+The card claims **one port, default `B0h`**, configurable in
+`CPMEMU.CNF` as `SOUND_PORT=B0`. Not memory-mapped.
 
 ### 4.1 Write
 
-One byte. Upper nibble is command, lower nibble is song index.
+One byte. Bit 4 is the play/stop bit, bit 5 is the loop modifier,
+lower nibble is song index.
 
 ```
    bit:  7  6  5  4   3  2  1  0
         ┌──┬──┬──┬──┬──┬──┬──┬──┐
-        │ 0  0  0│cmd│  song #  │
+        │ 0  0 │lp│cmd│  song #  │
         └──┴──┴──┴──┴──┴──┴──┴──┘
-         ^^^^^^^  ^   ^^^^^^^^^^
-         must     │   0..15
-         be zero  │
-                  command bit
+         ^^^^^  ^   ^   ^^^^^^^^^
+         must   │   │   0..15
+         zero   │   │
+                │   command bit (1 = play, 0 = stop)
+                loop modifier (only meaningful with bit 4 = 1)
 ```
 
 | Byte    | Meaning |
 |---------|---------|
-| `0000_xxxx` | **STOP** — stop playback. Lower nibble ignored. |
-| `0001_nnnn` | **PLAY** song `nnnn` (0..15). |
-| anything with bits 7..5 nonzero | **must be zero**; current firmware ignores the write |
+| `0000_xxxx` | **STOP** — stop playback. Bits 5 and 0..3 ignored. |
+| `0001_nnnn` | **PLAY ONCE** — play song `nnnn` (0..15) through to its end, then auto-stop. |
+| `0011_nnnn` | **PLAY LOOP** — play song `nnnn` (0..15) on repeat until STOP. |
+| anything with bits 7..6 nonzero | **must be zero**; current firmware ignores the write |
 
-The top three bits are spec'd `must be zero` (not `reserved`) so a
-future card revision can use them without compatibility worries —
-no software that sets them to 1 today should expect those bits to
-keep their meaning tomorrow.
-
-A song plays in a loop until a STOP arrives.
+Bits 7..6 are spec'd `must be zero` (not `reserved`) so a future card
+revision can use them without compatibility worries — no software
+that sets them to 1 today should expect those bits to keep their
+meaning tomorrow.
 
 **PLAY always starts at the song's beginning.** There is no resume
 or pause concept: the cart's replay engine is reinitialized on every
-PLAY. Stopping (via STOP, an empty slot, an S-100 RESET, or a player
-disconnect) discards play state; the next PLAY for the same song
-starts the song over from bar 1.
+PLAY. Stopping (via STOP, end of a once-mode song, an empty slot, an
+S-100 RESET, or a player disconnect) discards play state; the next
+PLAY for the same song starts the song over from bar 1.
 
 ### 4.2 Read
 
@@ -162,22 +167,36 @@ The same port. Read returns the currently-acknowledged playing state:
 
 | Byte    | Meaning |
 |---------|---------|
-| `0000_xxxx` | playback stopped (lower nibble undefined; treat as zero) |
-| `0001_vvvv` | song `vvvv` is playing |
+| `0000_xxxx` | playback stopped or once-mode song reached its end (bit 5 and lower nibble undefined; treat as zero) |
+| `0001_vvvv` | song `vvvv` is playing in **once** mode (will auto-stop at end) |
+| `0011_vvvv` | song `vvvv` is playing in **loop** mode (until STOP) |
 
 The status mirrors the command space: read reports the most recent
 write that the audio player has acknowledged. There is no separate
 busy/error/connected bit. If you wrote `0x12` and the player is
 running with a cart whose slot 2 is populated, a subsequent read
-returns `0x12`. If the slot is empty (or the player is offline,
-or the player crashed mid-song), the read drops back to `0x0X`.
+returns `0x12` until the song ends; if you wrote `0x32` (loop mode),
+reads return `0x32` until you write a STOP. If the slot is empty (or
+the player is offline, or the player crashed mid-song, or a once-mode
+song reached its end), the read drops back to `0x0X`.
+
+**End-of-song polling.** In once mode, a CP/M program can wait for
+the song to finish by polling `IN SOUND_PORT` and watching for bit 4
+to clear — no STOP write required. The card flips bit 4 to 0 the
+moment the player reports the song done.
 
 ### 4.3 CP/M-side library (sketch)
 
 ```
-        ; Play song in A (0..15). Trashes A.
-SPLAY:  ANI  0FH               ; clamp to song range
-        ORI  10H                ; set play command bit
+        ; Play song A (0..15) once; auto-stops at end. Trashes A.
+SPLAY1: ANI  0FH               ; clamp to song range
+        ORI  10H               ; PLAY-once
+        OUT  SOUND_PORT
+        RET
+
+        ; Play song A (0..15) on a loop. Trashes A.
+SPLAYL: ANI  0FH               ; clamp to song range
+        ORI  30H               ; PLAY-loop
         OUT  SOUND_PORT
         RET
 
@@ -186,12 +205,19 @@ SSTOP:  XRA  A
         OUT  SOUND_PORT
         RET
 
-        ; Read current state into A.
+        ; Read current state into A. Bit 4 set ⇒ playing,
+        ; bit 5 set ⇒ loop mode, low nibble ⇒ song index.
 SSTAT:  IN   SOUND_PORT
+        RET
+
+        ; Block until the current once-mode song ends. Trashes A.
+SWAIT:  IN   SOUND_PORT
+        ANI  10H
+        JNZ  SWAIT
         RET
 ```
 
-Three CP/M routines, ~12 bytes total. No buffer, no FCB, no flags.
+A handful of CP/M routines, no buffer, no FCB.
 
 ---
 
@@ -266,7 +292,7 @@ Frame types — cpmemu → player:
 
 | Code | Name | Payload | Meaning |
 |---|---|---|---|
-| 0x01 | PLAY | u8 song (0..15) | Start the cart's song N looping |
+| 0x01 | PLAY | u8 song (0..15), u8 flags | Start the cart's song N. Flags bit 0 = 1 → loop forever; bit 0 = 0 → play once and auto-stop. Other flag bits reserved (must be zero). |
 | 0x02 | STOP | — | Stop playback |
 | 0x03 | PING | — | Connection check |
 | 0x04 | CART_QUERY | — | Ask the player to describe its current cart |
@@ -275,8 +301,8 @@ Frame types — player → cpmemu:
 
 | Code | Name | Payload | Meaning |
 |---|---|---|---|
-| 0x80 | NOW_PLAYING | u8 song | Player has started song `song` |
-| 0x81 | NOW_STOPPED | — | Player has stopped (explicit STOP, empty slot, decoder error) |
+| 0x80 | NOW_PLAYING | u8 song, u8 flags | Player has started song `song`. Flags bit 0 echoes the mode (1 = loop, 0 = once) so the card's read register reports it back to CP/M. |
+| 0x81 | NOW_STOPPED | — | Player has stopped (explicit STOP, empty slot, decoder error, **or once-mode song reached its end**) |
 | 0x82 | PONG | — | Reply to PING |
 | 0x83 | CART_INFO | see below | Reply to `CART_QUERY` — what the cart contains |
 
@@ -296,8 +322,13 @@ entries. Names are truncated to 32 bytes if a real filename is
 longer (avoids needing a larger receive buffer on cpmemu's side).
 
 The card's read register is driven by `NOW_PLAYING` / `NOW_STOPPED`:
-the latest such message is what `IN 80h` returns. cpmemu does not
-infer state — it reflects the player.
+the latest such message is what `IN B0h` returns. The flags byte in
+`NOW_PLAYING` populates bit 5 (loop mode) of the read register; bit 4
+follows the play/stopped state. cpmemu does not infer state — it
+reflects the player. End-of-song in once mode is a player-driven
+event: when the renderer sees the song reach its end, it emits
+`NOW_STOPPED`, which clears the read register to `0x00` without any
+write from the 8080.
 
 That's the entire protocol. No song bytes on the wire, no format
 tags, no error codes — empty slots and decoder failures both surface
@@ -338,11 +369,13 @@ project's TCP-client programs.
 
 | Situation | What happens |
 |---|---|
-| 8080 writes `0x12` for empty slot 2 | Card forwards `PLAY 2` to player. Player has nothing to play; sends `NOW_STOPPED`. Read returns `0x00`. |
+| 8080 writes `0x12` (PLAY-once) for empty slot 2 | Card forwards `PLAY 2, flags=0` to player. Player halts any currently-playing song, then sends `NOW_STOPPED` because slot 2 is empty. Read returns `0x00`. **A PLAY for a missing slot is destructive to whatever was playing before** — same as a STOP write, plus the NOW_STOPPED ack. |
+| 8080 writes `0x32` (PLAY-loop) for empty slot 2 | Same as above — empty slot ⇒ stop current song and reply `NOW_STOPPED` regardless of mode. Read returns `0x00`. |
 | 8080 writes `0x12` while player is offline | Card has no live socket; write is discarded. Read returns `0x00`. |
+| **Once-mode song reaches its end** | Renderer detects end-of-song, emits `NOW_STOPPED`. Card's read register flips bit 4 to 0 (state ⇒ `0x00`) without any write from the 8080. CP/M can poll for this. |
 | Player connection drops mid-song | Card flips state to stopped. Read returns `0x00`. Next write triggers reconnect attempt. |
-| 8080 writes `0xFF` (top 3 bits set) | Spec'd "must be zero". Card ignores the write. Read still returns the previous state. |
-| 8080 writes `0x05` (stop with garbage in low nibble) | Treated as STOP. Lower nibble of a stop is "don't care". |
+| 8080 writes `0xFF` (top 2 bits set) | Spec'd "must be zero". Card ignores the write. Read still returns the previous state. |
+| 8080 writes `0x05` (stop with garbage in bit 5 / low nibble) | Treated as STOP. Lower nibble and bit 5 of a stop are "don't care". |
 | `cpu.pause` from monitor / control protocol | Audio keeps playing (real-time, decoupled from emulator tick). |
 | **S-100 RESET** (front-panel button or MON> `R`) | Card stops playback, sends STOP to player, status returns to `0x00`. Identical effect to receiving STOP on the bus. Wired through the card's `.reset` callback (see §3); MON> `R` propagates via `s100_reset_all()`, which the control protocol's `cpu.reset` already calls. |
 | cpmemu is restarted (not the player) | Player notes the disconnect, halts audio. New cpmemu connects in, no song playing. 8080 must re-issue PLAY if it wants audio. |
@@ -365,21 +398,25 @@ The emulated card is calibrated to a buildable real-world card:
 | **Audio output jack** | Out to a speaker / amp |
 
 Power-on, the 65C02 boots from the cart, idles waiting for the
-S-100 latch to indicate a play command. On `OUT 80h, 0x1n` the
-8080 latches the byte; the slave reads it on its next poll, looks
-up song `n` in its cart table, and starts the replay loop. On
-`OUT 80h, 0x0X` the slave halts playback and parks the SID at
-zero-volume.
+S-100 latch to indicate a play command. On `OUT B0h, 0x1n` (PLAY-
+once) or `OUT B0h, 0x3n` (PLAY-loop) the 8080 latches the byte; the
+slave reads it on its next poll, looks up song `n` in its cart table,
+records the loop bit, and starts the replay engine. When the replay
+engine signals end-of-track, the slave checks the loop bit: if set,
+it restarts the song from the top; if clear, it halts playback and
+clears bit 4 of the "now playing" register so a polling 8080 sees
+the song has ended. On `OUT B0h, 0x0X` the slave halts playback
+unconditionally and parks the SID at zero-volume.
 
 The status read works the same way in reverse: the slave keeps a
 "now playing" register exposed to the S-100 latch; the 8080 reads
-it and gets either `0x00` or `0x1n` mirroring the cart's actual
-state.
+it and gets `0x00` (idle / song ended), `0x1n` (once mode), or
+`0x3n` (loop mode) mirroring the cart's actual state.
 
 The real card cannot be in `BUSY` (no DMA), cannot fail to load
 (songs are ROM), and cannot have a malformed input (bus byte is
-3 bits constrained, 4 bits enumerated). The emulator preserves
-these invariants.
+2 bits constrained, 4 bits enumerated, with a single mode bit on
+top). The emulator preserves these invariants.
 
 ---
 
@@ -419,7 +456,7 @@ these invariants.
 ---
 
 *Open for review. Once this is settled, implementation order is:*
-1. *Stub `cpmemu/src/sound.c` registering port 80h, hard-wired
+1. *Stub `cpmemu/src/sound.c` registering port B0h, hard-wired
    echo-back of writes (no TCP yet) — verifies bus integration.*
 2. *`sound-player/` skeleton: TCP server, cart loader, MIDI
    playback path against the GB Korobeiniki MIDI.*
