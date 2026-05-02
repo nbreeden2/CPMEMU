@@ -1,0 +1,582 @@
+        TITLE   'Cromemco Dazzler 128x128 Mono Graphics Library'
+;-------------------------------------------------------------------
+; D128X128.MAC - Cromemco Dazzler 128x128 Mono Graphics Library - Part 1
+;
+; Part of the D128X128 3-module library.
+; See D128X128A.MAC, D128X128B.MAC for remaining functions.
+;
+; Version: 2.0
+; Date: 2026-02-25
+;
+; Contains:
+;   DZLINIT  - Initialize Dazzler hardware
+;   DZLCLOSE - Disable Dazzler
+;   DZLCLR   - Clear screen
+;   DZLHLIN  - Draw horizontal line
+;   HLSEG    - Horizontal segment helper (local)
+;
+; Build:
+;   M80 =D128X128
+;   M80 =D128X128A
+;   M80 =D128X128B
+;   L80 <target>,D128X128,D128X128A,D128X128B,<target>/N/E
+;
+; Revision History:
+;   1.0-1.13 - See d64x64.docx for 64x64 color version history
+;   2.0 - Converted from 64x64 16-color to 128x128 monochrome (X4 mode)
+;         Pixel packing: 4x2 pixel blocks per byte
+;         Even line: D0 D1 D4 D5, Odd line: D2 D3 D6 D7
+;         Quadrant boundaries: X=64, Y=64 (was X=32, Y=32)
+;         Row-pair stride: 16 bytes (each byte covers 4 wide x 2 tall)
+;         Color parameter: 0=clear, non-zero=set (was 0-15 IRGB)
+;         DZLINIT now takes A=foreground color (0-15)
+;         HLSEG rewritten for 4-pixel-wide byte spans with even/odd parity
+;         DZLPSET rewritten for 4x2 pixel block addressing
+;         FILLH/PLOT8 use saturating arithmetic for coordinate clipping
+;-------------------------------------------------------------------
+
+;-------------------------------------------------------------------
+; Public and external declarations
+;-------------------------------------------------------------------
+        PUBLIC  DZLINIT,DZLCLOSE,DZLCLR,DZLHLIN
+        EXTRN   FBBASE,HLCOLRAW,HLXSTOP
+        EXTRN   HLDRAW,HLROWBASE,HLPOFF,HLFULL,DZLPSETI
+        EXTRN   LMASKS,RMASKS
+
+
+; CP/M equates
+BDOS    EQU     0005H           ; BDOS entry point
+WBOOT   EQU     0000H           ; Warm boot
+CONOUT  EQU     02H             ; Console output function
+PSTRING EQU     09H             ; Print string function
+
+; Dazzler hardware ports
+DZLPORT EQU     0EH             ; Base address control port
+DZLMODE EQU     0FH             ; Graphics mode control port
+
+; Dazzler configuration
+DZLBASE EQU     0F000H          ; Frame buffer at F000H
+
+; Screen parameters (128x128 full screen)
+XMAX    EQU     127             ; Maximum X coordinate
+YMAX    EQU     127             ; Maximum Y coordinate
+
+; Drawing color constants
+OFF     EQU     0               ; Clear pixel (erase)
+ON      EQU     1               ; Set pixel (draw)
+
+; Foreground color palette (for DZLINIT A parameter)
+BLACK   EQU     0       ; BLACK
+DRED    EQU     1       ; DIM RED
+DGREEN  EQU     2       ; DIM GREEN
+DYELLOW EQU     3       ; DIM YELLOW
+DBLUE   EQU     4       ; DIM BLUE
+DPURPLE EQU     5       ; DIM PURPLE
+DCYAN   EQU     6       ; DIM CYAN
+GREY    EQU     7       ; GREY
+GRAY    EQU     7       ; GREY
+; 8 is also black
+BRED    EQU     9       ; BRIGHT RED
+BGREEN  EQU     10      ; BRIGHT GREEN
+BYELLOW EQU     11      ; BRIGHT YELLOW
+BBLUE   EQU     12      ; BRIGHT BLUE
+BPURPLE EQU     13      ; BRIGHT PURPLE
+BCYAN   EQU     14      ; BRIGHT CYAN
+WHITE   EQU     15      ; BRIGHT WHITE
+BWHITE  EQU     15      ; BRIGHT WHITE
+
+;-------------------------------------------------------------------
+; Library Functions
+;-------------------------------------------------------------------
+
+;-------------------------------------------------------------------
+; DZLINIT - Initialize Dazzler hardware in 128x128 mono (X4) mode
+;
+; Entry:  HL = Frame buffer base address
+;         A  = Foreground color (0-15, e.g. WHITE=15)
+; Exit:   A = 0x00 on success
+; Uses:   A, HL
+;-------------------------------------------------------------------
+DZLINIT:
+        PUSH    B
+        PUSH    D
+
+        ; Build mode byte: 70h | (A & 0Fh)
+        ; 70h = X4 mode (D6=1), 2K buffer (D5=1), color (D4=1)
+        ; D3:0 = foreground color from A
+        ANI     0FH             ; Mask to 4-bit color
+        ORI     70H             ; Set X4 + 2K + color bits
+        PUSH    PSW             ; Save mode byte
+
+        ; Save base address for later use
+        SHLD    FBBASE
+
+        ; Enable Dazzler and set base address
+        ; Base address high byte is shifted right 1 bit
+        ; MSB controls enable (1=on, 0=off)
+        MOV     A,H             ; Get high byte of base
+        RRC                     ; Shift base addr right 1 bit
+        ORI     80H             ; Enable the DAZZLER (set MSB)
+        OUT     DZLPORT         ; Send to port 0x0E
+
+        ; Set graphics mode: 128x128, X4, 2K, color
+        POP     PSW             ; Retrieve mode byte
+        OUT     DZLMODE         ; Send to port 0x0F
+
+        ; Small delay to let hardware settle
+        MVI     B,10
+INITDLY:
+        DCR     B
+        JNZ     INITDLY
+
+        ; Success
+        XRA     A               ; A = 0 (success)
+        POP     D
+        POP     B
+        RET
+
+;-------------------------------------------------------------------
+; DZLCLOSE - Disable Dazzler hardware
+;
+; Entry:  None
+; Exit:   None
+; Uses:   A
+;-------------------------------------------------------------------
+DZLCLOSE:
+        PUSH    PSW
+        PUSH    H
+
+        ; Disable Dazzler by clearing MSB
+        LHLD    FBBASE
+        MOV     A,H             ; Get high byte of base
+        RRC                     ; Shift base addr right 1 bit
+        ANI     7FH             ; Clear MSB (disable Dazzler)
+        OUT     DZLPORT         ; Send to port 0x0E
+
+        POP     H
+        POP     PSW
+        RET
+
+;-------------------------------------------------------------------
+; DZLCLR - Clear or fill screen
+;
+; 8x unrolled inner loop: 256 iterations of 8 bytes = 2048 bytes.
+; B=0 is the iteration counter (DCR B wraps 0->255 on first decrement,
+; then counts 255..1..0 — 256 trips total).  MOV M,D writes the fill
+; pattern directly, avoiding a per-byte MOV A,D load.
+;
+; Entry:  A = 0 to clear (all pixels off), non-zero to fill (all on)
+; Exit:   A = 0 on success
+; Uses:   A, HL, B, D
+;-------------------------------------------------------------------
+DZLCLR:
+        ORA     A               ; Test A
+        JZ      CLR_OFF
+        MVI     D,0FFH          ; A != 0: fill with all bits set
+        JMP     CLR_GO
+CLR_OFF:
+        MVI     D,0             ; A = 0: fill with all bits clear
+CLR_GO:
+
+        LHLD    FBBASE          ; HL = frame buffer base address
+        MVI     B,0             ; 256 iterations * 8 bytes = 2048 bytes
+
+CLRLOOP:
+        MOV     M,D             ; Write 8 pixels
+        INX     H
+        MOV     M,D             ; Write 8 pixels
+        INX     H
+        MOV     M,D             ; Write 8 pixels
+        INX     H
+        MOV     M,D             ; Write 8 pixels
+        INX     H
+        MOV     M,D             ; Write 8 pixels
+        INX     H
+        MOV     M,D             ; Write 8 pixels
+        INX     H
+        MOV     M,D             ; Write 8 pixels
+        INX     H
+        MOV     M,D             ; Write 8 pixels
+        INX     H
+        DCR     B               ; Decrement iteration counter
+        JNZ     CLRLOOP         ; Loop until B wraps back to 0
+
+        XRA     A               ; Return success
+        RET
+
+;-------------------------------------------------------------------
+; DZLHLIN - Draw horizontal line (optimized with inline byte writes)
+;
+; Row address computed once, pixels written directly as bits into
+; the frame buffer.  Uses LMASKS/RMASKS lookup tables for partial
+; byte masks at line endpoints.
+;
+; Entry:  B = X1 (start X, 0-127)
+;         C = Y (row, 0-127)
+;         D = X2 (end X, 0-127)
+;         A = Color (0=clear, non-zero=set)
+; Exit:   A = 0 on success
+; Uses:   All registers
+;-------------------------------------------------------------------
+DZLHLIN:
+        STA     HLCOLRAW        ; Save color
+
+        ; if (Y >= 128) return
+        MOV     A,C
+        CPI     128
+        JNC     HLRET0
+
+        ; Clip X1: values >= 128 treated as negative -> 0
+        MOV     A,B
+        CPI     128
+        JC      HL_X1A
+        MVI     B,0
+HL_X1A:
+
+        ; Clip X2: values >= 128 treated as negative -> 0
+        MOV     A,D
+        CPI     128
+        JC      HL_X2A
+        MVI     D,0
+HL_X2A:
+
+        ; Compare X1 with X2 to determine line type
+        MOV     A,B             ; A = X1
+        CMP     D               ; Compare X1 with X2
+        JC      HLMULTI         ; X1 < X2: multi-pixel line
+        JZ      HLSINGLE        ; X1 == X2: single pixel
+        ; X1 > X2: nothing to draw
+
+HLRET0:
+        XRA     A
+        RET
+
+HLSINGLE:
+        ; Single pixel: coordinates pre-validated, use internal entry
+        LDA     HLCOLRAW
+        CALL    DZLPSETI
+        XRA     A
+        RET
+
+HLMULTI:
+        ; B=X1 (0-127), C=Y (0-127), D=X2 (0-127), X1 < X2
+        MOV     A,D
+        STA     HLXSTOP         ; Save X2
+
+        ; Build HLDRAW = 0xFF if drawing, 0x00 if erasing
+        LDA     HLCOLRAW
+        ORA     A
+        JZ      HL_ERASE
+        MVI     A,0FFH
+HL_ERASE:
+        STA     HLDRAW
+
+        ; Compute yo, dzy, and parity from Y
+        MOV     A,C             ; A = Y
+        CPI     64
+        JC      HL_YLT64        ; Y < 64: yo=0, dzy=Y
+
+        ; Y >= 64: yo=1024, dzy=Y-64
+        SUI     64              ; dzy = Y - 64
+        MOV     C,A
+        ; Compute parity offset (0=even row, 4=odd row)
+        ANI     01H
+        RLC
+        RLC                     ; 0 or 4
+        STA     HLPOFF
+        ; Row offset = (dzy AND FEh) * 8
+        MOV     A,C
+        ANI     0FEH            ; Clear bit 0
+        MOV     L,A
+        MVI     H,0
+        DAD     H               ; *2
+        DAD     H               ; *4
+        DAD     H               ; *8
+        MOV     A,H
+        ADI     4               ; Add yo=1024
+        MOV     H,A
+        JMP     HL_YBASE
+
+HL_YLT64:
+        ; Y < 64: yo=0, dzy=Y  (C unchanged)
+        MOV     A,C
+        ANI     01H
+        RLC
+        RLC                     ; 0 or 4
+        STA     HLPOFF
+        MOV     A,C
+        ANI     0FEH
+        MOV     L,A
+        MVI     H,0
+        DAD     H               ; *2
+        DAD     H               ; *4
+        DAD     H               ; *8
+
+HL_YBASE:
+        ; HL = yo + (dzy AND FEh)*8
+        ; Set up full line mask for HLSEG
+        LDA     HLPOFF
+        ORA     A
+        MVI     A,33H           ; Even line full mask
+        JZ      HL_FSET
+        MVI     A,0CCH          ; Odd line full mask
+HL_FSET:
+        STA     HLFULL
+        XCHG                    ; DE = row offset
+        LHLD    FBBASE
+        DAD     D               ; HL = FBBASE + yo + (dzy AND FEh)*8
+        SHLD    HLROWBASE       ; Save for second segment if crossing X=64
+
+        ; Determine starting quadrant (Q0/Q2 vs Q1/Q3)
+        MOV     A,B             ; A = X1
+        CPI     64
+        JC      HLSEG_Q0        ; X1 < 64: start in Q0/Q2
+
+        ; X1 >= 64: entirely within Q1/Q3
+        SUI     64              ; dzx1 = X1 - 64
+        MOV     B,A             ; B = dzx1 (0-63)
+        LXI     D,512
+        DAD     D               ; HL = row_base + 512  (Q1/Q3 row)
+        MOV     A,B             ; dzx1
+        RRC
+        RRC
+        ANI     0FH             ; dzx1 / 4
+        MOV     E,A
+        MVI     D,0
+        DAD     D               ; HL = starting byte address in Q1/Q3
+        LDA     HLXSTOP
+        SUI     64              ; dzx2 = X2 - 64  (X2 > X1 >= 64)
+        MOV     C,A
+        CALL    HLSEG           ; Write Q1/Q3 segment
+        XRA     A
+        RET
+
+HLSEG_Q0:
+        ; X1 < 64: start in Q0/Q2
+        LHLD    HLROWBASE       ; HL = row_base
+        MOV     A,B             ; X1 = dzx1
+        RRC
+        RRC
+        ANI     0FH             ; dzx1 / 4
+        MOV     E,A
+        MVI     D,0
+        DAD     D               ; HL = starting byte in Q0/Q2 row
+
+        ; Check whether X2 also fits in Q0/Q2
+        LDA     HLXSTOP
+        CPI     64
+        JC      HLSEG_Q0ONLY    ; X2 < 64: single quadrant
+
+        ; X2 >= 64: two segments (Q0/Q2 then Q1/Q3)
+        MVI     C,63            ; Q0/Q2 segment ends at dzx=63
+        CALL    HLSEG           ; Write Q0/Q2 segment (B=X1, C=63)
+
+        ; Write Q1/Q3 segment: dzx 0 to X2-64
+        LHLD    HLROWBASE
+        LXI     D,512
+        DAD     D               ; HL = row_base + 512
+        MVI     B,0             ; Start at dzx=0 (global X=64)
+        LDA     HLXSTOP
+        SUI     64              ; dzx2 = X2 - 64
+        MOV     C,A
+        CALL    HLSEG           ; Write Q1/Q3 segment
+        XRA     A
+        RET
+
+HLSEG_Q0ONLY:
+        ; X2 < 64: all pixels in Q0/Q2
+        ; HL = starting byte (computed above), B = X1 = dzx1
+        LDA     HLXSTOP
+        MOV     C,A             ; C = X2 = dzx_end
+        CALL    HLSEG
+        XRA     A
+        RET
+
+;-------------------------------------------------------------------
+; HLSEG - Write pixels within one quadrant for DZLHLIN
+;
+; Each byte holds a 4x2 pixel block. Only the current line's
+; pixels are modified (even or odd). Read-modify-write preserves
+; the other line's pixels.
+;
+; Entry:  HL = byte address of start_dzx's byte (row_base + dzx1/4)
+;         B  = start_dzx (0-63)
+;         C  = end_dzx   (0-63, >= B)
+;         HLDRAW = 0xFF if drawing, 0x00 if erasing
+;         HLPOFF = 0 (even line) or 4 (odd line)
+;         HLFULL = 33H (even) or CCH (odd) - all 4 pixels mask
+; Uses:   A, B, C, HL, DE
+;-------------------------------------------------------------------
+HLSEG:
+        ; Compute start_byte = B/4, end_byte = C/4
+        MOV     A,B
+        RRC
+        RRC
+        ANI     0FH             ; A = start_byte (0-15)
+        MOV     D,A             ; D = start_byte
+        MOV     A,C
+        RRC
+        RRC
+        ANI     0FH             ; A = end_byte (0-15)
+        MOV     E,A             ; E = end_byte
+
+        ; Single-byte case: start_byte == end_byte
+        MOV     A,D
+        CMP     E
+        JNZ     HLSEG_MULTI
+
+        ; Single byte: mask = LMASKS[poff+start_px] AND RMASKS[poff+end_px]
+        PUSH    H               ; Save byte address
+        LDA     HLPOFF          ; Parity offset (0 or 4)
+        MOV     D,A             ; D = poff
+        ; Get LMASK value
+        MOV     A,B
+        ANI     03H             ; start_px (0-3)
+        ADD     D               ; + parity offset
+        MOV     E,A
+        MVI     D,0
+        LXI     H,LMASKS
+        DAD     D
+        MOV     A,M             ; A = LMASKS[poff + start_px]
+        PUSH    PSW             ; Save it
+        ; Get RMASK value
+        LDA     HLPOFF
+        MOV     D,A
+        MOV     A,C
+        ANI     03H             ; end_px (0-3)
+        ADD     D               ; + parity offset
+        MOV     E,A
+        MVI     D,0
+        LXI     H,RMASKS
+        DAD     D
+        MOV     D,M             ; D = RMASKS[poff + end_px]
+        POP     PSW             ; A = LMASK value
+        ANA     D               ; A = combined mask
+        MOV     E,A             ; E = mask
+        POP     H               ; Restore byte address
+
+        ; Apply mask (read-modify-write)
+        LDA     HLDRAW
+        ORA     A
+        JZ      HLSEG_1CLR
+        ; Draw: byte |= mask
+        MOV     A,M
+        ORA     E
+        MOV     M,A
+        RET
+HLSEG_1CLR:
+        ; Erase: byte &= ~mask
+        MOV     A,E
+        CMA
+        MOV     E,A
+        MOV     A,M
+        ANA     E
+        MOV     M,A
+        RET
+
+HLSEG_MULTI:
+        ; Multi-byte: D = start_byte, E = end_byte, D < E
+
+        ; Step 1: First partial byte with LMASKS
+        PUSH    H               ; Save byte address
+        LDA     HLPOFF
+        MOV     D,A
+        MOV     A,B
+        ANI     03H             ; start_px
+        ADD     D               ; + parity offset
+        MOV     E,A
+        MVI     D,0
+        LXI     H,LMASKS
+        DAD     D
+        MOV     D,M             ; D = LMASK value
+        POP     H               ; Restore byte address
+
+        LDA     HLDRAW
+        ORA     A
+        JZ      HLSEG_FCLR
+        ; Draw: byte |= LMASK
+        MOV     A,M
+        ORA     D
+        MOV     M,A
+        JMP     HLSEG_FDON
+HLSEG_FCLR:
+        ; Erase: byte &= ~LMASK
+        MOV     A,D
+        CMA
+        MOV     D,A
+        MOV     A,M
+        ANA     D
+        MOV     M,A
+HLSEG_FDON:
+        INX     H               ; Advance to next byte
+
+        ; Step 2: Middle full bytes (read-modify-write with HLFULL)
+        MOV     A,B
+        RRC
+        RRC
+        ANI     0FH
+        INR     A               ; start_byte + 1
+        MOV     D,A             ; D = current byte index
+        MOV     A,C
+        RRC
+        RRC
+        ANI     0FH             ; end_byte index
+        MOV     E,A
+
+HLSEG_MID:
+        MOV     A,D
+        CMP     E
+        JNC     HLSEG_LAST      ; D >= E: done with middle
+        LDA     HLDRAW
+        ORA     A
+        JZ      HLMID_CLR
+        ; Draw: byte |= HLFULL
+        LDA     HLFULL
+        ORA     M
+        MOV     M,A
+        JMP     HLMID_NXT
+HLMID_CLR:
+        ; Erase: byte &= ~HLFULL
+        LDA     HLFULL
+        CMA
+        ANA     M
+        MOV     M,A
+HLMID_NXT:
+        INX     H
+        INR     D
+        JMP     HLSEG_MID
+
+HLSEG_LAST:
+        ; Step 3: Last partial byte with RMASKS
+        PUSH    H               ; Save byte address
+        LDA     HLPOFF
+        MOV     D,A
+        MOV     A,C
+        ANI     03H             ; end_px
+        ADD     D               ; + parity offset
+        MOV     E,A
+        MVI     D,0
+        LXI     H,RMASKS
+        DAD     D
+        MOV     D,M             ; D = RMASK value
+        POP     H               ; Restore byte address
+
+        LDA     HLDRAW
+        ORA     A
+        JZ      HLSEG_LCLR
+        ; Draw: byte |= RMASK
+        MOV     A,M
+        ORA     D
+        MOV     M,A
+        RET
+HLSEG_LCLR:
+        ; Erase: byte &= ~RMASK
+        MOV     A,D
+        CMA
+        MOV     D,A
+        MOV     A,M
+        ANA     D
+        MOV     M,A
+        RET
+
+        END

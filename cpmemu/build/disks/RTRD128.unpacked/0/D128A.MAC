@@ -1,0 +1,615 @@
+        TITLE   'Cromemco Dazzler 128x128 Mono Graphics Library - Part 2'
+;-------------------------------------------------------------------
+; D128X128A.MAC - Cromemco Dazzler 128x128 Mono Graphics Library - Part 2
+;
+; Part of the D128X128 3-module library.
+; See D128X128.MAC for full revision history and build instructions.
+;
+; Contains:
+;   DZLVLIN  - Draw vertical line
+;   DZLCIRC  - Draw circle outline
+;   PLOT8    - Plot 8 symmetric circle points (local helper)
+;   DZLFCIRC - Draw filled circle
+;-------------------------------------------------------------------
+
+;-------------------------------------------------------------------
+; Public and external declarations
+;-------------------------------------------------------------------
+        PUBLIC  DZLVLIN,DZLCIRC,DZLFCIRC
+        EXTRN   DZLPSETI,DZLPSET,FILLH
+        EXTRN   FBBASE,VLCOLRAW,VLYSTOP
+        EXTRN   VLEVENMSK,VLODDMSK
+        EXTRN   CIRCXC,CIRCYC,CIRCR
+        EXTRN   CIRCX,CIRCY,CIRCD,CIRCC
+        EXTRN   BITMASK
+
+;-------------------------------------------------------------------
+; DZLVLIN - Draw vertical line
+;
+; Starting byte address computed once before the loop. Even and odd
+; bit masks precomputed from X position. HL advances by 16
+; (one row-pair) after odd rows. Quadrant boundary at Y=64 handled
+; as a one-time +528 address correction between two segments.
+;
+; Entry:  B = X (column, 0-127)
+;         C = Y1 (start Y, 0-127)
+;         D = Y2 (end Y, 0-127)
+;         A = Color (0=clear, non-zero=set)
+; Exit:   A = 0 on success
+; Uses:   All registers
+;-------------------------------------------------------------------
+DZLVLIN:
+        STA     VLCOLRAW        ; Save color
+
+        ; if (X >= 128) return
+        MOV     A,B
+        CPI     128
+        JNC     VLRET0
+
+        ; Clip Y1 to [0,127]: values >= 128 treated as negative -> 0
+        MOV     A,C
+        CPI     128
+        JC      VL_Y1A
+        MVI     C,0
+VL_Y1A:
+
+        ; Clip Y2 to [0,127]
+        MOV     A,D
+        CPI     128
+        JC      VL_Y2A
+        MVI     D,0
+VL_Y2A:
+
+        ; Compare Y1 with Y2 to determine line type
+        MOV     A,C
+        CMP     D
+        JC      VLMULTI         ; Y1 < Y2: multi-pixel line
+        JZ      VLSINGLE        ; Y1 == Y2: single pixel
+        ; Y1 > Y2: nothing to draw
+
+VLRET0:
+        XRA     A
+        RET
+
+VLSINGLE:
+        ; Single pixel: coordinates pre-validated, use internal entry
+        LDA     VLCOLRAW
+        CALL    DZLPSETI
+        XRA     A
+        RET
+
+VLMULTI:
+        ; B=X (0-127), C=Y1 (0-127), D=Y2 (0-127), Y1 < Y2
+        MOV     A,D
+        STA     VLYSTOP         ; Save Y2
+
+        ; Precompute even and odd bit masks from X position
+        ; Since quadrant boundary at X=64 and 64 mod 4 = 0,
+        ; (X AND 3) == (adj_dzx AND 3)
+        MOV     A,B             ; A = X
+        ANI     03H             ; pixel pos within byte (0-3)
+        PUSH    B               ; Save X, Y1
+        PUSH    D               ; Save Y2
+        MOV     E,A
+        MVI     D,0
+        PUSH    D               ; Save D=0, E=px
+        LXI     H,BITMASK
+        DAD     D               ; HL = &BITMASK[px]
+        MOV     A,M             ; Even mask = BITMASK[px]
+        STA     VLEVENMSK
+        POP     D               ; Restore E=px
+        LXI     H,BITMASK+4     ; Odd masks start at offset 4
+        DAD     D               ; HL = &BITMASK[4+px]
+        MOV     A,M             ; Odd mask = BITMASK[4+px]
+        STA     VLODDMSK
+        POP     D               ; Restore Y2
+        POP     B               ; Restore X, Y1
+
+        ; Compute starting byte address in HL
+        ; Combined xo+yo high byte in D
+        MVI     D,0             ; D = xo+yo high byte = 0
+        MOV     A,B             ; A = X
+        CPI     64
+        JC      VLPRE_XD
+        SUI     64
+        MOV     B,A             ; B = adjusted dzx (0-63)
+        INR     D
+        INR     D               ; xo=512: D=2
+VLPRE_XD:
+        MOV     A,C             ; A = Y1 (C preserved as loop counter)
+        CPI     64
+        JC      VLPRE_YD        ; Y1 < 64: dzy = Y1, yo = 0
+        SUI     64              ; A = dzy = Y1-64
+        PUSH    PSW             ; Save dzy
+        MOV     A,D
+        ADI     4
+        MOV     D,A             ; D += 4 (yo=1024)
+        POP     PSW             ; Restore A = dzy
+        JMP     VLPRE_YDONE
+VLPRE_YD:
+        ; A = Y1 = dzy (Y1 < 64, yo = 0)
+VLPRE_YDONE:
+        ; A=dzy (0-63), D=xo+yo high byte, B=adj dzx, C=Y1 (intact)
+        PUSH    D               ; Save xo+yo high byte
+        LHLD    FBBASE          ; HL = frame buffer base
+        PUSH    PSW             ; Save dzy
+        MOV     A,B             ; A = adj dzx
+        RRC
+        RRC
+        ANI     0FH             ; A = dzx/4 (0-15)
+        MOV     E,A
+        MVI     D,0
+        DAD     D               ; HL += dzx/4
+        POP     PSW             ; Restore A = dzy
+        XCHG                    ; DE = FBBASE+dzx/4
+        ANI     0FEH            ; Clear bit 0 of dzy
+        MOV     L,A
+        MVI     H,0
+        DAD     H               ; *2
+        DAD     H               ; *4
+        DAD     H               ; *8
+        DAD     D               ; HL = FBBASE+dzx/4+(dzy AND FEh)*8
+        POP     D               ; D = xo+yo high byte
+        MOV     A,D
+        ADD     H
+        MOV     H,A             ; HL = starting byte address
+
+        ; Check for quadrant boundary crossing (Y1 < 64 and Y2 >= 64)
+        MOV     A,C             ; A = Y1
+        CPI     64
+        JNC     VLLOOP          ; Y1 >= 64: no boundary
+        LDA     VLYSTOP         ; A = Y2
+        CPI     64
+        JC      VLLOOP          ; Y2 < 64: no boundary
+
+        ; Y1 < 64 and Y2 >= 64: boundary at Y=64
+        PUSH    PSW             ; Save Y2
+        MVI     A,63
+        STA     VLYSTOP         ; Segment 1 stops at Y=63
+
+VLLOOP_S1:
+        ; Segment 1 loop: Y = Y1 .. 63 (above quadrant boundary)
+        CALL    VLWPIX          ; Write pixel at (HL, C)
+        LDA     VLYSTOP
+        CMP     C
+        JZ      VL_BOUNDARY     ; Done with segment 1
+        CALL    VLADV           ; Advance to next row
+        JMP     VLLOOP_S1
+
+VL_BOUNDARY:
+        ; Just processed Y=63. Jump to lower quadrant.
+        ; Correction: 16 (row-pair stride) + 512 (quadrant) = 528
+        LXI     D,528
+        DAD     D               ; HL = address of Y=64 byte
+        MVI     C,64            ; C = 64 (start of segment 2)
+        POP     PSW             ; Restore original Y2
+        STA     VLYSTOP         ; Restore Y2 for segment 2
+        ; Fall through into VLLOOP for segment 2
+
+VLLOOP:
+        ; Main loop: single quadrant, no boundary within this range
+        CALL    VLWPIX          ; Write pixel at (HL, C)
+        LDA     VLYSTOP
+        CMP     C
+        JZ      VLDONE
+        CALL    VLADV           ; Advance to next row
+        JMP     VLLOOP
+
+VLDONE:
+        XRA     A
+        RET
+
+;-------------------------------------------------------------------
+; VLWPIX - Write one pixel for DZLVLIN
+;
+; Checks Y parity to select even or odd bit mask.
+; Entry:  HL = byte address, C = current Y
+;         VLCOLRAW, VLEVENMSK, VLODDMSK set
+; Uses:   A
+;-------------------------------------------------------------------
+VLWPIX:
+        MOV     A,C             ; Current Y
+        ANI     01H             ; Even or odd?
+        JNZ     VLW_ODD
+        ; Even row: use even mask
+        LDA     VLCOLRAW
+        ORA     A
+        JZ      VLWE_CLR
+        LDA     VLEVENMSK
+        ORA     M
+        MOV     M,A
+        RET
+VLWE_CLR:
+        LDA     VLEVENMSK
+        CMA
+        ANA     M
+        MOV     M,A
+        RET
+VLW_ODD:
+        ; Odd row: use odd mask
+        LDA     VLCOLRAW
+        ORA     A
+        JZ      VLWO_CLR
+        LDA     VLODDMSK
+        ORA     M
+        MOV     M,A
+        RET
+VLWO_CLR:
+        LDA     VLODDMSK
+        CMA
+        ANA     M
+        MOV     M,A
+        RET
+
+;-------------------------------------------------------------------
+; VLADV - Advance to next row for DZLVLIN
+;
+; After an even row: no address change (odd row shares same byte).
+; After an odd row: advance HL by 16 (next row-pair).
+; Entry:  C = current Y (before increment)
+; Exit:   C incremented, HL advanced if odd row
+; Uses:   A, DE
+;-------------------------------------------------------------------
+VLADV:
+        MOV     A,C
+        ANI     01H
+        JZ      VLADV_NOADV
+        LXI     D,16            ; Odd -> next row-pair
+        DAD     D
+VLADV_NOADV:
+        INR     C
+        RET
+
+;-------------------------------------------------------------------
+; DZLCIRC - Draw circle using Bresenham's algorithm
+;
+; Entry:  B = XM (center X, 0-127)
+;         C = YM (center Y, 0-127)
+;         D = R (radius)
+;         A = Color (0=clear, non-zero=set)
+; Exit:   A = 0 on success
+; Uses:   All registers
+;-------------------------------------------------------------------
+DZLCIRC:
+        ; Save parameters
+        STA     CIRCC           ; Save color
+        MOV     A,B
+        STA     CIRCXC          ; Save center X
+        MOV     A,C
+        STA     CIRCYC          ; Save center Y
+        MOV     A,D
+        STA     CIRCR           ; Save radius
+
+        ; x = 0
+        XRA     A
+        STA     CIRCX
+
+        ; y = r
+        MOV     A,D
+        STA     CIRCY
+
+        ; d = 3 - 2*r
+        ADD     A               ; 2*r
+        MOV     E,A
+        MVI     A,3
+        SUB     E               ; 3 - 2*r
+        STA     CIRCD           ; d (low byte)
+        MVI     A,0
+        SBB     A               ; Sign extend
+        STA     CIRCD+1         ; d (high byte)
+
+CIRCLOOP:
+        ; Plot 8 symmetric points
+        CALL    PLOT8
+
+        ; x++
+        LDA     CIRCX
+        INR     A
+        STA     CIRCX
+
+        ; Check if d < 0
+        LHLD    CIRCD
+        MOV     A,H             ; Check sign
+        ORA     A
+        JM      CIRCNEG         ; d < 0
+
+        ; d >= 0: y--; d = d + 4*(x-y) + 10
+        LDA     CIRCY
+        DCR     A
+        STA     CIRCY
+
+        ; d = d + 4*(x-y) + 10
+        LDA     CIRCX
+        MOV     E,A
+        LDA     CIRCY
+        MOV     D,A
+        MOV     A,E
+        SUB     D               ; x - y
+        ADD     A               ; 2*(x-y)
+        ADD     A               ; 4*(x-y)
+        ADI     10              ; 4*(x-y) + 10
+        MOV     E,A
+        MVI     D,0
+        ORA     A
+        JP      CIRCD1
+        MVI     D,0FFH          ; Sign extend
+CIRCD1:
+        LHLD    CIRCD
+        DAD     D
+        SHLD    CIRCD
+        JMP     CIRCCHK
+
+CIRCNEG:
+        ; d < 0: d = d + 4*x + 6
+        LDA     CIRCX
+        ADD     A               ; 2*x
+        ADD     A               ; 4*x
+        ADI     6               ; 4*x + 6
+        MOV     E,A
+        MVI     D,0
+        LHLD    CIRCD
+        DAD     D
+        SHLD    CIRCD
+
+CIRCCHK:
+        ; while (x <= y)
+        LDA     CIRCX
+        MOV     E,A
+        LDA     CIRCY
+        CMP     E               ; Compare y with x
+        JNC     CIRCLOOP        ; Continue if y >= x
+
+        ; Done
+        XRA     A
+        RET
+
+;-------------------------------------------------------------------
+; PLOT8 - Plot 8 symmetric points for DZLCIRC
+;
+; Uses saturating arithmetic: additions saturate to 127,
+; subtractions saturate to 0. This ensures coordinates passed
+; to DZLPSET are always in [0,127] range.
+;
+; Uses CIRCXC, CIRCYC, CIRCX, CIRCY, CIRCC
+;-------------------------------------------------------------------
+PLOT8:
+        ; Point 1: (xc+x, yc+y)
+        LDA     CIRCXC
+        MOV     E,A
+        LDA     CIRCX
+        ADD     E               ; A = xc + x
+        CPI     128
+        JC      P8_1A
+        MVI     A,127           ; Saturate to 127
+P8_1A:  MOV     B,A
+        LDA     CIRCYC
+        MOV     E,A
+        LDA     CIRCY
+        ADD     E               ; A = yc + y
+        CPI     128
+        JC      P8_1B
+        MVI     A,127
+P8_1B:  MOV     C,A
+        LDA     CIRCC
+        CALL    DZLPSET
+
+        ; Point 2: (xc-x, yc+y) — C=yc+y preserved from point 1
+        LDA     CIRCXC
+        MOV     E,A
+        LDA     CIRCX
+        MOV     D,A
+        MOV     A,E
+        SUB     D               ; A = xc - x
+        JNC     P8_2A
+        MVI     A,0             ; Saturate to 0
+P8_2A:  MOV     B,A
+        LDA     CIRCC
+        CALL    DZLPSET
+
+        ; Point 3: (xc+x, yc-y)
+        LDA     CIRCXC
+        MOV     E,A
+        LDA     CIRCX
+        ADD     E               ; A = xc + x
+        CPI     128
+        JC      P8_3A
+        MVI     A,127
+P8_3A:  MOV     B,A
+        LDA     CIRCYC
+        MOV     E,A
+        LDA     CIRCY
+        MOV     D,A
+        MOV     A,E
+        SUB     D               ; A = yc - y
+        JNC     P8_3B
+        MVI     A,0
+P8_3B:  MOV     C,A
+        LDA     CIRCC
+        CALL    DZLPSET
+
+        ; Point 4: (xc-x, yc-y) — C=yc-y preserved from point 3
+        LDA     CIRCXC
+        MOV     E,A
+        LDA     CIRCX
+        MOV     D,A
+        MOV     A,E
+        SUB     D               ; A = xc - x
+        JNC     P8_4A
+        MVI     A,0
+P8_4A:  MOV     B,A
+        LDA     CIRCC
+        CALL    DZLPSET
+
+        ; Point 5: (xc+y, yc+x)
+        LDA     CIRCXC
+        MOV     E,A
+        LDA     CIRCY
+        ADD     E               ; A = xc + y
+        CPI     128
+        JC      P8_5A
+        MVI     A,127
+P8_5A:  MOV     B,A
+        LDA     CIRCYC
+        MOV     E,A
+        LDA     CIRCX
+        ADD     E               ; A = yc + x
+        CPI     128
+        JC      P8_5B
+        MVI     A,127
+P8_5B:  MOV     C,A
+        LDA     CIRCC
+        CALL    DZLPSET
+
+        ; Point 6: (xc-y, yc+x) — C=yc+x preserved from point 5
+        LDA     CIRCXC
+        MOV     E,A
+        LDA     CIRCY
+        MOV     D,A
+        MOV     A,E
+        SUB     D               ; A = xc - y
+        JNC     P8_6A
+        MVI     A,0
+P8_6A:  MOV     B,A
+        LDA     CIRCC
+        CALL    DZLPSET
+
+        ; Point 7: (xc+y, yc-x)
+        LDA     CIRCXC
+        MOV     E,A
+        LDA     CIRCY
+        ADD     E               ; A = xc + y
+        CPI     128
+        JC      P8_7A
+        MVI     A,127
+P8_7A:  MOV     B,A
+        LDA     CIRCYC
+        MOV     E,A
+        LDA     CIRCX
+        MOV     D,A
+        MOV     A,E
+        SUB     D               ; A = yc - x
+        JNC     P8_7B
+        MVI     A,0
+P8_7B:  MOV     C,A
+        LDA     CIRCC
+        CALL    DZLPSET
+
+        ; Point 8: (xc-y, yc-x) — C=yc-x preserved from point 7
+        LDA     CIRCXC
+        MOV     E,A
+        LDA     CIRCY
+        MOV     D,A
+        MOV     A,E
+        SUB     D               ; A = xc - y
+        JNC     P8_8A
+        MVI     A,0
+P8_8A:  MOV     B,A
+        LDA     CIRCC
+        CALL    DZLPSET
+
+        RET
+
+;-------------------------------------------------------------------
+; DZLFCIRC - Draw filled circle using Bresenham's algorithm
+;
+; Entry:  B = XC (center X, 0-127)
+;         C = YC (center Y, 0-127)
+;         D = R (radius)
+;         A = Color (0=clear, non-zero=set)
+; Exit:   A = 0 on success
+; Uses:   All registers
+;-------------------------------------------------------------------
+DZLFCIRC:
+        ; Save parameters
+        STA     CIRCC           ; Save color
+        MOV     A,B
+        STA     CIRCXC          ; Save center X
+        MOV     A,C
+        STA     CIRCYC          ; Save center Y
+        MOV     A,D
+        STA     CIRCR           ; Save radius
+
+        ; x = 0
+        XRA     A
+        STA     CIRCX
+
+        ; y = r
+        MOV     A,D
+        STA     CIRCY
+
+        ; d = 3 - 2*r
+        ADD     A               ; 2*r
+        MOV     E,A
+        MVI     A,3
+        SUB     E               ; 3 - 2*r
+        STA     CIRCD           ; d (low byte)
+        MVI     A,0
+        SBB     A               ; Sign extend
+        STA     CIRCD+1         ; d (high byte)
+
+FCLOOP:
+        ; Fill horizontal lines at each y level
+        CALL    FILLH
+
+        ; x++
+        LDA     CIRCX
+        INR     A
+        STA     CIRCX
+
+        ; Check if d < 0
+        LHLD    CIRCD
+        MOV     A,H             ; Check sign
+        ORA     A
+        JM      FCNEG           ; d < 0
+
+        ; d >= 0: y--; d = d + 4*(x-y) + 10
+        LDA     CIRCY
+        DCR     A
+        STA     CIRCY
+
+        ; d = d + 4*(x-y) + 10
+        LDA     CIRCX
+        MOV     E,A
+        LDA     CIRCY
+        MOV     D,A
+        MOV     A,E
+        SUB     D               ; x - y
+        ADD     A               ; 2*(x-y)
+        ADD     A               ; 4*(x-y)
+        ADI     10              ; 4*(x-y) + 10
+        MOV     E,A
+        MVI     D,0
+        ORA     A
+        JP      FCD1
+        MVI     D,0FFH          ; Sign extend
+FCD1:
+        LHLD    CIRCD
+        DAD     D
+        SHLD    CIRCD
+        JMP     FCCHK
+
+FCNEG:
+        ; d < 0: d = d + 4*x + 6
+        LDA     CIRCX
+        ADD     A               ; 2*x
+        ADD     A               ; 4*x
+        ADI     6               ; 4*x + 6
+        MOV     E,A
+        MVI     D,0
+        LHLD    CIRCD
+        DAD     D
+        SHLD    CIRCD
+
+FCCHK:
+        ; while (x <= y)
+        LDA     CIRCX
+        MOV     E,A
+        LDA     CIRCY
+        CMP     E               ; Compare y with x
+        JNC     FCLOOP          ; Continue if y >= x
+
+        ; Done
+        XRA     A
+        RET
+
+        END

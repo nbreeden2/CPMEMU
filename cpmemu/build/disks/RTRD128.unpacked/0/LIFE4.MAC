@@ -1,0 +1,645 @@
+        TITLE   'Conways Game of Life - Cromemco Dazzler 128x128 Mono'
+;-------------------------------------------------------------------
+; LIFE4.MAC - Conway's Game of Life (main module)
+;
+; Version: 1.15
+; Date: 2026-02-19
+;
+; Revision History:
+;   1.01 - Fixed Y*8 overflow in bit-packed grid address calc
+;          Fixed grid clear: MVI M,0 to avoid A corruption
+;   1.02 - Fixed NEXTGEN: GETCELL clobbers E, save count to memory
+;   1.03 - Versioning added
+;   1.04 - Fixed FLIPGRIDS: PUSH/POP D wiped saved cell states
+;   1.05 - Removed debug wait-for-key pauses
+;   1.06 - Replaced bit-packed grids with byte-per-cell grids
+;   1.07 - Fixed COUNTNEIGH: CELLHL (inside GETCELL) clobbers D
+;          via LXI D,CURGRID. Changed accumulator from D register
+;          to CNACC memory variable. Each neighbor: GETCELL returns
+;          A, save to CNTMP, then LDA CNACC/LDA CNTMP into E/ADD E.
+;   1.08 - COUNTNEIGH fast path for interior cells (X in 1..62,
+;          Y in 1..62): compute base address once via CELLHL, then
+;          read all 8 neighbors via direct pointer arithmetic using
+;          DAD/INX/DCX offsets (+/-1, +/-64, +/-63, +/-65). Count
+;          accumulated in B register; no ADDNEIGH/CNACC needed.
+;          Slow path (edge cells) unchanged for correct wrapping.
+;          Interior cells: ~442cy vs ~1900cy (~4x speedup), 94% of
+;          cells are interior so overall COUNTNEIGH ~3.5x faster.
+;   1.09 - NEXTGEN sequential pointer walk: CURPTR/NXTPTR replace
+;          CALL GETCELL and CALL SETNXTCELL, each of which ran a
+;          CELLHL/NXTHL address computation (6x DAD H, ~158/179cy).
+;          Replaced with LHLD/MOV/INX/SHLD (44cy each). Logic
+;          restructured: count=3->new=1, count=2->new=old (E reg),
+;          other->new=0; single NGWRITE point for NXTPTR store.
+;          Saves ~249cy per cell, ~1.02M cycles per generation.
+;   1.10 - FLIPGRIDS sequential pointer walk: FGCURPTR/FGNXTPTR
+;          replace CALL GETCELL and CALL GETNXTCELL (each ~158cy via
+;          CELLHL/NXTHL). Replaced with LHLD/MOV/INX/SHLD (44cy).
+;          Pointers saved to memory before CALL DZLPSET so HL/DE
+;          clobbering is harmless. FGCUR/FGNXT memory vars eliminated;
+;          states held in D (old) and A (new) registers.
+;          Saves ~285cy per cell, ~1.17M cycles per FLIPGRIDS call.
+;   1.11 - Inline display update in NEXTGEN: after writing new state
+;          to NXTPTR, CMP E detects change (A=new, E=old); if changed,
+;          CALL DZLPSET with BGREEN (born) or BLACK (died). CURPTR and
+;          NXTPTR are already saved before the call so HL/DE clobbering
+;          is harmless. FLIPGRIDS reduced to pure NXTGRID->CURGRID
+;          memcopy (~82K cycles). FGCURPTR/FGNXTPTR vars removed.
+;          Saves ~418K cycles per generation (former FLIPGRIDS scan).
+;   1.12 - COUNTNEIGH slow path (CNEDGE): eliminate 6 precomputed
+;          wrapped coordinate variables CNX1/CNX2/CNX3/CNY1/CNY2/CNY3.
+;          Replaced with 2 variables CNOX/CNOY (original X and Y).
+;          ADDNEIGH preserves B and C (CELLHL only reads them), so C
+;          is loaded once per row and held; B is derived inline per
+;          column from CNOX. Saves 6 STA + 11 LDA = 221cy per edge
+;          cell call; net 4 fewer data bytes.
+;   1.15 - Converted from 64x64 color (D64X64 library) to 128x128
+;          mono (D128 library). Grid size doubled to 128x128 (16K
+;          each). Y*64 address calc changed to Y*128 (7x DAD H).
+;          Wrapping mask changed from 3FH to 7FH. Color values
+;          changed to binary (0=off, 1=on). COUNTNEIGH fast-path
+;          pointer offsets updated for 128-wide rows. Grid buffers
+;          moved from 8000H to 4000H to avoid frame buffer overlap.
+;   1.13 - Random seeding and random initial patterns. RNG is an
+;          8-bit Galois LFSR (mask 0B8H, period 255) seeded by
+;          counting CONSTAT polls while user waits then presses a
+;          key (timing-based entropy). SEEDGRID replaced: clears
+;          both grids then places random counts (2-6 each) of
+;          gliders, blinkers, toads, beacons, R-pentominoes, and
+;          0-1 pulsars at wrapped random positions. Pattern
+;          routines PLGLIDER/PLBLINK/PLTOAD/PLBEACON/PLRPENT/
+;          PLPULSAR use (PLOX+dx)&7FH, (PLOY+dy)&7FH for each
+;          cell; SETCELL preserves B,C so only PLOX/PLOY memory
+;          vars are needed per pattern invocation.
+;   1.14 - Keyboard handling in GENLOOP: CONIN reads key after
+;          CONSTAT detects ready. X/x = exit to CP/M; R/r = clear
+;          screen and reseed (runs full SEEDGRID timing wait again);
+;          any other key is silently ignored. MSGSTART updated to
+;          show key assignments.
+;
+; GRID:
+;   128x128 cells, one byte per cell (0=dead, 1=alive)
+;   Two grids: CURGRID and NXTGRID, 16384 bytes each
+;   Cell(X,Y) = GRID_BASE + (Y*128) + X
+;   Grid edges wrap (toroidal topology)
+;
+; Target: CP/M 2.2+, Intel 8080, Cromemco Dazzler
+; Assembler: Microsoft M80
+; Linker: Microsoft L80
+;
+; Split into 3 modules:
+;   LIFE4.MAC  - startup, cell primitives, seeding, small patterns
+;   LIFE4A.MAC - large pattern routines (PLBEACON, PLRPENT, PLPULSAR)
+;   LIFE4B.MAC - game logic (DRAWGRID, NEXTGEN,
+;               FLIPGRIDS, COUNTNEIGH) + data
+;
+; To assemble and link:
+;   M80 =LIFE4
+;   M80 =LIFE4A
+;   M80 =LIFE4B
+;   M80 =D128
+;   M80 =D128A
+;   M80 =D128B
+;   L80 LIFE4,LIFE4A,LIFE4B,D128,D128A,D128B,LIFE4/N/E
+;-------------------------------------------------------------------
+
+        EXTRN   DZLINIT,DZLCLOSE,DZLCLR,DZLPSET
+
+;-------------------------------------------------------------------
+; Cross-module declarations
+;-------------------------------------------------------------------
+        PUBLIC  CELLHL,GETCELL,SETCELL,ADDNEIGH
+        EXTRN   PLBEACON,PLRPENT,PLPULSAR
+        EXTRN   DRAWGRID,NEXTGEN,FLIPGRIDS
+        EXTRN   MSGSTART,MSGWAIT,CURGRID,NXTGRID
+        EXTRN   RANDSEED,SGCNT,PLOX,PLOY,CNACC
+
+;-------------------------------------------------------------------
+; CP/M equates
+;-------------------------------------------------------------------
+WBOOT   EQU     0000H
+BDOS    EQU     0005H
+PSTRING EQU     09H
+CONIN   EQU     01H
+CONSTAT EQU     0BH
+
+;-------------------------------------------------------------------
+; Dazzler equates - 48K system (Dazzler at 0C000H)
+;-------------------------------------------------------------------
+DZLBASE EQU     0C000H
+
+;-------------------------------------------------------------------
+; Color equates
+;-------------------------------------------------------------------
+BLACK   EQU     0
+BGREEN  EQU     10
+
+;-------------------------------------------------------------------
+; Grid equates - one byte per cell: 0=dead, 1=alive
+; Cell(X,Y) = GRID_BASE + Y*128 + X
+;-------------------------------------------------------------------
+GRIDW   EQU     128
+GRIDH   EQU     128
+GRIDSZ  EQU     16384
+
+;-------------------------------------------------------------------
+; Program start
+;-------------------------------------------------------------------
+        ORG     100H
+
+START:
+        LXI     D,MSGSTART
+        MVI     C,PSTRING
+        CALL    BDOS
+        LXI     H,DZLBASE
+        MVI     A,BGREEN        ; foreground color for Dazzler hw
+        CALL    DZLINIT
+        MVI     A,BLACK
+        CALL    DZLCLR
+        CALL    SEEDGRID
+        CALL    DRAWGRID
+GENLOOP:
+        MVI     C,CONSTAT
+        CALL    BDOS
+        ORA     A
+        JZ      GLNEXT          ; no key: run next generation
+        MVI     C,CONIN
+        CALL    BDOS            ; A = key character
+        CPI     58H             ; 'X'
+        JZ      QUIT
+        CPI     78H             ; 'x'
+        JZ      QUIT
+        CPI     52H             ; 'R'
+        JZ      RESEED
+        CPI     72H             ; 'r'
+        JZ      RESEED
+                                ; any other key: ignore
+GLNEXT:
+        CALL    NEXTGEN
+        CALL    FLIPGRIDS
+        JMP     GENLOOP
+RESEED:
+        MVI     A,BLACK
+        CALL    DZLCLR
+        CALL    SEEDGRID
+        CALL    DRAWGRID
+        JMP     GENLOOP
+QUIT:
+        CALL    DZLCLOSE
+        JMP     WBOOT
+
+;-------------------------------------------------------------------
+; CELLHL - Set HL = CURGRID address of cell (B=X, C=Y)
+; Y*128 via 7x DAD H. Preserves B, C.
+; NOTE: Clobbers D and E (via LXI D,CURGRID / DAD D).
+;-------------------------------------------------------------------
+CELLHL:
+        MOV     L,C
+        MVI     H,0
+        DAD     H
+        DAD     H
+        DAD     H
+        DAD     H
+        DAD     H
+        DAD     H
+        DAD     H               ; HL = Y*128
+        MOV     E,B
+        MVI     D,0
+        DAD     D               ; HL = Y*128 + X
+        LXI     D,CURGRID
+        DAD     D               ; HL = CURGRID + Y*128 + X
+        RET
+
+;-------------------------------------------------------------------
+; NXTHL - Set HL = NXTGRID address of cell (B=X, C=Y)
+; NOTE: Clobbers D and E (via LXI D,NXTGRID / DAD D).
+;-------------------------------------------------------------------
+NXTHL:
+        MOV     L,C
+        MVI     H,0
+        DAD     H
+        DAD     H
+        DAD     H
+        DAD     H
+        DAD     H
+        DAD     H
+        DAD     H               ; HL = Y*128
+        MOV     E,B
+        MVI     D,0
+        DAD     D               ; HL = Y*128 + X
+        LXI     D,NXTGRID
+        DAD     D               ; HL = NXTGRID + Y*128 + X
+        RET
+
+;-------------------------------------------------------------------
+; GETCELL - Get state of cell (B=X, C=Y) from CURGRID
+; Exit: A = 0 (dead) or 1 (alive). Preserves B, C.
+; NOTE: Clobbers D, E (via CELLHL).
+;-------------------------------------------------------------------
+GETCELL:
+        CALL    CELLHL
+        MOV     A,M
+        RET
+
+;-------------------------------------------------------------------
+; GETNXTCELL - Get state of cell (B=X, C=Y) from NXTGRID
+; Exit: A = 0 (dead) or 1 (alive). Preserves B, C.
+; NOTE: Clobbers D, E (via NXTHL).
+;-------------------------------------------------------------------
+GETNXTCELL:
+        CALL    NXTHL
+        MOV     A,M
+        RET
+
+;-------------------------------------------------------------------
+; SETCELL - Write A to cell (B=X, C=Y) in CURGRID
+; Preserves B, C.
+;-------------------------------------------------------------------
+SETCELL:
+        PUSH    PSW
+        CALL    CELLHL
+        POP     PSW
+        MOV     M,A
+        RET
+
+;-------------------------------------------------------------------
+; SETNXTCELL - Write A to cell (B=X, C=Y) in NXTGRID
+; Preserves B, C.
+;-------------------------------------------------------------------
+SETNXTCELL:
+        PUSH    PSW
+        CALL    NXTHL
+        POP     PSW
+        MOV     M,A
+        RET
+
+;-------------------------------------------------------------------
+; ADDNEIGH - Add state of cell (B=X, C=Y) to CNACC
+; GETCELL returns state in A and clobbers D, E.
+; Move A to E immediately, then LDA CNACC / ADD E / STA CNACC
+; before any further CELLHL call can clobber E again.
+;-------------------------------------------------------------------
+ADDNEIGH:
+        CALL    GETCELL         ; A = 0 or 1. Clobbers D, E.
+        MOV     E,A             ; E = neighbor state
+        LDA     CNACC           ; A = running total
+        ADD     E               ; A = total + neighbor
+        STA     CNACC
+        RET
+
+;-------------------------------------------------------------------
+; SEEDGRID - Seed RNG from key timing then plant random patterns
+;
+; Prompts user, counts CONSTAT polls until key press (timing seed),
+; clears both grids, then places:
+;   2-6 gliders, 2-6 blinkers, 2-6 toads, 2-6 beacons,
+;   2-6 R-pentominoes, 0-1 pulsars at random wrapped positions.
+; Overlap and edge wrapping are allowed.
+;-------------------------------------------------------------------
+SEEDGRID:
+        ; --- Seed LFSR from user key-press timing ---
+        LXI     D,MSGWAIT
+        MVI     C,PSTRING
+        CALL    BDOS
+        MVI     A,17H           ; non-zero starting counter
+        STA     RANDSEED
+SKWAIT:
+        LDA     RANDSEED
+        INR     A
+        STA     RANDSEED        ; increment each poll iteration
+        MVI     C,CONSTAT
+        CALL    BDOS
+        ORA     A
+        JZ      SKWAIT          ; no key yet: keep polling
+        MVI     C,CONIN
+        CALL    BDOS            ; consume the key
+
+        ; --- Clear both grids ---
+        LXI     H,CURGRID
+        LXI     B,GRIDSZ*2      ; 32768 bytes
+SGCLR:
+        MVI     M,0
+        INX     H
+        DCX     B
+        MOV     A,B
+        ORA     C
+        JNZ     SGCLR
+
+        ; --- Place 2..6 gliders ---
+        CALL    RAND
+        CALL    RMOD5           ; A = A mod 5 (0..4)
+        ADI     2               ; A = 2..6
+        STA     SGCNT
+SGGL:
+        CALL    RAND
+        ANI     7FH             ; X = 0..127
+        MOV     B,A
+        CALL    RAND
+        ANI     7FH             ; Y = 0..127
+        MOV     C,A
+        CALL    PLGLIDER
+        LDA     SGCNT
+        DCR     A
+        STA     SGCNT
+        JNZ     SGGL
+
+        ; --- Place 2..6 blinkers ---
+        CALL    RAND
+        CALL    RMOD5
+        ADI     2
+        STA     SGCNT
+SGBL:
+        CALL    RAND
+        ANI     7FH
+        MOV     B,A
+        CALL    RAND
+        ANI     7FH
+        MOV     C,A
+        CALL    PLBLINK
+        LDA     SGCNT
+        DCR     A
+        STA     SGCNT
+        JNZ     SGBL
+
+        ; --- Place 2..6 toads ---
+        CALL    RAND
+        CALL    RMOD5
+        ADI     2
+        STA     SGCNT
+SGTD:
+        CALL    RAND
+        ANI     7FH
+        MOV     B,A
+        CALL    RAND
+        ANI     7FH
+        MOV     C,A
+        CALL    PLTOAD
+        LDA     SGCNT
+        DCR     A
+        STA     SGCNT
+        JNZ     SGTD
+
+        ; --- Place 2..6 beacons ---
+        CALL    RAND
+        CALL    RMOD5
+        ADI     2
+        STA     SGCNT
+SGBN:
+        CALL    RAND
+        ANI     7FH
+        MOV     B,A
+        CALL    RAND
+        ANI     7FH
+        MOV     C,A
+        CALL    PLBEACON
+        LDA     SGCNT
+        DCR     A
+        STA     SGCNT
+        JNZ     SGBN
+
+        ; --- Place 2..6 R-pentominoes ---
+        CALL    RAND
+        CALL    RMOD5
+        ADI     2
+        STA     SGCNT
+SGRP:
+        CALL    RAND
+        ANI     7FH
+        MOV     B,A
+        CALL    RAND
+        ANI     7FH
+        MOV     C,A
+        CALL    PLRPENT
+        LDA     SGCNT
+        DCR     A
+        STA     SGCNT
+        JNZ     SGRP
+
+        ; --- Place 0..1 pulsar ---
+        CALL    RAND
+        ANI     1               ; 0 or 1
+        JZ      SGDONE          ; 0: skip pulsar
+        CALL    RAND
+        ANI     7FH
+        MOV     B,A
+        CALL    RAND
+        ANI     7FH
+        MOV     C,A
+        CALL    PLPULSAR
+SGDONE:
+        RET
+
+;-------------------------------------------------------------------
+; RAND - 8-bit Galois LFSR pseudo-random number generator
+; Mask 0B8H gives maximal period of 255 (never zero).
+; Exit: A = next pseudo-random byte (1..255). Updates RANDSEED.
+; Clobbers: A, flags only.
+;-------------------------------------------------------------------
+RAND:
+        LDA     RANDSEED
+        ORA     A               ; clear carry; detect zero state
+        JNZ     RAND1
+        MVI     A,1             ; zero is an invalid LFSR state
+RAND1:
+        RAR                     ; shift right: bit0->carry, bit7<-0
+        JNC     RAND2           ; old bit0 = 0: skip XOR
+        XRI     0B8H            ; old bit0 = 1: apply Galois feedback
+RAND2:
+        STA     RANDSEED
+        RET
+
+;-------------------------------------------------------------------
+; RMOD5 - Compute A = A mod 5
+; Clobbers: A, flags only.
+;-------------------------------------------------------------------
+RMOD5:
+        CPI     5
+        JC      RMOD5R          ; A < 5: done
+        SUI     5
+        JMP     RMOD5
+RMOD5R: RET
+
+;-------------------------------------------------------------------
+; Pattern plant routines - called with B=X, C=Y (origin).
+; Each saves origin to PLOX/PLOY, then writes 1 to each cell at
+; (PLOX+dx)&7FH, (PLOY+dy)&7FH via SETCELL.
+; SETCELL preserves B and C (CELLHL only reads them).
+; Clobbers: A, B, C, D, E, H, L, PLOX, PLOY.
+;-------------------------------------------------------------------
+
+;-------------------------------------------------------------------
+; PLGLIDER - Plant glider at origin (B=X, C=Y)
+; Shape (O=alive, .=dead):
+;   . O .
+;   . . O
+;   O O O
+; Cells: (1,0),(2,1),(0,2),(1,2),(2,2)
+;-------------------------------------------------------------------
+PLGLIDER:
+        MOV     A,B
+        STA     PLOX
+        MOV     A,C
+        STA     PLOY
+        ; (1,0)
+        LDA     PLOX
+        ADI     1
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; (2,1)
+        LDA     PLOX
+        ADI     2
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     1
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; (0,2)
+        LDA     PLOX
+        MOV     B,A
+        LDA     PLOY
+        ADI     2
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; (1,2)
+        LDA     PLOX
+        ADI     1
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     2
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; (2,2)
+        LDA     PLOX
+        ADI     2
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     2
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        RET
+
+;-------------------------------------------------------------------
+; PLBLINK - Plant blinker at origin (B=X, C=Y)
+; Shape: O O O  (horizontal)
+; Cells: (0,0),(1,0),(2,0)
+;-------------------------------------------------------------------
+PLBLINK:
+        MOV     A,B
+        STA     PLOX
+        MOV     A,C
+        STA     PLOY
+        ; (0,0)
+        LDA     PLOX
+        MOV     B,A
+        LDA     PLOY
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; (1,0)
+        LDA     PLOX
+        ADI     1
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; (2,0)
+        LDA     PLOX
+        ADI     2
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        RET
+
+;-------------------------------------------------------------------
+; PLTOAD - Plant toad at origin (B=X, C=Y)
+; Shape:
+;   . O O O
+;   O O O .
+; Cells: (1,0),(2,0),(3,0),(0,1),(1,1),(2,1)
+;-------------------------------------------------------------------
+PLTOAD:
+        MOV     A,B
+        STA     PLOX
+        MOV     A,C
+        STA     PLOY
+        ; (1,0)
+        LDA     PLOX
+        ADI     1
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; (2,0)
+        LDA     PLOX
+        ADI     2
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; (3,0)
+        LDA     PLOX
+        ADI     3
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; (0,1)
+        LDA     PLOX
+        MOV     B,A
+        LDA     PLOY
+        ADI     1
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; (1,1)
+        LDA     PLOX
+        ADI     1
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     1
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; (2,1)
+        LDA     PLOX
+        ADI     2
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     1
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        RET
+
+        END     START

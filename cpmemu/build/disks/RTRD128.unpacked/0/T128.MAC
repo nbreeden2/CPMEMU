@@ -1,0 +1,894 @@
+        TITLE   'Cromemco Dazzler 128x128 Mono Library Test Program'
+;-------------------------------------------------------------------
+; T128X128.ASM - Test Program for D128X128 Graphics Library
+;
+; Version: 2.0
+; Date: 2026-02-25
+;
+; Comprehensive test suite for D128X128.MAC library functions.
+; Tests each drawing function with 12 tests including:
+; - Cross-quadrant drawing (quadrant boundaries at X=64, Y=64)
+; - Off-screen clipping
+; - Various sizes and positions
+;
+; Target: CP/M 2.2+, Intel 8080, Cromemco Dazzler (X4 mode)
+; Assembler: Microsoft M80
+; Linker: Microsoft L80
+;
+; To assemble and link with library:
+;   M80 =T128X128
+;   M80 =D128X128
+;   M80 =D128X128A
+;   M80 =D128X128B
+;   L80 T128X128,D128X128,D128X128A,D128X128B,T128X128/N/E
+;
+; To run under CP/M:
+;   T128X128
+;-------------------------------------------------------------------
+
+;-------------------------------------------------------------------
+; External library functions from D128X128.MAC
+;-------------------------------------------------------------------
+        EXTRN   DZLINIT,DZLCLOSE,DZLCLR,DZLPSET
+        EXTRN   DZLHLIN,DZLVLIN,DZLLINE
+        EXTRN   DZLCIRC,DZLFCIRC
+        EXTRN   DZLRECT,DZLFRECT
+
+;-------------------------------------------------------------------
+; CP/M equates
+;-------------------------------------------------------------------
+WBOOT   EQU     0000H           ; Warm boot vector
+BDOS    EQU     0005H           ; BDOS entry point
+CONOUT  EQU     02H             ; Console output function
+PSTRING EQU     09H             ; Print string function
+
+; Dazzler configuration
+DZLBASE EQU     0F000H          ; Frame buffer at F000H
+
+; Drawing constants
+OFF     EQU     0               ; Clear pixel
+ON      EQU     1               ; Set pixel
+
+; Foreground color palette (for DZLINIT)
+WHITE   EQU     15              ; Bright white
+BGREEN  EQU     10              ; Bright green
+
+;-------------------------------------------------------------------
+; Program start
+;-------------------------------------------------------------------
+        ORG     100H            ; CP/M TPA start
+
+START:
+        ; Print startup message
+        LXI     D,MSGSTART
+        MVI     C,PSTRING
+        CALL    BDOS
+
+        ; Initialize Dazzler hardware: 128x128 mono, green foreground
+        MVI     A,BGREEN
+        LXI     H,DZLBASE
+        CALL    DZLINIT
+
+        ; Test DZLHLIN - Horizontal Lines
+        CALL    TESTHLIN
+
+        ; Test DZLVLIN - Vertical Lines
+        CALL    TESTVLIN
+
+        ; Test DZLLINE - Arbitrary Angle Lines
+        CALL    TESTLINE
+
+        ; Test DZLCIRC - Circle Outlines
+        CALL    TESTCIRC
+
+        ; Test DZLFCIRC - Filled Circles
+        CALL    TESTFCIRC
+
+        ; Test DZLRECT - Rectangle Outlines
+        CALL    TESTRECT
+
+        ; Test DZLFRECT - Filled Rectangles
+        CALL    TESTFRECT
+
+        ; All tests complete
+        LXI     D,MSGDONE
+        MVI     C,PSTRING
+        CALL    BDOS
+
+        CALL    WAITKEY
+
+        ; Disable Dazzler
+        CALL    DZLCLOSE
+
+        ; Return to CP/M
+        JMP     WBOOT
+
+;-------------------------------------------------------------------
+; TESTHLIN - Test horizontal line drawing (DZLHLIN)
+;
+; 12 tests: cross-quad + off-screen
+;-------------------------------------------------------------------
+TESTHLIN:
+        LXI     D,MSGHLIN
+        MVI     C,PSTRING
+        CALL    BDOS
+
+        MVI     A,OFF
+        CALL    DZLCLR
+
+        ; Test 1: Line in Q0
+        MVI     B,10
+        MVI     C,20
+        MVI     D,50
+        MVI     A,ON
+        CALL    DZLHLIN
+
+        ; Test 2: Line crossing Q0->Q1
+        MVI     B,20
+        MVI     C,30
+        MVI     D,100
+        MVI     A,ON
+        CALL    DZLHLIN
+
+        ; Test 3: Line in Q1
+        MVI     B,70
+        MVI     C,40
+        MVI     D,120
+        MVI     A,ON
+        CALL    DZLHLIN
+
+        ; Test 4: Line crossing Q2->Q3
+        MVI     B,10
+        MVI     C,90
+        MVI     D,116
+        MVI     A,ON
+        CALL    DZLHLIN
+
+        ; Test 5: Full width at Y=64 (quad boundary)
+        MVI     B,0
+        MVI     C,64
+        MVI     D,127
+        MVI     A,ON
+        CALL    DZLHLIN
+
+        ; Test 6: Line in Q3
+        MVI     B,80
+        MVI     C,100
+        MVI     D,120
+        MVI     A,ON
+        CALL    DZLHLIN
+
+        ; Test 7: Off-screen left (clips)
+        MVI     B,250           ; -6 as unsigned
+        MVI     C,10
+        MVI     D,40
+        MVI     A,ON
+        CALL    DZLHLIN
+
+        ; Test 8: Off-screen right (clips)
+        MVI     B,100
+        MVI     C,16
+        MVI     D,140           ; > 127, clips
+        MVI     A,ON
+        CALL    DZLHLIN
+
+        ; Test 9: Off-screen both sides
+        MVI     B,250
+        MVI     C,110
+        MVI     D,160
+        MVI     A,ON
+        CALL    DZLHLIN
+
+        ; Test 10: Line at Y=0 (top edge)
+        MVI     B,20
+        MVI     C,0
+        MVI     D,100
+        MVI     A,ON
+        CALL    DZLHLIN
+
+        ; Test 11: Line at Y=127 (bottom edge)
+        MVI     B,30
+        MVI     C,127
+        MVI     D,96
+        MVI     A,ON
+        CALL    DZLHLIN
+
+        ; Test 12: Very short line (3 pixels)
+        MVI     B,60
+        MVI     C,60
+        MVI     D,63
+        MVI     A,ON
+        CALL    DZLHLIN
+
+        CALL    WAITKEY
+        RET
+
+;-------------------------------------------------------------------
+; TESTVLIN - Test vertical line drawing (DZLVLIN)
+;
+; 12 tests: cross-quad + off-screen
+;-------------------------------------------------------------------
+TESTVLIN:
+        LXI     D,MSGVLIN
+        MVI     C,PSTRING
+        CALL    BDOS
+
+        MVI     A,OFF
+        CALL    DZLCLR
+
+        ; Test 1: Line in Q0
+        MVI     B,20
+        MVI     C,10
+        MVI     D,50
+        MVI     A,ON
+        CALL    DZLVLIN
+
+        ; Test 2: Line crossing Q0->Q2
+        MVI     B,30
+        MVI     C,20
+        MVI     D,100
+        MVI     A,ON
+        CALL    DZLVLIN
+
+        ; Test 3: Line in Q1
+        MVI     B,90
+        MVI     C,16
+        MVI     D,56
+        MVI     A,ON
+        CALL    DZLVLIN
+
+        ; Test 4: Line crossing Q1->Q3
+        MVI     B,100
+        MVI     C,30
+        MVI     D,110
+        MVI     A,ON
+        CALL    DZLVLIN
+
+        ; Test 5: Full height at X=64 (quad boundary)
+        MVI     B,64
+        MVI     C,0
+        MVI     D,127
+        MVI     A,ON
+        CALL    DZLVLIN
+
+        ; Test 6: Line in Q3
+        MVI     B,110
+        MVI     C,80
+        MVI     D,120
+        MVI     A,ON
+        CALL    DZLVLIN
+
+        ; Test 7: Off-screen top (clips)
+        MVI     B,40
+        MVI     C,250           ; -6 as unsigned
+        MVI     D,40
+        MVI     A,ON
+        CALL    DZLVLIN
+
+        ; Test 8: Off-screen bottom (clips)
+        MVI     B,50
+        MVI     C,100
+        MVI     D,140           ; > 127, clips
+        MVI     A,ON
+        CALL    DZLVLIN
+
+        ; Test 9: Off-screen both ends
+        MVI     B,76
+        MVI     C,250
+        MVI     D,160
+        MVI     A,ON
+        CALL    DZLVLIN
+
+        ; Test 10: Line at X=0 (left edge)
+        MVI     B,0
+        MVI     C,20
+        MVI     D,100
+        MVI     A,ON
+        CALL    DZLVLIN
+
+        ; Test 11: Line at X=127 (right edge)
+        MVI     B,127
+        MVI     C,30
+        MVI     D,96
+        MVI     A,ON
+        CALL    DZLVLIN
+
+        ; Test 12: Very short line
+        MVI     B,80
+        MVI     C,60
+        MVI     D,63
+        MVI     A,ON
+        CALL    DZLVLIN
+
+        CALL    WAITKEY
+        RET
+
+;-------------------------------------------------------------------
+; TESTLINE - Test arbitrary angle lines (DZLLINE)
+;
+; 12 tests: cross-quad + off-screen
+;-------------------------------------------------------------------
+TESTLINE:
+        LXI     D,MSGLINE
+        MVI     C,PSTRING
+        CALL    BDOS
+
+        MVI     A,OFF
+        CALL    DZLCLR
+
+        ; Test 1: Diagonal Q0
+        MVI     B,10
+        MVI     C,10
+        MVI     D,56
+        MVI     E,56
+        MVI     A,ON
+        CALL    DZLLINE
+
+        ; Test 2: Diagonal crossing all quads
+        MVI     B,16
+        MVI     C,16
+        MVI     D,112
+        MVI     E,112
+        MVI     A,ON
+        CALL    DZLLINE
+
+        ; Test 3: Steep slope Q0->Q2
+        MVI     B,30
+        MVI     C,10
+        MVI     D,40
+        MVI     E,116
+        MVI     A,ON
+        CALL    DZLLINE
+
+        ; Test 4: Shallow slope Q1->Q3
+        MVI     B,70
+        MVI     C,20
+        MVI     D,116
+        MVI     E,110
+        MVI     A,ON
+        CALL    DZLLINE
+
+        ; Test 5: Reverse diagonal (top-right to bottom-left)
+        MVI     B,110
+        MVI     C,16
+        MVI     D,16
+        MVI     E,110
+        MVI     A,ON
+        CALL    DZLLINE
+
+        ; Test 6: Cross at center
+        MVI     B,50
+        MVI     C,50
+        MVI     D,76
+        MVI     E,76
+        MVI     A,ON
+        CALL    DZLLINE
+
+        ; Test 7: Off-screen start point
+        MVI     B,250           ; -6
+        MVI     C,250           ; -6
+        MVI     D,30
+        MVI     E,30
+        MVI     A,ON
+        CALL    DZLLINE
+
+        ; Test 8: Off-screen end point
+        MVI     B,96
+        MVI     C,96
+        MVI     D,150
+        MVI     E,150
+        MVI     A,ON
+        CALL    DZLLINE
+
+        ; Test 9: Both points off-screen (passes through)
+        MVI     B,250
+        MVI     C,60
+        MVI     D,160
+        MVI     E,60
+        MVI     A,ON
+        CALL    DZLLINE
+
+        ; Test 10: Nearly horizontal
+        MVI     B,20
+        MVI     C,80
+        MVI     D,100
+        MVI     E,84
+        MVI     A,ON
+        CALL    DZLLINE
+
+        ; Test 11: Nearly vertical
+        MVI     B,84
+        MVI     C,40
+        MVI     D,88
+        MVI     E,100
+        MVI     A,ON
+        CALL    DZLLINE
+
+        ; Test 12: Single pixel line
+        MVI     B,64
+        MVI     C,64
+        MVI     D,64
+        MVI     E,64
+        MVI     A,ON
+        CALL    DZLLINE
+
+        CALL    WAITKEY
+        RET
+
+;-------------------------------------------------------------------
+; TESTCIRC - Test circle outlines (DZLCIRC)
+;
+; 12 tests: cross-quad + off-screen
+;-------------------------------------------------------------------
+TESTCIRC:
+        LXI     D,MSGCIRC
+        MVI     C,PSTRING
+        CALL    BDOS
+
+        MVI     A,OFF
+        CALL    DZLCLR
+
+        ; Test 1: Small circle in Q0
+        MVI     B,30
+        MVI     C,30
+        MVI     D,16
+        MVI     A,ON
+        CALL    DZLCIRC
+
+        ; Test 2: Circle crossing Q0->Q1->Q2->Q3
+        MVI     B,64
+        MVI     C,64
+        MVI     D,40
+        MVI     A,ON
+        CALL    DZLCIRC
+
+        ; Test 3: Circle in Q1
+        MVI     B,96
+        MVI     C,32
+        MVI     D,20
+        MVI     A,ON
+        CALL    DZLCIRC
+
+        ; Test 4: Circle in Q2
+        MVI     B,32
+        MVI     C,96
+        MVI     D,18
+        MVI     A,ON
+        CALL    DZLCIRC
+
+        ; Test 5: Circle in Q3
+        MVI     B,100
+        MVI     C,100
+        MVI     D,16
+        MVI     A,ON
+        CALL    DZLCIRC
+
+        ; Test 6: Large circle centered
+        MVI     B,64
+        MVI     C,64
+        MVI     D,56
+        MVI     A,ON
+        CALL    DZLCIRC
+
+        ; Test 7: Circle off-screen top-left
+        MVI     B,16
+        MVI     C,16
+        MVI     D,30
+        MVI     A,ON
+        CALL    DZLCIRC
+
+        ; Test 8: Circle off-screen bottom-right
+        MVI     B,112
+        MVI     C,112
+        MVI     D,30
+        MVI     A,ON
+        CALL    DZLCIRC
+
+        ; Test 9: Circle mostly off-screen left
+        MVI     B,10
+        MVI     C,64
+        MVI     D,24
+        MVI     A,ON
+        CALL    DZLCIRC
+
+        ; Test 10: Circle mostly off-screen right
+        MVI     B,116
+        MVI     C,64
+        MVI     D,24
+        MVI     A,ON
+        CALL    DZLCIRC
+
+        ; Test 11: Tiny circle (radius 3)
+        MVI     B,20
+        MVI     C,20
+        MVI     D,3
+        MVI     A,ON
+        CALL    DZLCIRC
+
+        ; Test 12: Circle at exact center
+        MVI     B,64
+        MVI     C,64
+        MVI     D,10
+        MVI     A,ON
+        CALL    DZLCIRC
+
+        CALL    WAITKEY
+        RET
+
+;-------------------------------------------------------------------
+; TESTFCIRC - Test filled circles (DZLFCIRC)
+;
+; 12 tests: cross-quad + off-screen
+;-------------------------------------------------------------------
+TESTFCIRC:
+        LXI     D,MSGFCIRC
+        MVI     C,PSTRING
+        CALL    BDOS
+
+        MVI     A,OFF
+        CALL    DZLCLR
+
+        ; Test 1: Small filled circle in Q0
+        MVI     B,24
+        MVI     C,24
+        MVI     D,12
+        MVI     A,ON
+        CALL    DZLFCIRC
+
+        ; Test 2: Filled circle crossing all quads
+        MVI     B,64
+        MVI     C,64
+        MVI     D,36
+        MVI     A,ON
+        CALL    DZLFCIRC
+
+        ; Test 3: Filled circle in Q1
+        MVI     B,96
+        MVI     C,30
+        MVI     D,16
+        MVI     A,ON
+        CALL    DZLFCIRC
+
+        ; Test 4: Filled circle in Q2
+        MVI     B,30
+        MVI     C,96
+        MVI     D,14
+        MVI     A,ON
+        CALL    DZLFCIRC
+
+        ; Test 5: Filled circle in Q3
+        MVI     B,104
+        MVI     C,104
+        MVI     D,12
+        MVI     A,ON
+        CALL    DZLFCIRC
+
+        ; Test 6: Large filled circle
+        MVI     B,64
+        MVI     C,64
+        MVI     D,50
+        MVI     A,ON
+        CALL    DZLFCIRC
+
+        ; Test 7: Filled circle off-screen top-left
+        MVI     B,12
+        MVI     C,12
+        MVI     D,20
+        MVI     A,ON
+        CALL    DZLFCIRC
+
+        ; Test 8: Filled circle off-screen bottom-right
+        MVI     B,116
+        MVI     C,116
+        MVI     D,20
+        MVI     A,ON
+        CALL    DZLFCIRC
+
+        ; Test 9: Filled circle mostly off left
+        MVI     B,8
+        MVI     C,60
+        MVI     D,16
+        MVI     A,ON
+        CALL    DZLFCIRC
+
+        ; Test 10: Filled circle mostly off right
+        MVI     B,120
+        MVI     C,70
+        MVI     D,16
+        MVI     A,ON
+        CALL    DZLFCIRC
+
+        ; Test 11: Tiny filled circle
+        MVI     B,16
+        MVI     C,16
+        MVI     D,5
+        MVI     A,ON
+        CALL    DZLFCIRC
+
+        ; Test 12: Medium filled circle at center
+        MVI     B,64
+        MVI     C,64
+        MVI     D,16
+        MVI     A,ON
+        CALL    DZLFCIRC
+
+        CALL    WAITKEY
+        RET
+
+;-------------------------------------------------------------------
+; TESTRECT - Test rectangle outlines (DZLRECT)
+;
+; 12 tests: cross-quad + off-screen
+;-------------------------------------------------------------------
+TESTRECT:
+        LXI     D,MSGRECT
+        MVI     C,PSTRING
+        CALL    BDOS
+
+        MVI     A,OFF
+        CALL    DZLCLR
+
+        ; Test 1: Small rect in Q0
+        MVI     B,10
+        MVI     C,10
+        MVI     D,50
+        MVI     E,50
+        MVI     A,ON
+        CALL    DZLRECT
+
+        ; Test 2: Rect crossing all quads
+        MVI     B,40
+        MVI     C,40
+        MVI     D,88
+        MVI     E,88
+        MVI     A,ON
+        CALL    DZLRECT
+
+        ; Test 3: Rect in Q1
+        MVI     B,70
+        MVI     C,16
+        MVI     D,116
+        MVI     E,56
+        MVI     A,ON
+        CALL    DZLRECT
+
+        ; Test 4: Rect in Q2
+        MVI     B,10
+        MVI     C,70
+        MVI     D,56
+        MVI     E,116
+        MVI     A,ON
+        CALL    DZLRECT
+
+        ; Test 5: Rect in Q3
+        MVI     B,76
+        MVI     C,76
+        MVI     D,120
+        MVI     E,120
+        MVI     A,ON
+        CALL    DZLRECT
+
+        ; Test 6: Full screen border
+        MVI     B,0
+        MVI     C,0
+        MVI     D,127
+        MVI     E,127
+        MVI     A,ON
+        CALL    DZLRECT
+
+        ; Test 7: Rect off-screen top-left
+        MVI     B,250           ; -6
+        MVI     C,250           ; -6
+        MVI     D,20
+        MVI     E,20
+        MVI     A,ON
+        CALL    DZLRECT
+
+        ; Test 8: Rect off-screen bottom-right
+        MVI     B,100
+        MVI     C,100
+        MVI     D,150
+        MVI     E,150
+        MVI     A,ON
+        CALL    DZLRECT
+
+        ; Test 9: Rect off-screen left side
+        MVI     B,248           ; -8
+        MVI     C,40
+        MVI     D,16
+        MVI     E,80
+        MVI     A,ON
+        CALL    DZLRECT
+
+        ; Test 10: Rect off-screen top
+        MVI     B,50
+        MVI     C,250
+        MVI     D,80
+        MVI     E,20
+        MVI     A,ON
+        CALL    DZLRECT
+
+        ; Test 11: Thin vertical rect
+        MVI     B,60
+        MVI     C,20
+        MVI     D,64
+        MVI     E,100
+        MVI     A,ON
+        CALL    DZLRECT
+
+        ; Test 12: Thin horizontal rect
+        MVI     B,20
+        MVI     C,60
+        MVI     D,100
+        MVI     E,64
+        MVI     A,ON
+        CALL    DZLRECT
+
+        CALL    WAITKEY
+        RET
+
+;-------------------------------------------------------------------
+; TESTFRECT - Test filled rectangles (DZLFRECT)
+;
+; 12 tests: cross-quad + off-screen
+;-------------------------------------------------------------------
+TESTFRECT:
+        LXI     D,MSGFRECT
+        MVI     C,PSTRING
+        CALL    BDOS
+
+        MVI     A,OFF
+        CALL    DZLCLR
+
+        ; Test 1: Small filled rect in Q0
+        MVI     B,10
+        MVI     C,10
+        MVI     D,44
+        MVI     E,44
+        MVI     A,ON
+        CALL    DZLFRECT
+
+        ; Test 2: Filled rect crossing all quads
+        MVI     B,50
+        MVI     C,50
+        MVI     D,76
+        MVI     E,76
+        MVI     A,ON
+        CALL    DZLFRECT
+
+        ; Test 3: Filled rect in Q1
+        MVI     B,80
+        MVI     C,16
+        MVI     D,116
+        MVI     E,50
+        MVI     A,ON
+        CALL    DZLFRECT
+
+        ; Test 4: Filled rect in Q2
+        MVI     B,16
+        MVI     C,80
+        MVI     D,50
+        MVI     E,116
+        MVI     A,ON
+        CALL    DZLFRECT
+
+        ; Test 5: Filled rect in Q3
+        MVI     B,84
+        MVI     C,84
+        MVI     D,120
+        MVI     E,120
+        MVI     A,ON
+        CALL    DZLFRECT
+
+        ; Test 6: Large filled rect
+        MVI     B,20
+        MVI     C,20
+        MVI     D,106
+        MVI     E,106
+        MVI     A,ON
+        CALL    DZLFRECT
+
+        ; Test 7: Filled rect off-screen top-left
+        MVI     B,252           ; -4
+        MVI     C,252           ; -4
+        MVI     D,16
+        MVI     E,16
+        MVI     A,ON
+        CALL    DZLFRECT
+
+        ; Test 8: Filled rect off-screen bottom-right
+        MVI     B,110
+        MVI     C,110
+        MVI     D,140
+        MVI     E,140
+        MVI     A,ON
+        CALL    DZLFRECT
+
+        ; Test 9: Filled rect off left
+        MVI     B,250
+        MVI     C,50
+        MVI     D,20
+        MVI     E,76
+        MVI     A,ON
+        CALL    DZLFRECT
+
+        ; Test 10: Filled rect off bottom
+        MVI     B,40
+        MVI     C,116
+        MVI     D,70
+        MVI     E,140
+        MVI     A,ON
+        CALL    DZLFRECT
+
+        ; Test 11: Thin filled rect (bar)
+        MVI     B,56
+        MVI     C,30
+        MVI     D,70
+        MVI     E,96
+        MVI     A,ON
+        CALL    DZLFRECT
+
+        ; Test 12: Small filled square
+        MVI     B,96
+        MVI     C,36
+        MVI     D,104
+        MVI     E,44
+        MVI     A,ON
+        CALL    DZLFRECT
+
+        CALL    WAITKEY
+        RET
+
+;-------------------------------------------------------------------
+; WAITKEY - Wait for user to press a key
+;-------------------------------------------------------------------
+WAITKEY:
+        LXI     D,MSGKEY
+        MVI     C,PSTRING
+        CALL    BDOS
+        MVI     C,1             ; Console input
+        CALL    BDOS
+        RET
+
+;-------------------------------------------------------------------
+; Messages
+;-------------------------------------------------------------------
+MSGSTART:
+        DB      'T128X128 - Dazzler 128x128 Mono Library Test',13,10
+        DB      'Testing D128X128.MAC functions',13,10,10,'$'
+
+MSGHLIN:
+        DB      13,10,'Testing DZLHLIN (Horizontal Lines)',13,10
+        DB      '12 tests: cross-quad + off-screen',13,10,'$'
+
+MSGVLIN:
+        DB      13,10,'Testing DZLVLIN (Vertical Lines)',13,10
+        DB      '12 tests: cross-quad + off-screen',13,10,'$'
+
+MSGLINE:
+        DB      13,10,'Testing DZLLINE (Arbitrary Lines)',13,10
+        DB      '12 tests: cross-quad + off-screen',13,10,'$'
+
+MSGCIRC:
+        DB      13,10,'Testing DZLCIRC (Circle Outlines)',13,10
+        DB      '12 tests: cross-quad + off-screen',13,10,'$'
+
+MSGFCIRC:
+        DB      13,10,'Testing DZLFCIRC (Filled Circles)',13,10
+        DB      '12 tests: cross-quad + off-screen',13,10,'$'
+
+MSGRECT:
+        DB      13,10,'Testing DZLRECT (Rect Outlines)',13,10
+        DB      '12 tests: cross-quad + off-screen',13,10,'$'
+
+MSGFRECT:
+        DB      13,10,'Testing DZLFRECT (Filled Rects)',13,10
+        DB      '12 tests: cross-quad + off-screen',13,10,'$'
+
+MSGDONE:
+        DB      13,10,10,'All tests complete!',13,10,'$'
+
+MSGKEY:
+        DB      'Press any key to continue...',13,10,'$'
+
+        END     START

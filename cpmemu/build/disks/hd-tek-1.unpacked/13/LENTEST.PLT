@@ -1,0 +1,2 @@
+7 @ VECTOR LENGTH TEST. TICKMARKS =1%/t @t9@0h@h @5|9@)l@/e8HoHePoPeXoXe9@o@eHoHePoPeXoX?h/T&Th)Lh5\h/@?@%pYp0Cx/Yx0C&`/Y`0Ch/Yh0Cp/Yp0Cx/Yx0C'`/Y`0C7l @HIT SPACE FOR THE OTHER TEST|?
+

@@ -1,0 +1,1 @@
+7 @ DYNAMIC LINEARITY TEST. TICKMARKS = 1% /t @t?H)l/T5|T?h?H ` @?h?H `H?h @ `?H/e.VoVe/@o@eJoJeToTe^o^e0HoHeRoR7l @ HIT SPACE TO EXECUTE THE OTHER TEST  

@@ -1,0 +1,649 @@
+        TITLE   'Conways Game of Life - life4a - Large Patterns'
+;-------------------------------------------------------------------
+; LIFE4A.MAC - Large pattern plant routines
+;
+; Part of the LIFE4 multi-module program.
+; See LIFE4.MAC for full revision history and build instructions.
+;
+; Contains:
+;   PLBEACON - Plant beacon at origin (B=X, C=Y)
+;   PLRPENT  - Plant R-pentomino at origin (B=X, C=Y)
+;   PLPULSAR - Plant pulsar at origin (B=X, C=Y)
+;
+; All routines: entry B=X, C=Y (origin).
+; Uses PLOX/PLOY (defined in LIFE4B.MAC) for wrapped coordinate calc.
+; Calls SETCELL (defined in LIFE4.MAC) for each live cell.
+; Clobbers: A, B, C, D, E, H, L, PLOX, PLOY.
+;-------------------------------------------------------------------
+
+        PUBLIC  PLBEACON,PLRPENT,PLPULSAR
+        EXTRN   SETCELL,PLOX,PLOY
+
+;-------------------------------------------------------------------
+; PLBEACON - Plant beacon at origin (B=X, C=Y)
+; Shape:
+;   O O . .
+;   O . . .
+;   . . . O
+;   . . O O
+; Cells: (0,0),(1,0),(0,1),(3,2),(2,3),(3,3)
+;-------------------------------------------------------------------
+PLBEACON:
+        MOV     A,B
+        STA     PLOX
+        MOV     A,C
+        STA     PLOY
+        ; (0,0)
+        LDA     PLOX
+        MOV     B,A
+        LDA     PLOY
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; (1,0)
+        LDA     PLOX
+        ADI     1
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; (0,1)
+        LDA     PLOX
+        MOV     B,A
+        LDA     PLOY
+        ADI     1
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; (3,2)
+        LDA     PLOX
+        ADI     3
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     2
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; (2,3)
+        LDA     PLOX
+        ADI     2
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     3
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; (3,3)
+        LDA     PLOX
+        ADI     3
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     3
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        RET
+
+;-------------------------------------------------------------------
+; PLRPENT - Plant R-pentomino at origin (B=X, C=Y)
+; Shape:
+;   . O O
+;   O O .
+;   . O .
+; Cells: (1,0),(2,0),(0,1),(1,1),(1,2)
+;-------------------------------------------------------------------
+PLRPENT:
+        MOV     A,B
+        STA     PLOX
+        MOV     A,C
+        STA     PLOY
+        ; (1,0)
+        LDA     PLOX
+        ADI     1
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; (2,0)
+        LDA     PLOX
+        ADI     2
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; (0,1)
+        LDA     PLOX
+        MOV     B,A
+        LDA     PLOY
+        ADI     1
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; (1,1)
+        LDA     PLOX
+        ADI     1
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     1
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; (1,2)
+        LDA     PLOX
+        ADI     1
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     2
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        RET
+
+;-------------------------------------------------------------------
+; PLPULSAR - Plant pulsar at origin (B=X, C=Y)
+; Period-3 oscillator, 13x13 bounding box, 48 cells.
+; Cell offsets (dx,dy) from origin:
+;   Row  0: (2,0)(3,0)(4,0)(8,0)(9,0)(10,0)
+;   Row  2: (0,2)(5,2)(7,2)(12,2)
+;   Row  3: (0,3)(5,3)(7,3)(12,3)
+;   Row  4: (0,4)(5,4)(7,4)(12,4)
+;   Row  5: (2,5)(3,5)(4,5)(8,5)(9,5)(10,5)
+;   Row  7: (2,7)(3,7)(4,7)(8,7)(9,7)(10,7)
+;   Row  8: (0,8)(5,8)(7,8)(12,8)
+;   Row  9: (0,9)(5,9)(7,9)(12,9)
+;   Row 10: (0,10)(5,10)(7,10)(12,10)
+;   Row 12: (2,12)(3,12)(4,12)(8,12)(9,12)(10,12)
+; All coordinates wrapped mod 128 via ANI 7FH.
+;-------------------------------------------------------------------
+PLPULSAR:
+        MOV     A,B
+        STA     PLOX
+        MOV     A,C
+        STA     PLOY
+        ; Row 0: (2,0),(3,0),(4,0),(8,0),(9,0),(10,0)
+        LDA     PLOX
+        ADI     2
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     3
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     4
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     8
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     9
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     10
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; Row 2: (0,2),(5,2),(7,2),(12,2)
+        LDA     PLOX
+        MOV     B,A
+        LDA     PLOY
+        ADI     2
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     5
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     2
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     7
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     2
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     12
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     2
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; Row 3: (0,3),(5,3),(7,3),(12,3)
+        LDA     PLOX
+        MOV     B,A
+        LDA     PLOY
+        ADI     3
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     5
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     3
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     7
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     3
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     12
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     3
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; Row 4: (0,4),(5,4),(7,4),(12,4)
+        LDA     PLOX
+        MOV     B,A
+        LDA     PLOY
+        ADI     4
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     5
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     4
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     7
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     4
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     12
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     4
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; Row 5: (2,5),(3,5),(4,5),(8,5),(9,5),(10,5)
+        LDA     PLOX
+        ADI     2
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     5
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     3
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     5
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     4
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     5
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     8
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     5
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     9
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     5
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     10
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     5
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; Row 7: (2,7),(3,7),(4,7),(8,7),(9,7),(10,7)
+        LDA     PLOX
+        ADI     2
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     7
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     3
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     7
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     4
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     7
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     8
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     7
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     9
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     7
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     10
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     7
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; Row 8: (0,8),(5,8),(7,8),(12,8)
+        LDA     PLOX
+        MOV     B,A
+        LDA     PLOY
+        ADI     8
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     5
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     8
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     7
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     8
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     12
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     8
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; Row 9: (0,9),(5,9),(7,9),(12,9)
+        LDA     PLOX
+        MOV     B,A
+        LDA     PLOY
+        ADI     9
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     5
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     9
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     7
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     9
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     12
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     9
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; Row 10: (0,10),(5,10),(7,10),(12,10)
+        LDA     PLOX
+        MOV     B,A
+        LDA     PLOY
+        ADI     10
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     5
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     10
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     7
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     10
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     12
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     10
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        ; Row 12: (2,12),(3,12),(4,12),(8,12),(9,12),(10,12)
+        LDA     PLOX
+        ADI     2
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     12
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     3
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     12
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     4
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     12
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     8
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     12
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     9
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     12
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        LDA     PLOX
+        ADI     10
+        ANI     7FH
+        MOV     B,A
+        LDA     PLOY
+        ADI     12
+        ANI     7FH
+        MOV     C,A
+        MVI     A,1
+        CALL    SETCELL
+        RET
+
+        END

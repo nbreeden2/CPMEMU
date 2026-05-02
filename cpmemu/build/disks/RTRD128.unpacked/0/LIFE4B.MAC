@@ -1,0 +1,391 @@
+        TITLE   'Conways Game of Life - life4b - Game Logic and Data'
+;-------------------------------------------------------------------
+; LIFE4B.MAC - Game logic routines and program data
+;
+; Part of the LIFE4 multi-module program.
+; See LIFE4.MAC for full revision history and build instructions.
+;
+; Contains:
+;   DRAWGRID   - Draw all cells to Dazzler screen
+;   NEXTGEN    - Compute next generation into NXTGRID
+;   FLIPGRIDS  - Copy NXTGRID to CURGRID
+;   COUNTNEIGH - Count live neighbors (fast + slow path)
+;   MSGSTART, MSGWAIT - startup messages
+;   Working variables and grid buffers
+;-------------------------------------------------------------------
+
+        PUBLIC  DRAWGRID,NEXTGEN,FLIPGRIDS
+        PUBLIC  MSGSTART,MSGWAIT
+        PUBLIC  CURGRID,NXTGRID
+        PUBLIC  RANDSEED,SGCNT,PLOX,PLOY,CNACC
+        EXTRN   CELLHL,GETCELL,ADDNEIGH,DZLPSET
+
+;-------------------------------------------------------------------
+; Constants (repeated from LIFE4.MAC for local use)
+;-------------------------------------------------------------------
+BLACK   EQU     0
+BGREEN  EQU     10
+GRIDW   EQU     128
+GRIDH   EQU     128
+GRIDSZ  EQU     16384
+
+;-------------------------------------------------------------------
+; DRAWGRID - Draw all CURGRID cells to the Dazzler screen
+;-------------------------------------------------------------------
+DRAWGRID:
+        MVI     C,0
+DGROW:
+        MVI     B,0
+DGCOL:
+        CALL    GETCELL
+        ORA     A
+        JZ      DGDEAD
+        MVI     A,1             ; ON (alive)
+        CALL    DZLPSET
+        JMP     DGNEXT
+DGDEAD:
+        MVI     A,0             ; OFF (dead)
+        CALL    DZLPSET
+DGNEXT:
+        INR     B
+        MOV     A,B
+        CPI     GRIDW
+        JNZ     DGCOL
+        INR     C
+        MOV     A,C
+        CPI     GRIDH
+        JNZ     DGROW
+        RET
+
+;-------------------------------------------------------------------
+; NEXTGEN - Compute next generation from CURGRID into NXTGRID
+;
+; Sequential pointers CURPTR/NXTPTR replace CALL GETCELL and CALL
+; SETNXTCELL, eliminating one CELLHL/NXTHL address computation
+; (each: 7x DAD H + overhead) per cell.
+; LHLD/MOV/INX/SHLD costs 44cy each.
+;
+; New state logic (count=neighbor count, old=E register):
+;   count=3        -> new=1  (birth if dead, survival if alive)
+;   count=2, old=1 -> new=1  (survival only)
+;   count=2, old=0 -> new=0  (stay dead)
+;   any other count -> new=0  (death or remain dead)
+; Single NGWRITE point advances NXTPTR; no NGDEAD/NGLIVE/NGSTILL.
+; After writing, CMP E detects state change and draws inline:
+;   born (new=1, old=0) -> DZLPSET 1 (ON); died (new=0, old=1) -> 0 (OFF).
+; CURPTR/NXTPTR are saved before draw; DZLPSET may clobber HL/DE.
+;-------------------------------------------------------------------
+NEXTGEN:
+        ; Initialize sequential pointers to start of each grid
+        LXI     H,CURGRID
+        SHLD    CURPTR
+        LXI     H,NXTGRID
+        SHLD    NXTPTR
+
+        MVI     C,0             ; Y = 0
+NGROW:
+        MVI     B,0             ; X = 0
+NGCOL:
+        CALL    COUNTNEIGH      ; A = neighbor count; preserves B=X, C=Y
+        STA     NGCOUNT
+
+        ; Read current cell via sequential pointer
+        LHLD    CURPTR
+        MOV     A,M             ; A = current state (0=dead, 1=alive)
+        MOV     E,A             ; E = old state (LDA below clobbers A)
+        INX     H
+        SHLD    CURPTR
+
+        ; Compute new state into A
+        LDA     NGCOUNT
+        CPI     3
+        JZ      NGNEW1          ; count=3: new state = 1
+        CPI     2
+        JNZ     NGNEW0          ; count != 2,3: new state = 0
+        MOV     A,E             ; count=2: new state = old state
+        JMP     NGWRITE
+NGNEW1: MVI     A,1
+        JMP     NGWRITE
+NGNEW0: XRA     A
+
+        ; Write new state via sequential pointer
+NGWRITE:
+        LHLD    NXTPTR
+        MOV     M,A             ; A=new state, E=old state, B=X, C=Y
+        INX     H
+        SHLD    NXTPTR          ; DZLPSET may clobber HL/DE
+
+        ; Draw cell if state changed (replaces FLIPGRIDS display loop)
+        CMP     E               ; new vs old state; A unchanged by CMP
+        JZ      NGNEXT          ; unchanged: skip display
+        ORA     A               ; test new state (0=died, 1=born)
+        JZ      NGDIED
+        MVI     A,1             ; ON (born)
+        CALL    DZLPSET
+        JMP     NGNEXT
+NGDIED: MVI     A,0             ; OFF (died)
+        CALL    DZLPSET
+
+NGNEXT:
+        INR     B
+        MOV     A,B
+        CPI     GRIDW
+        JNZ     NGCOL
+        INR     C
+        MOV     A,C
+        CPI     GRIDH
+        JNZ     NGROW
+        RET
+
+;-------------------------------------------------------------------
+; FLIPGRIDS - Copy NXTGRID to CURGRID
+;
+; Display update moved to NEXTGEN (drawn inline at NGWRITE).
+; This is now a pure 16384-byte memcopy.
+;-------------------------------------------------------------------
+FLIPGRIDS:
+        LXI     H,NXTGRID
+        LXI     D,CURGRID
+        LXI     B,GRIDSZ
+FGCOPY:
+        MOV     A,M
+        STAX    D
+        INX     H
+        INX     D
+        DCX     B
+        MOV     A,B
+        ORA     C
+        JNZ     FGCOPY
+        RET
+
+;-------------------------------------------------------------------
+; COUNTNEIGH - Count live neighbors of cell (B=X, C=Y)
+;
+; Fast path (interior cells: X in 1..126, Y in 1..126):
+;   CELLHL computes base address P = CURGRID+Y*128+X once.
+;   All 8 neighbors read via direct pointer arithmetic:
+;     top row:    P-129, P-128, P-127  (LXI D,0FF7FH / INX H / INX H)
+;     mid row:    P+1,   P-1           (LXI D,128 then DCX H / DCX H)
+;     bot row:    P+127, P+128, P+129  (LXI D,128 / INX H / INX H)
+;   Count accumulated in B register. No ADDNEIGH/CNACC used.
+;
+; Slow path (edge cells: X=0, X=127, Y=0, or Y=127):
+;   Original X/Y saved to CNOX/CNOY; wrapped coordinates computed
+;   inline per neighbor. ADDNEIGH preserves B and C so C is loaded
+;   once per row; B is derived each column from CNOX. CNACC accumulates.
+;
+; Exit: A = count (0-8). Preserves B, C.
+;-------------------------------------------------------------------
+COUNTNEIGH:
+        PUSH    B               ; Save X, Y for caller
+
+        ; Detect edge cells - need toroidal wrap handling
+        MOV     A,B
+        ORA     A
+        JZ      CNEDGE          ; X = 0
+        CPI     GRIDW-1
+        JZ      CNEDGE          ; X = 127
+        MOV     A,C
+        ORA     A
+        JZ      CNEDGE          ; Y = 0
+        CPI     GRIDH-1
+        JZ      CNEDGE          ; Y = 127
+
+        ; Interior fast path: compute base address P once via CELLHL,
+        ; then walk to all 8 neighbors with DAD/INX/DCX.
+        ; CELLHL reads B=X, C=Y; preserves B and C; clobbers D, E.
+        CALL    CELLHL          ; HL = CURGRID + Y*128 + X
+        MVI     B,0             ; B = neighbor count accumulator
+
+        ; Top row: P-129 (top-left), P-128 (top-center), P-127 (top-right)
+        LXI     D,0FF7FH        ; -129 as 16-bit two's complement
+        DAD     D               ; HL = P-129
+        MOV     A,M
+        ADD     B
+        MOV     B,A
+
+        INX     H               ; HL = P-128
+        MOV     A,M
+        ADD     B
+        MOV     B,A
+
+        INX     H               ; HL = P-127
+        MOV     A,M
+        ADD     B
+        MOV     B,A
+
+        ; Mid-right: (P-127) + 128 = P+1
+        LXI     D,128
+        DAD     D               ; HL = P+1
+        MOV     A,M
+        ADD     B
+        MOV     B,A
+
+        ; Mid-left: (P+1) - 2 = P-1
+        DCX     H               ; HL = P (center, not a neighbor)
+        DCX     H               ; HL = P-1
+        MOV     A,M
+        ADD     B
+        MOV     B,A
+
+        ; Bottom row: (P-1) + 128 = P+127, P+128, P+129
+        LXI     D,128
+        DAD     D               ; HL = P+127
+        MOV     A,M
+        ADD     B
+        MOV     B,A
+
+        INX     H               ; HL = P+128
+        MOV     A,M
+        ADD     B
+        MOV     B,A
+
+        INX     H               ; HL = P+129
+        MOV     A,M
+        ADD     B
+        MOV     B,A
+
+        MOV     A,B             ; A = neighbor count (0..8)
+        POP     B               ; Restore X, Y
+        RET
+
+        ; Slow path for edge cells: X=0, X=127, Y=0, or Y=127
+        ; CNOX/CNOY hold original X, Y; wrapped coords derived inline.
+        ; ADDNEIGH preserves B and C, so C holds row Y for whole row.
+CNEDGE:
+        MOV     A,B
+        STA     CNOX            ; save original X
+        MOV     A,C
+        STA     CNOY            ; save original Y
+        XRA     A
+        STA     CNACC           ; clear accumulator
+
+        ; --- Row above: C = YU = Y-1 wrapped ---
+        LDA     CNOY
+        ORA     A
+        JNZ     CNYU1
+        MVI     A,GRIDH-1
+        JMP     CNYU2
+CNYU1:  DCR     A
+CNYU2:  MOV     C,A             ; C = YU; held for whole row
+
+        ; (XL, YU): XL = X-1 wrapped
+        LDA     CNOX
+        ORA     A
+        JNZ     CNXLA1
+        MVI     A,GRIDW-1
+        JMP     CNXLA2
+CNXLA1: DCR     A
+CNXLA2: MOV     B,A
+        CALL    ADDNEIGH        ; B=XL, C=YU preserved after
+
+        ; (XC, YU): XC = original X
+        LDA     CNOX
+        MOV     B,A
+        CALL    ADDNEIGH        ; B=XC, C=YU preserved
+
+        ; (XR, YU): XR = XC+1 wrapped (B=XC after above call)
+        MOV     A,B
+        CPI     GRIDW-1
+        JNZ     CNXRA1
+        XRA     A
+        JMP     CNXRA2
+CNXRA1: INR     A
+CNXRA2: MOV     B,A
+        CALL    ADDNEIGH        ; B=XR, C=YU preserved
+
+        ; --- Same row: C = YC = original Y ---
+        LDA     CNOY
+        MOV     C,A             ; C = YC; held for whole row
+
+        ; (XL, YC): XL = X-1 wrapped
+        LDA     CNOX
+        ORA     A
+        JNZ     CNXLS1
+        MVI     A,GRIDW-1
+        JMP     CNXLS2
+CNXLS1: DCR     A
+CNXLS2: MOV     B,A
+        CALL    ADDNEIGH        ; B=XL, C=YC preserved
+
+        ; (XR, YC): XR = X+1 wrapped (derive from CNOX, not B=XL)
+        LDA     CNOX
+        CPI     GRIDW-1
+        JNZ     CNXRS1
+        XRA     A
+        JMP     CNXRS2
+CNXRS1: INR     A
+CNXRS2: MOV     B,A
+        CALL    ADDNEIGH        ; B=XR, C=YC preserved
+
+        ; --- Row below: C = YD = Y+1 wrapped ---
+        LDA     CNOY
+        CPI     GRIDH-1
+        JNZ     CNYD1
+        XRA     A
+        JMP     CNYD2
+CNYD1:  INR     A
+CNYD2:  MOV     C,A             ; C = YD; held for whole row
+
+        ; (XL, YD): XL = X-1 wrapped
+        LDA     CNOX
+        ORA     A
+        JNZ     CNXLB1
+        MVI     A,GRIDW-1
+        JMP     CNXLB2
+CNXLB1: DCR     A
+CNXLB2: MOV     B,A
+        CALL    ADDNEIGH        ; B=XL, C=YD preserved
+
+        ; (XC, YD): XC = original X
+        LDA     CNOX
+        MOV     B,A
+        CALL    ADDNEIGH        ; B=XC, C=YD preserved
+
+        ; (XR, YD): XR = XC+1 wrapped (B=XC after above call)
+        MOV     A,B
+        CPI     GRIDW-1
+        JNZ     CNXRB1
+        XRA     A
+        JMP     CNXRB2
+CNXRB1: INR     A
+CNXRB2: MOV     B,A
+        CALL    ADDNEIGH        ; B=XR, C=YD preserved
+
+        LDA     CNACC           ; return count in A
+        POP     B               ; restore X, Y
+        RET
+
+;-------------------------------------------------------------------
+; Messages
+;-------------------------------------------------------------------
+MSGSTART:
+        DB      "Conway's Game of Life v1.15",13,10
+        DB      'Cromemco Dazzler 128x128 Mono',13,10
+        DB      'X = exit  R = reseed',13,10,'$'
+MSGWAIT:
+        DB      'Please wait, then press any key to seed...',13,10,'$'
+
+;-------------------------------------------------------------------
+; Working variables
+;-------------------------------------------------------------------
+NGCOUNT: DB     0               ; Neighbor count saved across COUNTNEIGH
+CURPTR: DW      0               ; NEXTGEN sequential CURGRID pointer
+NXTPTR: DW      0               ; NEXTGEN sequential NXTGRID pointer
+CNACC:  DB      0               ; COUNTNEIGH accumulator (edge path)
+CNOX:   DB      0               ; COUNTNEIGH edge: original X
+CNOY:   DB      0               ; COUNTNEIGH edge: original Y
+RANDSEED: DB    0               ; RAND: current LFSR state
+SGCNT:  DB      0               ; SEEDGRID loop counter
+PLOX:   DB      0               ; PLxxx: origin X for current pattern
+PLOY:   DB      0               ; PLxxx: origin Y for current pattern
+
+;-------------------------------------------------------------------
+; Grid buffers - 16384 bytes each, at 4000H (below Dazzler at 0C000H).
+; Defined as EQU constants so L80 doesn't need to build a ~48K .COM
+; image. SEEDGRID clears the grids at runtime before use.
+;-------------------------------------------------------------------
+CURGRID EQU     4000H
+NXTGRID EQU     CURGRID+GRIDSZ
+
+        END

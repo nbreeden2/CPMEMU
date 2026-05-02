@@ -1,0 +1,3 @@
+Hello from the MCP bridge.
+Test timestamp: 20260425-113232
+

@@ -1,0 +1,178 @@
+
+
+                ;
+                ; QTerm patch for IMSAI 8080 with VT 100 terminal
+                ;
+                ; September 2019, Udo Munk
+                ;
+                
+                INVERSE	SET	0		;conditional use inverse video
+                
+ 0023 =         SIOAC	EQU	23H		;sio a control port
+ 0022 =         SIOAD	EQU	22H		;sio a data port
+ 0025 =         SIOBC	EQU	25H		;sio b control port
+ 0024 =         SIOBD	EQU	24H		;sio b data port
+                
+ 0002 =         RXRDY	EQU	2		;receiver ready
+ 0001 =         TXRDY	EQU	1		;transmitter ready
+                	
+ 0110           	ORG	0110H
+ 0110 DB23      P1:	IN	SIOAC		;get modem input status
+ 0112 E602      	ANI	RXRDY		;result to Z
+ 0114 C9        	RET
+                
+ 0120           	ORG	0120H
+ 0120 DB22      P2:	IN	SIOAD		;read modem input character
+ 0122 C9        	RET
+                
+ 0130           	ORG	0130H
+ 0130 DB23      P3:	IN	SIOAC		;get modem output status
+ 0132 E601      	ANI	TXRDY		;result to Z
+ 0134 C9        	RET
+                
+ 0140           	ORG	0140H
+ 0140 D322      P4:	OUT	SIOAD		;write modem output character
+ 0142 C9        	RET
+                
+ 0150           	ORG	0150H
+ 0150 C9        	RET			;start break
+                
+ 0160           	ORG	0160H
+ 0160 C9        	RET			;stop break
+                
+ 0170           	ORG	0170H
+ 0170 C9        	RET			;drop DTR
+ 0171 0C        	DB	00CH		;length of modem hang up string
+ 0172 FEFE      	DB	0FEH,0FEH	;two delays
+ 0174 2B2B2B    	DB	02BH,02BH,02BH	;+++
+ 0177 FEFE      	DB	0FEH,0FEH	;two delays
+ 0179 415448300D	DB	041H,054H,048H,030H,0DH	;ATH0 <return>
+                
+ 0180           	ORG	0180H
+ 0180 C9        	RET			;restore DTR
+                
+ 0190           	ORG	0190H
+ 0190 C9        	RET			;set baud rate
+                
+ 01A0           	ORG	01A0H
+ 01A0 0000000000	DB	0,0,0,0,0,0,0,0	;baud rate table
+ 01A8 0000000000	DB	0,0,0,0,0,0,0,0
+                
+ 01B0           	ORG	01B0H
+ 01B0 C9        	RET			;set communication mode
+                
+ 01C0           	ORG	01C0H
+ 01C0 0000000000	DB	0,0,0,0,0,0,0,0	;communication mode table
+ 01C8 00000000  	DB	0,0,0,0
+                
+ 01CD           	ORG	01CDH
+ 01CD 08        	DB	8		;number of K to read/write during file xfers
+                
+ 01CE           	ORG	01CEH
+ 01CE 04        	DB	4		;CPU speed MHz
+                
+ 01CF           	ORG	01CFH
+ 01CF 1E        	DB	01EH		;escape character CTL-^
+                
+ 01D0           	ORG	01D0H
+ 01D0 494D534149	DB	'IMSAI 8080 - VT 100',0
+                
+ 01F0           	ORG	01F0H
+ 01F0 1B5B324A  	DB	1BH,'[2J'	;clear screen, home cursor
+ 01F4 1B5B313B31	DB	1BH,'[1;1H',0
+                
+ 0200           	ORG	0200H
+ 0200 E5        	PUSH	H		;move cursor
+ 0201 0E1B      	MVI	C,1BH
+ 0203 CD0901    	CALL	109H		;lead in escape
+ 0206 0E5B      	MVI	C,'['
+ 0208 CD0901    	CALL	109H		;print '['
+ 020B E1        	POP	H
+ 020C E5        	PUSH	H
+ 020D 6C        	MOV	L,H
+ 020E 2600      	MVI	H,0
+ 0210 2C        	INR	L
+ 0211 CD0C01    	CALL	10CH		;print row in decimal
+ 0214 0E3B      	MVI	C,';'
+ 0216 CD0901    	CALL	109H		;print ';'
+ 0219 E1        	POP	H
+ 021A E5        	PUSH	H
+ 021B 2600      	MVI	H,0
+ 021D 2C        	INR	L
+ 021E CD0C01    	CALL	10CH		;print column in decimal
+ 0221 0E48      	MVI	C,'H'
+ 0223 CD0901    	CALL	109H		;print 'H'
+ 0226 E1        	POP	H
+ 0227 C9        	RET
+                
+ 022F           	ORG	022FH
+                	IF	INVERSE
+                	DB	11000011B	;terminal capabilities bitmap
+                	ENDIF
+                	IF NOT INVERSE
+ 022F C0        	DB	11000000B
+                	ENDIF
+                				;bit 0: end highlight mode
+                				;bit 1: start highlight mode
+                				;bit 2: delete line
+                				;bit 3: insert line
+                				;bit 4: delete character
+                				;bit 5: insert character
+                				;bit 6: clear to end of line
+                				;bit 7: clear to end of screen
+                
+ 0230 1B5B6D0000	DB	1BH,'[m',0,0,0,0,0	;revers off
+ 0238 1B5B376D00	DB	1BH,'[7m',0,0,0,0	;reverse on
+ 0240 0000000000	DB	0,0,0,0,0,0,0,0
+ 0248 0000000000	DB	0,0,0,0,0,0,0,0
+ 0250 0000000000	DB	0,0,0,0,0,0,0,0
+ 0258 0000000000	DB	0,0,0,0,0,0,0,0
+ 0260 1B5B304B00	DB	1BH,'[0K',0,0,0,0	;clear to end of line
+ 0268 1B5B304A00	DB	1BH,'[0J',0,0,0,0	;clear to end of screen
+                
+ 0270           	ORG	0270H
+ 0270 C9        	RET			;entry subroutine
+                
+ 0273           	ORG	0273H
+ 0273 C9        	RET			;exit subroutine
+                
+ 0276           	ORG	0276H
+ 0276 C38002    	JMP	USER		;user subroutine
+                
+ 0279           	ORG	0279H
+ 0279 C9        	RET			;keyboard map subroutine
+                
+ 0280           	ORG	0280H		;patch area
+ 0280 CD7C02    USER:	CALL	027CH		;call line prompt
+ 0283 456E746572	DB	'Enter modem channel A or B: ',0
+ 02A0 3A8000    	LDA	080H		;get answer
+ 02A3 FE61      	CPI	'a'		;channel A?
+ 02A5 CAB802    	JZ	CHANA
+ 02A8 FE41      	CPI	'A'
+ 02AA CAB802    	JZ	CHANA
+ 02AD FE62      	CPI	'b'		;channel B?
+ 02AF CAC902    	JZ	CHANB
+ 02B2 FE42      	CPI	'B'
+ 02B4 CAC902    	JZ	CHANB
+ 02B7 C9        	RET			;no, don't change
+                
+                CHANA:				;set modem to channel A
+ 02B8 3E23      	MVI	A,SIOAC
+ 02BA 321101    	STA	P1+1
+ 02BD 323101    	STA	P3+1
+ 02C0 3E22      	MVI	A,SIOAD
+ 02C2 322101    	STA	P2+1
+ 02C5 324101    	STA	P4+1
+ 02C8 C9        	RET
+                
+                CHANB:				;set modem to channel B
+ 02C9 3E25      	MVI	A,SIOBC
+ 02CB 321101    	STA	P1+1
+ 02CE 323101    	STA	P3+1
+ 02D1 3E24      	MVI	A,SIOBD
+ 02D3 322101    	STA	P2+1
+ 02D6 324101    	STA	P4+1
+ 02D9 C9        	RET
+                
+ 02DA           	END
+
