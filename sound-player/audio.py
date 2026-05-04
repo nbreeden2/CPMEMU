@@ -22,6 +22,7 @@ Two import-time concerns we handle here so callers don't have to:
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import subprocess
@@ -73,6 +74,22 @@ _fl_set_loop = fluidsynth._fl.fluid_player_set_loop
 _fl_set_loop.argtypes = [ctypes.c_void_p, ctypes.c_int]
 _fl_set_loop.restype = ctypes.c_int
 
+_LOG_CB_TYPE = ctypes.CFUNCTYPE(None, ctypes.c_int, ctypes.c_char_p, ctypes.c_void_p)
+_fl_set_log = fluidsynth._fl.fluid_set_log_function
+_fl_set_log.argtypes = [ctypes.c_int, _LOG_CB_TYPE, ctypes.c_void_p]
+_fl_set_log.restype = _LOG_CB_TYPE
+_NULL_LOG_CB = _LOG_CB_TYPE(lambda level, msg, data: None)
+
+
+@contextlib.contextmanager
+def _silenced_libfluidsynth():
+    saved = [_fl_set_log(level, _NULL_LOG_CB, None) for level in range(5)]
+    try:
+        yield
+    finally:
+        for level, cb in enumerate(saved):
+            _fl_set_log(level, cb, None)
+
 
 def probe_audio_drivers() -> list[tuple[str, str]]:
     """Try each known FluidSynth audio driver in turn. Returns a list
@@ -92,18 +109,9 @@ def probe_audio_drivers() -> list[tuple[str, str]]:
     # Silence libfluidsynth's chatty "Couldn't find audio driver X" /
     # "MIDI in devices not found" error stream during probing — we're
     # asking precisely those questions and don't need each individual
-    # answer printed. Restore the default at the end.
-    LOG_CB = ctypes.CFUNCTYPE(None, ctypes.c_int, ctypes.c_char_p, ctypes.c_void_p)
-    set_log = fluidsynth._fl.fluid_set_log_function
-    set_log.argtypes = [ctypes.c_int, LOG_CB, ctypes.c_void_p]
-    set_log.restype = LOG_CB
-    null_cb = LOG_CB(lambda level, msg, data: None)
-    saved = []
-    for level in range(5):              # PANIC=0 .. DBG=4
-        saved.append(set_log(level, null_cb, None))
-
+    # answer printed.
     results: list[tuple[str, str]] = []
-    try:
+    with _silenced_libfluidsynth():
         for drv in candidates:
             try:
                 fs = fluidsynth.Synth(samplerate=44100, gain=0.0)
@@ -126,9 +134,6 @@ def probe_audio_drivers() -> list[tuple[str, str]]:
             finally:
                 try: fs.delete()
                 except Exception: pass
-    finally:
-        for level in range(5):
-            set_log(level, saved[level], None)
     return results
 
 # ---- Track-name → GM program mapping ----------------------------------
@@ -250,12 +255,17 @@ class MidiRenderer:
                  gain: float = 2.0):
         self._lock = threading.Lock()
         self._sf_path = soundfont_path
-        self._synth = fluidsynth.Synth(samplerate=sample_rate, gain=gain)
-        try:
-            self._synth.start(driver=audio_driver)
-        except Exception:
-            self._synth.delete()
-            raise
+        # Silence libfluidsynth's startup chatter - it logs "not enough
+        # MIDI in devices" (we don't want a MIDI keyboard) and a probe
+        # for a DirectSound device named "default" that always misses
+        # before falling through to the real default. Both are benign.
+        with _silenced_libfluidsynth():
+            self._synth = fluidsynth.Synth(samplerate=sample_rate, gain=gain)
+            try:
+                self._synth.start(driver=audio_driver)
+            except Exception:
+                self._synth.delete()
+                raise
         self._sfid = self._synth.sfload(str(soundfont_path))
         # Default program 0 on every channel (FluidSynth picks the
         # SoundFont's bank-0 program-0 as a baseline; track-name
