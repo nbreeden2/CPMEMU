@@ -488,11 +488,23 @@ void tube_drawPoint(cairo_t *cr, cairo_t *cr2) {
     if (!ready) return;
     int x = tube_x2, y = yflip(tube_y2);
 
-    /* Dim dot on permanent. user_intensity scales same as drawVector. */
+    /* Dot on permanent. user_intensity scales same as drawVector.
+     *
+     * Saturation ramps with i_norm: dim points stay at NORMAL_SATURATION
+     * (0.2) so they read as pure dim green, but bright points climb to
+     * BRIGHT_SPOT_SATURATION (0.7) so a 100% intensity point on the
+     * permanent surface matches the bright-spot color (RGB ~178/255/178)
+     * instead of being pinned at RGB 51/255/51. Without this the
+     * persistent image after fade looks markedly dimmer than the
+     * bright spot it was just drawn with. (Vector drawing doesn't
+     * suffer the same way because long lines accumulate luminous
+     * area; single-pixel points needed the per-pixel boost.) */
     double i_norm = BLACK_INTENSITY +
                     ((1.0 - BLACK_INTENSITY) *
                      intensity * user_intensity) / 5000.0;
-    uint32_t perm = tube_color_argb(i_norm, NORMAL_SATURATION, 255);
+    double sat = NORMAL_SATURATION +
+                 (BRIGHT_SPOT_SATURATION - NORMAL_SATURATION) * i_norm;
+    uint32_t perm = tube_color_argb(i_norm, sat, 255);
     put_pixel(pix_perm, pitch_perm_px, x, y, perm);
 
     /* Bright disc on temporary, radius 2 + defocus (matches upstream). */
