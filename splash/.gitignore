@@ -1,0 +1,10 @@
+build/
+*.obj
+*.pdb
+*.ilk
+*.exe
+*.dll
+
+# SDL3 SDK - usually shared with dazzler-display via SDL2_DIR pointing
+# at the dazzler-display copy, but a local install would land here.
+SDL3-*/
