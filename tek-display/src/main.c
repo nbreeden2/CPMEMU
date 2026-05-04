@@ -569,7 +569,24 @@ static void usage(const char *prog) {
         prog, DEFAULT_PORT);
 }
 
+/* Built as /SUBSYSTEM:WINDOWS so launching via `start` from a .bat
+ * doesn't pop a separate console. To keep diagnostic output visible
+ * when the user *does* want it, attach to the parent process's
+ * console if one exists and rebind C stdio onto it. Launched via
+ * Explorer (no parent console) AttachConsole fails and stdio stays
+ * detached - output is silently dropped, which is the right answer
+ * for GUI-style launches. */
+static void try_attach_parent_console(void) {
+    if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+        freopen("CONOUT$", "w", stdout);
+        freopen("CONOUT$", "w", stderr);
+        freopen("CONIN$",  "r", stdin);
+    }
+}
+
 int main(int argc, char *argv[]) {
+    try_attach_parent_console();
+
     const char *input_path = NULL;
     int want_connect = 0;
     for (int i = 1; i < argc; i++) {

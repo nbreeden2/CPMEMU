@@ -17,7 +17,7 @@ rem   %SDL2_DIR%\lib\x64\SDL3.lib
 rem   %SDL2_DIR%\lib\x64\SDL3.dll
 rem
 rem (legacy variable name SDL2_DIR is kept for continuity with
-rem dazzler-display's build script — it points at SDL3 in both)
+rem dazzler-display's build script - it points at SDL3 in both)
 rem ----------------------------------------------------------------------
 
 if not defined SDL2_DIR (
@@ -55,11 +55,15 @@ pushd "%~dp0"
 
 if not exist build mkdir build
 
+rem /SUBSYSTEM:WINDOWS so `start tek-display.exe` from a .bat doesn't
+rem pop a separate console window. main.c attaches to the parent
+rem console (when one exists) so diagnostic output is still visible
+rem when launched directly from a shell.
 cl /nologo /W3 /O2 /D_CRT_SECURE_NO_WARNINGS ^
    /I "%SDL2_DIR%\include" ^
    /Fe:build\tek-display.exe /Fo:build\\ ^
    src\main.c src\tube.c src\tek4010.c src\font_8x16.c ^
-   /link /SUBSYSTEM:CONSOLE ^
+   /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup ^
    /LIBPATH:"%SDL2_DIR%\lib\x64" ^
    SDL3.lib ^
    ws2_32.lib user32.lib kernel32.lib shell32.lib

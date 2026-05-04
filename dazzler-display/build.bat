@@ -59,11 +59,15 @@ pushd "%~dp0"
 
 if not exist build mkdir build
 
+rem /SUBSYSTEM:WINDOWS so `start dazzler-display.exe` from a .bat
+rem doesn't pop a separate console window. main.c attaches to the
+rem parent console (when one exists) so diagnostic output is still
+rem visible when launched directly from a shell.
 cl /nologo /W3 /O2 /D_CRT_SECURE_NO_WARNINGS ^
    /I "%SDL2_DIR%\include" ^
    /Fe:build\dazzler-display.exe /Fo:build\\ ^
    src\main.c ^
-   /link /SUBSYSTEM:CONSOLE ^
+   /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup ^
    /LIBPATH:"%SDL2_DIR%\lib\x64" ^
    SDL3.lib ^
    ws2_32.lib user32.lib kernel32.lib shell32.lib

@@ -264,7 +264,24 @@ static SOCKET listener_open(uint16_t port) {
 
 /* ------------------------------------------------------------ main */
 
+/* Built as /SUBSYSTEM:WINDOWS so launching via `start` from a .bat
+ * doesn't pop a separate console. To keep diagnostic output visible
+ * when the user *does* want it, attach to the parent process's
+ * console if one exists and rebind C stdio onto it. Launched via
+ * Explorer (no parent console) AttachConsole fails and stdio stays
+ * detached - output is silently dropped, which is the right answer
+ * for GUI-style launches. */
+static void try_attach_parent_console(void) {
+    if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+        freopen("CONOUT$", "w", stdout);
+        freopen("CONOUT$", "w", stderr);
+        freopen("CONIN$",  "r", stdin);
+    }
+}
+
 int main(int argc, char **argv) {
+    try_attach_parent_console();
+
     uint16_t port = DEFAULT_PORT;
     if (argc > 1) {
         int p = atoi(argv[1]);
@@ -384,7 +401,7 @@ int main(int argc, char **argv) {
                     uint8_t mode     = msg[3];
                     int     mode_idx = mode_index_for(mode);
 
-                    /* Mode change → recreate texture + logical
+                    /* Mode change -> recreate texture + logical
                      * presentation at the new pixel grid size. The
                      * window itself is unchanged; INTEGER_SCALE will
                      * pick a new integer scale factor automatically. */
