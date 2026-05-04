@@ -312,6 +312,18 @@ int config_load(const char *path) {
                 had_error = 1; continue;
             }
             g_config.cpu_speed_mhz = (int)n;
+        } else if (ieq(key, "CATCHUP_MS")) {
+            /* Throttle catch-up cap in ms. 0 = disabled (always catch up). */
+            char *end;
+            long n = strtol(val, &end, 10);
+            while (*end == ' ' || *end == '\t') end++;
+            if (*end != 0 || n < 0 || n > 60000) {
+                fprintf(stderr, "%s line %d: bad CATCHUP_MS '%s' "
+                                "(use 0..60000; 0=disabled)\n",
+                        fname, lineno, val);
+                had_error = 1; continue;
+            }
+            g_config.catchup_cap_ms = (uint32_t)n;
         } else if (ieq(key, "DAZZLER_DISPLAY")) {
             /* Format: host:port (IPv4 host, decimal port). */
             char *colon = strrchr(val, ':');

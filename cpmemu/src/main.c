@@ -27,7 +27,8 @@ static const char *trace_path_cli = NULL;   /* --trace FILE from the CLI */
 static const char *fdc_host       = "127.0.0.1";
 static int         fdc_port     = 13740;
 static int         no_config    = 0;
-static const char *profile_cli  = NULL;     /* --profile NAME — load profiles/NAME.cnf */
+static const char *profile_cli  = NULL;     /* --profile NAME loads profiles/NAME.cnf */
+static int         catchup_cap_cli = -1;    /* --catchup-ms; -1 = not set */
 
 static volatile int stop_flag = 0;
 
@@ -76,7 +77,21 @@ static void speed_throttle(void) {
     uint64_t expected_ms = elapsed_cycles /
                            ((uint64_t)g_config.cpu_speed_mhz * 1000u);
     DWORD    actual_ms   = GetTickCount() - speed_start_ms;
-    if (expected_ms <= (uint64_t)actual_ms) return;
+    if (expected_ms <= (uint64_t)actual_ms) {
+        /* CPU is behind wall clock. Running flat-out would catch up
+         * (host typically emulates well above the throttled rate),
+         * but a long stall produces visible compressed-playback
+         * bursts on the DAZZLER and other rendered output. Cap the
+         * catch-up: small lags absorb as before, large lags reset
+         * the session and accept the lost wall time. */
+        if (g_config.catchup_cap_ms > 0) {
+            uint64_t lag_ms = (uint64_t)actual_ms - expected_ms;
+            if (lag_ms > (uint64_t)g_config.catchup_cap_ms) {
+                speed_session_start_pending = 1;
+            }
+        }
+        return;
+    }
     DWORD behind_ms = (DWORD)(expected_ms - (uint64_t)actual_ms);
     /* If we're absurdly far ahead (clock jumped, or the system hibernated,
      * or a bug) just restart the window rather than sleeping for minutes. */
@@ -109,6 +124,10 @@ static void usage(const char *argv0) {
         "  --trace FILE   write opcode + FIF trace to FILE\n"
         "  --host H       fdcServer host (default 127.0.0.1)\n"
         "  --port N       fdcServer port (default 13740)\n"
+        "  --catchup-ms N max wall-clock ms behind real-time before the\n"
+        "                 throttle resets instead of sprinting to catch up\n"
+        "                 (default 100; 0 = always catch up; overrides\n"
+        "                 CATCHUP_MS in the CNF)\n"
         "  --help         this message\n"
         "\n"
         "Runtime keys:\n"
@@ -133,6 +152,13 @@ static int parse_args(int argc, char **argv) {
             fdc_host = argv[++i];
         } else if (strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
             fdc_port = atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--catchup-ms") == 0 && i + 1 < argc) {
+            int v = atoi(argv[++i]);
+            if (v < 0 || v > 60000) {
+                fprintf(stderr, "--catchup-ms must be 0..60000\n");
+                return 1;
+            }
+            catchup_cap_cli = v;
         } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             usage(argv[0]);
             return 1;
@@ -152,7 +178,8 @@ int main(int argc, char **argv) {
 
     /* Config defaults — in effect for both --no-config runs and CNF
      * files that don't set the corresponding keys. */
-    g_config.control_port = 13760;
+    g_config.control_port    = 13760;
+    g_config.catchup_cap_ms  = 100;
 
     /* Locate and load the config next to the exe, unless --no-config.
      * --profile NAME redirects to profiles/NAME.cnf; otherwise the
@@ -179,6 +206,23 @@ int main(int argc, char **argv) {
                 return 2;
             }
         }
+    }
+
+    /* CLI --catchup-ms overrides any CATCHUP_MS in the CNF. */
+    if (catchup_cap_cli >= 0) {
+        g_config.catchup_cap_ms = (uint32_t)catchup_cap_cli;
+    }
+    if (g_config.cpu_speed_mhz > 0) {
+        if (g_config.catchup_cap_ms > 0) {
+            fprintf(stderr, "CPU speed: %d MHz, catchup cap: %u ms\n",
+                    g_config.cpu_speed_mhz,
+                    (unsigned)g_config.catchup_cap_ms);
+        } else {
+            fprintf(stderr, "CPU speed: %d MHz, catchup cap: disabled\n",
+                    g_config.cpu_speed_mhz);
+        }
+    } else {
+        fprintf(stderr, "CPU speed: unlimited (catchup cap n/a)\n");
     }
 
     /* CLI --rom overrides any ROM= in the CNF. */

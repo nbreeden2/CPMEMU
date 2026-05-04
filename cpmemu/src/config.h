@@ -22,6 +22,13 @@ typedef struct {
      * speed). main.c throttles the run loop to this rate via Sleep
      * when non-zero. Runtime-adjustable via the monitor's CLOCK command. */
     int       cpu_speed_mhz;
+    /* Cap on how far behind wall clock the throttle will let cpu.cycles
+     * fall before resetting the session instead of sprinting to catch
+     * up. Sprinting after a host-side stall (audio init, scheduler
+     * preemption) shows up as visible "fast-forward" bursts on rendered
+     * output. Default 100 ms; 0 disables the cap (always catch up).
+     * CNF key CATCHUP_MS, CLI override --catchup-ms N. */
+    uint32_t  catchup_cap_ms;
     /* CPU personality and 8080-mode trap behavior. Defaults: Z80, NOP.
      *   "Z80"        → cpu_pers = Z80
      *   "8080"       → cpu_pers = 8080, trap_mode = NOP
