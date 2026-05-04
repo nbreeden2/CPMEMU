@@ -1,7 +1,7 @@
 # Profile: comms
 #
 # QTERM/modem testing setup. Modem on SIO-2 card 2 channel A
-# (ports 22/23 — where the comms-disk QT-IMSAI patch looks for it),
+# (ports 22/23 - where the comms-disk QT-IMSAI patch looks for it),
 # listening on 127.0.0.1:2323 for inbound calls. Console on
 # SIO-2 card 1 channel A is wired to the cpmemu window.
 #
