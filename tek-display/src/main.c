@@ -565,6 +565,12 @@ static void usage(const char *prog) {
         "                     erase. Some historic plot files don't\n"
         "                     re-issue the size escape after a clear\n"
         "                     and look wrong without this.\n"
+        "  --user-intensity N Pre-set the HUD intensity wheel (5..100,\n"
+        "                     default 50). Equivalent to opening the\n"
+        "                     program and clicking the wheel up to N\n"
+        "                     before the first byte plots. Useful for\n"
+        "                     dim historical .plt files without editing\n"
+        "                     them.\n"
         "  -h, --help         This help.\n",
         prog, DEFAULT_PORT);
 }
@@ -615,6 +621,15 @@ int main(int argc, char *argv[]) {
             argFast = 1;
         } else if (strcmp(argv[i], "--keepsize") == 0) {
             argKeepSize = 1;
+        } else if (strcmp(argv[i], "--user-intensity") == 0 && i + 1 < argc) {
+            char *end;
+            long v = strtol(argv[++i], &end, 10);
+            if (*end != 0 || v < 5 || v > 100) {
+                fprintf(stderr, "bad --user-intensity value: %s "
+                        "(expected 5..100)\n", argv[i]);
+                return 2;
+            }
+            user_intensity = (int)v;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             usage(argv[0]); return 0;
         } else {
