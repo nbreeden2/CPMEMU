@@ -106,7 +106,13 @@ FILE *putKeys = NULL;
  * largest .plt in the corpus is ~30 KB, fits in 64 KB with room.
  */
 
-#define INPUT_RING_SIZE 65536
+/* 4 MB - large enough for any practical .plt file fed via --input.
+ * Originally 64 KB, which silently truncated bigger files (e.g. the
+ * 167 KB NIMOY.PLT in the Image2PLT corpus rendered as just the top
+ * ~38% of the image with a single warning to stderr). The TCP path
+ * doesn't care since bytes drain into the decoder as fast as the
+ * 8080 emits them, but --input pre-loads the whole file. */
+#define INPUT_RING_SIZE (4 * 1024 * 1024)
 
 static uint8_t  input_ring[INPUT_RING_SIZE];
 static size_t   input_w = 0;
@@ -140,7 +146,12 @@ int tube_load_input_file(const char *path) {
         fprintf(stderr, "tube_load_input_file: cannot open %s\n", path);
         return -1;
     }
-    uint8_t buf[INPUT_RING_SIZE];
+    /* Fixed 64 KB read chunk - independent of INPUT_RING_SIZE so the
+     * ring can grow large (multi-MB) without stack-allocating a buffer
+     * to match. The original code sized this `buf` to INPUT_RING_SIZE,
+     * which silently became a stack overflow once the ring went past
+     * ~1 MB on Windows' default 1 MB thread stack. */
+    uint8_t buf[64 * 1024];
     size_t total = 0;
     for (;;) {
         size_t got = fread(buf, 1, sizeof buf, f);
