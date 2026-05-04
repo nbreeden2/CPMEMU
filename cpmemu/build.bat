@@ -9,14 +9,14 @@ if defined VSCMD_ARG_TGT_ARCH goto :have_msvc
 
 set "vsroot="
 
-rem First try vswhere — it's the supported way to find a VS install.
+rem First try vswhere - it's the supported way to find a VS install.
 set "vswhere=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 if not exist "%vswhere%" set "vswhere=%ProgramFiles%\Microsoft Visual Studio\Installer\vswhere.exe"
 rem In a subroutine because cmd's parser misparses "(x86)" inside parenthesised
 rem if-blocks; isolating the for/f keeps it robust if this code is ever moved.
 if exist "%vswhere%" call :run_vswhere
 
-rem Fallback: vswhere can lag a fresh VS release (we've seen this with VS 18 —
+rem Fallback: vswhere can lag a fresh VS release (we've seen this with VS 18 -
 rem the installer-shipped vswhere returns empty even though VC tools are
 rem present). Probe the canonical install layout directly.
 if not defined vsroot (
