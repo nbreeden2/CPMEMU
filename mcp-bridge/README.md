@@ -27,8 +27,9 @@ first-class function calls:
 | `cpm_compile_bdsc` | run CC (BDS C), parse Error/Warning diagnostics |
 | `cpm_upload_file` | write a host file into a CP/M drive (CR/LF + Ctrl-Z for text). Trusts fdcServer's file watcher on A:/B:/C:/D:; warns when uploading to I: (not watched in fdcServer 1.3.0) or when `refresh=True` is used (halts running CP/M with [B1]) |
 | `disks_root` | return the host path of the .unpacked disk tree |
-| `dazzler_snapshot` | grab a framebuffer for visual tests |
-| `emulator_version`, `monitor_command` | meta / escape hatch |
+| `dazzler_snapshot`, `dazzler_screenshot` | grab a framebuffer (raw or rendered PNG) for visual tests |
+| `monitor_state`, `monitor_break`, `monitor_command`, `monitor_exit` | streaming MON> session — see [MON> sessions](#mon-sessions) below |
+| `emulator_version` | meta / health check |
 
 Claude can now, for example:
 
@@ -40,6 +41,74 @@ Claude can now, for example:
 - Run a program to completion via `cpu_run_until_stopped(pc=0x0100,
   timeout_s=5)` and get a structured reason (halt / breakpoint /
   timeout) plus final register state.
+
+---
+
+## MON> sessions
+
+`cpmemu` has a front-panel debug monitor (`MON>`) that's normally
+entered by pressing **Ctrl-\\** at the local CMD window. While at MON>
+the CPU is paused; commands like `REG`, `EX`, `DI`, `BR`, `LOGIO`, etc.
+inspect and modify emulator state. Full reference: see
+[`MONITOR.md`](../MONITOR.md) at the repo root.
+
+The bridge exposes the same prompt over four MCP tools. **Both the
+local CMD window and the bridge can drive the prompt simultaneously**
+— input and output multiplex byte-for-byte. A human at the keyboard
+and Claude on the socket share the same MON> the same way two terminals
+on a multiplexer would.
+
+### The four tools
+
+| Tool | Purpose |
+|---|---|
+| `monitor_state()` | report `{in_monitor, halted, pc}`. Always cheap. Use this to decide whether you need to break in first. |
+| `monitor_break()` | programmatic Ctrl-\\. Pauses the CPU and returns the MON> banner. No-op if already at MON>. |
+| `monitor_command(cmd)` | send one command line, capture its output up to the next `MON> ` prompt (or until the monitor exits, for `GO` / `Q`). |
+| `monitor_exit()` | send `GO`, resume the CPU. |
+
+### Typical workflow
+
+```python
+# Pause whatever CP/M is doing and drop into MON>.
+monitor_break()
+# Run debug commands. Each returns captured output as a string.
+monitor_command("REG")             # full register dump
+monitor_command("EX 0100 +20")     # 32 bytes from 0100h
+monitor_command("BR F800")         # set a breakpoint
+monitor_command("LOGIO 19 19_H.TXT")  # start logging port 19h
+# Resume CP/M.
+monitor_exit()
+```
+
+### What works, what doesn't
+
+- **Every MON> command is callable** by name through
+  `monitor_command(...)`. Prefix-matching works (`RE` → REGISTER,
+  `DI 100` → disassemble at 0x100). See `MONITOR.md` for the full
+  command set.
+- **Interactive commands** like `NEXT` (which reads SPACE / K / ESC
+  keys mid-output) aren't ergonomic through `monitor_command` since
+  one call expects one command. For step-debugging, use the structured
+  `cpu_step` / `breakpoint_set` + `cpu_run_until_stopped` tools
+  instead.
+- **Don't call `monitor_command` while CP/M is running** — your bytes
+  get fed to CP/M's SIO as keystrokes, not to MON>. Always call
+  `monitor_state()` first if you're not sure, and `monitor_break()` if
+  `in_monitor` is false.
+
+### Events under the hood
+
+Subscribe to topics directly via the protocol if you want to mirror
+the prompt as it scrolls:
+
+- `monitor.output` — one event per byte the monitor prints.
+- `monitor.entered` — `{reason, pc}`, fires when MON> opens. Reason
+  is `halt` / `breakpoint` / `break` / `power-on`.
+- `monitor.exited` — `{pc}`, fires when GO / QUIT exits MON>.
+
+`console.output` and `console.input` continue to track CP/M's SIO —
+the two streams are cleanly separated.
 
 ---
 
