@@ -10,4 +10,10 @@
  * Returns when the user issues G or R; loops otherwise. */
 void monitor_enter(void);
 
+/* 1 while monitor_enter() is on the call stack — i.e. the CPU is parked
+ * at the MON> prompt waiting for input. Used by the control protocol's
+ * monitor.state RPC so a remote client can tell at a glance whether the
+ * emulator is currently in MON> or running CP/M. */
+int  monitor_is_active(void);
+
 #endif

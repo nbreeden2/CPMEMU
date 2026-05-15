@@ -8,6 +8,7 @@
 #include "s100.h"
 #include "config.h"
 #include "dazzler.h"
+#include "monitor.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -81,7 +82,8 @@ static int       g_wsa_inited = 0;
 
 typedef char *(*method_fn)(const char *params, int p_len, char *err, size_t err_sz);
 
-static char *m_monitor_execute (const char *p, int pl, char *e, size_t es);
+static char *m_monitor_state   (const char *p, int pl, char *e, size_t es);
+static char *m_monitor_break   (const char *p, int pl, char *e, size_t es);
 static char *m_cpu_state       (const char *p, int pl, char *e, size_t es);
 static char *m_cpu_set_register(const char *p, int pl, char *e, size_t es);
 static char *m_cpu_step        (const char *p, int pl, char *e, size_t es);
@@ -106,7 +108,8 @@ static const struct {
     const char *name;
     method_fn   fn;
 } METHODS[] = {
-    {"monitor.execute",     m_monitor_execute},
+    {"monitor.state",       m_monitor_state},
+    {"monitor.break",       m_monitor_break},
     {"cpu.state",           m_cpu_state},
     {"cpu.set_register",    m_cpu_set_register},
     {"cpu.step",            m_cpu_step},
@@ -512,6 +515,37 @@ void control_event_console_output(uint8_t byte) {
     event_push("console.output", msg);
 }
 
+void control_event_monitor_output(uint8_t byte) {
+    if (!g_client_active) return;
+    if (topic_index("monitor.output") < 0) return;
+    char msg[96];
+    snprintf(msg, sizeof msg,
+      "{\"jsonrpc\":\"2.0\",\"method\":\"monitor.output\",\"params\":"
+      "{\"byte\":%u}}\n", (unsigned)byte);
+    event_push("monitor.output", msg);
+}
+
+void control_event_monitor_entered(const char *reason) {
+    if (!g_client_active) return;
+    if (topic_index("monitor.entered") < 0) return;
+    char msg[160];
+    snprintf(msg, sizeof msg,
+      "{\"jsonrpc\":\"2.0\",\"method\":\"monitor.entered\",\"params\":"
+      "{\"reason\":\"%s\",\"pc\":%u}}\n",
+      reason ? reason : "unknown", (unsigned)cpu.pc);
+    event_push("monitor.entered", msg);
+}
+
+void control_event_monitor_exited(void) {
+    if (!g_client_active) return;
+    if (topic_index("monitor.exited") < 0) return;
+    char msg[128];
+    snprintf(msg, sizeof msg,
+      "{\"jsonrpc\":\"2.0\",\"method\":\"monitor.exited\",\"params\":"
+      "{\"pc\":%u}}\n", (unsigned)cpu.pc);
+    event_push("monitor.exited", msg);
+}
+
 /* ----- Pause request from client --------------------------------------- */
 
 int  control_pause_requested(void)     { return g_pause_requested; }
@@ -522,12 +556,29 @@ void control_clear_pause_request(void) { g_pause_requested = 0; }
 /* Each returns a heap-allocated JSON result (caller frees), or NULL on
  * error (writes message to err buffer). */
 
-static char *m_monitor_execute(const char *p, int pl, char *e, size_t es) {
-    /* Not implemented in v1: requires rearranging monitor.c so its
-     * dispatch can be called from here with captured output. TODO. */
-    (void)p; (void)pl;
-    snprintf(e, es, "monitor.execute not yet implemented");
-    return NULL;
+/* monitor.state — report whether the CPU is currently parked at the MON>
+ * prompt. Used by the bridge so a remote client can tell at a glance
+ * whether to send Ctrl-\ first, or just start typing commands. */
+static char *m_monitor_state(const char *p, int pl, char *e, size_t es) {
+    (void)p; (void)pl; (void)e; (void)es;
+    char *out = (char *)malloc(128);
+    if (!out) return NULL;
+    snprintf(out, 128,
+      "{\"in_monitor\":%s,\"halted\":%s,\"pc\":%u}",
+      monitor_is_active() ? "true" : "false",
+      cpu.halted ? "true" : "false",
+      (unsigned)cpu.pc);
+    return out;
+}
+
+/* monitor.break — programmatic Ctrl-\. Sets the same flag the keyboard
+ * intercept would. The main loop notices at the next batch boundary,
+ * pauses the CPU, and calls monitor_enter() — which emits the
+ * monitor.entered event the bridge waits on. Returns immediately. */
+static char *m_monitor_break(const char *p, int pl, char *e, size_t es) {
+    (void)p; (void)pl; (void)e; (void)es;
+    tty_request_monitor();
+    return strdup("{}");
 }
 
 /* Decode flag bits into the standard SZ5H3PNC letter string. */
@@ -950,8 +1001,8 @@ static char *m_events_unsubscribe(const char *p, int pl, char *e, size_t es) {
 static char *m_emulator_version(const char *p, int pl, char *e, size_t es) {
     (void)p; (void)pl; (void)e; (void)es;
     return strdup(
-      "{\"emulator\":\"cpmemu\",\"version\":\"0.4\",\"protocol\":1,"
-      "\"capabilities\":[\"monitor\",\"cpu\",\"memory\",\"bp\","
+      "{\"emulator\":\"cpmemu\",\"version\":\"0.5\",\"protocol\":1,"
+      "\"capabilities\":[\"monitor.session\",\"cpu\",\"memory\",\"bp\","
       "\"console\",\"dazzler\",\"events\",\"disk\"]}");
 }
 
@@ -1057,8 +1108,8 @@ static void accept_new_client(void) {
     /* Send hello notification. */
     client_enqueue_str(
       "{\"jsonrpc\":\"2.0\",\"method\":\"hello\",\"params\":"
-      "{\"protocol\":1,\"emulator\":\"cpmemu\",\"version\":\"0.4\","
-      "\"capabilities\":[\"monitor\",\"cpu\",\"memory\",\"bp\","
+      "{\"protocol\":1,\"emulator\":\"cpmemu\",\"version\":\"0.5\","
+      "\"capabilities\":[\"monitor.session\",\"cpu\",\"memory\",\"bp\","
       "\"console\",\"dazzler\",\"events\"]}}\n");
     trace_printf("CONTROL: client connected");
 }

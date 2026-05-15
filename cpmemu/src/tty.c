@@ -200,6 +200,7 @@ int  tty_stop_requested(void) { return stop_requested; }
 
 int  tty_monitor_requested(void)    { return monitor_requested; }
 void tty_clear_monitor_request(void) { monitor_requested = 0; }
+void tty_request_monitor(void)      { monitor_requested = 1; }
 
 void tty_pump_stdin(void) {
     if (!initialized) return;
@@ -218,5 +219,11 @@ void tty_tx(uint8_t ch) {
 }
 
 void tty_inject(uint8_t ch) {
+    /* Ctrl-\ is the front-panel break key. When typed at the local
+     * keyboard, pump_input_impl intercepts it and sets monitor_requested
+     * rather than queueing it. Apply the same intercept here so the
+     * control protocol's console.input can drive MON> entry over the
+     * socket the same way the keyboard does. */
+    if (ch == TTY_BREAK_KEY) { monitor_requested = 1; return; }
     rx_put(ch);
 }

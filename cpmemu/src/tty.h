@@ -53,6 +53,9 @@ void tty_invoke_idle_hook(void);
  * tty_monitor_requested() and hands control to the monitor when set. */
 int  tty_monitor_requested(void);
 void tty_clear_monitor_request(void);
+/* Programmatic break: equivalent to the user pressing Ctrl-\. Used by the
+ * control protocol's monitor.break RPC. Safe to call at any time. */
+void tty_request_monitor(void);
 
 /* Write one byte to stdout. Always "ready" — no flow control needed. */
 void tty_tx(uint8_t ch);

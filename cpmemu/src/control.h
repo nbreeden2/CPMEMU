@@ -34,6 +34,17 @@ void control_shutdown(void);
 void control_event_cpu_stopped(const char *reason);   /* halt|breakpoint|pause|timeout */
 void control_event_console_output(uint8_t byte);      /* a single CP/M console TX byte */
 
+/* Monitor I/O events — emitted while the CPU is parked in the interactive
+ * MON> prompt. The local CMD window still owns the visual prompt; these
+ * events let a control client (the MCP bridge) attach simultaneously and
+ * see / drive the same prompt remotely. monitor.output fires per byte the
+ * monitor would print; monitor.entered / monitor.exited bracket each
+ * session so the client knows whether the CPU is paused at MON> right
+ * now without having to scrape the byte stream. */
+void control_event_monitor_output(uint8_t byte);
+void control_event_monitor_entered(const char *reason);  /* halt|breakpoint|break|power-on */
+void control_event_monitor_exited(void);
+
 /* --- Pause request from control client ------------------------------
  *
  * A client's cpu.pause call sets a flag that the main loop checks

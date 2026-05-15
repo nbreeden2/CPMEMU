@@ -1,4 +1,5 @@
 #include "monitor.h"
+#include "control.h"
 #include "cpu.h"
 #include "tty.h"
 #include "trace.h"
@@ -47,20 +48,31 @@ static int parse_decimal_count(const char *p, uint16_t *out, const char **after)
     return 1;
 }
 
+/* Send one byte of monitor output to both the local CMD window (where
+ * the human's MON> prompt lives) and any subscribed control-protocol
+ * client. The multiplexed model lets a remote client see exactly what
+ * the human sees, byte-for-byte, without taking the prompt away from
+ * the CMD window. */
+static void mon_tx(uint8_t c) {
+    tty_tx(c);
+    control_event_monitor_output(c);
+}
+
 static void mon_puts(const char *s) {
-    while (*s) tty_tx((uint8_t)*s++);
+    while (*s) mon_tx((uint8_t)*s++);
 }
 
 static void mon_hex4(uint16_t v) {
     static const char hex[] = "0123456789ABCDEF";
-    tty_tx((uint8_t)hex[(v >> 12) & 0xF]);
-    tty_tx((uint8_t)hex[(v >>  8) & 0xF]);
-    tty_tx((uint8_t)hex[(v >>  4) & 0xF]);
-    tty_tx((uint8_t)hex[(v >>  0) & 0xF]);
+    mon_tx((uint8_t)hex[(v >> 12) & 0xF]);
+    mon_tx((uint8_t)hex[(v >>  8) & 0xF]);
+    mon_tx((uint8_t)hex[(v >>  4) & 0xF]);
+    mon_tx((uint8_t)hex[(v >>  0) & 0xF]);
 }
 
-/* printf-like, routed through tty_tx so output stays on the same stream
- * as the monitor prompt and doesn't fight with the CP/M VT100 state. */
+/* printf-like, routed through mon_tx so output stays on the same stream
+ * as the monitor prompt and doesn't fight with the CP/M VT100 state.
+ * Bytes are mirrored to subscribed control-protocol clients. */
 static void mon_printf(const char *fmt, ...) {
     char buf[160];
     va_list ap;
@@ -69,7 +81,7 @@ static void mon_printf(const char *fmt, ...) {
     va_end(ap);
     if (n < 0) return;
     if ((size_t)n > sizeof buf - 1) n = (int)sizeof buf - 1;
-    for (int i = 0; i < n; i++) tty_tx((uint8_t)buf[i]);
+    for (int i = 0; i < n; i++) mon_tx((uint8_t)buf[i]);
 }
 
 /* Read one line with minimal editing. Returns bytes written (excluding NUL).
@@ -95,7 +107,7 @@ static size_t mon_readline(char *buf, size_t bufsz) {
         if (c < 0x20) continue;                 /* ignore other control chars */
         if (n + 1 < bufsz) {
             buf[n++] = (char)c;
-            tty_tx(c);
+            mon_tx(c);
         }
     }
 }
@@ -167,7 +179,7 @@ static void dump_range(uint16_t start, uint32_t count) {
         mon_printf("%04X:", (unsigned)(row_base & 0xFFFF));
         char ascii[16];
         for (int i = 0; i < 16; i++) {
-            if (i == 8) tty_tx(' ');            /* extra mid-row gap */
+            if (i == 8) mon_tx(' ');            /* extra mid-row gap */
             uint32_t a = row_base + (uint32_t)i;
             if (a < (uint32_t)start || a >= end) {
                 mon_puts("   ");
@@ -179,7 +191,7 @@ static void dump_range(uint16_t start, uint32_t count) {
             }
         }
         mon_puts("  ");
-        for (int i = 0; i < 16; i++) tty_tx((uint8_t)ascii[i]);
+        for (int i = 0; i < 16; i++) mon_tx((uint8_t)ascii[i]);
         mon_puts("\r\n");
         row_base += 16;
     }
@@ -1107,9 +1119,9 @@ static void render_port_grid(const char *dir, uint16_t (*get)(uint8_t)) {
     if (eq_total < 2) eq_total = 2;
     int eq_left  = eq_total / 2;
     int eq_right = eq_total - eq_left;
-    for (int i = 0; i < eq_left;  i++) tty_tx('=');
+    for (int i = 0; i < eq_left;  i++) mon_tx('=');
     mon_printf(" %s ", dir);
-    for (int i = 0; i < eq_right; i++) tty_tx('=');
+    for (int i = 0; i < eq_right; i++) mon_tx('=');
     mon_puts("\r\n");
 
     /* Column header: "   " + 8x"  XX" + "  -" + 8x"  XX". */
@@ -1969,9 +1981,14 @@ static void cmd_load(const char *fname) {
                  fname, (unsigned)r.bytes_loaded, (unsigned)r.skipped);
 }
 
+static int g_monitor_active = 0;
+
+int monitor_is_active(void) { return g_monitor_active; }
+
 void monitor_enter(void) {
     char line[64];
 
+    g_monitor_active = 1;
     mon_puts("\r\n*** MONITOR ***\r\n");
     /* Halt-source banner. The personality drives the prefix (Z80 vs
      * 8080); if the halt was an 8080-mode opcode trap, also emit the
@@ -2013,7 +2030,7 @@ void monitor_enter(void) {
              * Distinguish: on shutdown, return from the monitor so main's
              * outer loop sees stop_flag and tears down cleanly. Otherwise
              * the empty line just re-prompts. */
-            if (tty_stop_requested()) return;
+            if (tty_stop_requested()) goto out;
             continue;
         }
 
@@ -2026,7 +2043,7 @@ void monitor_enter(void) {
          * verb-name prefix-match dispatch below. */
         if (*p == '?') {
             int rc = cmd_help_disp(p + 1);
-            if (rc == MON_RESUME || rc == MON_QUIT) return;
+            if (rc == MON_RESUME || rc == MON_QUIT) goto out;
             continue;
         }
 
@@ -2062,6 +2079,8 @@ void monitor_enter(void) {
         }
 
         int rc = match->fn(args);
-        if (rc == MON_RESUME || rc == MON_QUIT) return;
+        if (rc == MON_RESUME || rc == MON_QUIT) goto out;
     }
+out:
+    g_monitor_active = 0;
 }

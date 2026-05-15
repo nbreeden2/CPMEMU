@@ -1147,15 +1147,197 @@ async def dazzler_screenshot(scale: int = 4) -> Image:
 
 
 @mcp.tool()
-async def monitor_command(command: str) -> dict:
-    """Execute a raw monitor command (like 'REGISTER', 'EX F800 +20',
-    'MODE 8080 TRAP') and return its captured output. Fallback for
-    things not yet exposed as structured tools. Commands use the
-    monitor's prefix-match scheme — type any unique prefix (>= 2
-    chars), or the full name. Note: may be unimplemented in the
-    current cpmemu build — tracked."""
+async def monitor_state() -> dict:
+    """Report whether the emulator is currently parked at the MON>
+    prompt. Returns {in_monitor (bool), halted (bool), pc (int)}.
+
+    Use this before sending monitor commands: if in_monitor is false,
+    call monitor_break() first to drop the CPU into MON>. If true,
+    you can start sending commands via monitor_command() directly."""
     await ensure_connected()
-    return await client.rpc("monitor.execute", {"command": command})
+    return await client.rpc("monitor.state")
+
+
+# Bytes that mark the MON> prompt is ready to accept input. The monitor
+# always prints "MON> " (5 chars, trailing space) at the start of a new
+# input cycle. The bridge waits for this to know a command's output is
+# complete and the monitor is ready for the next one.
+_MON_PROMPT = "MON> "
+
+
+async def _drain_monitor_output() -> None:
+    """Best-effort: discard any monitor.output events buffered before
+    we're about to start a fresh capture. Same trick console_read uses
+    to avoid leaking earlier commands' tails into this command's text."""
+    client.event_queues.pop("monitor.output", None)
+    client.event_queues.pop("monitor.entered", None)
+    client.event_queues.pop("monitor.exited", None)
+
+
+async def _collect_monitor_text(
+    deadline: float,
+    stop_on_prompt: bool = True,
+    stop_on_exit: bool = True,
+) -> tuple[str, str, bool]:
+    """Pump monitor.output / monitor.exited events into a string until
+    either the MON> prompt re-appears at end of buffer (stop_on_prompt),
+    the monitor exits (stop_on_exit — e.g. GO was issued), or the
+    deadline fires. Returns (text, stop_reason, returned_to_prompt).
+
+    stop_reason ∈ {'prompt', 'exited', 'timeout'}."""
+    buf = bytearray()
+    while True:
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            return (buf.decode("ascii", errors="replace"),
+                    "timeout", False)
+        # Race monitor.output and monitor.exited — whichever arrives
+        # first wins this iteration. The exit event is rare (one per
+        # GO/QUIT); output is high-frequency, so poll exit cheaply.
+        if stop_on_exit and client.event_queues.get("monitor.exited"):
+            client.event_queues["monitor.exited"].pop(0)
+            return (buf.decode("ascii", errors="replace"),
+                    "exited", True)
+        ev = await client.next_event("monitor.output",
+                                     timeout=min(0.2, remaining))
+        if ev is not None:
+            buf.append(ev.get("byte", 0))
+        text = buf.decode("ascii", errors="replace")
+        if stop_on_prompt and text.endswith(_MON_PROMPT):
+            return (text, "prompt", True)
+
+
+@mcp.tool()
+async def monitor_break(timeout_s: float = 5.0) -> dict:
+    """Drop the CPU into the MON> prompt — programmatic equivalent of
+    pressing Ctrl-\\ at the local CMD window. Pauses the running CP/M
+    session at the next instruction boundary, prints the monitor banner,
+    and returns when MON> is ready for input.
+
+    If the CPU is already in MON> (halt, breakpoint, prior break), this
+    is a no-op — returns immediately with banner="" and the existing
+    state.
+
+    Args:
+        timeout_s: max wait for the MON> prompt after the break is
+                   armed. Default 5s; bump if the CPU is in a slow
+                   I/O wait that takes longer to reach a batch
+                   boundary.
+
+    Returns:
+        already_in_monitor — True if the CPU was already paused at MON>
+        banner             — captured monitor banner text ("" if already in)
+        state              — {in_monitor, halted, pc} after the call
+    """
+    await ensure_connected()
+    # Subscribe up front so we don't miss the entered/output events.
+    await client.rpc("events.subscribe",
+                     {"topics": ["monitor.output", "monitor.entered",
+                                 "monitor.exited"]})
+
+    state = await client.rpc("monitor.state")
+    if state.get("in_monitor"):
+        return {"already_in_monitor": True, "banner": "", "state": state}
+
+    await _drain_monitor_output()
+    await client.rpc("monitor.break")
+
+    # Wait for monitor.entered as the positive signal that the break
+    # took effect, then keep collecting bytes until the MON> prompt.
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        ev = await client.next_event("monitor.entered", timeout=0.2)
+        if ev is not None:
+            break
+    else:
+        return {"already_in_monitor": False,
+                "banner": "",
+                "state": await client.rpc("monitor.state"),
+                "error": "timeout waiting for monitor.entered"}
+
+    text, _why, _ok = await _collect_monitor_text(deadline)
+    return {"already_in_monitor": False,
+            "banner": text,
+            "state": await client.rpc("monitor.state")}
+
+
+@mcp.tool()
+async def monitor_command(command: str, timeout_s: float = 30.0) -> dict:
+    """Send one command line to the MON> prompt and capture its output.
+
+    The CPU must already be at MON> (call monitor_break first if it's
+    running CP/M, or check with monitor_state). Commands use the
+    monitor's prefix-match scheme — `RE`, `REG`, `REGISTER`, `EX 0100`,
+    `DI F800 +6`, `LOGIO 19 19_H.TXT`, etc. See MONITOR.md for the full
+    set.
+
+    Two ways this returns:
+      - The command kept us in MON> (most commands). Output is captured
+        up to and including the next MON> prompt; stop_reason='prompt'.
+      - The command exited MON> back to running CP/M (GO, Q). Output is
+        captured up to monitor.exited; stop_reason='exited'.
+
+    Args:
+        command:    the command line to send (no trailing CR — added).
+        timeout_s:  max wait. Some MON> commands (TRACE on a slow file,
+                    SEARCH over 64K) take a while. Default 30s.
+
+    Returns:
+        text                — captured output
+        stop_reason         — 'prompt' | 'exited' | 'timeout'
+        returned_to_prompt  — True if stop_reason in ('prompt','exited')
+        state               — {in_monitor, halted, pc} after the call
+        elapsed_s           — wall-time taken
+    """
+    await ensure_connected()
+    await client.rpc("events.subscribe",
+                     {"topics": ["monitor.output", "monitor.exited"]})
+
+    await _drain_monitor_output()
+    # Inject the command + CR. tty_inject feeds the same rx_buf the
+    # local keyboard does, so MON's mon_readline echo will mirror the
+    # bytes back via monitor.output — that's how we see the user's
+    # typing in the captured text.
+    line = command + "\r"
+    hex_str = "".join(f"{ord(c):02x}" for c in line)
+    await client.rpc("console.input", {"bytes": hex_str})
+
+    started = time.time()
+    deadline = started + timeout_s
+    text, stop_reason, returned = await _collect_monitor_text(deadline)
+    state = await client.rpc("monitor.state")
+    return {
+        "text": text,
+        "stop_reason": stop_reason,
+        "returned_to_prompt": returned,
+        "state": state,
+        "elapsed_s": round(time.time() - started, 3),
+    }
+
+
+@mcp.tool()
+async def monitor_exit(timeout_s: float = 5.0) -> dict:
+    """Resume the CPU from MON> by issuing GO. Returns when the monitor
+    has exited (monitor.exited event fires) or the timeout expires.
+
+    No-op (returns immediately) if the CPU isn't currently at MON>.
+
+    Args:
+        timeout_s: max wait for monitor.exited.
+
+    Returns:
+        was_in_monitor — True if a GO was actually sent
+        text           — captured output between GO submission and exit
+        state          — {in_monitor, halted, pc} after the call
+    """
+    await ensure_connected()
+    state = await client.rpc("monitor.state")
+    if not state.get("in_monitor"):
+        return {"was_in_monitor": False, "text": "", "state": state}
+    result = await monitor_command("GO", timeout_s=timeout_s)
+    return {"was_in_monitor": True,
+            "text": result.get("text", ""),
+            "state": result.get("state", {})}
 
 
 # ------------------------------------------------------------ entry

@@ -307,7 +307,9 @@ int main(int argc, char **argv) {
         fprintf(stderr, "AUTOSTART at %04X\n", g_config.autostart);
     } else {
         cpu_reset(0x0000);
+        control_event_monitor_entered("power-on");
         monitor_enter();
+        control_event_monitor_exited();
     }
 
     /* Main loop — step until Ctrl-Break. Large batch amortizes the stop_flag
@@ -347,12 +349,22 @@ int main(int argc, char **argv) {
             control_event_cpu_stopped("halt");
         }
         if (hit_bp || g_bpio_hit || cpu.halted || tty_monitor_requested() || pause_request) {
+            int monitor_was_requested = tty_monitor_requested();
             tty_clear_monitor_request();
             /* Pause from control protocol does NOT enter the interactive
              * monitor — the CPU just stops and waits for the next
              * cpu.run. Halt/bp/Ctrl-\ still open the MON> prompt. */
             if (!pause_request) {
+                /* Tell subscribed control clients we're entering MON> so
+                 * they can begin driving the prompt over the socket. The
+                 * reason mirrors why we stopped, in priority order. */
+                const char *reason = "unknown";
+                if (cpu.halted)            reason = "halt";
+                else if (hit_bp || g_bpio_hit) reason = "breakpoint";
+                else if (monitor_was_requested) reason = "break";
+                control_event_monitor_entered(reason);
                 monitor_enter();
+                control_event_monitor_exited();
             }
             hit_bp = 0;
             skip_bp_once = 1;
