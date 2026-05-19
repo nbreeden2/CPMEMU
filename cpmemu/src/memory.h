@@ -5,6 +5,21 @@
 
 #define MEM_SIZE        0x10000
 
+/* MMU: Z80pack imsaisim-compatible bank-select at port 40h.
+ * Bank 0 = the full 64K (g_mem + ROM/protect/watch bitmaps).
+ * Banks 1..MMU_MAXSEG-1 = 48K each, mapping addresses 0..MMU_SEGSIZ-1.
+ * Common region (MMU_SEGSIZ..0xFFFF) is always served from bank 0.
+ * MMU_MAXSEG=2 is the minimum for CP/M 3; bump to 8 for full Z80pack. */
+#define MMU_MAXSEG      2
+#define MMU_SEGSIZ      0xC000
+
+extern uint8_t g_selbnk;
+extern uint8_t g_banks[MMU_MAXSEG][MMU_SEGSIZ];
+
+/* Clear selbnk back to bank 0. Soft reset: alternate-bank contents
+ * survive (matches Z80pack imsaisim). Called from cpu_reset. */
+void mmu_reset(void);
+
 /* The 64K address space plus three 1-bit-per-address masks:
  *   g_rom_bits   — set by a ROM= / --rom HEX load; cannot be cleared at runtime.
  *   g_prot_bits  — set by the monitor's PROTECT command (1K block granularity);
@@ -16,7 +31,9 @@
  * mem_write refuses an address if g_rom_bits OR g_prot_bits is set; if
  * g_watch_bits is set, it also calls s100_mem_write_notify after the
  * store. With all bitmaps zero, the full 64K is writable and the write
- * path has no extra overhead beyond a single OR. */
+ * path has no extra overhead beyond a single OR.
+ *
+ * Bitmaps and watchers apply to bank 0 only — banks 1+ are flat RAM. */
 extern uint8_t g_mem[MEM_SIZE];
 extern uint8_t g_rom_bits  [MEM_SIZE / 8];
 extern uint8_t g_prot_bits [MEM_SIZE / 8];
@@ -35,6 +52,7 @@ static inline int mem_is_protected(uint16_t addr) {
 }
 
 static inline uint8_t mem_read(uint16_t addr) {
+    if (g_selbnk != 0 && addr < MMU_SEGSIZ) return g_banks[g_selbnk][addr];
     return g_mem[addr];
 }
 
@@ -45,8 +63,15 @@ static inline uint8_t mem_read(uint16_t addr) {
  *
  * If a card watches this address (g_watch_bits set) we also call the
  * slow-path notifier after a successful store. The fast path — no ROM,
- * no protect, no watchers — is a single OR and a branch. */
+ * no protect, no watchers — is a single OR and a branch.
+ *
+ * Banked writes (selbnk != 0, addr below the common boundary) land in
+ * the selected bank without ROM/protect/watch checks. */
 static inline int mem_write(uint16_t addr, uint8_t val) {
+    if (g_selbnk != 0 && addr < MMU_SEGSIZ) {
+        g_banks[g_selbnk][addr] = val;
+        return 1;
+    }
     int by = addr >> 3;
     uint8_t mask = (uint8_t)(1u << (addr & 7));
     if ((g_rom_bits[by] | g_prot_bits[by]) & mask) return 0;
@@ -56,8 +81,8 @@ static inline int mem_write(uint16_t addr, uint8_t val) {
 }
 
 static inline uint16_t mem_read16(uint16_t addr) {
-    uint16_t lo = g_mem[addr];
-    uint16_t hi = g_mem[(uint16_t)(addr + 1)];
+    uint16_t lo = mem_read(addr);
+    uint16_t hi = mem_read((uint16_t)(addr + 1));
     return (uint16_t)(lo | (hi << 8));
 }
 

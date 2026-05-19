@@ -1248,4 +1248,5 @@ void cpu_reset(uint16_t start_pc) {
     g_irq_pending = 0;
     g_nmi_pending = 0;
     g_irq_data    = 0xFF;
+    mmu_reset();
 }

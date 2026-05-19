@@ -12,6 +12,7 @@
 #include "ptr300.h"
 #include "sound.h"
 #include "config.h"
+#include "memory.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -147,6 +148,37 @@ static s100_card_t cpa_card = {
     .name = "CP-A",
     .port_in  = cpa_port_in,
     .port_out = cpa_port_out,
+};
+
+/* ---- MMU card (Z80pack imsaisim binary bank-select) ------------------ */
+
+/* Port 40h: read returns g_selbnk; write stores it (range-checked
+ * against MMU_MAXSEG). The CP/M 3 banked BIOS writes here before every
+ * banked operation; the actual address translation lives in the
+ * mem_read/mem_write inlines in memory.h.
+ *
+ * Port F3h: MEMCTL stub. The Z80pack cold-boot loader writes 0xC0 here
+ * to disable the MPU-B banked ROM (a card we don't emulate); the BIOS
+ * never reads it back. Claiming the port keeps it off the "unmapped
+ * port" path so it doesn't pollute MON> PORTS as a stray write. */
+static uint8_t mmu_port_in(uint8_t port) {
+    if (port == 0x40) return g_selbnk;
+    return 0xFF;
+}
+
+static void mmu_port_out(uint8_t port, uint8_t val) {
+    if (port == 0x40) {
+        if (val < MMU_MAXSEG) g_selbnk = val;
+        return;
+    }
+    (void)val;
+}
+
+static s100_card_t mmu_card = {
+    .name     = "MMU",
+    .reset    = mmu_reset,
+    .port_in  = mmu_port_in,
+    .port_out = mmu_port_out,
 };
 
 /* ---- Per-port write log (MON> LOGIO) --------------------------------- */
@@ -387,6 +419,7 @@ void io_init(void) {
     };
     static const uint8_t fif_ports[] = { 0xFD };
     static const uint8_t cpa_ports[] = { 0xFF };
+    static const uint8_t mmu_ports[] = { 0x40, 0xF3 };
 
     /* Pick a serial card.
      *
@@ -459,6 +492,7 @@ void io_init(void) {
 
     s100_register(&fif_card, fif_ports, sizeof fif_ports, 0, 0);
     s100_register(&cpa_card, cpa_ports, sizeof cpa_ports, 0, 0);
+    s100_register(&mmu_card, mmu_ports, sizeof mmu_ports, 0, 0);
 
     /* PTR-300 line printer card. Only installed if the user wired
      * a backend in CPMEMU.CNF; otherwise the printer port stays

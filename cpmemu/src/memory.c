@@ -5,6 +5,13 @@ uint8_t g_mem[MEM_SIZE];
 uint8_t g_rom_bits [MEM_SIZE / 8];
 uint8_t g_prot_bits[MEM_SIZE / 8];
 
+uint8_t g_selbnk = 0;
+uint8_t g_banks[MMU_MAXSEG][MMU_SEGSIZ];
+
+void mmu_reset(void) {
+    g_selbnk = 0;
+}
+
 void mem_rom_clear(void) {
     memset(g_rom_bits, 0, sizeof g_rom_bits);
 }
