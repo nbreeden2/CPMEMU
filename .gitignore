@@ -1,11 +1,9 @@
-# MSVC build artifacts (but keep build/disks/ — emulator's live disk
-# images, useful as test fixtures; trace.log there is still excluded
-# by the *.log rule below)
+# MSVC build artifacts. cpmemu/build/disks/ is a dynamic resource
+# shared with sister projects - keep the directory but ignore its
+# contents. (trace.log is also excluded by the *.log rule below.)
 cpmemu/build/*
 !cpmemu/build/disks/
-# Per-developer disk images (CP/M 2.2 boot disk; not the canonical
-# fixtures used in commits)
-cpmemu/build/disks/cpm2260k.unpacked/
+cpmemu/build/disks/*.*
 *.obj
 *.pdb
 *.ilk
