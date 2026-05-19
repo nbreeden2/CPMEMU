@@ -13,6 +13,7 @@ See CONTROL_PROTOCOL.md for the underlying protocol.
 """
 
 import asyncio
+import datetime
 import json
 import os
 import re
@@ -934,6 +935,208 @@ async def cpm_upload_file(
         "size": len(data),
         "text_mode": text_mode,
         "refreshed": refresh,
+        "fdc_reloaded": fdc_reloaded,
+        "warnings": warnings,
+    }
+
+
+@mcp.tool()
+async def cpm_read_file(
+    drive: str,
+    user: int,
+    filename: str,
+    text_mode: Optional[bool] = None,
+) -> dict:
+    """Read a file from a CP/M drive's host-side .unpacked folder.
+    The inverse of cpm_upload_file.
+
+    For text-mode files (.MAC, .ASM, .TXT, etc. — same extension list
+    cpm_upload_file uses for auto-detect) the returned `content` is
+    decoded as ASCII with CR/LF converted to LF and the trailing
+    Ctrl-Z (0x1A) EOF marker stripped. For binary files `content` is
+    a lowercase hex string (2 chars per byte) — matches memory_read.
+
+    Args:
+        drive:      Single letter, A-P. Looked up in diskmap.json.
+        user:       CP/M user-area number 0-15.
+        filename:   8.3 form, e.g. "CD.MAC". Auto-uppercased.
+        text_mode:  None = auto-detect from extension.
+                    True  = force text decode (CR/LF -> LF, strip Ctrl-Z).
+                    False = force binary (hex string).
+
+    Returns:
+        path        — absolute host path read
+        size        — bytes on disk
+        text_mode   — effective mode after auto-detection
+        content     — string (text) or hex string (binary)
+    """
+    drive = drive.upper()
+    if not (len(drive) == 1 and "A" <= drive <= "P"):
+        raise ValueError(f"drive must be a single letter A-P, got {drive!r}")
+    if not (0 <= user <= 15):
+        raise ValueError(f"user must be 0-15, got {user}")
+
+    fname_upper = filename.upper()
+    m = _FILENAME_RE.match(fname_upper)
+    if not m:
+        raise ValueError(
+            f"filename must be 8.3 (e.g. CD.MAC), got {filename!r}"
+        )
+    ext = m.group(2)
+
+    disks_root = await _get_disks_root()
+    diskmap = _get_diskmap(disks_root)
+    if drive not in diskmap:
+        raise ValueError(
+            f"drive {drive} not found in diskmap.json "
+            f"(available: {sorted(diskmap.keys())})"
+        )
+    target_path = os.path.join(disks_root, diskmap[drive],
+                               str(user), fname_upper)
+
+    with open(target_path, "rb") as f:
+        data = f.read()
+
+    if text_mode is None:
+        text_mode = ext in _TEXT_EXTS
+
+    if text_mode:
+        # Strip trailing Ctrl-Z(s) then normalize CR/LF -> LF.
+        body = data.rstrip(b"\x1a")
+        content = body.decode("ascii", errors="replace") \
+                      .replace("\r\n", "\n").replace("\r", "\n")
+    else:
+        content = data.hex()
+
+    return {
+        "path": target_path,
+        "size": len(data),
+        "text_mode": text_mode,
+        "content": content,
+    }
+
+
+@mcp.tool()
+async def cpm_list_files(drive: str, user: int) -> dict:
+    """List files in a CP/M drive's user area (host-side directory
+    listing of <disks_root>/<unpacked-dir>/<user>/). Only regular
+    files are reported — fdcServer metadata files like $ATTR and
+    $BOOT live at the .unpacked root, not inside user folders, so
+    they don't appear here.
+
+    Args:
+        drive:  Single letter, A-P. Looked up in diskmap.json.
+        user:   CP/M user-area number 0-15.
+
+    Returns:
+        path    — absolute host path of the user folder
+        files   — list of dicts: name (8.3 uppercase), size (bytes),
+                  mtime (ISO 8601 local). Sorted by name.
+    """
+    drive = drive.upper()
+    if not (len(drive) == 1 and "A" <= drive <= "P"):
+        raise ValueError(f"drive must be a single letter A-P, got {drive!r}")
+    if not (0 <= user <= 15):
+        raise ValueError(f"user must be 0-15, got {user}")
+
+    disks_root = await _get_disks_root()
+    diskmap = _get_diskmap(disks_root)
+    if drive not in diskmap:
+        raise ValueError(
+            f"drive {drive} not found in diskmap.json "
+            f"(available: {sorted(diskmap.keys())})"
+        )
+    target_dir = os.path.join(disks_root, diskmap[drive], str(user))
+
+    files = []
+    if os.path.isdir(target_dir):
+        for entry in sorted(os.listdir(target_dir)):
+            full = os.path.join(target_dir, entry)
+            if not os.path.isfile(full):
+                continue
+            st = os.stat(full)
+            mtime = datetime.datetime.fromtimestamp(st.st_mtime).isoformat()
+            files.append({
+                "name": entry,
+                "size": st.st_size,
+                "mtime": mtime,
+            })
+    return {"path": target_dir, "files": files}
+
+
+@mcp.tool()
+async def cpm_mount(
+    drive: str,
+    image: Optional[str],
+    refresh: bool = False,
+) -> dict:
+    """Change which .unpacked directory or .dsk image is mounted on a
+    given drive. Updates <disks_root>/diskmap.json on the host;
+    fdcServer's watcher picks up the file change and rebuilds its
+    mount table from the new layout.
+
+    **Refresh hazard.** Same as cpm_upload_file: `refresh=True` POSTs
+    /reload to fdcServer. /reload while CP/M is running halts the
+    system with the `■∙■■∙∙∙■ / [B1]` LED pattern (BDOS sees the
+    drives change underneath it). Default is `refresh=False`. Only
+    pass `refresh=True` when CP/M is not running, or before booting.
+
+    Args:
+        drive:   Single letter, A-P. Case-folded uppercase.
+        image:   The .unpacked folder name or .dsk filename to mount
+                 (relative to disks_root). Pass null/None to UNMOUNT
+                 the drive (removes it from diskmap.json).
+        refresh: False (default) trusts fdcServer's watcher to notice
+                 the diskmap.json change. True POSTs /reload — only
+                 safe before CP/M boots.
+
+    Returns:
+        diskmap        — the new diskmap.json contents (post-update)
+        previous       — what was mounted on this drive before
+                         (or None if the drive was unmounted)
+        fdc_reloaded   — True if refresh=True and /reload returned 2xx
+        warnings       — list of strings; populated when refresh=True
+                         or when the named image doesn't exist on disk.
+    """
+    drive = drive.upper()
+    if not (len(drive) == 1 and "A" <= drive <= "P"):
+        raise ValueError(f"drive must be a single letter A-P, got {drive!r}")
+
+    disks_root = await _get_disks_root()
+    diskmap_path = os.path.join(disks_root, "diskmap.json")
+    with open(diskmap_path, "r", encoding="utf-8") as f:
+        diskmap = json.load(f)
+
+    previous = diskmap.get(drive)
+    warnings: list[str] = []
+
+    if image is None:
+        diskmap.pop(drive, None)
+    else:
+        candidate = os.path.join(disks_root, image)
+        if not (os.path.isdir(candidate) or os.path.isfile(candidate)):
+            warnings.append(
+                f"image {image!r} not found at {candidate}; mount "
+                f"recorded in diskmap.json anyway but fdcServer will "
+                f"fail to serve the drive until the file/folder exists."
+            )
+        diskmap[drive] = image
+
+    with open(diskmap_path, "w", encoding="utf-8") as f:
+        json.dump(diskmap, f, indent=2)
+        f.write("\n")
+
+    fdc_reloaded = False
+    if refresh:
+        fdc_reloaded = await _fdc_reload()
+        warnings.append(
+            "refresh=True POSTed /reload to fdcServer; halts a running "
+            "CP/M with [B1]. Only safe before CP/M is booted."
+        )
+
+    return {
+        "diskmap": diskmap,
+        "previous": previous,
         "fdc_reloaded": fdc_reloaded,
         "warnings": warnings,
     }
