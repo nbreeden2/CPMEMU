@@ -34,17 +34,27 @@ for /f "tokens=2" %%v in ('python --version 2^>^&1') do set PYVER=%%v
 echo [ OK ] Python !PYVER! found on PATH.
 
 rem ---- 2. venv ---------------------------------------------------------
+rem A venv pins the absolute path of the base interpreter that created it.
+rem If that interpreter is gone (e.g. Python 3.13 -> 3.14 upgrade), the venv
+rem looks valid on disk but its python.exe redirector fails. Probe it.
 if exist ".venv\Scripts\python.exe" (
-    echo [ OK ] venv already exists at .venv\
-) else (
-    echo [....] Creating venv at .venv\ ...
-    python -m venv .venv
-    if errorlevel 1 (
-        echo ERROR: venv creation failed.
-        exit /b 1
+    .venv\Scripts\python.exe --version >nul 2>&1
+    if !errorlevel! neq 0 (
+        echo [....] Existing .venv\ is broken ^(base interpreter missing^); recreating ...
+        rmdir /s /q ".venv"
+    ) else (
+        echo [ OK ] venv already exists at .venv\
+        goto :venv_ready
     )
-    echo [ OK ] venv created.
 )
+echo [....] Creating venv at .venv\ ...
+python -m venv .venv
+if errorlevel 1 (
+    echo ERROR: venv creation failed.
+    exit /b 1
+)
+echo [ OK ] venv created.
+:venv_ready
 
 rem ---- 3. pip install requirements ------------------------------------
 echo [....] Installing Python packages from requirements.txt ...
@@ -84,7 +94,7 @@ if defined FOUNDFONT (
     echo [WARN] No .sf2 SoundFont found under .fluidsynth\
     echo        MIDI playback needs one. Recommended:
     echo            GeneralUser GS:  https://schristiancollins.com/generaluser.php
-    echo            TimGM6mb (GPL):  bundled with MuseScore distributions
+    echo            TimGM6mb ^(GPL^):  bundled with MuseScore distributions
     echo        Drop the .sf2 anywhere under .fluidsynth\ and pass it
     echo        with --soundfont at runtime.
 )
