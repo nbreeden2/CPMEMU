@@ -9,8 +9,13 @@
  * Bank 0 = the full 64K (g_mem + ROM/protect/watch bitmaps).
  * Banks 1..MMU_MAXSEG-1 = 48K each, mapping addresses 0..MMU_SEGSIZ-1.
  * Common region (MMU_SEGSIZ..0xFFFF) is always served from bank 0.
- * MMU_MAXSEG=2 is the minimum for CP/M 3; bump to 8 for full Z80pack. */
-#define MMU_MAXSEG      2
+ * 8 matches the Z80pack imsaisim ceiling. CP/M 3 only needs bank 0
+ * (system) + bank 1 (user TPA) to boot; banks 2+ get used when the
+ * BIOS sets up per-drive directory hash buffers or sector caches for
+ * additional drives (e.g. the I: hard-disk image). Under-allocating
+ * makes those writes drop silently and corrupts whichever bank IS
+ * selected at the time. */
+#define MMU_MAXSEG      8
 #define MMU_SEGSIZ      0xC000
 
 extern uint8_t g_selbnk;
