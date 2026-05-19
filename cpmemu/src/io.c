@@ -13,6 +13,7 @@
 #include "sound.h"
 #include "config.h"
 #include "memory.h"
+#include "rtc.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -493,6 +494,7 @@ void io_init(void) {
     s100_register(&fif_card, fif_ports, sizeof fif_ports, 0, 0);
     s100_register(&cpa_card, cpa_ports, sizeof cpa_ports, 0, 0);
     s100_register(&mmu_card, mmu_ports, sizeof mmu_ports, 0, 0);
+    rtc_init();
 
     /* PTR-300 line printer card. Only installed if the user wired
      * a backend in CPMEMU.CNF; otherwise the printer port stays
