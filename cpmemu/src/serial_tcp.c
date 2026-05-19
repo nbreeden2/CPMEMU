@@ -1,5 +1,6 @@
 #include "serial_tcp.h"
 #include "tty.h"
+#include "trace.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -153,8 +154,8 @@ static void ensure_listening(tcp_backend_t *t) {
     ioctlsocket(s, FIONBIO, &nb);
 
     t->listen_sock = s;
-    fprintf(stderr, "%s: listening on 127.0.0.1:%u\n",
-            t->base.name, (unsigned)t->port_tcp);
+    trace_printf("%s: listening on 127.0.0.1:%u",
+                 t->base.name, (unsigned)t->port_tcp);
 }
 
 /* Non-blocking accept. If a client is pending, adopt it as the
@@ -174,7 +175,7 @@ static void accept_client(tcp_backend_t *t) {
      * queued from a previous one. */
     t->rx_head = t->rx_tail = 0;
 
-    fprintf(stderr, "%s: client connected\n", t->base.name);
+    trace_printf("%s: client connected", t->base.name);
 }
 
 static void start_connect(tcp_backend_t *t) {
@@ -204,8 +205,8 @@ static void start_connect(tcp_backend_t *t) {
         t->connected      = 1;
         t->warned_unreach = 0;
         if (!t->has_ever_connected) {
-            fprintf(stderr, "%s: connected to %s:%u (sync)\n",
-                    t->base.name, t->host, (unsigned)t->port_tcp);
+            trace_printf("%s: connected to %s:%u (sync)",
+                         t->base.name, t->host, (unsigned)t->port_tcp);
             t->has_ever_connected = 1;
         }
         return;
@@ -238,8 +239,8 @@ static void poll_connect(tcp_backend_t *t) {
             t->connected      = 1;
             t->warned_unreach = 0;
             if (!t->has_ever_connected) {
-                fprintf(stderr, "%s: connected to %s:%u\n",
-                        t->base.name, t->host, (unsigned)t->port_tcp);
+                trace_printf("%s: connected to %s:%u",
+                             t->base.name, t->host, (unsigned)t->port_tcp);
                 t->has_ever_connected = 1;
             }
             return;
@@ -270,7 +271,7 @@ static void pump_recv(tcp_backend_t *t) {
              * isn't accepting our protocol; subsequent ones are part
              * of routine printer behavior. */
             if (!t->has_ever_connected) {
-                fprintf(stderr, "%s: peer closed\n", t->base.name);
+                trace_printf("%s: peer closed", t->base.name);
             }
             close_sock(t);
             return;

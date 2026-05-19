@@ -6,6 +6,15 @@
 #define CPMEMU_VERSION "0.5"
 #define CPMEMU_AUTHOR  "RetroTechReboot@gmail.com"
 
+/* Stderr print gated by g_config.verbose >= 1. Use for status /
+ * initialization messages that are nice but not load-bearing — they
+ * scroll past at boot and can be silenced by VERBOSE = 0 in CPMEMU.CNF.
+ * Errors and warnings should still use plain fprintf(stderr, ...) so
+ * they survive a VERBOSE = 0 run. Banner output (the program identity
+ * line printed before config loads) is also plain fprintf because
+ * VERBOSE hasn't been parsed yet at that point. */
+void log_status(const char *fmt, ...);
+
 /* Parsed CPMEMU.CNF. Fields are populated by config_load; consumers read
  * them directly. rom_path is non-NULL iff the CNF supplied a ROM= entry.
  * rom_path is an absolute path when the CNF value was relative, resolved
@@ -32,6 +41,11 @@ typedef struct {
      * output. Default 100 ms; 0 disables the cap (always catch up).
      * CNF key CATCHUP_MS, CLI override --catchup-ms N. */
     uint32_t  catchup_cap_ms;
+    /* Startup chatter level. 0 = banner + errors only. 1 = default
+     * (banner, ROM/CPU info, card init lines). 2 = reserved for future
+     * extra detail. Async network announces (bind/connect/disconnect)
+     * always go to trace.log regardless of this setting. */
+    int       verbose;
     /* CPU personality and 8080-mode trap behavior. Defaults: Z80, NOP.
      *   "Z80"        → cpu_pers = Z80
      *   "8080"       → cpu_pers = 8080, trap_mode = NOP

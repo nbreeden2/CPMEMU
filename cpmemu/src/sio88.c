@@ -1,5 +1,6 @@
 #include "sio88.h"
 #include "s100.h"
+#include "config.h"
 
 #include <stdio.h>
 
@@ -207,16 +208,16 @@ void sio88_init(uint8_t port_base,
     };
     s100_register(&sio88_card, ports, sizeof ports, 0, 0);
 
-    fprintf(stderr, "88-2sio @ %02X: chA=%s%s chB=%s%s\n",
+    log_status("88-2sio @ %02X: chA=%s%s chB=%s%s\n",
             port_base,
             cha ? cha->name : "(none)",
             (baud_a > 0) ? " [baud-throttled]" : "",
             chb ? chb->name : "(none)",
             (baud_b > 0) ? " [baud-throttled]" : "");
     if (baud_a > 0)
-        fprintf(stderr, "88-2sio @ %02X chA: TDRE throttle = %d baud\n",
+        log_status("88-2sio @ %02X chA: TDRE throttle = %d baud\n",
                 port_base, baud_a);
     if (baud_b > 0)
-        fprintf(stderr, "88-2sio @ %02X chB: TDRE throttle = %d baud\n",
+        log_status("88-2sio @ %02X chB: TDRE throttle = %d baud\n",
                 port_base, baud_b);
 }

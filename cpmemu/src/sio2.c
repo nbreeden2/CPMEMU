@@ -1,5 +1,6 @@
 #include "sio2.h"
 #include "s100.h"
+#include "config.h"
 
 #include <stdio.h>
 
@@ -261,7 +262,7 @@ void sio2_init(uint8_t port_base,
     };
     s100_register(&sio2_card, ports, sizeof ports, 0, 0);
 
-    fprintf(stderr, "sio-2 @ %02X: chA=%s%s chB=%s%s (control %02X)\n",
+    log_status("sio-2 @ %02X: chA=%s%s chB=%s%s (control %02X)\n",
             port_base,
             cha ? cha->name : "(none)",
             (baud_a > 0) ? " [baud-throttled]" : "",
@@ -269,9 +270,9 @@ void sio2_init(uint8_t port_base,
             (baud_b > 0) ? " [baud-throttled]" : "",
             port_base + CONTROL_PORT_OFFSET);
     if (baud_a > 0)
-        fprintf(stderr, "sio-2 @ %02X chA: TxRDY throttle = %d baud\n",
+        log_status("sio-2 @ %02X chA: TxRDY throttle = %d baud\n",
                 port_base, baud_a);
     if (baud_b > 0)
-        fprintf(stderr, "sio-2 @ %02X chB: TxRDY throttle = %d baud\n",
+        log_status("sio-2 @ %02X chB: TxRDY throttle = %d baud\n",
                 port_base, baud_b);
 }

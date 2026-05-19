@@ -1,5 +1,7 @@
 #include "serial_modem.h"
 #include "tty.h"
+#include "trace.h"
+#include "config.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -539,9 +541,8 @@ static void ensure_listening(mm_t *m) {
     ioctlsocket(s, FIONBIO, &nb);
 
     m->listen_sock = s;
-    fprintf(stderr,
-            "serial_modem: listening on 127.0.0.1:%d for inbound calls\n",
-            m->listen_port);
+    trace_printf("serial_modem: listening on 127.0.0.1:%d for inbound calls",
+                 m->listen_port);
 }
 
 /* Non-blocking accept. If a caller is pending and we're idle, adopt
@@ -776,7 +777,7 @@ static void phonebook_load(mm_t *m) {
     }
     fclose(f);
 
-    fprintf(stderr, "serial_modem: phonebook '%s' loaded (%d entries)\n",
+    log_status("serial_modem: phonebook '%s' loaded (%d entries)\n",
             path, m->phonebook_count);
 }
 
@@ -1401,7 +1402,7 @@ serial_backend_t *serial_modem_new(const char *opts) {
     m->base.tick        = mm_tick;
     m->base.get_carrier = mm_get_carrier;
 
-    fprintf(stderr, "serial_modem: %s%s%s\n",
+    log_status("serial_modem: %s%s%s\n",
             m->name_buf,
             m->phonebook_path ? ", phonebook=" : "",
             m->phonebook_path ? m->phonebook_path : "");

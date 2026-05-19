@@ -3,6 +3,7 @@
 #include "memory.h"
 #include "cpu.h"
 #include "trace.h"
+#include "config.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -334,10 +335,10 @@ void dazzler_init(const char *host, uint16_t port) {
     s100_register(&dazzler_card, ports, (int)sizeof ports, 0, 0);
 
     if (dz.host) {
-        fprintf(stderr, "dazzler: card registered, display target %s:%d\n",
+        log_status("dazzler: card registered, display target %s:%d\n",
                 dz.host, dz.port_tcp);
     } else {
-        fprintf(stderr, "dazzler: card registered, no display configured\n");
+        log_status("dazzler: card registered, no display configured\n");
     }
     trace_printf("DAZZLER: init host=%s port=%d",
                  dz.host ? dz.host : "(none)", (int)dz.port_tcp);

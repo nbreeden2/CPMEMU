@@ -1,6 +1,7 @@
 #include "sound.h"
 #include "s100.h"
 #include "trace.h"
+#include "config.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -432,7 +433,7 @@ void sound_init(uint8_t bus_port, const char *tcp_host, uint16_t tcp_port) {
      * the player is up. Failure here is fine — lazy reconnect on the
      * first port_out picks up automatically. */
     int connected = (do_connect() == 0);
-    fprintf(stderr, "sound @ %02X: %s (%s:%u)\n",
+    log_status("sound @ %02X: %s (%s:%u)\n",
             bus_port,
             connected ? "connected to player" : "no player (will retry)",
             tcp_host_name, (unsigned)tcp_host_port);

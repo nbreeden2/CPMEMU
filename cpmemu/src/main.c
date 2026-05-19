@@ -182,6 +182,7 @@ int main(int argc, char **argv) {
      * files that don't set the corresponding keys. */
     g_config.control_port    = 13760;
     g_config.catchup_cap_ms  = 100;
+    g_config.verbose         = 1;
 
     /* Locate and load the config next to the exe, unless --no-config.
      * --profile NAME redirects to profiles/NAME.cnf; otherwise the
@@ -197,7 +198,7 @@ int main(int argc, char **argv) {
         if (got == 0) {
             int rc = config_load(cnf_path);
             if (rc == 0) {
-                fprintf(stderr, "config: loaded %s\n", cnf_path);
+                log_status("config: loaded %s\n", cnf_path);
             } else if (rc < 0) {
                 fprintf(stderr, "config: errors in %s\n", cnf_path);
                 return 2;
@@ -216,15 +217,15 @@ int main(int argc, char **argv) {
     }
     if (g_config.cpu_speed_mhz > 0) {
         if (g_config.catchup_cap_ms > 0) {
-            fprintf(stderr, "CPU speed: %d MHz, catchup cap: %u ms\n",
+            log_status("CPU speed: %d MHz, catchup cap: %u ms\n",
                     g_config.cpu_speed_mhz,
                     (unsigned)g_config.catchup_cap_ms);
         } else {
-            fprintf(stderr, "CPU speed: %d MHz, catchup cap: disabled\n",
+            log_status("CPU speed: %d MHz, catchup cap: disabled\n",
                     g_config.cpu_speed_mhz);
         }
     } else {
-        fprintf(stderr, "CPU speed: unlimited (catchup cap n/a)\n");
+        log_status("CPU speed: unlimited (catchup cap n/a)\n");
     }
 
     /* CLI --rom overrides any ROM= in the CNF. */
@@ -240,10 +241,10 @@ int main(int argc, char **argv) {
             fprintf(stderr, "ROM load: no data in %s\n", rom_path);
             return 2;
         }
-        fprintf(stderr, "ROM: %s  %04X-%04X (%u bytes)\n",
+        log_status("ROM: %s  %04X-%04X (%u bytes)\n",
                 rom_path, r.first_addr, r.last_addr, (unsigned)r.bytes_loaded);
     } else {
-        fprintf(stderr, "ROM: (none) - 64K RAM\n");
+        log_status("ROM: (none) - 64K RAM\n");
     }
 
     if (trace_path_cli) {
@@ -294,10 +295,10 @@ int main(int argc, char **argv) {
     cpu_personality = (g_config.cpu_personality == 1) ? PERS_8080 : PERS_Z80;
     cpu_trap_mode   = (g_config.cpu_trap_mode == 1)   ? TRAP_TRAP : TRAP_NOP;
     if (cpu_personality == PERS_8080) {
-        fprintf(stderr, "CPU: 8080 %s\n",
+        log_status("CPU: 8080 %s\n",
                 cpu_trap_mode == TRAP_TRAP ? "TRAP" : "NOP");
     } else {
-        fprintf(stderr, "CPU: Z80\n");
+        log_status("CPU: Z80\n");
     }
 
     /* Power-on: CPU in reset state at 0000. If AUTOSTART was requested
@@ -306,7 +307,7 @@ int main(int argc, char **argv) {
      * powers up with RUN off. */
     if (g_config.has_autostart) {
         cpu_reset(g_config.autostart);
-        fprintf(stderr, "AUTOSTART at %04X\n", g_config.autostart);
+        log_status("AUTOSTART at %04X\n", g_config.autostart);
     } else {
         cpu_reset(0x0000);
         control_event_monitor_entered("power-on");

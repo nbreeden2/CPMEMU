@@ -1,5 +1,6 @@
 #include "ptr300.h"
 #include "s100.h"
+#include "config.h"
 
 #include <stdio.h>
 
@@ -120,10 +121,10 @@ void ptr300_init(uint8_t port_base, serial_backend_t *backend, int idle_ms) {
     s100_register(&ptr300_card, ports, sizeof ports, 0, 0);
 
     if (g_ptr.idle_ms > 0) {
-        fprintf(stderr, "ptr-300 @ %02X: backend=%s, auto-FF after %d ms idle\n",
+        log_status("ptr-300 @ %02X: backend=%s, auto-FF after %d ms idle\n",
                 port_base, backend ? backend->name : "(none)", g_ptr.idle_ms);
     } else {
-        fprintf(stderr, "ptr-300 @ %02X: backend=%s, auto-FF disabled\n",
+        log_status("ptr-300 @ %02X: backend=%s, auto-FF disabled\n",
                 port_base, backend ? backend->name : "(none)");
     }
 }

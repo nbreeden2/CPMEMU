@@ -4,11 +4,20 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <stdarg.h>
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
 cpmemu_config_t g_config;
+
+void log_status(const char *fmt, ...) {
+    if (g_config.verbose < 1) return;
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+}
 
 static char *dup_str(const char *s) {
     size_t n = strlen(s);
@@ -324,6 +333,18 @@ int config_load(const char *path) {
                 had_error = 1; continue;
             }
             g_config.catchup_cap_ms = (uint32_t)n;
+        } else if (ieq(key, "VERBOSE")) {
+            /* Startup chatter level. 0=quiet, 1=default, 2=extra. */
+            char *end;
+            long n = strtol(val, &end, 10);
+            while (*end == ' ' || *end == '\t') end++;
+            if (*end != 0 || n < 0 || n > 2) {
+                fprintf(stderr, "%s line %d: bad VERBOSE '%s' "
+                                "(use 0=quiet, 1=default, 2=extra)\n",
+                        fname, lineno, val);
+                had_error = 1; continue;
+            }
+            g_config.verbose = (int)n;
         } else if (ieq(key, "DAZZLER_DISPLAY")) {
             /* Format: host:port (IPv4 host, decimal port). */
             char *colon = strrchr(val, ':');

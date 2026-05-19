@@ -1216,7 +1216,7 @@ int control_init(uint16_t port) {
         return 1;
     }
     sock_set_nonblock(g_listener);
-    fprintf(stderr, "control: listening on 127.0.0.1:%d\n", port);
+    log_status("control: listening on 127.0.0.1:%d\n", port);
     return 0;
 }
 
