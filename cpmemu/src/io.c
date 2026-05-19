@@ -14,6 +14,7 @@
 #include "config.h"
 #include "memory.h"
 #include "rtc.h"
+#include "trace.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -169,7 +170,24 @@ static uint8_t mmu_port_in(uint8_t port) {
 
 static void mmu_port_out(uint8_t port, uint8_t val) {
     if (port == 0x40) {
-        if (val < MMU_MAXSEG) g_selbnk = val;
+        if (val < MMU_MAXSEG) {
+            g_selbnk = val;
+        } else {
+            /* Out-of-range bank request. Trace every occurrence (so the
+             * full pattern is captured if a BIOS bug loops on it), but
+             * stderr once per session so a typo or genuine bug surfaces
+             * without scrolling the console. Drop the write either way. */
+            static int warned = 0;
+            trace_printf("MMU: out 40h, %02X (MAXSEG=%d), ignored",
+                         val, MMU_MAXSEG);
+            if (!warned) {
+                fprintf(stderr,
+                        "mmu: invalid bank %02X (MAXSEG=%d), ignored "
+                        "(further occurrences in trace.log only)\n",
+                        val, MMU_MAXSEG);
+                warned = 1;
+            }
+        }
         return;
     }
     (void)val;
