@@ -174,6 +174,8 @@ static int parse_args(int argc, char **argv) {
 int main(int argc, char **argv) {
     if (parse_args(argc, argv)) return 1;
 
+    fprintf(stderr, "CPMEMU by " CPMEMU_AUTHOR " Version " CPMEMU_VERSION "\n");
+
     mem_rom_clear();
 
     /* Config defaults — in effect for both --no-config runs and CNF

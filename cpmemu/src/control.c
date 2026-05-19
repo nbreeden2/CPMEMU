@@ -1001,7 +1001,7 @@ static char *m_events_unsubscribe(const char *p, int pl, char *e, size_t es) {
 static char *m_emulator_version(const char *p, int pl, char *e, size_t es) {
     (void)p; (void)pl; (void)e; (void)es;
     return strdup(
-      "{\"emulator\":\"cpmemu\",\"version\":\"0.5\",\"protocol\":1,"
+      "{\"emulator\":\"cpmemu\",\"version\":\"" CPMEMU_VERSION "\",\"protocol\":1,"
       "\"capabilities\":[\"monitor.session\",\"cpu\",\"memory\",\"bp\","
       "\"console\",\"dazzler\",\"events\",\"disk\"]}");
 }
@@ -1108,7 +1108,7 @@ static void accept_new_client(void) {
     /* Send hello notification. */
     client_enqueue_str(
       "{\"jsonrpc\":\"2.0\",\"method\":\"hello\",\"params\":"
-      "{\"protocol\":1,\"emulator\":\"cpmemu\",\"version\":\"0.5\","
+      "{\"protocol\":1,\"emulator\":\"cpmemu\",\"version\":\"" CPMEMU_VERSION "\","
       "\"capabilities\":[\"monitor.session\",\"cpu\",\"memory\",\"bp\","
       "\"console\",\"dazzler\",\"events\"]}}\n");
     trace_printf("CONTROL: client connected");

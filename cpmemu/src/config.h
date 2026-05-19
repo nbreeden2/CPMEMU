@@ -3,6 +3,9 @@
 
 #include <stdint.h>
 
+#define CPMEMU_VERSION "0.5"
+#define CPMEMU_AUTHOR  "RetroTechReboot@gmail.com"
+
 /* Parsed CPMEMU.CNF. Fields are populated by config_load; consumers read
  * them directly. rom_path is non-NULL iff the CNF supplied a ROM= entry.
  * rom_path is an absolute path when the CNF value was relative, resolved
