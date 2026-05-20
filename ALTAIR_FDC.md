@@ -257,33 +257,57 @@ Controller-level state: `selected_drive` (0..3 or -1), `interrupt_enabled`.
 
 ## 6. Sector format on disk
 
-Per BIOS.ASM there are **two sector layouts** depending on track:
+**Empirically resolved 2026-05-20.** All sectors are **137 bytes
+uniformly** in the .dsk file regardless of track:
 
-**System tracks (track 0..5)** — 133 bytes per sector:
 ```
 offset 0:     track number, with sync bit 0x80 OR'd in
-offset 1-2:   16-bit value 0x0100 (big-endian: 0x01 0x00)
-offset 3-130: 128 bytes of CP/M payload
-offset 131:   stop byte (0xFF)
-offset 132:   single-byte checksum (sum of all preceding bytes)
+offset 1:     sector number (logical) on data tracks; small
+              constant on system tracks (see disk-format docs)
+offset 2-3:   zero / framing bytes
+offset 4-130: payload, layout differs per track type (see BIOS.ASM)
+offset 131..: stop byte / checksum (BIOS-specific)
 ```
 
-**Data tracks (track 6..76)** — 136 bytes per sector:
-```
-offset 0:     track number, with sync bit 0x80
-offset 1:     sector number (logical, 0..31)
-offset 2-3:   00 00
-offset 4:     checksum
-offset 5-6:   00 00
-offset 7-134: 128 bytes of CP/M payload
-offset 135:   stop byte (0xFF)
+Sector → file offset: `track * 32 * 137 + sector * 137`. Uniform
+formula across all 77 tracks. The .dsk file is 337,664 bytes:
+`32 * 137 * 77 = 337,408` plus a 256-byte trailing pad we ignore.
+
+### The 138-byte write trailer (the gotcha)
+
+The BIOS *reads* sectors as 137 bytes (per the file format above)
+but *writes* sectors as **138 bytes**: 137 bytes of payload + 1
+trailing "CRC/stop" byte that the on-disk file format does not
+store. Real 88-DCDD hardware writes that trailer to the floppy
+media as part of the inter-sector framing; the SDS protocol and
+.dsk file format both discard it.
+
+This bit us during implementation. Our card has to:
+1. Accept 138 byte writes per sector before the BIOS's polling
+   loop terminates. Don't gate `sENWD` on `data_offset < 137` —
+   that starves the BIOS on the 138th byte and it polls forever.
+2. Silently discard bytes past offset 137 in the sector buffer.
+3. Flush 137 bytes to file on the 137th write; let the 138th go
+   to the bit bucket.
+
+### sNEWSEC must pulse, not stay LOW
+
+Naive "always at a sector boundary" doesn't work. The BIOS does a
+**rising-then-falling edge detect** on bit 0 of port 09h:
+
+```asm
+; wait for sNEWSEC HIGH (between sectors)
+.poll1: IN A,(9) / RRCA / JP NC,.poll1
+; wait for sNEWSEC LOW (sector boundary)
+.poll2: IN A,(9) / RRCA / JP C,.poll2
 ```
 
-Note: 133 vs 136 doesn't match the 137 in the SDS protocol example.
-The 137-byte SDS sector adds one byte of framing for the serial wire
-that's invisible to the BIOS. **In our card, sectors are 133 or
-136 bytes per the BIOS view.** Whether the on-disk .dsk file stores
-133 / 136 / 137 needs to be confirmed empirically in §10 step 2.
+If we leave sNEWSEC permanently LOW the first loop never exits.
+Our implementation cycles a `phase` counter 0..3 per drive; on
+phase 0 sNEWSEC is LOW (boundary) and on 1..3 it's HIGH. The
+sector counter advances on the HIGH→LOW transition. This makes
+the BIOS see exactly the pulse pattern it expects without modeling
+wall-clock platter rotation.
 
 **Checksum** is the 8-bit sum of all bytes in the sector including
 the stop byte; the checksum byte itself is chosen so the total
@@ -418,21 +442,25 @@ address space and the disk-controller card. The ROM does the work.
 ## 9. CNF wiring
 
 ```ini
-[ALTAIR_FDC]
-; Per-drive image mounts. A-P drive letters. Each value is a host
+[DCDD]
+; Per-drive image mounts. A-D drive letters. Each value is a host
 ; path to a .dsk file; omit to leave the drive unmounted.
-DCDD_DRIVE_A = ..\..\FDC+\Disks\cpm48k.dsk
-DCDD_DRIVE_B = ..\..\FDC+\Disks\wordstar.dsk
-DCDD_DRIVE_C =
-DCDD_DRIVE_D =
+DRIVE_A = ..\..\..\FDC+\Disks\cpm48k.dsk
+DRIVE_B = ..\..\..\FDC+\Disks\wordstar.dsk
+DRIVE_C =
+DRIVE_D =
 
 ; Read-only protection. Comma-separated list of drive letters.
-DCDD_READONLY = C,D
+READONLY = C,D
 ```
 
-CNF parsing follows the existing PTR-300 pattern (one section per
-card, key=value pairs). The card auto-registers if any
-`DCDD_DRIVE_*` key is set; otherwise it stays out of `MON> CARDS`.
+The CNF parser auto-prefixes a section header to the keys inside
+it, so `[DCDD]` + `DRIVE_A =` resolves to the same key as a bare
+`DCDD_DRIVE_A =` at the top level. Match the convention used by
+`[SIO2]` / `[SIO88]` in the other shipped profiles.
+
+The card is always registered (ports 08/09/0A always claimed), so
+`MON> CARDS` lists it whether or not any drive is mounted.
 
 **ROM=** is the existing CNF mechanism for loading a HEX file into
 the address range it specifies. For Altair operation, point it at
@@ -537,15 +565,13 @@ future-us doesn't accidentally re-litigate the decision.
 
 ## 12. Open questions
 
-1. **Actual on-disk sector size.** Is the .dsk file 133 / 136 / 137
-   bytes per sector? Resolve by inspection in §10 step 2 before
-   committing to the formula in §7.
+1. ~~Actual on-disk sector size.~~ **Resolved 2026-05-20: 137
+   bytes uniformly. The BIOS *writes* 138 bytes per sector with
+   one trailing byte discarded by the file format. See §6.**
 
-2. **What does "end of sector" look like to the BIOS?** Does the
-   BIOS read exactly N bytes and then stop polling 0Ah, or does it
-   keep polling and expect 0xFF? Need to read the read-loop tail
-   in BIOS.ASM around line 1939 more carefully. (Spec assumes "the
-   BIOS just stops after N bytes" — confirm.)
+2. ~~What does "end of sector" look like to the BIOS?~~ **Resolved:
+   the BIOS counts bytes and stops. Reads exactly 137 bytes then
+   returns. No "tail polling".**
 
 3. **Skew table** in BIOS.ASM is for data tracks only. Do we need
    to honor it in the card, or does the BIOS handle the remap

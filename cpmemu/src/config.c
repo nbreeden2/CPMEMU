@@ -145,6 +145,7 @@ void config_free(void) {
     free(g_config.sio88b_chb_spec);
     free(g_config.ptr300_backend_spec);
     free(g_config.disks_root);
+    for (int i = 0; i < 4; i++) free(g_config.dcdd_drive_path[i]);
     memset(&g_config, 0, sizeof g_config);
 }
 
@@ -461,6 +462,29 @@ int config_load(const char *path) {
                 had_error = 1; continue;
             }
             g_config.sound_port_tcp = (uint16_t)n;
+        } else if (ieq(key, "DCDD_DRIVE_A") ||
+                   ieq(key, "DCDD_DRIVE_B") ||
+                   ieq(key, "DCDD_DRIVE_C") ||
+                   ieq(key, "DCDD_DRIVE_D")) {
+            /* Drive letter is the last char of the 12-byte key
+             * "DCDD_DRIVE_X" — index 11, NOT 10 (that's the second
+             * underscore). Case-fold so DRIVE_a still works. */
+            int idx = (int)toupper((unsigned char)key[11]) - 'A';
+            if (idx < 0 || idx >= 4) {
+                fprintf(stderr, "%s line %d: bad DCDD drive letter in '%s'\n",
+                        fname, lineno, key);
+                had_error = 1; continue;
+            }
+            free(g_config.dcdd_drive_path[idx]);
+            g_config.dcdd_drive_path[idx] = resolve_path(path, val);
+        } else if (ieq(key, "DCDD_READONLY")) {
+            /* Comma-separated drive letters, e.g. "A,C". */
+            uint8_t mask = 0;
+            for (const char *p = val; *p; p++) {
+                char c = (char)toupper((unsigned char)*p);
+                if (c >= 'A' && c <= 'D') mask |= (uint8_t)(1u << (c - 'A'));
+            }
+            g_config.dcdd_readonly_mask = mask;
         } else {
             fprintf(stderr, "%s line %d: unknown key '%s'\n", fname, lineno, key);
             had_error = 1;

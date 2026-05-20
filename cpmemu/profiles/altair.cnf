@@ -1,0 +1,25 @@
+# Profile: altair
+#
+# Boots an Altair 8800 with the FDC+ on-card boot ROM. Console is
+# the 88-2SIO at base 10h, which is what ALTMON / FDCBOOT expects.
+# Drive A is the supplied 48K CP/M 2.2 8" floppy image; mount more
+# .dsk files on B/C/D as needed.
+#
+# Launch with:    cpmemu --profile altair
+#
+# Typical session after launch:
+#     MON> GO F800       enter ALTMON
+#     *BOOT              load CP/M from drive A
+#     A>                 CP/M 2.2 (Burcon Inc., 07/28/80) prompt
+#
+# Or skip ALTMON and dispatch the boot loader directly:
+#     MON> GO FC00       calls CDBL straight from MON>
+
+ROM = ..\..\..\rom\FDCBOOT-F800.HEX
+
+[SIO88]
+CHA      = cmd
+CHA_BAUD = 9600
+
+[DCDD]
+DRIVE_A = ..\..\..\FDC+\Disks\cpm48k.dsk

@@ -14,6 +14,7 @@
 #include "config.h"
 #include "memory.h"
 #include "rtc.h"
+#include "dcdd.h"
 #include "trace.h"
 
 #include <stdio.h>
@@ -513,6 +514,7 @@ void io_init(void) {
     s100_register(&cpa_card, cpa_ports, sizeof cpa_ports, 0, 0);
     s100_register(&mmu_card, mmu_ports, sizeof mmu_ports, 0, 0);
     rtc_init();
+    dcdd_init();
 
     /* PTR-300 line printer card. Only installed if the user wired
      * a backend in CPMEMU.CNF; otherwise the printer port stays

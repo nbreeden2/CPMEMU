@@ -131,6 +131,14 @@ typedef struct {
      * DAZZLER display's 13750.) */
     char     *sound_host;       /* NULL ⇒ use default 127.0.0.1 */
     uint16_t  sound_port_tcp;   /* 0    ⇒ use default 13751     */
+    /* DCDD card (Altair 88-DCDD / FDC+ floppy controller).
+     * Per-drive image paths, drive letters A-D. NULL ⇒ no disk on
+     * that slot. The card auto-registers regardless (ports 08/09/0A
+     * always claimed) so unused slots return "no disk" rather than
+     * "no card". dcdd_readonly is a bitmap: bit 0 = drive A r/o,
+     * bit 1 = B, etc. */
+    char     *dcdd_drive_path[4];
+    uint8_t   dcdd_readonly_mask;
 } cpmemu_config_t;
 
 extern cpmemu_config_t g_config;
