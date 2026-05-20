@@ -579,11 +579,29 @@ future-us doesn't accidentally re-litigate the decision.
    the latter — the card serves what's on disk, the BIOS does the
    logical-to-physical map. To confirm.
 
-4. **8MB HDD geometry confirmation.** 2048 tracks × 32 sectors ×
-   137 = 8,978,432. Where does the BIOS know this from — is there
-   a BIOS variant for HDD, or is the same BIOS configured at
-   build time? Affects whether one CNF setting describes the
-   drive or whether the BIOS auto-detects.
+4. **8MB HDD writes — DEFERRED.** Reads + boot work fine on the
+   2048-track 8MB image; auto-detected geometry handles the larger
+   step range. **Writes are deferred** because the 8MB CP/M BIOS
+   uses a materially different write protocol than the 8" floppy
+   BIOS:
+   - System-track sector writes are **134 bytes**, not 137 (133
+     payload + 1 trailer byte). Our flush triggers at exactly 137
+     and never fires for 134-byte writes.
+   - There's a logical-vs-physical track mapping the BIOS uses
+     internally. Captured cmd traces show the BIOS issuing 47x
+     STEPO (HOME), then writing sectors with sync byte = `0x82`
+     (track 2). That means after HOME the BIOS believes it's at
+     "logical track 2" but our `current_track` is 0. Enabling
+     partial-sector flush without resolving this mapping would
+     corrupt the boot tracks at file offset 0.
+   - Workaround: HDD images (>77 tracks per file size) are
+     **auto-mounted R/O**. The boot ROM is unchanged; the system
+     boots, reads work, writes are silently rejected by being
+     opened R/O at the host filesystem level.
+   - To fix: study `HDBL.ASM` + the deferred-write commit path in
+     the BIOS, decode the cylinder/head mapping, then add a
+     per-drive "HDD mode" flag that uses 134-byte system + 137-byte
+     data flushes and translates logical→physical track offsets.
 
 5. **Coexistence with FIF in a single profile.** Can the same
    CPMEMU instance have both DCDD and FIF cards active? They claim

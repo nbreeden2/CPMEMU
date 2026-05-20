@@ -5,6 +5,7 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* Altair 88-DCDD / FDC+ floppy disk controller.
@@ -47,9 +48,11 @@
 
 typedef struct {
     FILE   *fp;
+    char   *path;              /* heap-owned; freed in dcdd_shutdown */
     int     readonly;
     int     mounted;
-    int     current_track;     /* 0..76 */
+    int     tracks_per_disk;   /* derived from file size at mount */
+    int     current_track;     /* 0..tracks_per_disk-1 */
     int     head_loaded;
     int     sector_counter;    /* 0..31 */
     int     phase;             /* 0..3, drives the sNEWSEC pulse model */
@@ -158,7 +161,8 @@ static void dcdd_port_out(uint8_t port, uint8_t val) {
         if (g_selected < 0) return;
         dcdd_drive_t *d = &g_drv[g_selected];
         if (val & CMD_STEPI) {
-            if (d->current_track < DCDD_FLOPPY_TRACKS - 1) {
+            if (d->tracks_per_disk > 0 &&
+                d->current_track < d->tracks_per_disk - 1) {
                 d->current_track++;
                 d->track_loaded = 0;
             }
@@ -246,6 +250,8 @@ static void dcdd_reset(void) {
 static void dcdd_shutdown(void) {
     for (int i = 0; i < DCDD_NUM_DRIVES; i++) {
         if (g_drv[i].fp) { fclose(g_drv[i].fp); g_drv[i].fp = NULL; }
+        free(g_drv[i].path);
+        g_drv[i].path = NULL;
         g_drv[i].mounted = 0;
     }
 }
@@ -260,6 +266,23 @@ static s100_card_t dcdd_card = {
 
 static void mount_drive(int idx, const char *path, int readonly) {
     dcdd_drive_t *d = &g_drv[idx];
+
+    /* Same image already mounted on a different drive? CP/M and the
+     * BIOS happily walk DPHs assuming each drive points at distinct
+     * media; mounting one file twice corrupts whichever drive is
+     * written first. Refuse the second mount, leave the prior one. */
+    for (int i = 0; i < DCDD_NUM_DRIVES; i++) {
+        if (i == idx) continue;
+        if (g_drv[i].mounted && g_drv[i].path &&
+            strcmp(g_drv[i].path, path) == 0) {
+            fprintf(stderr,
+                    "dcdd: drive %c: '%s' is already mounted on drive %c; "
+                    "drive %c left unmounted\n",
+                    'A' + idx, path, 'A' + i, 'A' + idx);
+            return;
+        }
+    }
+
     const char *mode = readonly ? "rb" : "r+b";
     d->fp = fopen(path, mode);
     if (!d->fp && !readonly) {
@@ -273,10 +296,52 @@ static void mount_drive(int idx, const char *path, int readonly) {
                 'A' + idx, path);
         return;
     }
+
+    /* Derive geometry from file size. Floppy = 77 tracks (337,408
+     * bytes), 8MB HDD = 2048 tracks (8,978,432 bytes). The on-disk
+     * stride is uniform 32 sectors x 137 bytes per track for both. */
+    fseek(d->fp, 0, SEEK_END);
+    long size = ftell(d->fp);
+    fseek(d->fp, 0, SEEK_SET);
+    int tracks = (int)(size / DCDD_TRACK_BYTES);
+    if (tracks < 1) {
+        fprintf(stderr,
+                "dcdd: drive %c: '%s' too small (%ld bytes); unmounted\n",
+                'A' + idx, path, size);
+        fclose(d->fp);
+        d->fp = NULL;
+        return;
+    }
+
+    /* HDD images use a different BIOS write protocol than 8" floppies
+     * (134-byte sector writes for system tracks; a logical-vs-physical
+     * track mapping we don't yet model). Forcing R/O on HDD images
+     * keeps boot+read working without risking write corruption. Lift
+     * once HDD writes are properly implemented. */
+    if (tracks > DCDD_FLOPPY_TRACKS && !readonly) {
+        fprintf(stderr,
+                "dcdd: drive %c: '%s' looks like an HDD image "
+                "(%d tracks); forcing R/O - writes deferred to a "
+                "future phase\n",
+                'A' + idx, path, tracks);
+        fclose(d->fp);
+        d->fp = fopen(path, "rb");
+        if (!d->fp) {
+            fprintf(stderr, "dcdd: drive %c: could not reopen R/O\n",
+                    'A' + idx);
+            return;
+        }
+        readonly = 1;
+    }
+
+    d->tracks_per_disk = tracks;
     d->readonly = readonly;
     d->mounted = 1;
-    log_status("dcdd: drive %c: mounted '%s'%s\n",
-               'A' + idx, path, readonly ? " [R/O]" : "");
+    free(d->path);
+    d->path = _strdup(path);
+
+    log_status("dcdd: drive %c: mounted '%s' (%d tracks)%s\n",
+               'A' + idx, path, tracks, readonly ? " [R/O]" : "");
 }
 
 void dcdd_init(void) {
