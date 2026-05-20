@@ -1,0 +1,270 @@
+
+
+                ;***************************************************************
+                ;* THIS IS A 256 BYTE PROM MONITOR FOR USE WITH THE ALTAIR     *
+                ;* 8800B TURNKEY MODULE.  THIS MONITOR PROVIDES THE USER WITH  *
+                ;* THE FOLLOWING FUNCTIONS:                                    *
+                ;*                                                             *
+                ;*     1)  MEMORY EXAMINE AND CHANGE FUNCTION                  *
+                ;*             YOU CAN EXAMINE AND CHANGE THE CONTENTS OF ANY  *
+                ;*             VALID MEMORY LOCATION                           *
+                ;*     2)  MEMORY DUMP FUNCTION                                *
+                ;*            YOU CAN DUMP IN THE ALTAIR BINARY PUNCH FORMAT   *
+                ;*            BETWEEN ANY TWO VALID MEMORY LOCATIONS           *
+                ;*     3)  JUMP TO FUNCTION                                    *
+                ;*            YOU CAN CAUSE THE MONITOR TO JUMP TO ANY         *
+                ;*            LOCATION AND START EXECUTING THE PROGRAMS THERE  *
+                ;*                                                             *
+                ;* THE MONITOR CAN BE REENTERED FROM THE USER'S PROGRAM        *
+                ;* SO THAT THE FEATURES OF THE MONITOR ARE ALWAYS AVAILABLE    *
+                ;* TO ANY USER PROGRAM.                                        *
+                ;*                                                             *
+                ;***************************************************************
+                ;
+                ; MITS TURNKEY MONITOR
+                ; C.W. VERTREES		01/13/1977
+                ; REVISED		01/17/1977
+                ;			01/19/1977
+                ;			01/20/1977
+                ;
+                
+ 0010 =         ACIACR	EQU	10H		; SIO STATUS AND COMMAND REGISTER
+ 0011 =         ACIADR	EQU	ACIACR+1	; SIO DATA REGISTER
+ 0003 =         SIORST	EQU	03H		; ACIA MASTER RESET
+ 0011 =         SIOINIT	EQU	11H		; /16, 8 BITS, NO PARITY, 2 STOP, NO INTS
+                
+ 000D =         LEADCH	EQU	0DH		; PUNCH LEADER CHAR
+ 003C =         LEADCNT	EQU	3CH		; PUNCH LEADER COUNT
+ 003C =         SOFB	EQU	3CH		; PUNCH "START OF BLOCK" CHAR
+                
+ 002E =         PROMPT	EQU	'.'		; COMMAND PROMPT
+                
+                ;STACK	EQU	0FC00H
+ F800 =         STACK	EQU	0F800H		;THIS IS TURNKEY BOARD 1K RAM
+                
+ FD00           TURMON	ORG	0FD00H
+                
+ FD00 3E03      MON:	MVI	A,SIORST	; RESET 2SIO
+ FD02 D310      	OUT	ACIACR		; AND INITIALIZE
+ FD04 3E11      	MVI	A,SIOINIT
+ FD06 D310      	OUT	ACIACR
+                
+ FD08 3100F8    ENTER:	LXI	SP,STACK	; LOAD STACK
+ FD0B CD9DFD    	CALL	CRLF		; FORMAT OUTPUT
+ FD0E 3E2E      	MVI	A,PROMPT	; HELLO MONITOR
+ FD10 CDF2FD    	CALL	OUTCHK
+ FD13 CDE8FD    	CALL	INCH		; WHAT TO DO?
+                
+ FD16 FE4D      	CPI	'M'
+ FD18 CA29FD    	JZ	MEM		; DO MEMORY EXAMINE
+                
+ FD1B FE44      	CPI	'D'
+ FD1D CC4FFD    	CZ	DMP		; DO A MEMORY DUMP
+                
+ FD20 FE4A      	CPI	'J'
+ FD22 C208FD    	JNZ	ENTER		; NOT A VALID CMD
+                
+ FD25 CDA7FD    	CALL	OCTL6		; DO A JUMP, GET ADDRESS
+ FD28 E9        	PCHL			; LOAD PC AND GO
+                
+                ; THIS CONTROL STRUCTURE HANDLES THE MEMORY
+                ; EXAMINE AND CHANGE FUNCTION
+                ;
+ FD29 CDA7FD    MEM:	CALL	OCTL6		; GET ADDRESS
+                
+ FD2C 3E        	DB	3EH		; "MVI A," SKIP NEXT (BOMB A)
+ FD2D 23        CONT:	INX	H		; INCREMENT ADDRESS
+ FD2E CD9DFD    	CALL	CRLF		; NEW LINE
+                
+ FD31 54        	MOV	D,H		; STORE ADDRESS IN D/E
+ FD32 5D        	MOV	E,L
+ FD33 CDC9FD    	CALL	PRINT6		; PRINT ADDRESS
+                
+ FD36 1A        	LDAX	D		; LOAD DATA
+ FD37 67        	MOV	H,A
+ FD38 CDCFFD    	CALL	PRINT3		; PRINT DATA BYTE
+                
+ FD3B CDA8FD    	CALL	OCTL3		; GET NEW DATA
+                
+ FD3E EB        	XCHG			; RESTORE ADDRESS
+ FD3F DA2DFD    	JC	CONT		; NO NEW DATA
+                
+ FD42 77        	MOV	M,A		; STORE DATA
+ FD43 BE        	CMP	M		; COMPARE DEPOSIT
+ FD44 CA2DFD    	JZ	CONT		; OK, DO NEXT
+                
+ FD47 3E3F      ERR:	MVI	A,'?'		; FLAG BAD DEPOSIT
+ FD49 CDF2FD    	CALL	OUTCHK		; PRINT '?'
+                
+ FD4C C308FD    	JMP	ENTER		; RETURN TO MONITOR
+                
+                ; ERROR CONDITIONS RETURN TO MONITOR VIA "ERR"
+                ; THIS CONTROL STRUCTURE RUNS THE MEMORY DUMP FUNCTION
+                ;
+ FD4F CDA7FD    DMP:	CALL	OCTL6		; GET START
+                
+ FD52 EB        	XCHG			; STORE IN D/E
+ FD53 D4E3FD    	CNC	SPACE
+                
+ FD56 CDA7FD    	CALL	OCTL6		; GET END
+                
+ FD59 3E0D      	MVI	A,LEADCH	; LOAD LEADER CHAR
+ FD5B 063C      X1:	MVI	B,LEADCNT	; LOAD LEADER CNTR
+                
+ FD5D CDF2FD    X2:	CALL	OUTCHK		; PUNCH LEADER
+                
+ FD60 05        	DCR	B		; DECREMENT COUNT
+ FD61 C25DFD    	JNZ	X2
+                
+ FD64 B8        	CMP	B		; THROUGH WITH LEADER?
+ FD65 78        	MOV	A,B
+ FD66 C25BFD    	JNZ	X1		; PUNCH NULLS
+                
+ FD69 7D        	MOV	A,L		; SUB START FROM END
+ FD6A 93        	SUB	E
+ FD6B 6F        	MOV	L,A
+ FD6C 7C        	MOV	A,H
+ FD6D 9A        	SBB	D
+ FD6E 67        	MOV	H,A		; HL CONTAINS TOT BYTES
+ FD6F 23        	INX	H		; INCREMENT TOT BYTES
+                
+ FD70 05        BLOCK:	DCR	B		; B=FFH
+ FD71 7C        	MOV	A,H
+ FD72 B7        	ORA	A		; MORE THAN ONE BLOCK?
+ FD73 C277FD    	JNZ	NOTLST		; NOT LAST BLOCK
+                
+ FD76 45        	MOV	B,L		; LAST BLOCK LENGTH
+                
+ FD77 3E3C      NOTLST:	MVI	A,SOFB
+ FD79 CDF2FD    	CALL	OUTCHK		; PUNCH "START OF BLOCK"
+                
+ FD7C 78        	MOV	A,B		; B=BYTE CNTR
+ FD7D CDF2FD    	CALL	OUTCHK		; PUNCH BYTE COUNT
+                
+ FD80 0E00      	MVI	C,0		; CLEAR CHECKSUM
+                
+ FD82 7B        	MOV	A,E		; PUNCH LOAD ADDR
+ FD83 CDF2FD    	CALL	OUTCHK		; L.S. BYTE
+ FD86 7A        	MOV	A,D
+ FD87 CDF2FD    	CALL	OUTCHK		; M.S. BYTE
+                
+ FD8A 1A        DATA:	LDAX	D		; GET DATA BYTE
+ FD8B CDF2FD    	CALL	OUTCHK		; PUNCH IT
+                
+ FD8E 13        	INX	D		; INCREMENT ADDR
+ FD8F 2B        	DCX	H		; TOTBYTES=TOTBYTES-1
+ FD90 05        	DCR	B		; DONE W/BLOCK?
+ FD91 C28AFD    	JNZ	DATA		; NO
+                
+ FD94 79        	MOV	A,C		; YES, PUNCH CKSUM
+ FD95 CDF2FD    	CALL	OUTCHK
+                
+ FD98 7C        	MOV	A,H		; THROUGH W/ALL BYTES?
+ FD99 B5        	ORA	L
+ FD9A C270FD    	JNZ	BLOCK		; NO, PUNCH NXT BLOCK
+                
+ FD9D 3E0D      CRLF:	MVI	A,0DH		; DO A CRLF AND RETURN TO MONITOR
+                
+ FD9F CDF2FD    	CALL	OUTCHK
+                
+ FDA2 3E0A      	MVI	A,0AH
+                
+ FDA4 C3F2FD    	JMP	OUTCHK
+                
+                ; RETURN TO MONITOR THROUGH OUTCHK
+                ; THIS SUBROUTINE BUILDS 3/6 OCTAL DIGITS IN H&L
+                ;
+                ; SPECIAL RETURN PROVIDED BY A "SPACE", CARRY BIT SET.
+                ; ONLY VALID OCTAL OR "SPACE" ACCEPTED. ALL OTHERS FLAGGED AND
+                ; CONTROL RETURNS TO MONITOR.
+                ;
+ FDA7 06        OCTL6:	DB	6		; LOAD B WITH A 6, SKIP NEXT
+ FDA8 06        OCTL3:	DB	6		; LOAD B WITH 3
+ FDA9 03        	DB	3
+ FDAA 210000    	LXI	H,0		; CLEAR H/L FOR LESS THAN 6 DIG RET
+                
+ FDAD CDE8FD    AGN:	CALL	INCH		; GET CHARACTER
+ FDB0 4F        	MOV	C,A		; STORE IN C
+ FDB1 FE20      	CPI	' '		; COMPARE TO "SPACE"
+                
+ FDB3 37        	STC			; SET THE CARRY
+ FDB4 C8        	RZ			; RETURN IF "SPACE"
+ FDB5 E6B8      	ANI	0B8H		; TEST FOR VALID OCTAL
+                
+ FDB7 EE30      	XRI	30H
+                
+ FDB9 C247FD    	JNZ	ERR		; BAD, FLAG & RET TO MON
+                
+ FDBC 79        	MOV	A,C		; RESTORE CHAR
+ FDBD E607      	ANI	7		; STRIP OFF ASCII
+                
+ FDBF 29        	DAD	H		; SHIFT H&L LEFT 3 BITS
+ FDC0 29        	DAD	H
+ FDC1 29        	DAD	H
+ FDC2 85        	ADD	L
+ FDC3 6F        	MOV	L,A		; PUT OCTAL IN H
+ FDC4 05        	DCR	B		; THROUGH?
+ FDC5 C2ADFD    	JNZ	AGN		; NO, DO AGAIN
+                
+ FDC8 C9        	RET			; YES, NORM RETURN
+                ; THIS SUBROUTINE PRINTS 3 OCTAL DIGITS FROM H
+                ; OR 6 OCTAL DIGITS FROM H AND L
+                ;
+                ; DIGITS ARE FOLLOWED BY A SPACE
+                ;
+ FDC9 0606      PRINT6:	MVI	B,6		; LOAD CNTR W/6
+                
+ FDCB AF        	XRA	A		; CLEAR A
+ FDCC C3D6FD    	JMP	NEXT1		; SHIFT ONE BIT
+                
+ FDCF 0603      PRINT3:	MVI	B,3		; LOAD CNTR W/3
+                
+ FDD1 E6        	DB	0E6H		; SKIP NEXT, SHIFT 2 BITS
+ FDD2 29        NEXT3:	DAD	H		; SHIFT H/L LEFT 3 INTO A
+ FDD3 17        	RAL
+ FDD4 29        	DAD	H
+ FDD5 17        	RAL
+ FDD6 29        NEXT1:	DAD	H
+ FDD7 17        	RAL
+ FDD8 E607      	ANI	7		; STRIP OFF OCTAL
+                
+ FDDA F630      	ORI	30H		; ADD ASCII
+                
+ FDDC CDF2FD    	CALL	OUTCHK		; PRINT IT
+                
+ FDDF 05        	DCR	B		; THROUGH?
+ FDE0 C2D2FD    	JNZ	NEXT3		; NO, SHIFT NEXT THREE
+                
+ FDE3 3E20      SPACE:	MVI	A,' '		; YES, PRINT SPACE
+                
+ FDE5 C3F2FD    	JMP	OUTCHK		; AND RETURN
+                
+                ; RETURN TO CALLING PROGRAM THROUGH OUTCHK
+                ; THIS SUBROUTINE WILL INPUT A CHARACTER, STRIP
+                ; PARITY AND AUTOMATICLY ECHO THE CHARACTER.
+                ; IT WILL ALSO OUTPUT A CHARACTER WITH CHECKSUM CALCULATIONS.
+                ;
+ FDE8 DB10      INCH:	IN	ACIACR		; READ STATUS
+                
+ FDEA 0F        	RRC
+ FDEB D2E8FD    	JNC	INCH		; NOT READY
+                
+ FDEE DB11      	IN	ACIADR		; READ CHARACTER
+                
+ FDF0 E67F      	ANI	7FH		; STRIP PARITY
+                
+ FDF2 F5        OUTCHK:	PUSH	PSW		; SAVE CHARACTER
+ FDF3 81        	ADD	C		; ADD IN CHECKSUM
+ FDF4 4F        	MOV	C,A		; UPDATE CHECKSUM
+                
+ FDF5 DB10      LOOP:	IN	ACIACR		; READ STATUS
+ FDF7 0F        	RRC
+ FDF8 0F        	RRC
+ FDF9 D2F5FD    	JNC	LOOP		; READY ?
+                
+ FDFC F1        	POP	PSW		; YES, GET CHAR
+ FDFD D311      	OUT	ACIADR		; PRINT CHARACTER
+                
+ FDFF C9        	RET			; FROM WHENCE YE CAME
+                
+ FE00           	END

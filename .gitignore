@@ -4,6 +4,11 @@
 cpmemu/build/*
 !cpmemu/build/disks/
 cpmemu/build/disks/*.*
+
+# FDC+ reference disk images. Sources / HEXes / docs ARE tracked
+# (they're small text + ROM artifacts); the .dsk binary images are
+# pulled from deramp.com on demand and shouldn't bloat the repo.
+FDC+/**/*.[Dd][Ss][Kk]
 *.obj
 *.pdb
 *.ilk

@@ -1,0 +1,533 @@
+
+
+                ;==============================================================
+                ; Hard Disk Turnkey Boot Loader (HD-TBL)
+                ;
+                ; 88-HDSK Hard Disk Loader and Hexadecimal Monitor
+                ;
+                ; This is disassembled source code for two 1702A ROMs, which
+                ; are addressed at FC00H and FD00H. The first ROM contains the
+                ; hard-disk loader. Entry at FC00H will initiate a hard-disk
+                ; load from an 88-HDSK subsystem.
+                ;
+                ; The second ROM contains a hexadecimal version of the TURMON
+                ; monitor program, with entry at FD00H. This monitor has an
+                ; additional 'L' load command, which jumps to the hard disk
+                ; load routine in the first ROM. The loader program uses print
+                ; routines and strings that are stored in the second ROM, so
+                ; the two ROMs need to be assembled together.
+                ;
+                ; This is written to assemble with ASM by Digital Research
+                ;
+                ; Supported Monitor Commands:
+                ;  L: load from 88-HDSK
+                ;  Maaaa: modify memory at address aaaa hex
+                ;  Jaaaa: Jump to address aaaa hex
+                ;
+                ;  Disassembled by Martin Eberhard 2013/09/03
+                ;==============================================================
+                
+                ;88-HDSK ports (The interface board is actually an 88-4PIO.)
+                
+ 00A0 =         CTLRDY	equ	0A0h	;IN: controller ready (bit7)
+ 00A1 =         ERRFLG	equ	0A1h	;IN: error flags, reset ctlr ready
+ 00A2 =         CTLACK	equ	0A2h	;IN: controller ACK (bit 7)
+ 00A3 =         RESACK	equ	0A3h	;IN: reset command ack
+ 00A3 =         CMDHI	equ	0A3h	;OUT: command high byte
+ 00A4 =         CDSRDY	equ	0A4h	;IN: Ctlr ready for data/stat
+ 00A5 =         DDATA	equ	0A5h	;IN: Disk data or status
+ 00A7 =         CMDLO	equ	0A7h	;OUT: command low byte
+                
+                ;88-HDSK Commands
+                
+ 0000 =         CSEEK	equ	00h	;Bits 15:12 = 0000b
+                			;Bits 11:10 = Unit #
+                			;Bits  9:0  = Cylinder #
+                
+ 0030 =         CRDSEC	equ	30h	;Bits 15:12 = 0011b
+                			;Bits 11:10 = Unit #
+                			;Bits  9:8  = Buffer #
+                			;Bits  7:5  = Head #
+                			;Bits  4:0  = Sector #
+                
+ 0050 =         CRDBUF	equ	50h	;Bits 15:12 = 0101b
+                			;Bits 11:10 = not used
+                			;Bits  9:8  = buffer #
+                			;Bits  7:0  = # bytes (mod 256) to transfer
+                
+                ;ERRFLG error bits
+                
+ 0001 =         ERDNR	equ	01h	;drive not ready
+ 0002 =         ERBADS	equ	02h	;illegal sector
+ 0004 =         ERSCRC	equ	04h	;CRC error during sector read
+ 0008 =         ERHCRC	equ	08h	;CRC error during header read
+ 0010 =         ERSWRG	equ	10h	;header has wrong sector
+ 0020 =         ERCWRG	equ	20h	;hesder has wrong cylinder
+ 0040 =         ERHWRG	equ	40h	;header has wrong head
+ 0080 =         WPROT	equ	80h	;Write Protect
+ 007F =         ERMASK	equ	7Fh	;all the error bits
+                
+                ;88-HDSK Limits
+                
+ 0028 =         OSOFF	equ	40	;Page 0 offset to opsys parameters
+ 0018 =         HDSPT	equ	24	;sectors per track
+                
+                ;Memory allocation
+ 0000 =         LDADDR	equ	0		;Always load at this address
+ C000 =         STACK	equ	0C000h		;First address above the stack
+ FC00 =         HDTBL1	equ	0FC00h		;org of disk loader ROM
+ FD00 =         HDTBL2	equ	0FD00h		;org of monitor ROM
+                
+                ;ASCII characters
+                
+ 000D =         CR	equ	0Dh
+ 000A =         LF	equ	0Ah
+                
+                ;==============================================================
+                ; Start of first ROM (HD-TBL 1)
+ FC00           	org	HDTBL1
+                ;==============================================================
+                
+ FC00 3100C0    	lxi	sp,STACK	;Set up stack
+ FC03 CDA6FD    	call	INIT		;Initialize 2SIO & HDSK
+                ;----------------------------
+                ; Execute 'L' (Load) command
+                ;----------------------------
+ FC06 CDBEFD    DOLCMD:	call	PCRLF		;print CR-LF
+                
+ FC09 DBA0      	in	CTLRDY		;is the controller ready?
+ FC0B 07        	rlc			;MSB is ready bit
+ FC0C DA15FC    	jc	GPARMS		;Y:no need to reset it
+                
+ FC0F 11E1FD    	lxi	d,RSTSTR	;RESET CTR message
+ FC12 CDB1FD    	call	PRINTF
+                
+                ;-------------------------------------------
+                ; Read Page 0 (the Pack Descriptor Page) to
+                ; get the opsys parameters.
+                ; Bytes 41:40 = Initial page number
+                ; Bytes 43:42 = sector count
+                ;-------------------------------------------
+ FC15 210000    GPARMS:	lxi	h,0		;Seek Page 0
+ FC18 CD5BFC    	call	GTPAGE
+                
+                ;read and discard everything until we get to the opsys params
+                
+ FC1B 0628      	mvi	b,OSOFF
+                
+ FC1D DBA5      OFFLP:	in	DDATA
+ FC1F 05        	dcr	b
+ FC20 C21DFC    	jnz	OFFLP
+                
+                ;Get the only 4 bytes we care about
+                
+ FC23 DBA5      	in	DDATA		;Get low byte of start page
+ FC25 6F        	mov	l,a		;..into L
+ FC26 DBA5      	in	DDATA		;Get high byte of start page
+ FC28 67        	mov	h,a		;..into H
+                
+ FC29 DBA5      	in	DDATA		;Get low byte of page count
+ FC2B 5F        	mov	e,a		;..into E
+ FC2C DBA5      	in	DDATA		;Get high byte of page count
+ FC2E 57        	mov	d,a		;..into D
+ FC2F D5        	push	d		;Save page count on stack
+                
+                ;read and discard the rest of the page
+                
+ FC30 06D4      	mvi	b,256-OSOFF-4
+                
+ FC32 DBA5      EATLP:	in	DDATA
+ FC34 05        	dcr	b
+ FC35 C232FC    	jnz	EATLP
+                
+ FC38 11ECFD    	lxi	d,LODSTR	;Tell user we are loading
+ FC3B CDB1FD    	call	PRINTF		;LOADING
+                
+                ;------------------------------------------------
+                ; Read (SP) pages from disk, starting at page HL
+                ; into memory starting at address 0000
+                ;------------------------------------------------
+ FC3E 110000    	lxi	d,LDADDR	;initial memory address
+                
+ FC41 CD5BFC    PAGELP:	call	GTPAGE		;Seek page # HL
+                
+                
+                ;load 256 bytes of buffer data into memory at DE
+ FC44 0600      	mvi	b,0		;byte counter
+                
+ FC46 DBA5      BYTELP:	in	DDATA		;get a data byte
+ FC48 12        	stax	d		;write it to RAM
+ FC49 13        	inx	d		;next address
+ FC4A 05        	dcr	b		;bump counter
+ FC4B C246FC    	jnz	BYTELP		;until done
+                
+                
+ FC4E 23        	inx	h		;Next page
+ FC4F E3        	xthl			;save, look at page count
+ FC50 2B        	dcx	h		;bump page count
+ FC51 7C        	mov	a,h		;done?
+ FC52 B5        	ora	l
+ FC53 CA5AFC    	jz	XEQUTE		;Y: go execute address 0000
+                
+ FC56 E3        	xthl			;save count, get page #
+ FC57 C341FC    	jmp	PAGELP		;Next sector
+                
+                ;------------------------------------------
+                ; Go execute what we loaded, at address HL
+                ;------------------------------------------
+ FC5A E9        XEQUTE:	pchl			;go execute the loaded code
+                
+                ;-----------------------------------
+                ; Seek and read page HL into buffer
+                ;-----------------------------------
+ FC5B E5        GTPAGE:	push	h		;Save requested page
+ FC5C D5        	push	d		;Save regs
+ FC5D C5        	push	b
+                
+                ;-----------------------------------------------
+                ; Compute cylinder and sector from Page # in HL
+                ;  HL := HL / (2*HDSPT)
+                ;   B := HL MOD (2*HDSPT)
+                ;-----------------------------------------------
+ FC5E 0630      	mvi	b,2*HDSPT	;2 "sectors" per track - 1 on each side
+ FC60 111000    	lxi	d,0010h		;D=0 (initial sector #)
+                				;E=10h (loop counter)
+                
+ FC63 29        DIV1:	dad	h		;shift HL left 1
+ FC64 7A        	mov	a,d		;get incomplete sector #
+ FC65 17        	ral			;Times 2
+ FC66 B8        	cmp	b		;Bigger than max?
+ FC67 DA6CFC    	jc	DIV2		;N: shift in 0
+                
+ FC6A 90        	sub	b		;Y: modulo sector number
+ FC6B 2C        	inr	l		;and shift in 1		,
+                
+ FC6C 57        DIV2:	mov	d,a		;save incomplete sector #
+                
+ FC6D 1D        	dcr	e		;loop 16 times
+ FC6E C263FC    	jnz	DIV1
+                
+ FC71 47        	mov	b,a		;save sector #
+                
+                ;--------------------------------------------------
+                ;  B = sector number, where a "sector" is actually
+                ;      2 sectors, one for each head
+                ; HL = cylinder #
+                ;--------------------------------------------------
+                
+                
+                ;------------------
+                ; Seek cylinder HL
+                ;------------------
+ FC72 7D        	mov	a,l		;L= cylinder # <7:0>
+ FC73 D3A7      	out	CMDLO		;
+ FC75 DBA3      	in	RESACK		;clear ack
+ FC77 7C        	mov	a,h		;H= cylinder # <9:8>
+                
+ FC78 F600      	ori	CSEEK		;Issue SEEK command (00)
+ FC7A D3A3      	out	CMDHI
+ FC7C CDA9FC    	call	WATRDY		;wait for seek to compete
+                
+                ;---------------------------------------------
+                ; switch platters if sector # > sectors/track
+                ;---------------------------------------------
+ FC7F 78        	mov	a,b		;get sector #
+ FC80 FE18      	cpi	HDSPT		;past end of side 0?
+ FC82 DA89FC    	jc	RDSECT		;N: sector number is good
+                
+ FC85 D618      	sui	HDSPT		;Next track starts at 0
+ FC87 C620      	adi	20h		;Other head 
+                
+                ;------------------------------------------
+                ; Read sector A into controller's buffer 0
+                ;------------------------------------------
+ FC89 D3A7      RDSECT:	out	CMDLO		;A<5>=side, A<4:0>=sector #
+ FC8B DBA3      	in	RESACK		;clear ack
+ FC8D 3E30      	mvi	a,CRDSEC	;Issue Read Sector command
+ FC8F D3A3      	out	CMDHI
+ FC91 CDA9FC    	call	WATRDY		;Wait for command to complete
+                
+ FC94 DBA3      	in	RESACK		;reset command acknowledge
+ FC96 DBA5      	in	DDATA		;flush data port
+                
+                ;-------------------------------------------------------
+                ; Issue command to read 256 bytes from the controller's
+                ; buffer 0, and return from subroutine
+                ;-------------------------------------------------------
+ FC98 AF        	xra	a		;transfer 256 bytes
+ FC99 D3A7      	out	CMDLO
+ FC9B 3E50      	mvi	a,CRDBUF	;Read buffer command
+ FC9D D3A3      	out	CMDHI
+                
+ FC9F DBA4      RDYWAT:	in	CDSRDY		;Wait for data port to be ready
+ FCA1 07        	rlc
+ FCA2 D29FFC    	jnc	RDYWAT
+                
+ FCA5 C1        	pop	b		;Restore all registers
+ FCA6 D1        	pop	d
+ FCA7 E1        	pop	h
+ FCA8 C9        	ret
+                
+                ;---------------------------------------------
+                ; Subroutine: Wait for controller to be ready
+                ;---------------------------------------------
+ FCA9 DBA0      WATRDY:	in	CTLRDY		;Is the controller ready? 
+ FCAB 07        	rlc			;look at msb
+ FCAC D2A9FC    	jnc	WATRDY		;N: keep waiting
+                
+ FCAF DBA1      	in	ERRFLG		;reset controller ready flag
+ FCB1 E67F      	ani	ERMASK		;any errors?
+ FCB3 C8        	rz			;N: happy return
+                
+                ;-----------------------------------------
+                ; Report load error and quit
+                ; On Entry: A=error code
+                ; Note: this leaves the stack hosed. Many
+                ; bad loads will cause stack overflow.
+                ;-----------------------------------------
+                
+ FCB4 11F5FD    	lxi	d,LERSTR	;LOAD ERROR
+ FCB7 CDB1FD    	call	PRINTF
+ FCBA CD8FFD    	call	PRBYTE		;print error code
+ FCBD CDBEFD    	call	PCRLF
+ FCC0 C306FD    	jmp	MAIN		;done
+                
+                ;-----------------------------------------
+                ; Subroutine: Initialize the 88-HDSK
+                ; (the interface is actually an 88-4PIO.)
+                ;-----------------------------------------
+ FCC3 AF        HDINIT:	xra	a
+ FCC4 D3A0      	out	0a0h		;Select port 0A DDR 
+ FCC6 D3A2      	out	0a2h		;Select port 0B DDR
+ FCC8 D3A4      	out	0a4h		;Select port 1A DDR
+ FCCA D3A6      	out	0a6h		;Select port 1B DDR
+ FCCC D3A1      	out	0a1h		;Port 0A is an input port
+ FCCE D3A5      	out	0a5h		;Port 1A is an input port
+ FCD0 2F        	cma
+ FCD1 D3A3      	out	0a3h		;Port 0B is an output port
+ FCD3 D3A7      	out	0a7h		;Port 1B is an output port
+                
+ FCD5 3E2C      	mvi	a,2ch		;Set up input port handshakes
+ FCD7 D3A0      	out	0a0h
+ FCD9 D3A4      	out	0a4h
+ FCDB D3A6      	out	0a6h		;and also output port 1B handshakes
+                
+ FCDD 3E24      	mvi	a,24h		;Set up port 0B handshakes
+ FCDF D3A2      	out	0a2h
+                
+ FCE1 DBA1      	in	ERRFLG		;clear Controller Ready bit
+ FCE3 C9        	ret
+                
+                ;==============================================================
+                ; Start of second ROM (HD-TBL 2)
+ FD00           	org	HDTBL2
+                ;==============================================================
+                
+ FD00 3100C0    	lxi	sp,STACK	;Initialize stack
+ FD03 CDA6FD    	call	INIT		;Initialize 2SIO & 88-HDSK
+                
+                ;---------------------------------------
+                ; Main monitor loop - scan for commands
+                ;---------------------------------------
+ FD06 CDBEFD    MAIN:	call	PCRLF		;Print a CR-LF
+ FD09 3E2E      	mvi	a,'.'		;Print prompt on 2SIO
+ FD0B CDD5FD    	call	PRINTA
+                
+ FD0E CDC8FD    	call	GETCHR		;Get and echo a console chr
+ FD11 FE4C      	cpi	'L'		;L command?
+ FD13 CA06FC    	jz	DOLCMD		;Y: go (to other ROM) to do it
+                
+ FD16 FE4D      	cpi	'M'		;M command?
+ FD18 CA24FD    	jz	DOMCMD		;Y:Go do M command
+                
+ FD1B FE4A      	cpi	'J'		;J command?
+ FD1D C206FD    	jnz	MAIN		;ignore anything else
+                
+                ;--------------------------
+                ; Process J (jump) command
+                ;--------------------------
+ FD20 CD54FD    	call	GTADDR		;get jump address from user
+ FD23 E9        	pchl			;and go there
+                
+                ;--------------------------------------------------
+                ; Process M (Modify Memory) command
+                ;--------------------------------------------------
+ FD24 CDD3FD    DOMCMD:	call	PSPACE		;Print a space
+ FD27 CD54FD    	call	GTADDR		;get address from user
+                
+ FD2A 3E        	db	3eh		;mvi a opcode skips next byte
+                
+ FD2B 23        NXTADR:	inx	h		;bump address in HL
+                
+ FD2C CDBEFD    	call	PCRLF		;Print a CR-LF
+ FD2F 7C        	mov	a,h		;Print address - high byte first
+ FD30 CD8FFD    	call	PRBYTE
+ FD33 7D        	mov	a,l		;then the low byte
+ FD34 CD8FFD    	call	PRBYTE
+ FD37 CDD3FD    	call	PSPACE		;a space before the data
+                
+ FD3A 7E        	mov	a,m		;read existing memory data
+ FD3B CD8FFD    	call	PRBYTE		;and print it
+ FD3E CDD3FD    	call	PSPACE
+                
+ FD41 CD5DFD    	call	GTBYTE		;get user input for this address
+ FD44 DA2BFD    	jc	NXTADR		;Carry means don't change it
+                
+ FD47 77        	mov	m,a		;write user input into memory
+ FD48 BE        	cmp	m		;successful write?
+ FD49 CA2BFD    	jz	NXTADR		;Y: keep going
+                
+                ;--------------------------------------------
+                ; Bad input from user. Print? and start over
+                ; Note that this leaves the stack hosed.
+                ; Many typos will cause stack overflow.
+                ;--------------------------------------------
+ FD4C 3E3F      BADINP:	mvi	a,'?'		;brief error message
+ FD4E CDD5FD    	call	PRINTA
+ FD51 C306FD    	jmp	MAIN
+                
+                ;---------------------------------------------------------
+                ; Subroutine: Get a 4-character address from user into HL
+                ;---------------------------------------------------------
+ FD54 CD5DFD    GTADDR:	call	GTBYTE		;get address high byte
+ FD57 67        	mov	h,a		;into H
+ FD58 CD5DFD    	call	GTBYTE		;get address low byte
+ FD5B 6F        	mov	l,a		;into L
+ FD5C C9        	ret			;result in HL
+                
+                ;------------------------------------------
+                ; Subroutine: Get a hex byte from the user
+                ;------------------------------------------
+ FD5D CDC8FD    GTBYTE:	call	GETCHR
+ FD60 FE20      	cpi	20h		;space means don't change the value 
+ FD62 37        	stc			;carry means we got a space
+ FD63 C8        	rz			;done getting if so
+                
+ FD64 CD74FD    	call	HX2BIN		;convert first chr to binary
+ FD67 07        	rlc			;and put it in the high nibble
+ FD68 07        	rlc
+ FD69 07        	rlc
+ FD6A 07        	rlc
+ FD6B 4F        	mov	c,a		;temp save while we get next chr
+ FD6C CDC8FD    	call	GETCHR		;get 2nd hex chr
+ FD6F CD74FD    	call	HX2BIN		;and convert to binary
+ FD72 B1        	ora	c		;combine nibbles
+ FD73 C9        	ret			;result in A, carry cleared
+                
+                ;------------------------------------------
+                ; Subroutine: Convert A from hex to binary
+                ;------------------------------------------
+ FD74 FE30      HX2BIN:	cpi	'0'		;below 0?
+ FD76 DA4CFD    	jc	BADINP		;Y: bad input
+                
+ FD79 FE3A      	cpi	'9'+1		;Above 9?
+ FD7B DA8CFD    	jc	H2BDON		;N: just about done
+                
+ FD7E E65F      	ani	5fh		;convert to upper case
+ FD80 FE41      	cpi	'A'		;below A?
+ FD82 DA4CFD    	jc	BADINP		;Y: bad input
+                
+ FD85 FE47      	cpi	'F'+1		;Above F?
+ FD87 D24CFD    	jnc	BADINP		;Y: bad input
+                
+ FD8A D607      	sui	7		;bring A-F down
+                
+ FD8C E60F      H2BDON:	ani	0fh		;strip everything else off
+ FD8E C9        	ret			;result in A
+                
+                ;------------------------------------
+                ; Subroutine Print A as 2 hex digits
+                ;------------------------------------
+ FD8F F5        PRBYTE:	push	psw		;save while we do gigh nibble
+ FD90 07        	rlc			;push high nibble to low nibble
+ FD91 07        	rlc
+ FD92 07        	rlc
+ FD93 07        	rlc
+ FD94 CD98FD    	call	PRNIBL		;Print high nibble as ascii hex
+ FD97 F1        	pop	psw		;recover low nibble
+                
+                ; fall into PRNIBL
+                
+                ;-----------------------------------------------
+                ; Subroutine Print A<3:0> as an ASCII hex digit
+                ;-----------------------------------------------
+ FD98 E60F      PRNIBL:	ani	0fh		;strip off high nibble
+ FD9A FE0A      	cpi	10		;0-9?
+ FD9C DAA1FD    	jc	NIBDON		;Y: almost done
+ FD9F C607      	adi	7		;ascii offset for 'A'
+                
+ FDA1 C630      NIBDON:	adi	'0'		;convert to ascii
+ FDA3 C3D5FD    	jmp	PRINTA		;and print it
+                
+                ;------------------------------------------
+                ; Subroutine: Initialize 88-2SIO & 88-HDSK
+                ;------------------------------------------
+ FDA6 3E03      INIT:	mvi	a,3		;ACIA Reset
+ FDA8 D310      	out	10h		;Control Port
+ FDAA 3E11      	mvi	a,11h		;2 stop bits, /16
+ FDAC D310      	out	10h		;Control Port
+ FDAE C3C3FC    	jmp	HDINIT		;initialize 88-HDSK
+                
+                ;------------------------------------------
+                ; Subroutine: Print string at DE, which is
+                ; terminated by bit 7 set in the last chr
+                ;------------------------------------------
+ FDB1 F5        PRINTF:	push	psw		;don't trash A or flags
+ FDB2 1A        PFLOOP:	ldax	d		;get string chr
+ FDB3 CDD5FD    	call	PRINTA		;and print it
+ FDB6 13        	inx	d		;next chr
+ FDB7 E680      	ani	80h		;end of string?
+ FDB9 CAB2FD    	jz	PFLOOP		;N: keep going
+                
+ FDBC F1        	pop	psw		;restore A
+ FDBD C9        	ret			;done
+                
+                ;-------------------------
+                ; Subroutine: Print CR-LF
+                ;-------------------------
+ FDBE 3E0D      PCRLF:	mvi	a,0dh		;CR
+ FDC0 CDD5FD    	call	PRINTA
+ FDC3 3E0A      	mvi	a,0ah		;LF
+ FDC5 C3D5FD    	jmp	PRINTA
+                
+                ;--------------------------------------------------
+                ; Subroutine: get & echo a character from the 2SIO
+                ;  Received character is returned in A
+                ;--------------------------------------------------
+ FDC8 DB10      GETCHR:	in	10h		;Wait for chr available
+ FDCA 0F        	rrc
+ FDCB D2C8FD    	jnc	GETCHR
+                
+ FDCE DB11      	in	11h		;Get the chr
+ FDD0 E67F      	ani	7fh		;Strip parity
+ FDD2 DA        	db	0DAh		;JC opcode skips PSPACE, never taken
+                
+                ;the above skip falls into PRINTA to echo
+                
+                ;---------------------------
+                ; Subroutine: Print a space
+                ;---------------------------
+ FDD3 3E20      PSPACE:	mvi	a,' '
+                
+                ;fall into PRINTA
+                
+                ;------------------------------------
+                ; Subroutine: Print A on 2SIO port 0
+                ;------------------------------------
+                
+ FDD5 F5        PRINTA:	push	psw		;temp save chr
+ FDD6 DB10      PAWAIT:	in	10h		;Wait for 2SIO to be ready
+ FDD8 E602      	ani	2
+ FDDA CAD6FD    	jz	PAWAIT		;Wait until transmitter is empty
+ FDDD F1        	pop	psw		;recover chr
+ FDDE D311      	out	11h		;and send it
+ FDE0 C9        	ret
+                
+                ;------------------------
+                ; MSB-terminated Strings
+                ;------------------------
+ FDE1 5245534554RSTSTR:	db	'RESET CTL',CR,LF+80H
+ FDEC 4C4F414449LODSTR:	db	'LOADING',CR,LF+80H
+ FDF5 4C4F414420LERSTR:	db	'LOAD ERROR',':'+80H
+                
+ FE00           	end
