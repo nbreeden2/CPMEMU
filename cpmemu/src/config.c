@@ -146,6 +146,8 @@ void config_free(void) {
     free(g_config.ptr300_backend_spec);
     free(g_config.disks_root);
     for (int i = 0; i < 4; i++) free(g_config.dcdd_drive_path[i]);
+    free(g_config.dcdd_path_prefix);
+    free(g_config.dcdd_state_file);
     memset(&g_config, 0, sizeof g_config);
 }
 
@@ -168,20 +170,45 @@ static char *default_disks_root(void) {
     return out;
 }
 
-int config_load(const char *path) {
-    FILE *f = fopen(path, "r");
-    if (!f) {
-        /* Still set defaults for fields whose "unset" value differs
-         * from zero. */
-        g_config.control_port = 13760;
-        g_config.sound_port   = 0xB0;
-        g_config.ptr300_port  = 0xF6;
-        g_config.disks_root = default_disks_root();
-        return 1;
+/* Case-insensitive "does s start with this word, followed by space/end?". */
+static int starts_with_iword(const char *s, const char *word) {
+    while (*word) {
+        if (tolower((unsigned char)*s) != tolower((unsigned char)*word)) return 0;
+        s++; word++;
     }
+    return *s == 0 || *s == ' ' || *s == '\t';
+}
+
+#define CONFIG_MAX_INCLUDE_DEPTH 8
+
+/* Forward declaration so parse_one can recurse on INCLUDE. */
+static int parse_one(const char *path, int depth);
+
+int config_load(const char *path) {
     g_config.control_port = 13760;  /* default; overridden by CNF */
     g_config.sound_port   = 0xB0;   /* default; overridden by CNF */
     g_config.ptr300_port  = 0xF6;   /* default; overridden by CNF */
+
+    int rc = parse_one(path, 0);
+    if (rc == 1) {
+        /* Top-level file not found - apply defaults for fields whose
+         * "unset" value differs from zero. */
+        g_config.disks_root = default_disks_root();
+    }
+    return rc;
+}
+
+static int parse_one(const char *path, int depth) {
+    if (depth > CONFIG_MAX_INCLUDE_DEPTH) {
+        fprintf(stderr, "config: include depth limit (%d) exceeded at '%s'\n",
+                CONFIG_MAX_INCLUDE_DEPTH, path);
+        return -1;
+    }
+
+    FILE *f = fopen(path, "r");
+    if (!f) {
+        return 1;
+    }
 
     /* Pull the basename of `path` for error messages — much more useful
      * than a hardcoded "CPMEMU.CNF" when the file is a profile. */
@@ -193,6 +220,16 @@ int config_load(const char *path) {
     char line[1024];
     int lineno = 0;
     int had_error = 0;
+
+    /* Track whether this specific file contains *only* DCDD-related
+     * keys. If yes, MON> DCDD MOUNT/UNMOUNT may safely rewrite it
+     * (wholesale rewrite would lose any other content). If mixed
+     * (e.g. altair.cnf with DCDD entries alongside ROM= or [SIO88]),
+     * persistence is disabled for that file. Pure-comments / empty
+     * files count as DCDD-only - we still take the first one that
+     * has any DCDD content. */
+    int file_dcdd_keys = 0;
+    int file_other_keys = 0;
 
     /* Active INI section as a key prefix (e.g. "SIO2_"). Empty when
      * outside any section. Updated when a "[name]" header is seen.
@@ -206,6 +243,36 @@ int config_load(const char *path) {
         lineno++;
         char *s = trim(line);
         if (*s == 0 || *s == '#' || *s == ';') continue;
+
+        /* INCLUDE <relative-or-absolute path>: pull in another CNF
+         * file as if its contents were spliced in here. Path is
+         * resolved relative to this file's directory. Section prefix
+         * carries through - included files inherit the parent's
+         * active section unless they set their own. */
+        if (starts_with_iword(s, "INCLUDE")) {
+            char *arg = trim(s + 7);
+            if (*arg == 0) {
+                fprintf(stderr, "%s line %d: INCLUDE needs a path\n",
+                        fname, lineno);
+                had_error = 1; continue;
+            }
+            char *resolved = resolve_path(path, arg);
+            if (!resolved) {
+                fprintf(stderr, "%s line %d: cannot resolve INCLUDE path '%s'\n",
+                        fname, lineno, arg);
+                had_error = 1; continue;
+            }
+            int rc = parse_one(resolved, depth + 1);
+            if (rc == 1) {
+                fprintf(stderr, "%s line %d: INCLUDE file not found: %s\n",
+                        fname, lineno, resolved);
+                had_error = 1;
+            } else if (rc < 0) {
+                had_error = 1;
+            }
+            free(resolved);
+            continue;
+        }
 
         /* Section header: [NAME] sets section_prefix to "NAME_".
          * [] (empty) clears it. Any text after the closing bracket on
@@ -276,6 +343,17 @@ int config_load(const char *path) {
             }
         } else {
             key = raw_key;
+        }
+
+        /* Bucket the key for "is this file DCDD-only?" safety. The
+         * persist function refuses to rewrite a file that mixes
+         * [DCDD] entries with anything else. */
+        if (ieq(key, "DCDD_PATH") || ieq(key, "DCDD_DRIVE_A") ||
+            ieq(key, "DCDD_DRIVE_B") || ieq(key, "DCDD_DRIVE_C") ||
+            ieq(key, "DCDD_DRIVE_D") || ieq(key, "DCDD_READONLY")) {
+            file_dcdd_keys++;
+        } else {
+            file_other_keys++;
         }
 
         if (ieq(key, "ROM")) {
@@ -462,6 +540,26 @@ int config_load(const char *path) {
                 had_error = 1; continue;
             }
             g_config.sound_port_tcp = (uint16_t)n;
+        } else if (ieq(key, "DCDD_PATH")) {
+            /* Directory prefix for bare DRIVE_X filenames. Resolved
+             * relative to this CNF file's location once, stored as
+             * an absolute path with trailing separator. */
+            free(g_config.dcdd_path_prefix);
+            char *resolved = resolve_path(path, val);
+            if (resolved) {
+                size_t n = strlen(resolved);
+                if (n > 0 && resolved[n-1] != '\\' && resolved[n-1] != '/') {
+                    char *with_sep = (char *)malloc(n + 2);
+                    if (with_sep) {
+                        memcpy(with_sep, resolved, n);
+                        with_sep[n] = '\\';
+                        with_sep[n+1] = 0;
+                        free(resolved);
+                        resolved = with_sep;
+                    }
+                }
+            }
+            g_config.dcdd_path_prefix = resolved;
         } else if (ieq(key, "DCDD_DRIVE_A") ||
                    ieq(key, "DCDD_DRIVE_B") ||
                    ieq(key, "DCDD_DRIVE_C") ||
@@ -476,7 +574,22 @@ int config_load(const char *path) {
                 had_error = 1; continue;
             }
             free(g_config.dcdd_drive_path[idx]);
-            g_config.dcdd_drive_path[idx] = resolve_path(path, val);
+            /* Bare filename (no separator) + DCDD_PATH set → join.
+             * Otherwise resolve as a normal path relative to this CNF. */
+            int bare = !strchr(val, '\\') && !strchr(val, '/') &&
+                       !(val[0] && val[1] == ':');
+            if (bare && g_config.dcdd_path_prefix) {
+                size_t plen = strlen(g_config.dcdd_path_prefix);
+                size_t vlen = strlen(val);
+                char *full = (char *)malloc(plen + vlen + 1);
+                if (full) {
+                    memcpy(full, g_config.dcdd_path_prefix, plen);
+                    memcpy(full + plen, val, vlen + 1);
+                }
+                g_config.dcdd_drive_path[idx] = full;
+            } else {
+                g_config.dcdd_drive_path[idx] = resolve_path(path, val);
+            }
         } else if (ieq(key, "DCDD_READONLY")) {
             /* Comma-separated drive letters, e.g. "A,C". */
             uint8_t mask = 0;
@@ -495,5 +608,23 @@ int config_load(const char *path) {
     if (!g_config.disks_root) {
         g_config.disks_root = default_disks_root();
     }
+
+    /* After parsing this file: if it contained [DCDD] keys AND
+     * nothing else, mark it as the runtime persistence target.
+     * If the file mixes DCDD with other config (e.g. altair.cnf
+     * with [DCDD] + ROM= + [SIO88] together), persistence stays
+     * disabled - we won't risk clobbering the other content on
+     * a wholesale rewrite. Last DCDD-pure file wins. */
+    if (file_dcdd_keys > 0 && file_other_keys == 0) {
+        free(g_config.dcdd_state_file);
+        g_config.dcdd_state_file = dup_str(path);
+    } else if (file_dcdd_keys > 0) {
+        fprintf(stderr,
+                "config: '%s' mixes [DCDD] entries with other config; "
+                "MON> DCDD persistence disabled for this file (move "
+                "[DCDD] entries into a dedicated DCDD.disks.cnf and "
+                "INCLUDE it from this file).\n", path);
+    }
+
     return had_error ? -1 : 0;
 }

@@ -136,9 +136,23 @@ typedef struct {
      * that slot. The card auto-registers regardless (ports 08/09/0A
      * always claimed) so unused slots return "no disk" rather than
      * "no card". dcdd_readonly is a bitmap: bit 0 = drive A r/o,
-     * bit 1 = B, etc. */
+     * bit 1 = B, etc.
+     *
+     * dcdd_path_prefix is the [DCDD] PATH= value (a directory).
+     * When a DRIVE_X value is a bare filename (no slash, backslash,
+     * or drive letter), it gets prefixed with PATH before being
+     * stored in dcdd_drive_path[]. PATH must be set before DRIVE_X
+     * entries in the same CNF for bare names to resolve. */
     char     *dcdd_drive_path[4];
+    char     *dcdd_path_prefix;
     uint8_t   dcdd_readonly_mask;
+    /* Resolved host path of the CNF file (last) seen with any
+     * [DCDD] section content. MON> DCDD MOUNT/UNMOUNT rewrites
+     * this file on every change, so the user's mount state
+     * survives cpmemu restarts. NULL if no [DCDD] keys were
+     * ever parsed - in that case MON> commands work in memory
+     * only and warn that changes won't persist. */
+    char     *dcdd_state_file;
 } cpmemu_config_t;
 
 extern cpmemu_config_t g_config;

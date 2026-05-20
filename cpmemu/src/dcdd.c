@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdarg.h>
 
 /* Altair 88-DCDD / FDC+ floppy disk controller.
  *
@@ -20,7 +21,6 @@
  * (active-low = 0) once head is loaded so the BIOS never spins on it.
  * SimH's Altair model uses the same shortcut. */
 
-#define DCDD_NUM_DRIVES   4
 #define DCDD_SECTORS_PER  32
 #define DCDD_SECTOR_BYTES 137
 #define DCDD_TRACK_BYTES  (DCDD_SECTORS_PER * DCDD_SECTOR_BYTES)
@@ -264,37 +264,77 @@ static s100_card_t dcdd_card = {
     .port_out = dcdd_port_out,
 };
 
-static void mount_drive(int idx, const char *path, int readonly) {
-    dcdd_drive_t *d = &g_drv[idx];
+/* Snprintf-into-buffer helper that's safe with a NULL buffer. */
+static void set_err(char *buf, size_t len, const char *fmt, ...) {
+    if (!buf || !len) return;
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, len, fmt, ap);
+    va_end(ap);
+}
 
-    /* Same image already mounted on a different drive? CP/M and the
-     * BIOS happily walk DPHs assuming each drive points at distinct
-     * media; mounting one file twice corrupts whichever drive is
-     * written first. Refuse the second mount, leave the prior one. */
+int dcdd_mount(int idx, const char *path,
+               int force_readonly,
+               char *err_buf, size_t err_len) {
+    if (idx < 0 || idx >= DCDD_NUM_DRIVES) {
+        set_err(err_buf, err_len, "bad drive index %d", idx);
+        return -1;
+    }
+    if (!path || !*path) {
+        set_err(err_buf, err_len, "empty path");
+        return -1;
+    }
+
+    /* Resolve a bare filename against the configured PATH prefix. */
+    char *full_path = NULL;
+    int has_sep = strchr(path, '\\') || strchr(path, '/') ||
+                  (path[0] && path[1] == ':');
+    if (!has_sep && g_config.dcdd_path_prefix) {
+        size_t plen = strlen(g_config.dcdd_path_prefix);
+        size_t vlen = strlen(path);
+        full_path = (char *)malloc(plen + vlen + 1);
+        if (!full_path) { set_err(err_buf, err_len, "out of memory"); return -1; }
+        memcpy(full_path, g_config.dcdd_path_prefix, plen);
+        memcpy(full_path + plen, path, vlen + 1);
+    } else {
+        full_path = _strdup(path);
+        if (!full_path) { set_err(err_buf, err_len, "out of memory"); return -1; }
+    }
+
+    /* Duplicate-mount detection: same image on another slot? */
     for (int i = 0; i < DCDD_NUM_DRIVES; i++) {
         if (i == idx) continue;
         if (g_drv[i].mounted && g_drv[i].path &&
-            strcmp(g_drv[i].path, path) == 0) {
-            fprintf(stderr,
-                    "dcdd: drive %c: '%s' is already mounted on drive %c; "
-                    "drive %c left unmounted\n",
-                    'A' + idx, path, 'A' + i, 'A' + idx);
-            return;
+            strcmp(g_drv[i].path, full_path) == 0) {
+            set_err(err_buf, err_len,
+                    "'%s' already mounted on drive %c",
+                    full_path, 'A' + i);
+            free(full_path);
+            return -1;
         }
     }
 
+    /* If something is already on this slot, close it first. */
+    dcdd_drive_t *d = &g_drv[idx];
+    if (d->fp) { fclose(d->fp); d->fp = NULL; }
+    free(d->path); d->path = NULL;
+    d->mounted = 0;
+    d->track_loaded = 0;
+    d->current_track = 0;
+    d->head_loaded = 0;
+
+    int readonly = force_readonly;
     const char *mode = readonly ? "rb" : "r+b";
-    d->fp = fopen(path, mode);
+    d->fp = fopen(full_path, mode);
     if (!d->fp && !readonly) {
         /* Fall back to read-only if read/write open failed. */
-        d->fp = fopen(path, "rb");
+        d->fp = fopen(full_path, "rb");
         readonly = 1;
     }
     if (!d->fp) {
-        fprintf(stderr,
-                "dcdd: drive %c: cannot open '%s'; drive unmounted\n",
-                'A' + idx, path);
-        return;
+        set_err(err_buf, err_len, "cannot open '%s'", full_path);
+        free(full_path);
+        return -1;
     }
 
     /* Derive geometry from file size. Floppy = 77 tracks (337,408
@@ -305,43 +345,143 @@ static void mount_drive(int idx, const char *path, int readonly) {
     fseek(d->fp, 0, SEEK_SET);
     int tracks = (int)(size / DCDD_TRACK_BYTES);
     if (tracks < 1) {
-        fprintf(stderr,
-                "dcdd: drive %c: '%s' too small (%ld bytes); unmounted\n",
-                'A' + idx, path, size);
-        fclose(d->fp);
-        d->fp = NULL;
-        return;
+        set_err(err_buf, err_len, "'%s' too small (%ld bytes)",
+                full_path, size);
+        fclose(d->fp); d->fp = NULL;
+        free(full_path);
+        return -1;
     }
 
     /* HDD images use a different BIOS write protocol than 8" floppies
-     * (134-byte sector writes for system tracks; a logical-vs-physical
-     * track mapping we don't yet model). Forcing R/O on HDD images
-     * keeps boot+read working without risking write corruption. Lift
-     * once HDD writes are properly implemented. */
+     * - see ALTAIR_FDC.md sec 12. Force R/O until decoded. */
     if (tracks > DCDD_FLOPPY_TRACKS && !readonly) {
-        fprintf(stderr,
-                "dcdd: drive %c: '%s' looks like an HDD image "
-                "(%d tracks); forcing R/O - writes deferred to a "
-                "future phase\n",
-                'A' + idx, path, tracks);
         fclose(d->fp);
-        d->fp = fopen(path, "rb");
+        d->fp = fopen(full_path, "rb");
         if (!d->fp) {
-            fprintf(stderr, "dcdd: drive %c: could not reopen R/O\n",
-                    'A' + idx);
-            return;
+            set_err(err_buf, err_len, "could not reopen R/O");
+            free(full_path);
+            return -1;
         }
         readonly = 1;
+        fprintf(stderr,
+                "dcdd: drive %c: '%s' is an HDD image (%d tracks); "
+                "forcing R/O - writes deferred to a future phase\n",
+                'A' + idx, full_path, tracks);
     }
 
     d->tracks_per_disk = tracks;
     d->readonly = readonly;
     d->mounted = 1;
-    free(d->path);
-    d->path = _strdup(path);
+    d->path = full_path;       /* take ownership */
+    return 0;
+}
 
-    log_status("dcdd: drive %c: mounted '%s' (%d tracks)%s\n",
-               'A' + idx, path, tracks, readonly ? " [R/O]" : "");
+int dcdd_unmount(int idx, char *err_buf, size_t err_len) {
+    if (idx < 0 || idx >= DCDD_NUM_DRIVES) {
+        set_err(err_buf, err_len, "bad drive index %d", idx);
+        return -1;
+    }
+    dcdd_drive_t *d = &g_drv[idx];
+    if (!d->mounted) return 0;     /* already unmounted, no-op */
+
+    if (d->fp) { fclose(d->fp); d->fp = NULL; }
+    free(d->path); d->path = NULL;
+    d->mounted = 0;
+    d->track_loaded = 0;
+    d->tracks_per_disk = 0;
+    d->current_track = 0;
+    d->head_loaded = 0;
+    d->sector_counter = 0;
+    d->phase = 0;
+    d->data_offset = 0;
+    d->write_enabled = 0;
+    return 0;
+}
+
+void dcdd_get_info(int idx, dcdd_drive_info_t *out) {
+    if (!out) return;
+    if (idx < 0 || idx >= DCDD_NUM_DRIVES) {
+        memset(out, 0, sizeof *out);
+        return;
+    }
+    dcdd_drive_t *d = &g_drv[idx];
+    out->mounted         = d->mounted;
+    out->path            = d->mounted ? d->path : NULL;
+    out->readonly        = d->readonly;
+    out->tracks_per_disk = d->tracks_per_disk;
+    out->current_track   = d->current_track;
+    out->head_loaded     = d->head_loaded;
+}
+
+const char *dcdd_get_path_prefix(void) {
+    return g_config.dcdd_path_prefix;
+}
+
+void dcdd_persist(void) {
+    if (!g_config.dcdd_state_file) {
+        static int warned = 0;
+        if (!warned) {
+            fprintf(stderr,
+                    "dcdd: no [DCDD] entries in any loaded CNF; "
+                    "MOUNT/UNMOUNT changes are in-memory only and "
+                    "will not survive a cpmemu restart.\n");
+            warned = 1;
+        }
+        return;
+    }
+
+    FILE *f = fopen(g_config.dcdd_state_file, "w");
+    if (!f) {
+        fprintf(stderr,
+                "dcdd: cannot rewrite '%s' for persistence\n",
+                g_config.dcdd_state_file);
+        return;
+    }
+
+    fputs("# DCDD disk mount state - autogenerated by cpmemu's MON> DCDD\n", f);
+    fputs("# commands. Manual comments and formatting will be lost on the\n", f);
+    fputs("# next MOUNT/UNMOUNT. All disk image files must live in the\n", f);
+    fputs("# PATH= folder below; DRIVE_X values are bare filenames.\n", f);
+    fputs("\n", f);
+    fputs("[DCDD]\n", f);
+
+    if (g_config.dcdd_path_prefix && *g_config.dcdd_path_prefix) {
+        fprintf(f, "PATH    = %s\n", g_config.dcdd_path_prefix);
+    }
+
+    /* Drive lines. Strip PATH prefix if present so the file lists
+     * bare filenames (matches the user's "all images in one folder"
+     * convention). */
+    const char *prefix = g_config.dcdd_path_prefix;
+    size_t prefix_len = prefix ? strlen(prefix) : 0;
+    for (int i = 0; i < DCDD_NUM_DRIVES; i++) {
+        dcdd_drive_info_t info;
+        dcdd_get_info(i, &info);
+        if (!info.mounted) continue;
+        const char *p = info.path;
+        if (prefix_len > 0 && strncmp(p, prefix, prefix_len) == 0) {
+            p += prefix_len;
+        }
+        fprintf(f, "DRIVE_%c = %s\n", 'A' + i, p);
+    }
+
+    /* Comma-separated R/O list. */
+    char ro[16] = "";
+    int rolen = 0;
+    for (int i = 0; i < DCDD_NUM_DRIVES; i++) {
+        dcdd_drive_info_t info;
+        dcdd_get_info(i, &info);
+        if (info.mounted && info.readonly) {
+            if (rolen > 0) ro[rolen++] = ',';
+            ro[rolen++] = (char)('A' + i);
+        }
+    }
+    if (rolen > 0) {
+        ro[rolen] = 0;
+        fprintf(f, "READONLY = %s\n", ro);
+    }
+
+    fclose(f);
 }
 
 void dcdd_init(void) {
@@ -351,6 +491,20 @@ void dcdd_init(void) {
     for (int i = 0; i < DCDD_NUM_DRIVES; i++) {
         if (!g_config.dcdd_drive_path[i]) continue;
         int ro = (g_config.dcdd_readonly_mask >> i) & 1;
-        mount_drive(i, g_config.dcdd_drive_path[i], ro);
+        char err[256];
+        if (dcdd_mount(i, g_config.dcdd_drive_path[i], ro, err, sizeof err) == 0) {
+            dcdd_drive_info_t info;
+            dcdd_get_info(i, &info);
+            log_status("dcdd: drive %c: mounted '%s' (%d tracks)%s\n",
+                       'A' + i, info.path, info.tracks_per_disk,
+                       info.readonly ? " [R/O]" : "");
+        } else {
+            fprintf(stderr, "dcdd: drive %c: %s\n", 'A' + i, err);
+        }
+    }
+
+    if (g_config.dcdd_state_file) {
+        log_status("dcdd: persistence file = %s\n",
+                   g_config.dcdd_state_file);
     }
 }

@@ -2,8 +2,9 @@
 #
 # Boots an Altair 8800 with the FDC+ on-card boot ROM. Console is
 # the 88-2SIO at base 10h, which is what ALTMON / FDCBOOT expects.
-# Drive A is the supplied 48K CP/M 2.2 8" floppy image; mount more
-# .dsk files on B/C/D as needed.
+# Disk mounts live in a separate DCDD.disks.cnf so they can be
+# managed at runtime via MON> DCDD MOUNT / UNMOUNT and persisted
+# automatically.
 #
 # Launch with:    cpmemu --profile altair
 #
@@ -14,6 +15,12 @@
 #
 # Or skip ALTMON and dispatch the boot loader directly:
 #     MON> GO FC00       calls CDBL straight from MON>
+#
+# Runtime mount management:
+#     MON> DCDD                              list current mounts
+#     MON> DCDD MOUNT B wordstar.dsk         mount on B (bare = PATH=)
+#     MON> DCDD UNMOUNT B                    unmount B
+# Both rewrite DCDD.disks.cnf so the change survives a restart.
 
 ROM = ..\..\..\rom\FDCBOOT-F800.HEX
 
@@ -21,5 +28,4 @@ ROM = ..\..\..\rom\FDCBOOT-F800.HEX
 CHA      = cmd
 CHA_BAUD = 9600
 
-[DCDD]
-DRIVE_A = ..\..\..\FDC+\Disks\cpm48k.dsk
+INCLUDE DCDD.disks.cnf

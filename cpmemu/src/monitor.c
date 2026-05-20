@@ -13,6 +13,7 @@
 #include "bpio.h"
 #include "sound.h"
 #include "serial_modem.h"
+#include "dcdd.h"
 
 /* Defined in main.c. Asks the outer run loop to shut down. */
 extern void emulator_request_exit(void);
@@ -1729,6 +1730,112 @@ static void cmd_cart(const char *p) {
     }
 }
 
+/* Show one DCDD drive slot's state as a single line. Used by both
+ * "DCDD" (no args, all 4 drives) and "DCDD <letter>" (one drive). */
+static void dcdd_show_drive(int idx) {
+    dcdd_drive_info_t info;
+    dcdd_get_info(idx, &info);
+    if (info.mounted) {
+        mon_printf("  drive %c: %s (%d tracks)%s\r\n",
+                   'A' + idx, info.path, info.tracks_per_disk,
+                   info.readonly ? " [R/O]" : "");
+    } else {
+        mon_printf("  drive %c: <unmounted>\r\n", 'A' + idx);
+    }
+}
+
+/* DCDD card status and mount management.
+ *   DCDD                    list all 4 drives + path prefix
+ *   DCDD <letter>           show one drive
+ *   DCDD MOUNT <letter> <file>   mount file on drive
+ *   DCDD UNMOUNT <letter>        unmount drive
+ *
+ * MOUNT path-resolution rules: a bare filename (no slash, backslash,
+ * or drive-letter colon) is joined with the configured DCDD_PATH
+ * prefix. Everything else is taken as-is. */
+static void cmd_dcdd(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+
+    /* No args - list everything. */
+    if (*p == 0) {
+        const char *pfx = dcdd_get_path_prefix();
+        if (pfx && *pfx) mon_printf("  PATH=%s\r\n", pfx);
+        for (int i = 0; i < DCDD_NUM_DRIVES; i++) dcdd_show_drive(i);
+        return;
+    }
+
+    /* First whitespace-delimited token, uppercased. */
+    char tok[32];
+    int n = 0;
+    while (*p && *p != ' ' && *p != '\t' && n < (int)sizeof tok - 1) {
+        tok[n++] = (char)toupper((unsigned char)*p);
+        p++;
+    }
+    tok[n] = 0;
+    while (*p == ' ' || *p == '\t') p++;
+
+    /* Single drive letter - show that drive. */
+    if (n == 1 && tok[0] >= 'A' && tok[0] <= ('A' + DCDD_NUM_DRIVES - 1)) {
+        if (*p) { mon_puts("?\r\n"); return; }
+        dcdd_show_drive(tok[0] - 'A');
+        return;
+    }
+
+    /* MOUNT <letter> <file> */
+    if (strcmp(tok, "MOUNT") == 0) {
+        if (!*p) { mon_puts("usage: DCDD MOUNT <A|B|C|D> <file>\r\n"); return; }
+        char letter = (char)toupper((unsigned char)*p);
+        if (letter < 'A' || letter > ('A' + DCDD_NUM_DRIVES - 1)) {
+            mon_puts("?\r\n"); return;
+        }
+        p++;
+        while (*p == ' ' || *p == '\t') p++;
+        if (!*p) { mon_puts("usage: DCDD MOUNT <A|B|C|D> <file>\r\n"); return; }
+
+        /* Rest of line is the filename; trim trailing whitespace. */
+        char file[512];
+        int flen = 0;
+        while (*p && flen < (int)sizeof file - 1) file[flen++] = *p++;
+        while (flen > 0 && (file[flen-1] == ' ' || file[flen-1] == '\t' ||
+                             file[flen-1] == '\r' || file[flen-1] == '\n')) flen--;
+        file[flen] = 0;
+
+        char err[256];
+        if (dcdd_mount(letter - 'A', file, 0, err, sizeof err) == 0) {
+            dcdd_show_drive(letter - 'A');
+            mon_puts("  (warm-boot CP/M with Ctrl-C at A> to refresh)\r\n");
+            dcdd_persist();
+        } else {
+            mon_printf("MOUNT failed: %s\r\n", err);
+        }
+        return;
+    }
+
+    /* UNMOUNT <letter> */
+    if (strcmp(tok, "UNMOUNT") == 0) {
+        if (!*p) { mon_puts("usage: DCDD UNMOUNT <A|B|C|D>\r\n"); return; }
+        char letter = (char)toupper((unsigned char)*p);
+        if (letter < 'A' || letter > ('A' + DCDD_NUM_DRIVES - 1)) {
+            mon_puts("?\r\n"); return;
+        }
+        p++;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p) { mon_puts("?\r\n"); return; }
+
+        char err[256];
+        if (dcdd_unmount(letter - 'A', err, sizeof err) == 0) {
+            mon_printf("  drive %c: <unmounted>\r\n", letter);
+            mon_puts("  (warm-boot CP/M with Ctrl-C at A> to refresh)\r\n");
+            dcdd_persist();
+        } else {
+            mon_printf("UNMOUNT failed: %s\r\n", err);
+        }
+        return;
+    }
+
+    mon_puts("?\r\n");
+}
+
 /* Full system reset. Drives the Z80 RESET line (PC=0, IFF cleared, IM 0)
  * and broadcasts reset to every registered S-100 card via its .reset
  * callback (see s100.h). Cards without a callback are skipped.
@@ -1831,6 +1938,7 @@ static int wrap_speed  (const char *p) { cmd_speed(p);      return MON_CONTINUE;
 static int wrap_cards  (const char *p) { cmd_cards(p);      return MON_CONTINUE; }
 static int wrap_cart   (const char *p) { cmd_cart(p);       return MON_CONTINUE; }
 static int wrap_modem  (const char *p) { cmd_modem(p);      return MON_CONTINUE; }
+static int wrap_dcdd   (const char *p) { cmd_dcdd(p);       return MON_CONTINUE; }
 static int wrap_irq    (const char *p) { cmd_irq(p);        return MON_CONTINUE; }
 static int wrap_nmi    (const char *p) { (void)p; cmd_nmi_raise(); return MON_CONTINUE; }
 static int wrap_mode   (const char *p) { cmd_mode(p);       return MON_CONTINUE; }
@@ -1909,6 +2017,7 @@ static const cmd_entry_t CMDS[] = {
     { "CARDS",    4, wrap_cards,     "CARDS",                                  "list registered S-100 cards and their ports",  G_SYS  },
     { "CART",     4, wrap_cart,      "CART",                                   "ask the sound-player what's loaded in its cart", G_SYS },
     { "MODEM",    5, wrap_modem,     "MODEM",                                  "list modem backends and their state",          G_SYS  },
+    { "DCDD",     2, wrap_dcdd,      "DCDD [letter | MOUNT x file | UNMOUNT x]", "show / mount / unmount DCDD drives",        G_SYS  },
     { "TRACE",    2, wrap_trace,     "TRACE [file | -]",                       "show / start / stop tracing",                  G_SYS  },
     { "QUIT",     1, cmd_quit,       "QUIT (Q)",                               "exit emulator",                                G_SYS  },
     { "HELP",     1, cmd_help_disp,  "HELP (H, ?)",                            "this help",                                    G_SYS  },
