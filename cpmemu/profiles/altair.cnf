@@ -27,5 +27,12 @@ ROM = ..\..\..\rom\FDCBOOT-F800.HEX
 [SIO88]
 CHA      = cmd
 CHA_BAUD = 9600
+# Port B is a TCP listener for XMODEM file transfer via PCGET / PCPUT.
+# Connect Tera Term (or any XMODEM-capable terminal) to 127.0.0.1:13742,
+# then on the CP/M side run:
+#     A>PCGET FILE.COM B     receive: Tera Term -> Send XMODEM picks the host file
+#     A>PCPUT FILE.COM B     send:    Tera Term -> Receive XMODEM saves the file
+CHB      = tcp-listen:13742
+CHB_BAUD = 9600
 
 INCLUDE DCDD.disks.cnf

@@ -1,0 +1,32 @@
+# Profile: altair63k
+#
+# Variant of the altair profile that boots a 63K CP/M image. The
+# standard altair profile loads the full 2K FDCBOOT ROM at F800-FFFF
+# (ALTMON + HEX loader + CDBL), which only leaves room for a 62K
+# CP/M build. This profile instead loads a trimmed ROM containing
+# just CDBL at FF00-FFFF, freeing 0000-FEFF for RAM so cpm63k.dsk
+# can boot.
+#
+# Trade-off: no ALTMON and no HEX loader available. The only way
+# in is "MON> GO FF00", which runs CDBL directly and boots A:.
+#
+# Disk mounts live in DCDD.disks-63k.cnf so this profile keeps a
+# separate persisted mount state from the standard altair profile.
+#
+# Launch with:    cpmemu --profile altair63k
+#
+# Typical session after launch:
+#     MON> GO FF00       runs CDBL, boots CP/M from drive A
+#     A>                 CP/M 2.2 (63K) prompt
+
+ROM = ..\..\..\rom\FDCBOOT-FF00.hex
+
+[SIO88]
+CHA      = cmd
+CHA_BAUD = 9600
+# Port B is a TCP listener for XMODEM file transfer via PCGET / PCPUT.
+# See altair.cnf for full workflow notes.
+CHB      = tcp-listen:13742
+CHB_BAUD = 9600
+
+INCLUDE DCDD.disks-63k.cnf
