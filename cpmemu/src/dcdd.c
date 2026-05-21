@@ -97,7 +97,21 @@ static uint8_t dcdd_port_in(uint8_t port) {
 
     switch (port) {
     case 0x08: {  /* DRVSTAT */
-        if (!d->mounted) return 0xFF;
+        if (!d->mounted) {
+            /* Selected drive has no media. On real Altair hardware
+             * this hangs the BIOS - the drive electronics never
+             * assert "selected" so the DSKEN bit (3) never clears
+             * and the BIOS's tight poll at BCF1-BCFE in the cpm48k
+             * BIOS has no timeout. We deliberately return all bits
+             * clear so the BIOS exits its DSKEN poll, proceeds to
+             * read sector data (which returns 0xFF garbage from
+             * port 0A below), fails its checksum, and bails to
+             * BDOS with "Bdos Err On X:" instead of locking the
+             * system. The user can still produce the real-hardware
+             * hang by stepping into an unmounted drive with the
+             * BIOS port-08 logic; we just don't propagate it. */
+            return 0x00;
+        }
         uint8_t s = 0xFF;
         s &= (uint8_t)~ST_MOVEOK;            /* head motion instant */
         if (d->head_loaded)         s &= (uint8_t)~ST_HDSTAT;
@@ -117,7 +131,23 @@ static uint8_t dcdd_port_in(uint8_t port) {
         return s;
     }
     case 0x09: {  /* DRVSEC */
-        if (!d->mounted || !d->head_loaded) return 0xFF;
+        if (!d->mounted) {
+            /* Unmounted drive: run the same pulse model so any
+             * sector-position polling loop terminates rather than
+             * hanging after the DSKEN trick lets the BIOS in. The
+             * BIOS will see a plausible-looking sector pulse and
+             * proceed to read; the read returns 0xFF garbage that
+             * fails the BIOS's checksum verify. */
+            d->phase = (d->phase + 1) & 0x03;
+            if (d->phase == 0) {
+                d->sector_counter = (d->sector_counter + 1) & 0x1F;
+                d->data_offset = 0;
+            }
+            uint8_t v = (uint8_t)((d->sector_counter << 1) & 0x3E);
+            if (d->phase != 0) v |= 0x01;
+            return v;
+        }
+        if (!d->head_loaded) return 0xFF;
         /* Pulse model: bit 0 (sNEWSEC) is HIGH for 3/4 of polls and
          * LOW for 1/4, simulating the brief sector-boundary pulse.
          * The BIOS waits for HIGH then LOW (rising-then-falling edge);
