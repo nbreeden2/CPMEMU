@@ -153,6 +153,19 @@ typedef struct {
      * ever parsed - in that case MON> commands work in memory
      * only and warn that changes won't persist. */
     char     *dcdd_state_file;
+    /* Per-card enable flags. 1 = card is installed (default for
+     * backward compatibility), 0 = card is not registered and
+     * its ports stay unmapped (bus pull-up 0xFF). CNF keys:
+     * FIF, MMU, RTC, DCDD, DAZZLER, SOUND, CPA - each accepts
+     * on/off/yes/no/true/false/1/0. SIO and PTR-300 stay gated
+     * on their existing spec keys; nothing changed there. */
+    int       fif_enabled;
+    int       mmu_enabled;
+    int       rtc_enabled;
+    int       dcdd_enabled;
+    int       dazzler_enabled;
+    int       sound_enabled;
+    int       cpa_enabled;
 } cpmemu_config_t;
 
 extern cpmemu_config_t g_config;

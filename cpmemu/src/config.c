@@ -46,6 +46,18 @@ static int ieq(const char *a, const char *b) {
     return *a == 0 && *b == 0;
 }
 
+/* Parse an on/off boolean from a CNF value. Accepts the common
+ * spellings so users don't have to remember which one we picked.
+ * Returns 0 on success (out is set to 0 or 1), -1 if val is none
+ * of the recognized forms. */
+static int parse_on_off(const char *val, int *out) {
+    if (ieq(val, "on") || ieq(val, "yes") || ieq(val, "true") ||
+        strcmp(val, "1") == 0) { *out = 1; return 0; }
+    if (ieq(val, "off") || ieq(val, "no") || ieq(val, "false") ||
+        strcmp(val, "0") == 0) { *out = 0; return 0; }
+    return -1;
+}
+
 static int is_abs_path(const char *p) {
     if (!p || !*p) return 0;
     if (p[0] == '\\' || p[0] == '/') return 1;
@@ -188,6 +200,16 @@ int config_load(const char *path) {
     g_config.control_port = 13760;  /* default; overridden by CNF */
     g_config.sound_port   = 0xB0;   /* default; overridden by CNF */
     g_config.ptr300_port  = 0xF6;   /* default; overridden by CNF */
+    /* Per-card enables default on so an unchanged CNF behaves as
+     * before. CNF can flip any of these to off to free the card's
+     * ports for something else (or just keep MON> CARDS tidy). */
+    g_config.fif_enabled     = 1;
+    g_config.mmu_enabled     = 1;
+    g_config.rtc_enabled     = 1;
+    g_config.dcdd_enabled    = 1;
+    g_config.dazzler_enabled = 1;
+    g_config.sound_enabled   = 1;
+    g_config.cpa_enabled     = 1;
 
     int rc = parse_one(path, 0);
     if (rc == 1) {
@@ -598,6 +620,24 @@ static int parse_one(const char *path, int depth) {
                 if (c >= 'A' && c <= 'D') mask |= (uint8_t)(1u << (c - 'A'));
             }
             g_config.dcdd_readonly_mask = mask;
+        } else if (ieq(key, "FIF")     || ieq(key, "MMU")   ||
+                   ieq(key, "RTC")     || ieq(key, "DCDD")  ||
+                   ieq(key, "DAZZLER") || ieq(key, "SOUND") ||
+                   ieq(key, "CPA")) {
+            int v;
+            if (parse_on_off(val, &v) != 0) {
+                fprintf(stderr, "%s line %d: bad %s '%s' "
+                                "(use on/off, yes/no, true/false, 1/0)\n",
+                        fname, lineno, key, val);
+                had_error = 1; continue;
+            }
+            if      (ieq(key, "FIF"))     g_config.fif_enabled     = v;
+            else if (ieq(key, "MMU"))     g_config.mmu_enabled     = v;
+            else if (ieq(key, "RTC"))     g_config.rtc_enabled     = v;
+            else if (ieq(key, "DCDD"))    g_config.dcdd_enabled    = v;
+            else if (ieq(key, "DAZZLER")) g_config.dazzler_enabled = v;
+            else if (ieq(key, "SOUND"))   g_config.sound_enabled   = v;
+            else                          g_config.cpa_enabled     = v;
         } else {
             fprintf(stderr, "%s line %d: unknown key '%s'\n", fname, lineno, key);
             had_error = 1;

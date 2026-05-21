@@ -256,3 +256,20 @@ ROM = ..\..\rom\memon80.hex
 # SIO88_CHB_BAUD  = 9600
 # SIO88B_CHA_BAUD = 9600
 # SIO88B_CHB_BAUD = 9600
+
+# ----- Per-card enable flags ------------------------------------------------
+# Toggle individual S-100 cards off when a profile doesn't need them. The
+# disabled card is simply not registered; its ports stay unmapped and the
+# bus pull-up 0xFF answers (same as "no card installed" on real hardware).
+# All default to on for backward compatibility. SIO and PTR-300 are already
+# conditional on their own backend keys, so they're not in this list.
+#
+# Accepted values: on/off, yes/no, true/false, 1/0. Each key is independent.
+#
+# FIF     = on    # port FD — fdcServer disk bridge (IMSAI flow)
+# MMU     = on    # ports 40, F3 — Z80pack-style bank-select (CP/M 3)
+# RTC     = on    # ports 41, 42 — Z80pack-style real-time clock
+# DCDD    = on    # ports 08-0A — Altair 88-DCDD floppy controller
+# DAZZLER = on    # ports 0E, 0F — graphics card
+# SOUND   = on    # port set by SOUND_PORT — chiptune sound card
+# CPA     = on    # port FF — IMSAI CP-A front panel switches / LEDs

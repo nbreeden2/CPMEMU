@@ -276,10 +276,15 @@ int main(int argc, char **argv) {
      * and the control port wouldn't even accept connections. */
     tty_set_idle_hook(idle_hook);
 
-    /* DAZZLER graphics card. Always registered so ports 0E/0F respond
+    /* DAZZLER graphics card. Default-installed so ports 0E/0F respond
      * to CP/M programs; external display streaming is gated on a
-     * DAZZLER_DISPLAY = host:port entry in CPMEMU.CNF. */
-    dazzler_init(g_config.dazzler_host, g_config.dazzler_port);
+     * DAZZLER_DISPLAY = host:port entry in CPMEMU.CNF. Suppressed
+     * entirely by DAZZLER = off in CPMEMU.CNF. */
+    if (g_config.dazzler_enabled) {
+        dazzler_init(g_config.dazzler_host, g_config.dazzler_port);
+    } else {
+        log_status("dazzler: disabled by config\n");
+    }
 
     /* Control protocol — TCP listener for programmatic access (MCP
      * bridge, test scripts). Disabled if CONTROL_PORT = 0. */

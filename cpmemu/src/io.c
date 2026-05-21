@@ -510,11 +510,23 @@ void io_init(void) {
         s100_register(&sio_card, sio_ports, sizeof sio_ports, 0, 0);
     }
 
-    s100_register(&fif_card, fif_ports, sizeof fif_ports, 0, 0);
-    s100_register(&cpa_card, cpa_ports, sizeof cpa_ports, 0, 0);
-    s100_register(&mmu_card, mmu_ports, sizeof mmu_ports, 0, 0);
-    rtc_init();
-    dcdd_init();
+    if (g_config.fif_enabled) {
+        s100_register(&fif_card, fif_ports, sizeof fif_ports, 0, 0);
+    } else log_status("fif: disabled by config\n");
+
+    if (g_config.cpa_enabled) {
+        s100_register(&cpa_card, cpa_ports, sizeof cpa_ports, 0, 0);
+    } else log_status("cpa: disabled by config\n");
+
+    if (g_config.mmu_enabled) {
+        s100_register(&mmu_card, mmu_ports, sizeof mmu_ports, 0, 0);
+    } else log_status("mmu: disabled by config\n");
+
+    if (g_config.rtc_enabled) rtc_init();
+    else                       log_status("rtc: disabled by config\n");
+
+    if (g_config.dcdd_enabled) dcdd_init();
+    else                        log_status("dcdd: disabled by config\n");
 
     /* PTR-300 line printer card. Only installed if the user wired
      * a backend in CPMEMU.CNF; otherwise the printer port stays
@@ -528,7 +540,9 @@ void io_init(void) {
                 g_config.ptr300_backend_spec);
     }
 
-    sound_init(g_config.sound_port,
-               g_config.sound_host,        /* NULL ⇒ default 127.0.0.1 */
-               g_config.sound_port_tcp);   /* 0    ⇒ default 13751     */
+    if (g_config.sound_enabled) {
+        sound_init(g_config.sound_port,
+                   g_config.sound_host,        /* NULL ⇒ default 127.0.0.1 */
+                   g_config.sound_port_tcp);   /* 0    ⇒ default 13751     */
+    } else log_status("sound: disabled by config\n");
 }
