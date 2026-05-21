@@ -1737,7 +1737,7 @@ static void dcdd_show_drive(int idx) {
     dcdd_get_info(idx, &info);
     if (info.mounted) {
         mon_printf("  drive %c: %s (%d tracks)%s\r\n",
-                   'A' + idx, info.path, info.tracks_per_disk,
+                   'A' + idx, dcdd_display_path(idx), info.tracks_per_disk,
                    info.readonly ? " [R/O]" : "");
     } else {
         mon_printf("  drive %c: <unmounted>\r\n", 'A' + idx);

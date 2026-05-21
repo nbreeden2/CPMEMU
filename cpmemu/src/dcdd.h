@@ -36,15 +36,22 @@ void dcdd_get_info(int idx, dcdd_drive_info_t *out);
  * Caller must NOT free; valid until config reload. */
 const char *dcdd_get_path_prefix(void);
 
+/* Display path for drive `idx`: image filename relative to the
+ * configured PATH= prefix when it matches the start of the stored
+ * full path, or the stored path verbatim otherwise. Returns NULL
+ * for an unmounted slot or an out-of-range index. Caller must NOT
+ * free; valid until the next mount/unmount on that slot. */
+const char *dcdd_display_path(int idx);
+
 /* Mount `path` (host filesystem path) on drive slot `idx`. If the
  * path lacks any separator and a PATH= prefix is set, the prefix is
  * prepended automatically. Returns 0 on success, -1 on error with
  * a human-readable explanation in err_buf (which may be NULL).
  *
- * If `force_readonly` is non-zero the open is forced R/O. If the
- * mounted image is larger than a floppy (>77 tracks), R/O is also
- * forced regardless of this flag - see ALTAIR_FDC.md sec 12 for the
- * deferred-write rationale. */
+ * Only canonical 77-track 8" floppy images are accepted; anything
+ * else (Minidisks, 8MB HDDs, truncated/corrupt files) is rejected
+ * with "illegal disk image format". If `force_readonly` is non-zero
+ * the open is forced R/O. */
 int dcdd_mount(int idx, const char *path,
                int force_readonly,
                char *err_buf, size_t err_len);

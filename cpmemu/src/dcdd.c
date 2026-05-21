@@ -367,36 +367,25 @@ int dcdd_mount(int idx, const char *path,
         return -1;
     }
 
-    /* Derive geometry from file size. Floppy = 77 tracks (337,408
-     * bytes), 8MB HDD = 2048 tracks (8,978,432 bytes). The on-disk
-     * stride is uniform 32 sectors x 137 bytes per track for both. */
+    /* Validate geometry: only canonical 77-track 8" floppy images are
+     * accepted. Each track is 32 sectors x 137 bytes = 4,384 bytes; a
+     * stock image is 337,568 bytes, and the FDC+ variants in the wild
+     * carry a 96-byte trailer (337,664) which still integer-truncates
+     * to 77 tracks. Minidisks (75K), 8MB HDDs (2048 tracks, serial-
+     * server-only synthetic format), and corrupt/truncated images all
+     * fail this check - see altair-fdc-status memory for rationale. */
     fseek(d->fp, 0, SEEK_END);
     long size = ftell(d->fp);
     fseek(d->fp, 0, SEEK_SET);
     int tracks = (int)(size / DCDD_TRACK_BYTES);
-    if (tracks < 1) {
-        set_err(err_buf, err_len, "'%s' too small (%ld bytes)",
-                full_path, size);
+    if (tracks != DCDD_FLOPPY_TRACKS) {
+        set_err(err_buf, err_len,
+                "'%s': illegal disk image format "
+                "(%ld bytes, %d tracks; expected %d-track 8\" floppy)",
+                full_path, size, tracks, DCDD_FLOPPY_TRACKS);
         fclose(d->fp); d->fp = NULL;
         free(full_path);
         return -1;
-    }
-
-    /* HDD images use a different BIOS write protocol than 8" floppies
-     * - see ALTAIR_FDC.md sec 12. Force R/O until decoded. */
-    if (tracks > DCDD_FLOPPY_TRACKS && !readonly) {
-        fclose(d->fp);
-        d->fp = fopen(full_path, "rb");
-        if (!d->fp) {
-            set_err(err_buf, err_len, "could not reopen R/O");
-            free(full_path);
-            return -1;
-        }
-        readonly = 1;
-        fprintf(stderr,
-                "dcdd: drive %c: '%s' is an HDD image (%d tracks); "
-                "forcing R/O - writes deferred to a future phase\n",
-                'A' + idx, full_path, tracks);
     }
 
     d->tracks_per_disk = tracks;
@@ -447,6 +436,19 @@ const char *dcdd_get_path_prefix(void) {
     return g_config.dcdd_path_prefix;
 }
 
+const char *dcdd_display_path(int idx) {
+    if (idx < 0 || idx >= DCDD_NUM_DRIVES) return NULL;
+    dcdd_drive_t *d = &g_drv[idx];
+    if (!d->mounted || !d->path) return NULL;
+    const char *p = d->path;
+    const char *prefix = g_config.dcdd_path_prefix;
+    if (prefix && *prefix) {
+        size_t plen = strlen(prefix);
+        if (strncmp(p, prefix, plen) == 0) p += plen;
+    }
+    return p;
+}
+
 void dcdd_persist(void) {
     if (!g_config.dcdd_state_file) {
         static int warned = 0;
@@ -479,20 +481,12 @@ void dcdd_persist(void) {
         fprintf(f, "PATH    = %s\n", g_config.dcdd_path_prefix);
     }
 
-    /* Drive lines. Strip PATH prefix if present so the file lists
-     * bare filenames (matches the user's "all images in one folder"
-     * convention). */
-    const char *prefix = g_config.dcdd_path_prefix;
-    size_t prefix_len = prefix ? strlen(prefix) : 0;
+    /* Drive lines. PATH= prefix stripping is done by dcdd_display_path
+     * so the file lists bare filenames (matches the user's "all images
+     * in one folder" convention). */
     for (int i = 0; i < DCDD_NUM_DRIVES; i++) {
-        dcdd_drive_info_t info;
-        dcdd_get_info(i, &info);
-        if (!info.mounted) continue;
-        const char *p = info.path;
-        if (prefix_len > 0 && strncmp(p, prefix, prefix_len) == 0) {
-            p += prefix_len;
-        }
-        fprintf(f, "DRIVE_%c = %s\n", 'A' + i, p);
+        const char *p = dcdd_display_path(i);
+        if (p) fprintf(f, "DRIVE_%c = %s\n", 'A' + i, p);
     }
 
     /* Comma-separated R/O list. */
@@ -526,7 +520,7 @@ void dcdd_init(void) {
             dcdd_drive_info_t info;
             dcdd_get_info(i, &info);
             log_status("dcdd: drive %c: mounted '%s' (%d tracks)%s\n",
-                       'A' + i, info.path, info.tracks_per_disk,
+                       'A' + i, dcdd_display_path(i), info.tracks_per_disk,
                        info.readonly ? " [R/O]" : "");
         } else {
             fprintf(stderr, "dcdd: drive %c: %s\n", 'A' + i, err);
