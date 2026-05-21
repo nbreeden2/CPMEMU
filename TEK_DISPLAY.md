@@ -478,7 +478,7 @@ moving on, same cadence as the sound-card phase.
 - TekWiki — 4010, 4014 reference: <https://w140.com/tekwiki/wiki/4010>
 - SDL3 docs: <https://wiki.libsdl.org/SDL3/FrontPage>
 - Project precedents:
-  - `CONTROL_PROTOCOL.md`, `SOUND_CARD.md` — design-doc format.
+  - `SOUND_CARD.md` — design-doc format.
   - `dazzler-display/` — separate-program SDL3 + TCP-client pattern.
   - cpmemu's `tcp-listen:PORT` SIO_BACKEND — wire layer we re-use.
 - Roadmap entry: `PLAN.md` § Phase 6.

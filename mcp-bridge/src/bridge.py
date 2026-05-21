@@ -9,7 +9,7 @@ Env vars (optional):
   CPMEMU_HOST = "127.0.0.1"
   CPMEMU_PORT = "13760"
 
-See CONTROL_PROTOCOL.md for the underlying protocol.
+The underlying protocol is defined by cpmemu/src/control.c.
 """
 
 import asyncio

@@ -1,8 +1,8 @@
 # CPMEMU — Feature Roadmap
 
 This document captures the feature-development plan for CPMEMU. It is
-intentionally forward-looking; see `CONTROL_PROTOCOL.md` and `MONITOR.md`
-for current-state references.
+intentionally forward-looking; see `cpmemu/src/control.c` and
+`MONITOR.md` for current-state references.
 
 ## Current state (as of 2026-04-24)
 
@@ -46,10 +46,10 @@ emulator: monitor commands, CPU state, memory, breakpoints, console,
 disk ops, events. Inserted into the plan early because every later phase
 gets developed and debugged through this channel.
 
-**Shipped:** `CONTROL_PROTOCOL.md` spec; TCP control port on cpmemu;
-Python `mcp-bridge` translating MCP tool calls to the control port.
-Current capabilities: monitor, cpu, memory, bp, console, dazzler, events
-(protocol 1).
+**Shipped:** TCP control port on cpmemu (JSON-RPC 2.0, source of
+truth is `cpmemu/src/control.c`); Python `mcp-bridge` translating
+MCP tool calls to the control port. Current capabilities: monitor,
+cpu, memory, bp, console, dazzler, events (protocol 1).
 
 **Remaining:**
 - High-level workflow tools on the bridge side: `cpm.run_program`,
@@ -110,7 +110,7 @@ MUMPS graphics, RT-11 CAD).
   command that lists registered cards, port/memory claims, and
   connection status before the card count grows meaningfully.
 - **Novel designs get a design-doc spike first.** Sound card especially;
-  same discipline used for CONTROL_PROTOCOL.md.
+  same discipline used for the initial control-protocol design.
 
 ## Additional items (not yet phased)
 

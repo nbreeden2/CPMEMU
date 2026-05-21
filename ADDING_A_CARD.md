@@ -236,8 +236,9 @@ Two flavors:
   hardware state, add a JSON-RPC method to the control protocol in
   [src/control.c](cpmemu/src/control.c) and call it from the Python
   tool via `client.rpc(...)`. Example: `dazzler_snapshot` calls
-  `dazzler.state`. See [CONTROL_PROTOCOL.md](CONTROL_PROTOCOL.md) for
-  the dispatch contract.
+  `dazzler.state`. The dispatch table and method-handler
+  conventions live in `control.c` itself; the header comment in
+  [src/control.h](cpmemu/src/control.h) is the entry point.
 
 The bridge restarts to pick up new `@mcp.tool()` decorations. There's
 no hot-reload.
@@ -345,7 +346,8 @@ For cards with non-trivial behavior, also add:
 
 - [src/s100.h](cpmemu/src/s100.h) — full registry interface
 - [src/io.c](cpmemu/src/io.c) — where cards get instantiated and registered
-- [CONTROL_PROTOCOL.md](CONTROL_PROTOCOL.md) — adding MCP-callable methods
+- [src/control.c](cpmemu/src/control.c) + [src/control.h](cpmemu/src/control.h) — the JSON-RPC control protocol; add MCP-callable methods here
+- [mcp-bridge/README.md](mcp-bridge/README.md) — bridge architecture and tool surface
 - [MONITOR.md](MONITOR.md) — `MON>` command set, useful as testing reference
 - [SOUND_CARD.md](SOUND_CARD.md), [MODEM_CARD.md](MODEM_CARD.md),
   [TEK_DISPLAY.md](TEK_DISPLAY.md) — design specs for cards that

@@ -3,11 +3,12 @@
 
 #include <stdint.h>
 
-/* TCP control protocol (CONTROL_PROTOCOL.md). A single-client JSON-RPC 2.0
- * listener on 127.0.0.1:<port> that lets external programs (the MCP
- * bridge, test scripts, nc for poking around) drive the emulator
- * programmatically. Runs alongside the interactive monitor — both see
- * the same emulator state.
+/* TCP control protocol. A single-client JSON-RPC 2.0 listener on
+ * 127.0.0.1:<port> that lets external programs (the MCP bridge,
+ * test scripts, nc for poking around) drive the emulator
+ * programmatically. Runs alongside the interactive monitor — both
+ * see the same emulator state. See control.c for the method
+ * dispatch table and event topics.
  *
  * Threading: single-threaded. control_tick() is polled from the main
  * loop (and from the tty idle hook) every ~1ms of wall time. Accept +

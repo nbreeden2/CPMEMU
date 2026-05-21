@@ -5,7 +5,8 @@ Claude Code. Connects to `cpmemu`'s control port (default
 127.0.0.1:13760, JSON-RPC 2.0) and maps tool calls to control-protocol
 requests.
 
-See `../CONTROL_PROTOCOL.md` for the underlying wire protocol.
+The wire protocol (method dispatch, event topics, error codes) lives
+in `../cpmemu/src/control.c` and `control.h` as the source of truth.
 
 ---
 

@@ -447,8 +447,7 @@ top). The emulator preserves these invariants.
 - High Voltage SID Collection: <https://www.hvsc.c64.org/>
 - libsidplayfp: <https://github.com/libsidplayfp/libsidplayfp>
 - DeepSID online player: <https://deepsid.chordian.net/>
-- Project precedent: `CONTROL_PROTOCOL.md` (spec format),
-  `dazzler-display/` (separate-program TCP-client pattern),
+- Project precedent: `dazzler-display/` (separate-program TCP-client pattern),
   `mcp-bridge/` (Python-side audio-player template).
 - Roadmap entry: `PLAN.md` § Phase 3.
 - Memory: `memory/sound_card_notes.md`.

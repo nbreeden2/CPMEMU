@@ -24,8 +24,10 @@
 /* MSVC aliases for POSIX names that emit deprecation warnings otherwise. */
 #define strdup _strdup
 
-/* See CONTROL_PROTOCOL.md for the full spec. This file implements the
- * subset listed in README_IMPL below. */
+/* This file is the source of truth for the JSON-RPC 2.0 control
+ * protocol cpmemu exposes on its TCP control port (default 13760).
+ * The method dispatch table, event topics, and result shapes are
+ * defined below. The mcp-bridge is the canonical client. */
 
 /* ----- Constants / config ----------------------------------------------- */
 
