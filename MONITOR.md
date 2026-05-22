@@ -449,6 +449,55 @@ MON> APU                          (after an overflowing operation)
   status: 02  flags: ----  error: overflow
 ```
 
+#### `DCDD` — Altair 88-DCDD floppy controller
+
+```
+DCDD                       list all 4 drives + the PATH= prefix
+DCDD x                     show one drive (x = A..D)
+DCDD MOUNT x <file>        mount <file> as drive x
+DCDD UNMOUNT x             unmount drive x
+```
+
+Runtime mount management for the Altair 88-DCDD card (see
+[ALTAIR_FDC.md](ALTAIR_FDC.md) for the card design). The card
+claims ports 08-0A unconditionally when enabled; this command
+manages which disk image each of the four drive slots holds.
+
+The bare `DCDD` form lists every slot and the configured `PATH=`
+prefix from the `[DCDD]` section of the active CNF / state file.
+Mounted drives show the image filename relative to PATH= (e.g.
+`cpm56k.dsk` rather than `D:\…\FDC+\Disks\cpm56k.dsk`); unmounted
+slots show `<unmounted>`.
+
+`DCDD MOUNT` accepts either a bare filename (joined with the
+configured PATH= prefix) or a path with separators (used as-is).
+Only canonical 77-track 8" floppy images are accepted; anything
+else is rejected with `illegal disk image format`. After a
+successful MOUNT or UNMOUNT, the persisted state file
+(typically `DCDD.disks.cnf` next to the active profile) is
+rewritten automatically — the mount survives a cpmemu restart.
+
+Hot-swapping a disk under a running CP/M will confuse the BIOS;
+warm-boot with Ctrl-C at the `A>` prompt to refresh after a
+MOUNT or UNMOUNT.
+
+```
+MON> DCDD
+  PATH=..\..\..\FDC+\Disks\
+  drive A: cpm56k.dsk (77 tracks)
+  drive B: bdsc.dsk (77 tracks)
+  drive C: <unmounted>
+  drive D: <unmounted>
+
+MON> DCDD MOUNT B wordstar.dsk
+  drive B: wordstar.dsk (77 tracks)
+  (warm-boot CP/M with Ctrl-C at A> to refresh)
+
+MON> DCDD UNMOUNT B
+  drive B: <unmounted>
+  (warm-boot CP/M with Ctrl-C at A> to refresh)
+```
+
 #### `STEP` — single-step (non-interactive)
 
 ```
@@ -1381,6 +1430,7 @@ are ambiguous and need three (`RES` and `REG`; `CART` and `CARD`/
 | `CART` | `[CART]` | `CART` | Show the sound-player's cart contents |
 | `MODEM` | `[MODEM]` | `MODEM` | List modem backends and their state |
 | `APU` | `[APU]` | `APU` | Show Am9511 status byte (flags, error code) |
+| `DCDD` | `[DC]` | `DC`, `DC x`, `DC MOUNT x file`, `DC UNMOUNT x` | DCDD floppy mount / unmount / status |
 | `TRACE` | `[TR]` | `TR`, `TR file`, `TR -` | Trace on/off |
 | `QUIT` | `[Q]` | `Q`, `QU`, `QUIT` | Quit emulator |
 | `HELP` | `[H]` | `H`, `?`, `HE`, `HELP` | Help (categorized listing) |

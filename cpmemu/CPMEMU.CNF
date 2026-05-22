@@ -1,6 +1,6 @@
 # CPMEMU configuration file.
 # The emulator looks for this file next to cpmemu.exe at startup. Missing
-# file is fine — defaults are "no ROM, 64K RAM, start in the monitor".
+# file is fine - defaults are "no ROM, 64K RAM, start in the monitor".
 # Command-line --no-config ignores this file entirely.
 # Lines starting with # or ; are comments. Keys are case-insensitive.
 #
@@ -39,7 +39,7 @@ ROM = ..\..\rom\memon80.hex
 # AUTOSTART = xxxx
 #   If present, the CPU is released at this hex address at power-on (no
 #   monitor prompt). Commented out here so the system powers up in the
-#   monitor like a real S-100 box — type "G F800" at the MON> prompt to
+#   monitor like a real S-100 box - type "G F800" at the MON> prompt to
 #   launch MEMON/80.
 # AUTOSTART = F800
 
@@ -65,7 +65,7 @@ ROM = ..\..\rom\memon80.hex
 #                  30, 38, CB, D9, DD, ED, FD) become single-byte NOPs.
 #                  Mnemonics displayed in Intel style ("MOV A,M",
 #                  "JNZ ..."). Register dump drops Z80-only state.
-#                  Note: DAA still uses Z80 semantics — minor edge-case
+#                  Note: DAA still uses Z80 semantics - minor edge-case
 #                  drift from real 8080 hardware.
 #     8080-NOP     same as 8080 (explicit).
 #     8080-TRAP    8080 personality, but hitting a Z80-only opcode
@@ -78,7 +78,7 @@ ROM = ..\..\rom\memon80.hex
 
 # CPU_SPEED = n
 #   Emulated 8080/Z80 clock speed in MHz. 0 (default) lets the CPU run
-#   at host speed — fine for benchmarks, but makes graphical programs
+#   at host speed - fine for benchmarks, but makes graphical programs
 #   like Tetris animate unplayably fast. Set to 2 for a period-
 #   authentic IMSAI, 4 for later Z80 systems. Tetris in particular
 #   expects 2 MHz (use its /4 switch if you run at 4 MHz). Runtime-
@@ -95,7 +95,7 @@ ROM = ..\..\rom\memon80.hex
 #   Absolute or CNF-relative path to the .unpacked disk-image tree the
 #   running fdcServer is using. Surfaced over the control protocol as
 #   disk.disks_root, so the bridge can write source files directly into
-#   the right CP/M user-area folder (no FIF round-trip, no CPU pause —
+#   the right CP/M user-area folder (no FIF round-trip, no CPU pause -
 #   fdcServer auto-refreshes when files change).
 #   Default when key absent: <exe_dir>\disks (matches the standard
 #   build\disks layout). Override only if your fdcServer has been
@@ -115,14 +115,14 @@ ROM = ..\..\rom\memon80.hex
 #   on port 13751 (one above DAZZLER_DISPLAY's 13750 to avoid
 #   collision when both cards are active). If the player is
 #   unreachable, the card silently drops audio frames and the bus
-#   state register stays at 00 — same posture as the FIF card with
+#   state register stays at 00 - same posture as the FIF card with
 #   fdcServer offline.
 # SOUND_HOST = 127.0.0.1
 # SOUND_PORT_TCP = 13751
 
 # SIO_BACKEND = form
 #   Selects what the placeholder SIO card's data ports are wired to.
-#   Default (key absent) is cmd — the CPMEMU window itself.
+#   Default (key absent) is cmd - the CPMEMU window itself.
 #   Register-level SIO-2 / 88-2SIO emulation comes in Phase 2B-C; for
 #   now this just retargets the one console channel.
 #     cmd              (default) host console (stdin/stdout)
@@ -165,7 +165,7 @@ ROM = ..\..\rom\memon80.hex
 # SIO_BACKEND = file:lpt-output.txt
 # SIO_BACKEND = tcp:192.168.1.120:9100   ; Brother network printer (raw 9100)
 
-# Proper UART card emulation — Phase 2B/2C.
+# Proper UART card emulation - Phase 2B/2C.
 #   Up to two SIO-2 cards and two 88-2SIO cards. Each card has two
 #   independent channels (A and B); each channel takes the same
 #   backend spec syntax as SIO_BACKEND above. Setting any of these
@@ -173,29 +173,29 @@ ROM = ..\..\rom\memon80.hex
 #   SIO_BACKEND placeholder.
 #
 #   SIO-2 (IMSAI/Cromemco), 2 x Intel 8251 USART:
-#     SIO2_*  card 1 at port base 02 — ports 02/03 (CHA), 04/05 (CHB),
+#     SIO2_*  card 1 at port base 02 - ports 02/03 (CHA), 04/05 (CHB),
 #                                      08 (card control)
-#     SIO2B_* card 2 at port base 22 — ports 22/23 (CHA), 24/25 (CHB),
+#     SIO2B_* card 2 at port base 22 - ports 22/23 (CHA), 24/25 (CHB),
 #                                      28 (card control)
 #     The CP/M BIOS in cpm22d01 expects both cards: CHA of card 1 is
 #     the TTY console, CHB is the keyboard, and card 2 is AUX/USR.
 #
 #   88-2SIO (MITS/Altair), 2 x Motorola 6850 ACIA:
-#     SIO88_*  card 1 at port base 10 — ports 10/11 (CHA), 12/13 (CHB)
-#     SIO88B_* card 2 at port base 14 — ports 14/15 (CHA), 16/17 (CHB)
+#     SIO88_*  card 1 at port base 10 - ports 10/11 (CHA), 12/13 (CHB)
+#     SIO88B_* card 2 at port base 14 - ports 14/15 (CHA), 16/17 (CHB)
 #
 # PTR300_BACKEND = form
 #   IMSAI PTR-300 line printer card. Single port (default 0xF6, see
 #   PTR300_PORT to override) used for both status reads and data writes,
 #   matching the protocol the cpm2260k BIOS expects on its LST: device.
-#   Same backend syntax as SIO_BACKEND — file: for capturing the print
+#   Same backend syntax as SIO_BACKEND - file: for capturing the print
 #   spool to disk, tcp: for a JetDirect-compatible network printer (HP,
-#   Brother, Canon — most network printers accept raw text on port 9100),
+#   Brother, Canon - most network printers accept raw text on port 9100),
 #   com: for a real serial printer on a USB-to-RS232 dongle.
 #
 #   Status read returns 0xFF if no backend is wired (= "no printer";
 #   BIOS gracefully no-ops LST: output) or 0x04 (ready) when wired. We
-#   don't simulate "busy" — file appends never block, TCP send drops on
+#   don't simulate "busy" - file appends never block, TCP send drops on
 #   backpressure rather than reporting it, so always-ready is honest.
 #
 # PTR300_BACKEND = file:lpt-output.txt
@@ -211,7 +211,7 @@ ROM = ..\..\rom\memon80.hex
 # PTR300_IDLE_MS = n
 #   Auto-FF idle timeout in milliseconds. After n ms with no LST
 #   traffic, the card emits a single form feed (0x0C) on the backend
-#   to flush the printer's page buffer — most network printers won't
+#   to flush the printer's page buffer - most network printers won't
 #   eject a page until they see one, and BDOS/PIP doesn't append one
 #   automatically. The timer rearms with every non-FF byte, and
 #   disarms if the user emits their own FF (so a polite app that
@@ -221,10 +221,10 @@ ROM = ..\..\rom\memon80.hex
 #   for typical print jobs.
 # PTR300_IDLE_MS = 3000
 
-# SIO2_CHA   = cmd                 # 02/03 — TTY console
-# SIO2_CHB   = cmd                 # 04/05 — KBD
-# SIO2B_CHA  = tcp-listen:13781    # 22/23 — AUX
-# SIO2B_CHB  = com:COM4:9600,8N1   # 24/25 — USR
+# SIO2_CHA   = cmd                 # 02/03 - TTY console
+# SIO2_CHB   = cmd                 # 04/05 - KBD
+# SIO2B_CHA  = tcp-listen:13781    # 22/23 - AUX
+# SIO2B_CHB  = com:COM4:9600,8N1   # 24/25 - USR
 #
 # Modem example: QT-IMSAI on the comms disk targets ports 22/23
 # (SIO-2 card 2, channel A). listen=2323 enables inbound calls
@@ -236,7 +236,7 @@ ROM = ..\..\rom\memon80.hex
 #   Real 8251/6850 chips drain their TX register at the configured baud
 #   rate; the CPU's polling loop blocks on TxRDY between bytes. cpmemu's
 #   default is "TxRDY always set" so the byte stream goes out at host CPU
-#   speed — which can overrun a downstream consumer (e.g. tek-display
+#   speed - which can overrun a downstream consumer (e.g. tek-display
 #   choking on a 200KB plot file at unlimited host CPU speed).
 #
 #   Set SIO2_CHx_BAUD / SIO88_CHx_BAUD to N (1..1000000) to gate TxRDY for
