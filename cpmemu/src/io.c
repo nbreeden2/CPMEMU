@@ -15,6 +15,7 @@
 #include "memory.h"
 #include "rtc.h"
 #include "dcdd.h"
+#include "am9511_card.h"
 #include "trace.h"
 
 #include <stdio.h>
@@ -527,6 +528,11 @@ void io_init(void) {
 
     if (g_config.dcdd_enabled) dcdd_init();
     else                        log_status("dcdd: disabled by config\n");
+
+    /* Am9511A APU floating-point coprocessor at ports A2h/A3h.
+     * Phase 3 will gate this on g_config.apu_enabled; for now it
+     * always installs so we can validate Phase 2 in isolation. */
+    am9511_card_init();
 
     /* PTR-300 line printer card. Only installed if the user wired
      * a backend in CPMEMU.CNF; otherwise the printer port stays
