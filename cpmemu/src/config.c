@@ -210,6 +210,7 @@ int config_load(const char *path) {
     g_config.dazzler_enabled = 1;
     g_config.sound_enabled   = 1;
     g_config.cpa_enabled     = 1;
+    g_config.apu_enabled     = 1;
 
     int rc = parse_one(path, 0);
     if (rc == 1) {
@@ -623,7 +624,7 @@ static int parse_one(const char *path, int depth) {
         } else if (ieq(key, "FIF")     || ieq(key, "MMU")   ||
                    ieq(key, "RTC")     || ieq(key, "DCDD")  ||
                    ieq(key, "DAZZLER") || ieq(key, "SOUND") ||
-                   ieq(key, "CPA")) {
+                   ieq(key, "CPA")     || ieq(key, "APU")) {
             int v;
             if (parse_on_off(val, &v) != 0) {
                 fprintf(stderr, "%s line %d: bad %s '%s' "
@@ -637,7 +638,8 @@ static int parse_one(const char *path, int depth) {
             else if (ieq(key, "DCDD"))    g_config.dcdd_enabled    = v;
             else if (ieq(key, "DAZZLER")) g_config.dazzler_enabled = v;
             else if (ieq(key, "SOUND"))   g_config.sound_enabled   = v;
-            else                          g_config.cpa_enabled     = v;
+            else if (ieq(key, "CPA"))     g_config.cpa_enabled     = v;
+            else                          g_config.apu_enabled     = v;
         } else {
             fprintf(stderr, "%s line %d: unknown key '%s'\n", fname, lineno, key);
             had_error = 1;

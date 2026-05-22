@@ -273,3 +273,4 @@ ROM = ..\..\rom\memon80.hex
 # DAZZLER = on    # ports 0E, 0F — graphics card
 # SOUND   = on    # port set by SOUND_PORT — chiptune sound card
 # CPA     = on    # port FF — IMSAI CP-A front panel switches / LEDs
+# APU     = on    # ports A2, A3 — Am9511 floating-point coprocessor
