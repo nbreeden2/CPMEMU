@@ -41,6 +41,16 @@ written and are now also shipped:
   tests, debugging, and long CP/M sessions. Each card grows a
   serialize / deserialize hook. The only remaining item from the
   original plan's "Additional items" list.
+- **CP/M-side YMODEM utility for multi-file transfers.** Today's
+  XMODEM workflow (Mike Douglas's PCGET / PCPUT plus Tera Term on
+  port B's tcp-listen:13742) handles one file per invocation;
+  YMODEM adds batch mode with filenames embedded in the protocol,
+  collapsing N-file transfers into a single command. The Windows
+  side is unchanged (Tera Term already supports YMODEM batch); the
+  work is purely CP/M-side. Leading approach: extend Mike Douglas's
+  PCGET.ASM / PCPUT.ASM to add the batch-header processing on top
+  of their existing XMODEM-checksum framing. See `project_ymodem_cpm`
+  memory for the option set and protocol notes.
 
 ### Possible future (not scheduled)
 
