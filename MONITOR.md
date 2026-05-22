@@ -412,6 +412,43 @@ MON> MODEM
   modem #1  modem:rate=2400               mode=COMMAND                                    S0=000  phonebook=7  queued=0
 ```
 
+#### `APU` — show Am9511 status
+
+```
+APU        show the Am9511A status byte with decoded flags + error
+```
+
+Reads the chip's status register and prints it as raw hex plus
+the decoded flag set the datasheet documents:
+
+- `B` — busy (chip is processing the last command)
+- `S` — sign of top of stack is negative
+- `Z` — top of stack is zero
+- `C` — carry/borrow from MSB
+
+…followed by the error code, decoded from the four-bit error
+field. Possible error names: `none`, `divide-by-zero`,
+`sqrt/log of negative`, `argument too large`, `underflow`,
+`overflow`.
+
+Stack depth and last-opcode aren't printed today — peeking at
+them would require reaching into the upstream chip-context
+struct in `cpmemu/src/am9511/am9511.c`, which we avoid to keep
+future Z80pack re-syncs as a clean drop-in.
+
+When `APU = off` in the active config, this prints `APU: not
+installed (APU = off in config)` instead.
+
+```
+MON> APU
+  APU  ports: A2 (data) A3 (status / command)
+  status: 00  flags: ----  error: none
+
+MON> APU                          (after an overflowing operation)
+  APU  ports: A2 (data) A3 (status / command)
+  status: 02  flags: ----  error: overflow
+```
+
 #### `STEP` — single-step (non-interactive)
 
 ```
@@ -1343,6 +1380,7 @@ are ambiguous and need three (`RES` and `REG`; `CART` and `CARD`/
 | `CARDS` | `[CARD]` | `CARD` | List registered S-100 cards and their port claims |
 | `CART` | `[CART]` | `CART` | Show the sound-player's cart contents |
 | `MODEM` | `[MODEM]` | `MODEM` | List modem backends and their state |
+| `APU` | `[APU]` | `APU` | Show Am9511 status byte (flags, error code) |
 | `TRACE` | `[TR]` | `TR`, `TR file`, `TR -` | Trace on/off |
 | `QUIT` | `[Q]` | `Q`, `QU`, `QUIT` | Quit emulator |
 | `HELP` | `[H]` | `H`, `?`, `HE`, `HELP` | Help (categorized listing) |

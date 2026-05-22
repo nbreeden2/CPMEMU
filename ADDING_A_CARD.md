@@ -350,5 +350,6 @@ For cards with non-trivial behavior, also add:
 - [mcp-bridge/README.md](mcp-bridge/README.md) — bridge architecture and tool surface
 - [MONITOR.md](MONITOR.md) — `MON>` command set, useful as testing reference
 - [SOUND_CARD.md](SOUND_CARD.md), [MODEM_CARD.md](MODEM_CARD.md),
-  [TEK_DISPLAY.md](TEK_DISPLAY.md) — design specs for cards that
-  shipped; useful as templates for non-trivial designs
+  [TEK_DISPLAY.md](TEK_DISPLAY.md), [APU_CARD.md](APU_CARD.md) —
+  design specs for cards that shipped; useful as templates for
+  non-trivial designs
