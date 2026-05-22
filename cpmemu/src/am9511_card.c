@@ -18,6 +18,12 @@
  * we let process exit reclaim the heap on shutdown. */
 static void *g_chip = NULL;
 
+/* Tracks whether s100_register actually ran - distinguishes the
+ * "APU = off in config" path (g_chip stays NULL, installed = 0)
+ * from "APU = on but am_create failed" (still installed = 0,
+ * already logged at init time). */
+static int g_installed = 0;
+
 static uint8_t apu_port_in(uint8_t port) {
     if (!g_chip) return 0xFF;
     if (port == APU_DATA)   return am_pop(g_chip);
@@ -39,6 +45,7 @@ static void apu_shutdown(void) {
     /* Upstream chip core has no destroy hook. Leak is fine here -
      * process exit reclaims the malloc'd context. */
     g_chip = NULL;
+    g_installed = 0;
 }
 
 static s100_card_t apu_card = {
@@ -57,4 +64,13 @@ void am9511_card_init(void) {
         return;
     }
     s100_register(&apu_card, apu_ports, sizeof apu_ports, 0, 0);
+    g_installed = 1;
+}
+
+int am9511_card_installed(void) {
+    return g_installed;
+}
+
+uint8_t am9511_card_status(void) {
+    return g_chip ? am_status(g_chip) : 0;
 }

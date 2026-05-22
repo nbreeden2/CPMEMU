@@ -27,6 +27,16 @@
 ROM       = ..\..\..\rom\memon80.hex
 CPU_SPEED = 4
 
+# S-100 Cards
+# FIF     = on    # port FD       - fdcServer disk bridge (IMSAI flow)
+MMU       = off   # ports 40, F3  - Z80pack-style bank-select (CP/M 3)
+RTC       = off   # ports 41, 42  - Z80pack-style real-time clock
+DCDD      = off   # ports 08-0A   - Altair 88-DCDD floppy controller
+# DAZZLER = on    # ports 0E, 0F  - graphics card
+# SOUND   = on    # port set by SOUND_PORT - chiptune sound card
+# CPA     = on    # port FF       - IMSAI CP-A front panel switches / LEDs
+APU       = off   # ports A2, A3  - Am9511 floating-point coprocessor
+
 DAZZLER_DISPLAY = 127.0.0.1:13750
 
 [SIO2]

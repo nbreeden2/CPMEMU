@@ -266,11 +266,11 @@ ROM = ..\..\rom\memon80.hex
 #
 # Accepted values: on/off, yes/no, true/false, 1/0. Each key is independent.
 #
-# FIF     = on    # port FD — fdcServer disk bridge (IMSAI flow)
-# MMU     = on    # ports 40, F3 — Z80pack-style bank-select (CP/M 3)
-# RTC     = on    # ports 41, 42 — Z80pack-style real-time clock
-# DCDD    = on    # ports 08-0A — Altair 88-DCDD floppy controller
-# DAZZLER = on    # ports 0E, 0F — graphics card
-# SOUND   = on    # port set by SOUND_PORT — chiptune sound card
-# CPA     = on    # port FF — IMSAI CP-A front panel switches / LEDs
-# APU     = on    # ports A2, A3 — Am9511 floating-point coprocessor
+# FIF     = on    # port FD       - fdcServer disk bridge (IMSAI flow)
+# MMU     = on    # ports 40, F3  - Z80pack-style bank-select (CP/M 3)
+# RTC     = on    # ports 41, 42  - Z80pack-style real-time clock
+# DCDD    = on    # ports 08-0A   - Altair 88-DCDD floppy controller
+# DAZZLER = on    # ports 0E, 0F  - graphics card
+# SOUND   = on    # port set by SOUND_PORT - chiptune sound card
+# CPA     = on    # port FF       - IMSAI CP-A front panel switches / LEDs
+# APU     = on    # ports A2, A3  - Am9511 floating-point coprocessor

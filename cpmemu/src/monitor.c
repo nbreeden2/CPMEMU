@@ -14,6 +14,7 @@
 #include "sound.h"
 #include "serial_modem.h"
 #include "dcdd.h"
+#include "am9511_card.h"
 
 /* Defined in main.c. Asks the outer run loop to shut down. */
 extern void emulator_request_exit(void);
@@ -1836,6 +1837,45 @@ static void cmd_dcdd(const char *p) {
     mon_puts("?\r\n");
 }
 
+/* Am9511 APU status. Shows the chip's status register decoded into
+ * the flag set the datasheet documents (busy, sign of top of stack,
+ * top is zero, carry/borrow from MSB) plus the error code field.
+ * Stack depth and last opcode aren't shown today - peeking at them
+ * would require touching the upstream chip-context struct, which we
+ * skip to keep future Z80pack re-syncs as a clean cp -r. */
+static const char *apu_err_name(uint8_t s) {
+    /* Per AM_ERR_* in am9511/am9511.h: error bits are in mask 0x1E. */
+    switch (s & 0x1E) {
+    case 0x00: return "none";
+    case 0x10: return "divide-by-zero";
+    case 0x08: return "sqrt/log of negative";
+    case 0x18: return "argument too large";
+    case 0x04: return "underflow";
+    case 0x02: return "overflow";
+    default:   return "unknown";
+    }
+}
+
+static void cmd_apu(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != 0) { mon_puts("?\r\n"); return; }
+
+    if (!am9511_card_installed()) {
+        mon_puts("  APU: not installed (APU = off in config)\r\n");
+        return;
+    }
+
+    uint8_t s = am9511_card_status();
+    mon_printf("  APU  ports: A2 (data) A3 (status / command)\r\n");
+    mon_printf("  status: %02X  flags: %c%c%c%c  error: %s\r\n",
+               s,
+               (s & 0x80) ? 'B' : '-',   /* busy */
+               (s & 0x40) ? 'S' : '-',   /* sign — top of stack negative */
+               (s & 0x20) ? 'Z' : '-',   /* zero — top of stack is 0 */
+               (s & 0x01) ? 'C' : '-',   /* carry/borrow from MSB */
+               apu_err_name(s));
+}
+
 /* Full system reset. Drives the Z80 RESET line (PC=0, IFF cleared, IM 0)
  * and broadcasts reset to every registered S-100 card via its .reset
  * callback (see s100.h). Cards without a callback are skipped.
@@ -1939,6 +1979,7 @@ static int wrap_cards  (const char *p) { cmd_cards(p);      return MON_CONTINUE;
 static int wrap_cart   (const char *p) { cmd_cart(p);       return MON_CONTINUE; }
 static int wrap_modem  (const char *p) { cmd_modem(p);      return MON_CONTINUE; }
 static int wrap_dcdd   (const char *p) { cmd_dcdd(p);       return MON_CONTINUE; }
+static int wrap_apu    (const char *p) { cmd_apu(p);        return MON_CONTINUE; }
 static int wrap_irq    (const char *p) { cmd_irq(p);        return MON_CONTINUE; }
 static int wrap_nmi    (const char *p) { (void)p; cmd_nmi_raise(); return MON_CONTINUE; }
 static int wrap_mode   (const char *p) { cmd_mode(p);       return MON_CONTINUE; }
@@ -2018,6 +2059,7 @@ static const cmd_entry_t CMDS[] = {
     { "CART",     4, wrap_cart,      "CART",                                   "ask the sound-player what's loaded in its cart", G_SYS },
     { "MODEM",    5, wrap_modem,     "MODEM",                                  "list modem backends and their state",          G_SYS  },
     { "DCDD",     2, wrap_dcdd,      "DCDD [letter | MOUNT x file | UNMOUNT x]", "show / mount / unmount DCDD drives",        G_SYS  },
+    { "APU",      3, wrap_apu,       "APU",                                    "show Am9511 APU status (flags, error code)", G_SYS  },
     { "TRACE",    2, wrap_trace,     "TRACE [file | -]",                       "show / start / stop tracing",                  G_SYS  },
     { "QUIT",     1, cmd_quit,       "QUIT (Q)",                               "exit emulator",                                G_SYS  },
     { "HELP",     1, cmd_help_disp,  "HELP (H, ?)",                            "this help",                                    G_SYS  },
