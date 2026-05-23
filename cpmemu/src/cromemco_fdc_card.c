@@ -1,6 +1,7 @@
 #include "cromemco_fdc_card.h"
 #include "s100.h"
 #include "config.h"
+#include "io.h"          /* io_get_switches - we mirror CP-A switches into fp_port */
 
 /* sim.h before cromemco-fdc.h - the upstream header uses BYTE in
  * its prototypes but doesn't include sim.h itself. */
@@ -22,7 +23,14 @@
 
 static uint8_t fdc_port_in(uint8_t port) {
     switch (port) {
-        case 0x04: return cromemco_fdc_aux_in();
+        case 0x04:
+            /* The aux register exposes Cromemco "boot switches" 4-7
+             * (baud-detect / floppy-vs-HDD / drive-select) inverted
+             * from fp_port bits 4-7. Mirror the CP-A switch register
+             * into fp_port on every aux read so MON> K xx affects
+             * RDOS's boot decisions live, without needing a reboot. */
+            fp_port = io_get_switches();
+            return cromemco_fdc_aux_in();
         case 0x30: return cromemco_fdc_status_in();
         case 0x31: return cromemco_fdc_track_in();
         case 0x32: return cromemco_fdc_sector_in();
