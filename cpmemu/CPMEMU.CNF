@@ -296,3 +296,14 @@ ROM = ..\..\rom\memon80.hex
 # SOUND   = on    # port set by SOUND_PORT - chiptune sound card
 # CPA     = on    # port FF       - IMSAI CP-A front panel switches / LEDs
 # APU     = on    # ports A2, A3  - Am9511 floating-point coprocessor
+#
+# Card-level disable for the multi-channel serial cards. Each card-level
+# OFF kills both channels of that card no matter what the per-channel
+# CHA/CHB specs say - card-level wins over channel-level. Useful when
+# you want a Cromemco-only setup and don't want to type
+# SIO2_CHA=off + SIO2_CHB=off + SIO2B_CHA=off ... just to clear the
+# decks.
+# SIO2    = on    # ports 02-05   - 2x 8251 USART card 1
+# SIO2B   = on    # ports 22-25   - 2x 8251 USART card 2
+# SIO88   = on    # ports 10-13   - 2x 6850 ACIA card 1
+# SIO88B  = on    # ports 14-17   - 2x 6850 ACIA card 2

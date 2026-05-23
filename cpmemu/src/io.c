@@ -504,19 +504,30 @@ void io_init(void) {
      * Mixing both is rejected at startup — the placeholder claims
      * the same ports as the SIO-2 card and the result would be
      * confusing. The user must pick a side. */
-    /* spec_is_off treats absent (NULL/empty) AND explicit
-     * off/none/disabled as "no card here." That makes the install
-     * decision uniform: a Cromemco profile can write
-     *   SIO2_CHA = off
-     *   SIO88_CHA = off
-     *   TUART0A = cmd
-     * and end up with only the TU-ART, no SIO-2/88-2SIO fallback. */
-    int has_proper =
-        !spec_is_off(g_config.sio2_cha_spec)  || !spec_is_off(g_config.sio2_chb_spec)  ||
-        !spec_is_off(g_config.sio2b_cha_spec) || !spec_is_off(g_config.sio2b_chb_spec) ||
-        !spec_is_off(g_config.sio88_cha_spec) || !spec_is_off(g_config.sio88_chb_spec) ||
-        !spec_is_off(g_config.sio88b_cha_spec)|| !spec_is_off(g_config.sio88b_chb_spec)||
-        !spec_is_off(g_config.tuart0a_spec);
+    /* Resolve each card to "will install" up front:
+     *   card_enabled AND at least one channel non-off
+     * The card-level enable (SIO2 = off / SIO2B = off / SIO88 = off /
+     * SIO88B = off) is a hard override that wins over any per-channel
+     * spec. Writing SIO2 = off + SIO2_CHA = cmd still kills the card -
+     * the rationale is that a profile composed by includes shouldn't
+     * have its card-level decision silently re-enabled by a stray
+     * channel spec further down. */
+    int install_sio2   = g_config.sio2_enabled   &&
+        (!spec_is_off(g_config.sio2_cha_spec)  || !spec_is_off(g_config.sio2_chb_spec));
+    int install_sio2b  = g_config.sio2b_enabled  &&
+        (!spec_is_off(g_config.sio2b_cha_spec) || !spec_is_off(g_config.sio2b_chb_spec));
+    int install_sio88  = g_config.sio88_enabled  &&
+        (!spec_is_off(g_config.sio88_cha_spec) || !spec_is_off(g_config.sio88_chb_spec));
+    int install_sio88b = g_config.sio88b_enabled &&
+        (!spec_is_off(g_config.sio88b_cha_spec)|| !spec_is_off(g_config.sio88b_chb_spec));
+    int install_tuart0a = !spec_is_off(g_config.tuart0a_spec);
+
+    /* has_proper = any per-channel UART card or TU-ART will install.
+     * Suppresses the SIO placeholder fallback so the user's chosen
+     * card(s) don't fight the placeholder for ports. */
+    int has_proper = install_sio2 || install_sio2b ||
+                     install_sio88 || install_sio88b ||
+                     install_tuart0a;
 
     if (has_proper) {
         if (g_config.sio_backend_spec &&
@@ -524,10 +535,7 @@ void io_init(void) {
             fprintf(stderr,
               "config: SIO_BACKEND ignored - SIO2_/SIO88_/TUART keys take precedence\n");
         }
-        /* For per-channel keys an absent OR off spec means "channel not
-         * installed" (backend = NULL). Spec the channel only if its key
-         * was set to something other than off/none/disabled. */
-        if (!spec_is_off(g_config.sio2_cha_spec) || !spec_is_off(g_config.sio2_chb_spec)) {
+        if (install_sio2) {
             serial_backend_t *a = !spec_is_off(g_config.sio2_cha_spec) ?
                                   io_pick_backend(g_config.sio2_cha_spec) : NULL;
             serial_backend_t *b = !spec_is_off(g_config.sio2_chb_spec) ?
@@ -535,7 +543,7 @@ void io_init(void) {
             sio2_init(0x02, a, b,
                       g_config.sio2_cha_baud, g_config.sio2_chb_baud);
         }
-        if (!spec_is_off(g_config.sio2b_cha_spec) || !spec_is_off(g_config.sio2b_chb_spec)) {
+        if (install_sio2b) {
             serial_backend_t *a = !spec_is_off(g_config.sio2b_cha_spec) ?
                                   io_pick_backend(g_config.sio2b_cha_spec) : NULL;
             serial_backend_t *b = !spec_is_off(g_config.sio2b_chb_spec) ?
@@ -543,7 +551,7 @@ void io_init(void) {
             sio2_init(0x22, a, b,
                       g_config.sio2b_cha_baud, g_config.sio2b_chb_baud);
         }
-        if (!spec_is_off(g_config.sio88_cha_spec) || !spec_is_off(g_config.sio88_chb_spec)) {
+        if (install_sio88) {
             serial_backend_t *a = !spec_is_off(g_config.sio88_cha_spec) ?
                                   io_pick_backend(g_config.sio88_cha_spec) : NULL;
             serial_backend_t *b = !spec_is_off(g_config.sio88_chb_spec) ?
@@ -551,7 +559,7 @@ void io_init(void) {
             sio88_init(0x10, a, b,
                        g_config.sio88_cha_baud, g_config.sio88_chb_baud);
         }
-        if (!spec_is_off(g_config.sio88b_cha_spec) || !spec_is_off(g_config.sio88b_chb_spec)) {
+        if (install_sio88b) {
             serial_backend_t *a = !spec_is_off(g_config.sio88b_cha_spec) ?
                                   io_pick_backend(g_config.sio88b_cha_spec) : NULL;
             serial_backend_t *b = !spec_is_off(g_config.sio88b_chb_spec) ?
@@ -574,7 +582,7 @@ void io_init(void) {
      * has_proper above so a profile that sets only TUART0A still
      * suppresses the SIO fallback. Backend = NULL is legal (card
      * registers, channel reads as no-carrier). */
-    if (!spec_is_off(g_config.tuart0a_spec)) {
+    if (install_tuart0a) {
         serial_backend_t *be = io_pick_backend(g_config.tuart0a_spec);
         cromemco_tuart_0a_init(be);
     }

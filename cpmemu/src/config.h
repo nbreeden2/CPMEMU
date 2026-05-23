@@ -103,6 +103,16 @@ typedef struct {
      * TU-ART HAL doesn't gate TBE on it yet. */
     char     *tuart0a_spec;
     int       tuart0a_baud;
+    /* Card-level enable switches for the multi-channel serial cards.
+     * Default 1 (on); flipping to 0 via SIO2 = off / SIO2B = off /
+     * SIO88 = off / SIO88B = off skips card install regardless of
+     * what the per-channel CHA/CHB specs say. Simpler than writing
+     * SIO2_CHA = off + SIO2_CHB = off when you just want the card
+     * gone. Card-level off overrides any per-channel spec. */
+    int       sio2_enabled;
+    int       sio2b_enabled;
+    int       sio88_enabled;
+    int       sio88b_enabled;
     /* Absolute host path to the .unpacked disk-image tree the running
      * fdcServer is using. Set from DISKS_ROOT in the CNF; defaults to
      * <exe_dir>/disks when the key is absent (matches the standard
