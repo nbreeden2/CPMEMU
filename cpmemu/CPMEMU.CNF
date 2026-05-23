@@ -191,20 +191,27 @@ ROM = ..\..\rom\memon80.hex
 #     SIO88_*  card 1 at port base 10 - ports 10/11 (CHA), 12/13 (CHB)
 #     SIO88B_* card 2 at port base 14 - ports 14/15 (CHA), 16/17 (CHB)
 #
-# TUART0A = form
-#   Cromemco TU-ART 0A (master console TU-ART), 8251-style USART +
-#   five hardware timers, ports 0x00-0x09 (canonical cromemcosim
-#   wiring; port 0x04 is intentionally unclaimed). Same backend
-#   spec syntax as SIO_BACKEND. Setting this key (to anything but
-#   off) installs the card AND counts as a "proper UART" for the
-#   purposes of suppressing the SIO_BACKEND placeholder — so a
-#   Cromemco-only profile can do:
-#     TUART0A   = cmd
-#     SIO2_CHA  = off       ; explicit off keeps port 04 / 22-25 free
-#     SIO88_CHA = off
-#   and end up with only the TU-ART claiming console ports.
+# TUART0A / TUART1A / TUART1B = form
+#   Cromemco TU-ART cards. Three independent instances at the standard
+#   cromemcosim port bases:
+#     TUART0A  ports 0x00-0x09  master UART + five hardware timers
+#                               (no parallel port - 0x04 unclaimed)
+#     TUART1A  ports 0x20-0x24  UART + parallel
+#     TUART1B  ports 0x50-0x54  UART + parallel
+#   Same backend spec syntax as SIO_BACKEND. Setting any of these
+#   (to anything but off) installs that card AND counts as a "proper
+#   UART" so the SIO_BACKEND placeholder is suppressed -- a Cromemco
+#   profile can wire up all three TU-ARTs and leave the SIO* cards
+#   alone:
+#     TUART0A   = cmd                  ; console on the cpmemu window
+#     TUART1A   = tcp-listen:13770     ; aux line on a PuTTY socket
+#     TUART1B   = file:tuart1b-print.txt
+#     SIO2      = off                  ; defensive - no IMSAI cards
+#     SIO88     = off
 # TUART0A = cmd
 # TUART0A_BAUD = 9600      ; informational only - not gated yet
+# TUART1A = tcp-listen:13770
+# TUART1B = file:tuart1b.log
 #
 # PTR300_BACKEND = form
 #   IMSAI PTR-300 line printer card. Single port (default 0xF6, see

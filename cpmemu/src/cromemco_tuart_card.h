@@ -16,8 +16,11 @@
  *   TU-ART 1A: 0x20-0x24 (status, data, cmd, int, parallel)
  *   TU-ART 1B: 0x50-0x54 (same layout as 1A)
  *
- * Phase C2 wires only 0a. 1a/1b come in C3.
+ * 0a wired in C2; 1a + 1b added in C3. Each card has its own init,
+ * its own s100 registration, its own backend slot in the HAL.
  */
 void cromemco_tuart_0a_init(serial_backend_t *backend);
+void cromemco_tuart_1a_init(serial_backend_t *backend);
+void cromemco_tuart_1b_init(serial_backend_t *backend);
 
 #endif

@@ -78,3 +78,107 @@ void cromemco_tuart_0a_init(serial_backend_t *backend) {
     log_status("tuart0a: backend=%s\n",
                backend ? backend->name : "(none)");
 }
+
+/* ------------------------------------------------------------------
+ * TU-ART 1a (base 0x20) and 1b (base 0x50). Both have the same shape:
+ * status/baud, data, command, interrupt, parallel — no timers (those
+ * live only on the master 0a). The chip code has separate per-card
+ * port functions (cromemco_tuart_1a_* and cromemco_tuart_1b_*), so
+ * each card gets its own port dispatcher.
+ * ------------------------------------------------------------------ */
+
+static uint8_t card1a_port_in(uint8_t port) {
+    switch (port - 0x20) {
+        case 0: return cromemco_tuart_1a_status_in();
+        case 1: return cromemco_tuart_1a_data_in();
+        case 3: return cromemco_tuart_1a_interrupt_in();
+        case 4: return cromemco_tuart_1a_parallel_in();
+        /* 0x22 (command) is out-only. */
+        default: return 0xFF;
+    }
+}
+
+static void card1a_port_out(uint8_t port, uint8_t val) {
+    switch (port - 0x20) {
+        case 0: cromemco_tuart_1a_baud_out      (val); break;
+        case 1: cromemco_tuart_1a_data_out      (val); break;
+        case 2: cromemco_tuart_1a_command_out   (val); break;
+        case 3: cromemco_tuart_1a_interrupt_out (val); break;
+        case 4: cromemco_tuart_1a_parallel_out  (val); break;
+        default: break;
+    }
+}
+
+static uint8_t card1b_port_in(uint8_t port) {
+    switch (port - 0x50) {
+        case 0: return cromemco_tuart_1b_status_in();
+        case 1: return cromemco_tuart_1b_data_in();
+        case 3: return cromemco_tuart_1b_interrupt_in();
+        case 4: return cromemco_tuart_1b_parallel_in();
+        default: return 0xFF;
+    }
+}
+
+static void card1b_port_out(uint8_t port, uint8_t val) {
+    switch (port - 0x50) {
+        case 0: cromemco_tuart_1b_baud_out      (val); break;
+        case 1: cromemco_tuart_1b_data_out      (val); break;
+        case 2: cromemco_tuart_1b_command_out   (val); break;
+        case 3: cromemco_tuart_1b_interrupt_out (val); break;
+        case 4: cromemco_tuart_1b_parallel_out  (val); break;
+        default: break;
+    }
+}
+
+/* 1a/1b share the chip-level reset entrypoint (cromemco_tuart_reset
+ * resets all three internal channels). Calling it from any card's
+ * reset is harmless — system RESET hits every card so the three
+ * registrations would each call it; idempotent. */
+static void card1ab_reset(void) {
+    cromemco_tuart_reset();
+    hal_reset();
+}
+
+static s100_card_t tuart1a_card = {
+    .name     = "Cromemco TU-ART 1A",
+    .port_in  = card1a_port_in,
+    .port_out = card1a_port_out,
+    .reset    = card1ab_reset,
+    .tick     = card0a_tick,    /* shared single tick - polls all 3 backends */
+};
+
+static s100_card_t tuart1b_card = {
+    .name     = "Cromemco TU-ART 1B",
+    .port_in  = card1b_port_in,
+    .port_out = card1b_port_out,
+    .reset    = card1ab_reset,
+    .tick     = card0a_tick,
+};
+
+static const uint8_t tuart1a_ports[] = {
+    0x20, 0x21, 0x22, 0x23, 0x24,
+};
+
+static const uint8_t tuart1b_ports[] = {
+    0x50, 0x51, 0x52, 0x53, 0x54,
+};
+
+void cromemco_tuart_1a_init(serial_backend_t *backend) {
+    cromemco_hal_attach_backend(TUART1A, backend);
+    cromemco_tuart_reset();
+    s100_register(&tuart1a_card,
+                  tuart1a_ports, sizeof tuart1a_ports,
+                  0, 0);
+    log_status("tuart1a: backend=%s\n",
+               backend ? backend->name : "(none)");
+}
+
+void cromemco_tuart_1b_init(serial_backend_t *backend) {
+    cromemco_hal_attach_backend(TUART1B, backend);
+    cromemco_tuart_reset();
+    s100_register(&tuart1b_card,
+                  tuart1b_ports, sizeof tuart1b_ports,
+                  0, 0);
+    log_status("tuart1b: backend=%s\n",
+               backend ? backend->name : "(none)");
+}

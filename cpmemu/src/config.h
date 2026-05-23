@@ -97,12 +97,17 @@ typedef struct {
     int       sio88_chb_baud;
     int       sio88b_cha_baud;
     int       sio88b_chb_baud;
-    /* Cromemco TU-ART 0a (the master console TU-ART, ports 0x00-0x09).
-     * Same spec syntax as SIO2_CHA. NULL = card not installed (ports
-     * unmapped). Baud throttle is currently informational only — the
-     * TU-ART HAL doesn't gate TBE on it yet. */
+    /* Cromemco TU-ART. Up to three independent cards, each at its
+     * own port base. 0a is the master (with five timers) at ports
+     * 0x00-0x09; 1a at 0x20-0x24; 1b at 0x50-0x54. Same spec syntax
+     * as SIO2_CHA. NULL = card not installed. Baud throttle is
+     * informational only — the HAL doesn't gate TBE on it yet. */
     char     *tuart0a_spec;
     int       tuart0a_baud;
+    char     *tuart1a_spec;
+    int       tuart1a_baud;
+    char     *tuart1b_spec;
+    int       tuart1b_baud;
     /* Card-level enable switches for the multi-channel serial cards.
      * Default 1 (on); flipping to 0 via SIO2 = off / SIO2B = off /
      * SIO88 = off / SIO88B = off skips card install regardless of

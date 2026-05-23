@@ -521,13 +521,15 @@ void io_init(void) {
     int install_sio88b = g_config.sio88b_enabled &&
         (!spec_is_off(g_config.sio88b_cha_spec)|| !spec_is_off(g_config.sio88b_chb_spec));
     int install_tuart0a = !spec_is_off(g_config.tuart0a_spec);
+    int install_tuart1a = !spec_is_off(g_config.tuart1a_spec);
+    int install_tuart1b = !spec_is_off(g_config.tuart1b_spec);
 
     /* has_proper = any per-channel UART card or TU-ART will install.
      * Suppresses the SIO placeholder fallback so the user's chosen
      * card(s) don't fight the placeholder for ports. */
     int has_proper = install_sio2 || install_sio2b ||
                      install_sio88 || install_sio88b ||
-                     install_tuart0a;
+                     install_tuart0a || install_tuart1a || install_tuart1b;
 
     if (has_proper) {
         if (g_config.sio_backend_spec &&
@@ -578,13 +580,23 @@ void io_init(void) {
         s100_register(&sio_card, sio_ports, sizeof sio_ports, 0, 0);
     }
 
-    /* Cromemco TU-ART 0A — sits at ports 0x00-0x09. Counted in
-     * has_proper above so a profile that sets only TUART0A still
-     * suppresses the SIO fallback. Backend = NULL is legal (card
-     * registers, channel reads as no-carrier). */
+    /* Cromemco TU-ART cards. 0A at 0x00-0x09 (with timers), 1A at
+     * 0x20-0x24, 1B at 0x50-0x54. Each independent: a Cromemco
+     * profile installs whichever subset it needs. Counted in
+     * has_proper above so any TUART install suppresses the SIO
+     * fallback. Backend = NULL is legal (card registers, channel
+     * reads as no-carrier). */
     if (install_tuart0a) {
         serial_backend_t *be = io_pick_backend(g_config.tuart0a_spec);
         cromemco_tuart_0a_init(be);
+    }
+    if (install_tuart1a) {
+        serial_backend_t *be = io_pick_backend(g_config.tuart1a_spec);
+        cromemco_tuart_1a_init(be);
+    }
+    if (install_tuart1b) {
+        serial_backend_t *be = io_pick_backend(g_config.tuart1b_spec);
+        cromemco_tuart_1b_init(be);
     }
 
     if (g_config.fif_enabled) {
