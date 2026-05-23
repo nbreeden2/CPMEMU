@@ -158,13 +158,70 @@ static void sio88_reset(void) {
     }
 }
 
+/* Snapshot mirrors the SIO-2 approach: per-active-card, per-channel
+ * RX-holding-register state + diagnostic last_control. Backend
+ * connection state and the QPC-relative tx_ready_at are not saved. */
+#define SIO88_SNAPSHOT_VERSION 1
+
+static void sio88_serialize(FILE *f) {
+    fputc(SIO88_SNAPSHOT_VERSION & 0xFF, f);
+    fputc((SIO88_SNAPSHOT_VERSION >> 8) & 0xFF, f);
+    for (int i = 0; i < MAX_SIO88_CARDS; i++) {
+        sio88_instance_t *s = &cards[i];
+        fputc(s->active ? 1 : 0, f);
+        fputc(s->port_base, f);
+        fputc(s->chA.has_pending ? 1 : 0, f);
+        fputc(s->chA.pending_rx, f);
+        fputc(s->chA.last_control, f);
+        fputc(s->chB.has_pending ? 1 : 0, f);
+        fputc(s->chB.pending_rx, f);
+        fputc(s->chB.last_control, f);
+    }
+}
+
+static void sio88_deserialize(FILE *f) {
+    int lo = fgetc(f), hi = fgetc(f);
+    if (lo < 0 || hi < 0) return;
+    int version = lo | (hi << 8);
+    if (version != SIO88_SNAPSHOT_VERSION) {
+        fprintf(stderr,
+            "88-2sio: snapshot version %d unsupported; state unchanged\n",
+            version);
+        return;
+    }
+    for (int i = 0; i < MAX_SIO88_CARDS; i++) {
+        int act = fgetc(f);
+        int pb  = fgetc(f);
+        int aP  = fgetc(f);
+        int aRx = fgetc(f);
+        int aLC = fgetc(f);
+        int bP  = fgetc(f);
+        int bRx = fgetc(f);
+        int bLC = fgetc(f);
+        if (bLC < 0) return;
+        sio88_instance_t *s = &cards[i];
+        if (s->active && act && s->port_base == (uint8_t)pb) {
+            s->chA.has_pending  = aP ? 1 : 0;
+            s->chA.pending_rx   = (uint8_t)aRx;
+            s->chA.last_control = (uint8_t)aLC;
+            s->chB.has_pending  = bP ? 1 : 0;
+            s->chB.pending_rx   = (uint8_t)bRx;
+            s->chB.last_control = (uint8_t)bLC;
+            s->chA.tx_ready_at  = 0;
+            s->chB.tx_ready_at  = 0;
+        }
+    }
+}
+
 static s100_card_t sio88_card = {
-    .name     = "88-2SIO",
-    .port_in  = sio88_port_in,
-    .port_out = sio88_port_out,
-    .reset    = sio88_reset,
-    .shutdown = sio88_shutdown,
-    .tick     = sio88_tick,
+    .name        = "88-2SIO",
+    .port_in     = sio88_port_in,
+    .port_out    = sio88_port_out,
+    .reset       = sio88_reset,
+    .shutdown    = sio88_shutdown,
+    .tick        = sio88_tick,
+    .serialize   = sio88_serialize,
+    .deserialize = sio88_deserialize,
 };
 
 void sio88_init(uint8_t port_base,

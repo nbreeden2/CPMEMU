@@ -309,13 +309,50 @@ void dazzler_get_state(int *enable, uint16_t *fbbase, uint8_t *mode) {
     if (mode)   *mode   = dz.mode;
 }
 
+/* Snapshot: just the writable bus-visible registers (enable + mode +
+ * fbbase). The framebuffer itself lives in g_mem and is already
+ * captured in ram.bin. Socket / connection state and warned_unreach
+ * are transient and re-established on the next tick. */
+#define DAZZLER_SNAPSHOT_VERSION 1
+
+static void dazzler_serialize(FILE *f) {
+    fputc(DAZZLER_SNAPSHOT_VERSION & 0xFF, f);
+    fputc((DAZZLER_SNAPSHOT_VERSION >> 8) & 0xFF, f);
+    fputc(dz.enable ? 1 : 0, f);
+    fputc(dz.mode, f);
+    fputc(dz.fbbase & 0xFF, f);
+    fputc((dz.fbbase >> 8) & 0xFF, f);
+}
+
+static void dazzler_deserialize(FILE *f) {
+    int lo = fgetc(f), hi = fgetc(f);
+    if (lo < 0 || hi < 0) return;
+    int version = lo | (hi << 8);
+    if (version != DAZZLER_SNAPSHOT_VERSION) {
+        fprintf(stderr,
+            "dazzler: snapshot version %d unsupported; state unchanged\n",
+            version);
+        return;
+    }
+    int en   = fgetc(f);
+    int mode = fgetc(f);
+    int blo  = fgetc(f);
+    int bhi  = fgetc(f);
+    if (en < 0 || mode < 0 || blo < 0 || bhi < 0) return;
+    dz.enable = en ? 1 : 0;
+    dz.mode   = (uint8_t)mode;
+    dz.fbbase = (uint16_t)(blo | (bhi << 8));
+}
+
 static s100_card_t dazzler_card = {
-    .name     = "DAZZLER",
-    .reset    = dazzler_reset,
-    .shutdown = dazzler_shutdown,
-    .port_in  = dazzler_port_in,
-    .port_out = dazzler_port_out,
-    .tick     = dazzler_tick,
+    .name        = "DAZZLER",
+    .reset       = dazzler_reset,
+    .shutdown    = dazzler_shutdown,
+    .port_in     = dazzler_port_in,
+    .port_out    = dazzler_port_out,
+    .tick        = dazzler_tick,
+    .serialize   = dazzler_serialize,
+    .deserialize = dazzler_deserialize,
 };
 
 /* ----------------------------------------------------------------- init */

@@ -201,13 +201,79 @@ static void sio2_reset(void) {
     }
 }
 
+/* Snapshot: per-active-card, per-channel RX-holding-register state
+ * (pending_rx + has_pending) plus the diagnostic-only last_control
+ * bytes. Backend connection state and the baud throttle's tx_ready_at
+ * QPC tick are NOT saved - they're host-time-relative or rebound on
+ * the next tick. On restore, only cards currently active here pick
+ * up state from the corresponding snapshot slot; cards that were
+ * active in the snapshot but aren't here are silently dropped. */
+#define SIO2_SNAPSHOT_VERSION 1
+
+static void sio2_serialize(FILE *f) {
+    fputc(SIO2_SNAPSHOT_VERSION & 0xFF, f);
+    fputc((SIO2_SNAPSHOT_VERSION >> 8) & 0xFF, f);
+    for (int i = 0; i < MAX_SIO2_CARDS; i++) {
+        sio2_instance_t *s = &cards[i];
+        fputc(s->active ? 1 : 0, f);
+        fputc(s->port_base, f);
+        fputc(s->last_card_control, f);
+        fputc(s->chA.has_pending ? 1 : 0, f);
+        fputc(s->chA.pending_rx, f);
+        fputc(s->chA.last_control, f);
+        fputc(s->chB.has_pending ? 1 : 0, f);
+        fputc(s->chB.pending_rx, f);
+        fputc(s->chB.last_control, f);
+    }
+}
+
+static void sio2_deserialize(FILE *f) {
+    int lo = fgetc(f), hi = fgetc(f);
+    if (lo < 0 || hi < 0) return;
+    int version = lo | (hi << 8);
+    if (version != SIO2_SNAPSHOT_VERSION) {
+        fprintf(stderr,
+            "sio-2: snapshot version %d unsupported; state unchanged\n",
+            version);
+        return;
+    }
+    for (int i = 0; i < MAX_SIO2_CARDS; i++) {
+        int act = fgetc(f);
+        int pb  = fgetc(f);
+        int cc  = fgetc(f);
+        int aP  = fgetc(f);
+        int aRx = fgetc(f);
+        int aLC = fgetc(f);
+        int bP  = fgetc(f);
+        int bRx = fgetc(f);
+        int bLC = fgetc(f);
+        if (bLC < 0) return;
+        sio2_instance_t *s = &cards[i];
+        /* Only apply if the card slot is active under the current
+         * config; otherwise the snapshot may not match this profile. */
+        if (s->active && act && s->port_base == (uint8_t)pb) {
+            s->last_card_control = (uint8_t)cc;
+            s->chA.has_pending   = aP ? 1 : 0;
+            s->chA.pending_rx    = (uint8_t)aRx;
+            s->chA.last_control  = (uint8_t)aLC;
+            s->chB.has_pending   = bP ? 1 : 0;
+            s->chB.pending_rx    = (uint8_t)bRx;
+            s->chB.last_control  = (uint8_t)bLC;
+            s->chA.tx_ready_at   = 0;
+            s->chB.tx_ready_at   = 0;
+        }
+    }
+}
+
 static s100_card_t sio2_card = {
-    .name     = "SIO-2",
-    .port_in  = sio2_port_in,
-    .port_out = sio2_port_out,
-    .reset    = sio2_reset,
-    .shutdown = sio2_shutdown,
-    .tick     = sio2_tick,
+    .name        = "SIO-2",
+    .port_in     = sio2_port_in,
+    .port_out    = sio2_port_out,
+    .reset       = sio2_reset,
+    .shutdown    = sio2_shutdown,
+    .tick        = sio2_tick,
+    .serialize   = sio2_serialize,
+    .deserialize = sio2_deserialize,
 };
 
 /* ----- Public init -------------------------------------------------- */

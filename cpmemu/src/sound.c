@@ -306,14 +306,43 @@ static const char *sound_status(void) {
     return (sock != INVALID_SOCKET) ? "[player connected]" : "[no player]";
 }
 
+/* Snapshot: just the bus-visible state register (one byte). The
+ * player socket / connection state is transient - rebound by the
+ * tick callback - and not worth preserving across save/restore.
+ * Any in-flight song will continue playing through the snapshot
+ * (we're not telling the player to stop), and on restore the state
+ * register matches whatever the snapshot recorded. */
+#define SOUND_SNAPSHOT_VERSION 1
+
+static void sound_serialize(FILE *f) {
+    fputc(SOUND_SNAPSHOT_VERSION & 0xFF, f);
+    fputc((SOUND_SNAPSHOT_VERSION >> 8) & 0xFF, f);
+    fputc(state, f);
+}
+
+static void sound_deserialize(FILE *f) {
+    int lo = fgetc(f), hi = fgetc(f), st = fgetc(f);
+    if (lo < 0 || hi < 0 || st < 0) return;
+    int version = lo | (hi << 8);
+    if (version != SOUND_SNAPSHOT_VERSION) {
+        fprintf(stderr,
+            "sound: snapshot version %d unsupported; state unchanged\n",
+            version);
+        return;
+    }
+    state = (uint8_t)st;
+}
+
 static s100_card_t sound_card = {
-    .name     = "SOUND",
-    .port_in  = sound_port_in,
-    .port_out = sound_port_out,
-    .reset    = sound_reset,
-    .tick     = sound_tick,
-    .shutdown = sound_shutdown,
-    .status   = sound_status,
+    .name        = "SOUND",
+    .port_in     = sound_port_in,
+    .port_out    = sound_port_out,
+    .reset       = sound_reset,
+    .tick        = sound_tick,
+    .shutdown    = sound_shutdown,
+    .status      = sound_status,
+    .serialize   = sound_serialize,
+    .deserialize = sound_deserialize,
 };
 
 /* ====================================================================== */
