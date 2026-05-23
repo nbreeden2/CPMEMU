@@ -261,6 +261,30 @@ async def cpu_reset() -> dict:
 
 
 @mcp.tool()
+async def emulator_save(path: str) -> dict:
+    """Snapshot emulator state to a folder. Captures CPU registers,
+    bank-0 RAM (64 KB), banked memory (banks 1+), and per-card state
+    for DCDD, CP-A, DAZZLER, SOUND, SIO-2, and 88-2SIO. Path is
+    relative to cpmemu's working directory or absolute; the folder
+    is created if missing and existing contents are overwritten.
+    Equivalent to MON> SAVE."""
+    await ensure_connected()
+    return await client.rpc("emulator.save", {"path": path})
+
+
+@mcp.tool()
+async def emulator_restore(path: str) -> dict:
+    """Restore emulator state from a snapshot folder previously
+    written by emulator_save. Returns the post-restore PC, SP, and
+    cycle count. Equivalent to MON> RESTORE. Cards listed in the
+    snapshot's manifest get their state restored; cards not in the
+    manifest are left in their current state; cards in the manifest
+    but not registered in this profile are silently skipped."""
+    await ensure_connected()
+    return await client.rpc("emulator.restore", {"path": path})
+
+
+@mcp.tool()
 async def memory_read(addr: int, length: int) -> dict:
     """Read `length` bytes starting at `addr`. Returns {addr, bytes}
     where bytes is a lowercase hex string (2 chars per byte)."""

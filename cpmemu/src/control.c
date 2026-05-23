@@ -9,6 +9,7 @@
 #include "config.h"
 #include "dazzler.h"
 #include "monitor.h"
+#include "snapshot.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -104,6 +105,8 @@ static char *m_events_subscribe(const char *p, int pl, char *e, size_t es);
 static char *m_events_unsubscribe(const char *p, int pl, char *e, size_t es);
 static char *m_emulator_version(const char *p, int pl, char *e, size_t es);
 static char *m_emulator_shutdown(const char *p, int pl, char *e, size_t es);
+static char *m_emulator_save   (const char *p, int pl, char *e, size_t es);
+static char *m_emulator_restore(const char *p, int pl, char *e, size_t es);
 static char *m_disk_disks_root (const char *p, int pl, char *e, size_t es);
 
 static const struct {
@@ -130,6 +133,8 @@ static const struct {
     {"events.unsubscribe",  m_events_unsubscribe},
     {"emulator.version",    m_emulator_version},
     {"emulator.shutdown",   m_emulator_shutdown},
+    {"emulator.save",       m_emulator_save},
+    {"emulator.restore",    m_emulator_restore},
     {"disk.disks_root",     m_disk_disks_root},
     {NULL, NULL}
 };
@@ -1014,6 +1019,55 @@ static char *m_emulator_shutdown(const char *p, int pl, char *e, size_t es) {
     (void)p; (void)pl; (void)e; (void)es;
     emulator_request_exit();
     return strdup("{}");
+}
+
+/* Save a snapshot to the named folder. Wraps snapshot_save() with
+ * the same semantics as MON> SAVE: path may be relative (resolved
+ * against cpmemu's CWD) or absolute; the folder is created if
+ * missing; existing contents are overwritten. Returns
+ * {"path": "<the path>"} on success. */
+static char *m_emulator_save(const char *p, int pl, char *e, size_t es) {
+    char path[512];
+    if (!js_get_str(p, pl, "path", path, sizeof path)) {
+        snprintf(e, es, "path required"); return NULL;
+    }
+    if (snapshot_save(path) != 0) {
+        snprintf(e, es, "snapshot_save failed (see stderr)");
+        return NULL;
+    }
+    char *out = (char *)malloc(strlen(path) + 32);
+    if (!out) { snprintf(e, es, "oom"); return NULL; }
+    /* Path is going into a JSON string; backslash-escape literal
+     * backslashes so Windows paths survive the round-trip. */
+    char esc[1024];
+    size_t j = 0;
+    for (size_t i = 0; path[i] && j < sizeof esc - 2; i++) {
+        if (path[i] == '\\' || path[i] == '"') esc[j++] = '\\';
+        esc[j++] = path[i];
+    }
+    esc[j] = 0;
+    sprintf(out, "{\"path\":\"%s\"}", esc);
+    return out;
+}
+
+/* Restore a snapshot from the named folder. Returns the post-restore
+ * PC and SP so the caller can confirm the CPU jumped to the snapshot's
+ * state. */
+static char *m_emulator_restore(const char *p, int pl, char *e, size_t es) {
+    char path[512];
+    if (!js_get_str(p, pl, "path", path, sizeof path)) {
+        snprintf(e, es, "path required"); return NULL;
+    }
+    if (snapshot_restore(path) != 0) {
+        snprintf(e, es, "snapshot_restore failed (see stderr)");
+        return NULL;
+    }
+    char *out = (char *)malloc(128);
+    if (!out) { snprintf(e, es, "oom"); return NULL; }
+    sprintf(out, "{\"pc\":%u,\"sp\":%u,\"cycles\":%llu}",
+            (unsigned)cpu.pc, (unsigned)cpu.sp,
+            (unsigned long long)cpu.cycles);
+    return out;
 }
 
 /* Return the absolute host path of the .unpacked disk-image tree the
