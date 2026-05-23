@@ -266,7 +266,7 @@ static void sio2_deserialize(FILE *f) {
 }
 
 static s100_card_t sio2_card = {
-    .name        = "SIO-2",
+    .name        = "IMSAI SIO-2",
     .port_in     = sio2_port_in,
     .port_out    = sio2_port_out,
     .reset       = sio2_reset,

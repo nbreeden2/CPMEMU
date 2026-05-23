@@ -462,7 +462,7 @@ static void dcdd_deserialize(FILE *f) {
 }
 
 static s100_card_t dcdd_card = {
-    .name        = "DCDD",
+    .name        = "Altair 88-DCDD",
     .reset       = dcdd_reset,
     .shutdown    = dcdd_shutdown,
     .port_in     = dcdd_port_in,

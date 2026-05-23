@@ -96,7 +96,7 @@ static void ptr300_reset(void) {
 }
 
 static s100_card_t ptr300_card = {
-    .name     = "PTR-300",
+    .name     = "IMSAI PTR-300",
     .port_in  = ptr300_port_in,
     .port_out = ptr300_port_out,
     .reset    = ptr300_reset,

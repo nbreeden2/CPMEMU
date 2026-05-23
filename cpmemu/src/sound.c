@@ -334,7 +334,7 @@ static void sound_deserialize(FILE *f) {
 }
 
 static s100_card_t sound_card = {
-    .name        = "SOUND",
+    .name        = "cpmemu SOUND",
     .port_in     = sound_port_in,
     .port_out    = sound_port_out,
     .reset       = sound_reset,

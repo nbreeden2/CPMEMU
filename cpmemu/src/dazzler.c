@@ -345,7 +345,7 @@ static void dazzler_deserialize(FILE *f) {
 }
 
 static s100_card_t dazzler_card = {
-    .name        = "DAZZLER",
+    .name        = "Cromemco DAZZLER",
     .reset       = dazzler_reset,
     .shutdown    = dazzler_shutdown,
     .port_in     = dazzler_port_in,

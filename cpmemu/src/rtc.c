@@ -70,7 +70,7 @@ static void rtc_port_out(uint8_t port, uint8_t val) {
 }
 
 static s100_card_t rtc_card = {
-    .name     = "RTC",
+    .name     = "Z80pack RTC",
     .port_in  = rtc_port_in,
     .port_out = rtc_port_out,
 };

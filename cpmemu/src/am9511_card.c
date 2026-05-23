@@ -49,7 +49,7 @@ static void apu_shutdown(void) {
 }
 
 static s100_card_t apu_card = {
-    .name     = "APU",
+    .name     = "Am9511 APU",
     .reset    = apu_reset,
     .shutdown = apu_shutdown,
     .port_in  = apu_port_in,

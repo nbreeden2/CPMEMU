@@ -87,7 +87,7 @@ static void sio_tick(void) {
 }
 
 static s100_card_t sio_card = {
-    .name     = "SIO",
+    .name     = "cpmemu SIO",
     .port_in  = sio_port_in,
     .port_out = sio_port_out,
     .reset    = sio_reset,
@@ -108,7 +108,7 @@ static void fif_card_port_out(uint8_t port, uint8_t val) {
 }
 
 static s100_card_t fif_card = {
-    .name = "FIF",
+    .name = "IMSAI FIF",
     .port_in  = fif_card_port_in,
     .port_out = fif_card_port_out,
 };
@@ -176,7 +176,7 @@ static void cpa_deserialize(FILE *f) {
 }
 
 static s100_card_t cpa_card = {
-    .name        = "CP-A",
+    .name        = "IMSAI CP-A",
     .port_in     = cpa_port_in,
     .port_out    = cpa_port_out,
     .serialize   = cpa_serialize,
@@ -225,7 +225,7 @@ static void mmu_port_out(uint8_t port, uint8_t val) {
 }
 
 static s100_card_t mmu_card = {
-    .name     = "MMU",
+    .name     = "Z80pack MMU",
     .reset    = mmu_reset,
     .port_in  = mmu_port_in,
     .port_out = mmu_port_out,

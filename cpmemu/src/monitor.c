@@ -1630,7 +1630,9 @@ static void cmd_cards(const char *p) {
 
     for (int i = 0; i < n; i++) {
         const s100_card_t *c = s100_card_at(i);
-        mon_printf("  %-8s ports:", c->name ? c->name : "(unnamed)");
+        /* %-19s: widest current card name is "Cromemco TU-ART 0A" (18
+         * chars). Bump if a longer one is added. */
+        mon_printf("  %-19s ports:", c->name ? c->name : "(unnamed)");
 
         int run_start = -1, last = -1, any = 0;
         for (int port = 0; port < 256; port++) {

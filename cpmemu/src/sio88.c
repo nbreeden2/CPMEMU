@@ -214,7 +214,7 @@ static void sio88_deserialize(FILE *f) {
 }
 
 static s100_card_t sio88_card = {
-    .name        = "88-2SIO",
+    .name        = "Altair 88-2SIO",
     .port_in     = sio88_port_in,
     .port_out    = sio88_port_out,
     .reset       = sio88_reset,
