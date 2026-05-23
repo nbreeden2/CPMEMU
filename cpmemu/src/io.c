@@ -9,6 +9,7 @@
 #include "serial_modem.h"
 #include "sio2.h"
 #include "sio88.h"
+#include "cromemco_tuart_card.h"
 #include "ptr300.h"
 #include "sound.h"
 #include "config.h"
@@ -537,6 +538,16 @@ void io_init(void) {
         if (!g_sio_backend) g_sio_backend = serial_cmd_get();
         fprintf(stderr, "sio: backend = %s\n", g_sio_backend->name);
         s100_register(&sio_card, sio_ports, sizeof sio_ports, 0, 0);
+    }
+
+    /* Cromemco TU-ART 0A — separate card from SIO-2/88-2SIO, sits at
+     * ports 0x00-0x09. Independent of SIO_BACKEND, so wire it whether
+     * we took the per-channel SIO branch above or fell through to the
+     * placeholder SIO. Last-writer-wins on shared ports (0x02-0x03);
+     * Cromemco profiles set TUART0A and leave SIO2_CHA unset. */
+    if (g_config.tuart0a_spec) {
+        serial_backend_t *be = io_pick_backend(g_config.tuart0a_spec);
+        cromemco_tuart_0a_init(be);
     }
 
     if (g_config.fif_enabled) {

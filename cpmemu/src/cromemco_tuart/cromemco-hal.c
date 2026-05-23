@@ -1,17 +1,27 @@
 /* cpmemu HAL for the vendored Cromemco TU-ART code.
  *
- * Phase C1 implementation: stubs. Provides the storage and
- * function symbols the vendored cromemco-tu-art.c expects, but no
- * actual I/O happens yet. Phase C2 will wire this to our
- * serial_backend_t so the TU-ART becomes a real console.
- *
  * Z80pack's own cromemco-hal.c is ~490 lines of POSIX (pthread,
- * unix_terminal, webtty, generic-at-modem). We're not vendoring
- * that - we'll grow a Windows-friendly HAL from scratch that just
- * dispatches to our existing serial backends. */
+ * unix_terminal, webtty, generic-at-modem). We don't vendor that.
+ * Instead the HAL bridges each TUART port to a cpmemu
+ * serial_backend_t (the same vtable SIO-2 / 88-2SIO use), so the
+ * TU-ART can drive any backend we already support: CMD console,
+ * TCP socket, COM port, etc.
+ *
+ * Two cpmemu extensions on top of the upstream HAL surface:
+ *   cromemco_hal_attach_backend(dev, be)
+ *     - wire a backend to a TUART port; called from cromemco_tuart_card
+ *   cromemco_hal_tick(void)
+ *     - replaces upstream's 1ms timing thread. The chip code clears
+ *       TBE on data_out but never re-arms it (upstream did that in a
+ *       background thread we don't have). Without periodic poll the
+ *       second character output would hang. Also opportunistically
+ *       sets RDA when the backend has rx pending.
+ */
 
 #include "cromemco-hal.h"
+#include "cromemco-tu-art.h"
 #include "sim.h"
+#include "../serial.h"
 
 #include <stddef.h>
 
@@ -37,33 +47,78 @@ const char *tuart_port_name[MAX_TUART_PORT] = {
     "TU-ART 1B",
 };
 
-/* Phase C1: empty fall-through table. Phase C2 populates with
- * stdio/socket/file backends bridged to serial_backend_t. */
+/* Phase C1 fall-through table. Unused in Phase C2 (we route via
+ * the backends[] array below) but kept for upstream symbol parity. */
 hal_device_t tuart[MAX_TUART_PORT][MAX_HAL_DEV];
 
+static serial_backend_t *backends[MAX_TUART_PORT];
+
+void cromemco_hal_attach_backend(tuart_port_t dev, serial_backend_t *be) {
+    if (dev < 0 || dev >= MAX_TUART_PORT) return;
+    backends[dev] = be;
+}
+
+void cromemco_hal_tick(void) {
+    /* Drain the backend's tick first (TCP reconnect, COM port read
+     * draining, etc.) so any newly-arrived rx byte is visible on the
+     * subsequent rx_ready check. */
+    for (int i = 0; i < MAX_TUART_PORT; i++) {
+        serial_backend_t *be = backends[i];
+        if (be && be->tick) be->tick(be);
+    }
+
+    /* Re-arm TBE for 0a. The chip clears it on data_out; the host
+     * tx is synchronous from our perspective, so it's safe to
+     * declare the buffer empty again on the next tick. */
+    if (!uart0a_tbe) uart0a_tbe = 1;
+    if (!uart1a_tbe) uart1a_tbe = 1;
+    if (!uart1b_tbe) uart1b_tbe = 1;
+
+    /* Set RDA when the backend has a byte. The chip only consumes
+     * rda in data_in; we leave it set until data_in is called. */
+    if (!uart0a_rda && backends[TUART0A] &&
+        backends[TUART0A]->rx_ready(backends[TUART0A])) {
+        uart0a_rda = 1;
+    }
+    if (!uart1a_rda && backends[TUART1A] &&
+        backends[TUART1A]->rx_ready(backends[TUART1A])) {
+        uart1a_rda = 1;
+    }
+    if (!uart1b_rda && backends[TUART1B] &&
+        backends[TUART1B]->rx_ready(backends[TUART1B])) {
+        uart1b_rda = 1;
+    }
+}
+
 void hal_reset(void) {
-    /* No state to reset in Phase C1. */
+    for (int i = 0; i < MAX_TUART_PORT; i++) {
+        serial_backend_t *be = backends[i];
+        if (be && be->reset) be->reset(be);
+    }
 }
 
 void hal_status_in(tuart_port_t dev, BYTE *stat) {
-    (void)dev;
-    /* Default to "no RDA, TBE always set" so the TU-ART data-out
-     * paths complete instead of spinning forever. Phase C2 fills
-     * in real status from the backend. */
-    if (stat) *stat = 0x04;   /* TBE = bit 2 in TU-ART status byte */
+    /* Only the 1a/1b chip paths call this and they only use the
+     * "alive" bit. 0a builds its status from uart0a_tbe/rda
+     * directly without consulting the HAL. */
+    if (stat) *stat = (backends[dev] != NULL) ? 0x04 : 0x00;
 }
 
 int hal_data_in(tuart_port_t dev) {
-    (void)dev;
-    return 0;
+    if (dev < 0 || dev >= MAX_TUART_PORT) return -1;
+    serial_backend_t *be = backends[dev];
+    if (!be) return -1;
+    if (!be->rx_ready(be)) return -1;
+    return be->rx(be);
 }
 
 void hal_data_out(tuart_port_t dev, BYTE data) {
-    (void)dev; (void)data;
-    /* Discard in Phase C1. Phase C2 forwards to backend->tx. */
+    if (dev < 0 || dev >= MAX_TUART_PORT) return;
+    serial_backend_t *be = backends[dev];
+    if (be) be->tx(be, data);
 }
 
 int hal_alive(tuart_port_t dev) {
-    (void)dev;
-    return 0;
+    if (dev < 0 || dev >= MAX_TUART_PORT) return 0;
+    return backends[dev] != NULL;
 }

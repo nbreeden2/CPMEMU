@@ -97,6 +97,12 @@ typedef struct {
     int       sio88_chb_baud;
     int       sio88b_cha_baud;
     int       sio88b_chb_baud;
+    /* Cromemco TU-ART 0a (the master console TU-ART, ports 0x00-0x09).
+     * Same spec syntax as SIO2_CHA. NULL = card not installed (ports
+     * unmapped). Baud throttle is currently informational only — the
+     * TU-ART HAL doesn't gate TBE on it yet. */
+    char     *tuart0a_spec;
+    int       tuart0a_baud;
     /* Absolute host path to the .unpacked disk-image tree the running
      * fdcServer is using. Set from DISKS_ROOT in the CNF; defaults to
      * <exe_dir>/disks when the key is absent (matches the standard

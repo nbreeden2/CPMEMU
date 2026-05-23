@@ -155,6 +155,7 @@ void config_free(void) {
     free(g_config.sio88_chb_spec);
     free(g_config.sio88b_cha_spec);
     free(g_config.sio88b_chb_spec);
+    free(g_config.tuart0a_spec);
     free(g_config.ptr300_backend_spec);
     free(g_config.disks_root);
     for (int i = 0; i < 4; i++) free(g_config.dcdd_drive_path[i]);
@@ -492,10 +493,14 @@ static int parse_one(const char *path, int depth) {
         } else if (ieq(key, "SIO88B_CHB")) {
             free(g_config.sio88b_chb_spec);
             g_config.sio88b_chb_spec = dup_str(val);
+        } else if (ieq(key, "TUART0A")) {
+            free(g_config.tuart0a_spec);
+            g_config.tuart0a_spec = dup_str(val);
         } else if (ieq(key, "SIO2_CHA_BAUD")  || ieq(key, "SIO2_CHB_BAUD")  ||
                    ieq(key, "SIO2B_CHA_BAUD") || ieq(key, "SIO2B_CHB_BAUD") ||
                    ieq(key, "SIO88_CHA_BAUD") || ieq(key, "SIO88_CHB_BAUD") ||
-                   ieq(key, "SIO88B_CHA_BAUD")|| ieq(key, "SIO88B_CHB_BAUD")) {
+                   ieq(key, "SIO88B_CHA_BAUD")|| ieq(key, "SIO88B_CHB_BAUD")||
+                   ieq(key, "TUART0A_BAUD")) {
             char *end;
             long n = strtol(val, &end, 10);
             while (*end == ' ' || *end == '\t') end++;
@@ -513,7 +518,8 @@ static int parse_one(const char *path, int depth) {
             else if (ieq(key, "SIO88_CHA_BAUD"))  g_config.sio88_cha_baud  = b;
             else if (ieq(key, "SIO88_CHB_BAUD"))  g_config.sio88_chb_baud  = b;
             else if (ieq(key, "SIO88B_CHA_BAUD")) g_config.sio88b_cha_baud = b;
-            else                                  g_config.sio88b_chb_baud = b;
+            else if (ieq(key, "SIO88B_CHB_BAUD")) g_config.sio88b_chb_baud = b;
+            else                                  g_config.tuart0a_baud    = b;
         } else if (ieq(key, "PTR300_BACKEND")) {
             free(g_config.ptr300_backend_spec);
             g_config.ptr300_backend_spec = dup_str(val);

@@ -56,6 +56,16 @@ extern int hal_data_in(tuart_port_t dev);
 extern void hal_data_out(tuart_port_t dev, BYTE data);
 extern int hal_alive(tuart_port_t dev);
 
+/* cpmemu extensions: wire a serial_backend_t to a TUART port, and
+ * periodically poke the chip's TBE/RDA flags from the main loop.
+ * cromemco_hal_tick replaces upstream Z80pack's 1ms timing thread —
+ * the chip never re-arms TBE on its own after a data_out, so without
+ * this poll the second character would hang forever. */
+struct serial_backend;
+extern void cromemco_hal_attach_backend(tuart_port_t dev,
+                                        struct serial_backend *be);
+extern void cromemco_hal_tick(void);
+
 extern const char *tuart_port_name[MAX_TUART_PORT];
 extern hal_device_t tuart[MAX_TUART_PORT][MAX_HAL_DEV];
 
