@@ -60,9 +60,18 @@ pushd "%~dp0"
 
 if not exist build mkdir build
 
+rem /I src\cromemco_tuart resolves <unistd.h> and <sys/poll.h>
+rem (POSIX includes referenced by the vendored Z80pack TU-ART code)
+rem to local shim headers. The shim folder also contains generically-
+rem named sim.h / log.h / netsrv.h / etc.; those are reached via the
+rem ""..."" same-directory search rule and DO NOT leak to other source
+rem files. If you ever add a cpmemu file named the same as a TU-ART
+rem shim (sim.h, simglb.h, log.h, netsrv.h, unix_terminal.h,
+rem unix_network.h, unistd.h), expect a name collision.
 cl /nologo /W3 /O2 /D_CRT_SECURE_NO_WARNINGS ^
+   /I src\cromemco_tuart ^
    /Fe:build\cpmemu.exe /Fo:build\\ ^
-   src\main.c src\cpu.c src\memory.c src\io.c src\tty.c src\hex.c src\fif.c src\trace.c src\monitor.c src\config.c src\bp.c src\bpio.c src\disasm.c src\s100.c src\dazzler.c src\control.c src\serial_cmd.c src\serial_tcp.c src\serial_com.c src\serial_file.c src\serial_modem.c src\sio2.c src\sio88.c src\ptr300.c src\sound.c src\rtc.c src\dcdd.c src\am9511_card.c src\snapshot.c src\am9511\am9511.c src\am9511\floatcnv.c src\am9511\ova.c ^
+   src\main.c src\cpu.c src\memory.c src\io.c src\tty.c src\hex.c src\fif.c src\trace.c src\monitor.c src\config.c src\bp.c src\bpio.c src\disasm.c src\s100.c src\dazzler.c src\control.c src\serial_cmd.c src\serial_tcp.c src\serial_com.c src\serial_file.c src\serial_modem.c src\sio2.c src\sio88.c src\ptr300.c src\sound.c src\rtc.c src\dcdd.c src\am9511_card.c src\snapshot.c src\am9511\am9511.c src\am9511\floatcnv.c src\am9511\ova.c src\cromemco_tuart\cromemco-tu-art.c src\cromemco_tuart\cromemco-hal.c ^
    /link kernel32.lib user32.lib ws2_32.lib winmm.lib
 
 set RC=%ERRORLEVEL%
