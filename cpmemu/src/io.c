@@ -336,8 +336,29 @@ void io_out(uint8_t port, uint8_t val) {
  * Prefix matches are case-insensitive — `MODEM:`, `Tcp:`, `cmd` and
  * `CMD` all work. Argument bytes after the prefix (hostnames, paths,
  * COM port names) keep their original case. */
+/* "off" / "none" / "disabled" tokens (case-insensitive) explicitly
+ * disable a serial card. spec_is_off() treats absent (NULL/empty)
+ * AS off too — convenient at install sites where both mean "don't
+ * install the card." spec_is_explicitly_off() distinguishes them
+ * for the placeholder SIO branch, where absent means "default to
+ * cmd" but explicit OFF means "really nothing." */
+static int spec_is_explicitly_off(const char *spec) {
+    if (!spec || !*spec) return 0;
+    return _stricmp(spec, "off") == 0 ||
+           _stricmp(spec, "none") == 0 ||
+           _stricmp(spec, "disabled") == 0;
+}
+static int spec_is_off(const char *spec) {
+    if (!spec || !*spec) return 1;
+    return spec_is_explicitly_off(spec);
+}
+
 serial_backend_t *io_pick_backend(const char *spec) {
     if (!spec || !*spec) return serial_cmd_get();
+    /* Defensive: callers should pre-check with spec_is_off, but if
+     * an off/none/disabled spec slips through, return NULL silently
+     * instead of the "unknown form" stderr warning. */
+    if (spec_is_explicitly_off(spec)) return NULL;
 
     if (_stricmp(spec, "cmd") == 0) return serial_cmd_get();
 
@@ -483,69 +504,77 @@ void io_init(void) {
      * Mixing both is rejected at startup — the placeholder claims
      * the same ports as the SIO-2 card and the result would be
      * confusing. The user must pick a side. */
+    /* spec_is_off treats absent (NULL/empty) AND explicit
+     * off/none/disabled as "no card here." That makes the install
+     * decision uniform: a Cromemco profile can write
+     *   SIO2_CHA = off
+     *   SIO88_CHA = off
+     *   TUART0A = cmd
+     * and end up with only the TU-ART, no SIO-2/88-2SIO fallback. */
     int has_proper =
-        g_config.sio2_cha_spec  || g_config.sio2_chb_spec  ||
-        g_config.sio2b_cha_spec || g_config.sio2b_chb_spec ||
-        g_config.sio88_cha_spec || g_config.sio88_chb_spec ||
-        g_config.sio88b_cha_spec || g_config.sio88b_chb_spec;
+        !spec_is_off(g_config.sio2_cha_spec)  || !spec_is_off(g_config.sio2_chb_spec)  ||
+        !spec_is_off(g_config.sio2b_cha_spec) || !spec_is_off(g_config.sio2b_chb_spec) ||
+        !spec_is_off(g_config.sio88_cha_spec) || !spec_is_off(g_config.sio88_chb_spec) ||
+        !spec_is_off(g_config.sio88b_cha_spec)|| !spec_is_off(g_config.sio88b_chb_spec)||
+        !spec_is_off(g_config.tuart0a_spec);
 
     if (has_proper) {
-        if (g_config.sio_backend_spec) {
+        if (g_config.sio_backend_spec &&
+            !spec_is_explicitly_off(g_config.sio_backend_spec)) {
             fprintf(stderr,
-              "config: SIO_BACKEND ignored - SIO2_/SIO88_ keys take precedence\n");
+              "config: SIO_BACKEND ignored - SIO2_/SIO88_/TUART keys take precedence\n");
         }
-        /* For per-channel keys an absent spec means "channel not
-         * installed" (backend = NULL), unlike SIO_BACKEND where
-         * NULL → cmd fallback. Spec the channel only if its key
-         * was set. */
-        if (g_config.sio2_cha_spec || g_config.sio2_chb_spec) {
-            serial_backend_t *a = g_config.sio2_cha_spec ?
+        /* For per-channel keys an absent OR off spec means "channel not
+         * installed" (backend = NULL). Spec the channel only if its key
+         * was set to something other than off/none/disabled. */
+        if (!spec_is_off(g_config.sio2_cha_spec) || !spec_is_off(g_config.sio2_chb_spec)) {
+            serial_backend_t *a = !spec_is_off(g_config.sio2_cha_spec) ?
                                   io_pick_backend(g_config.sio2_cha_spec) : NULL;
-            serial_backend_t *b = g_config.sio2_chb_spec ?
+            serial_backend_t *b = !spec_is_off(g_config.sio2_chb_spec) ?
                                   io_pick_backend(g_config.sio2_chb_spec) : NULL;
             sio2_init(0x02, a, b,
                       g_config.sio2_cha_baud, g_config.sio2_chb_baud);
         }
-        if (g_config.sio2b_cha_spec || g_config.sio2b_chb_spec) {
-            serial_backend_t *a = g_config.sio2b_cha_spec ?
+        if (!spec_is_off(g_config.sio2b_cha_spec) || !spec_is_off(g_config.sio2b_chb_spec)) {
+            serial_backend_t *a = !spec_is_off(g_config.sio2b_cha_spec) ?
                                   io_pick_backend(g_config.sio2b_cha_spec) : NULL;
-            serial_backend_t *b = g_config.sio2b_chb_spec ?
+            serial_backend_t *b = !spec_is_off(g_config.sio2b_chb_spec) ?
                                   io_pick_backend(g_config.sio2b_chb_spec) : NULL;
             sio2_init(0x22, a, b,
                       g_config.sio2b_cha_baud, g_config.sio2b_chb_baud);
         }
-        if (g_config.sio88_cha_spec || g_config.sio88_chb_spec) {
-            serial_backend_t *a = g_config.sio88_cha_spec ?
+        if (!spec_is_off(g_config.sio88_cha_spec) || !spec_is_off(g_config.sio88_chb_spec)) {
+            serial_backend_t *a = !spec_is_off(g_config.sio88_cha_spec) ?
                                   io_pick_backend(g_config.sio88_cha_spec) : NULL;
-            serial_backend_t *b = g_config.sio88_chb_spec ?
+            serial_backend_t *b = !spec_is_off(g_config.sio88_chb_spec) ?
                                   io_pick_backend(g_config.sio88_chb_spec) : NULL;
             sio88_init(0x10, a, b,
                        g_config.sio88_cha_baud, g_config.sio88_chb_baud);
         }
-        if (g_config.sio88b_cha_spec || g_config.sio88b_chb_spec) {
-            serial_backend_t *a = g_config.sio88b_cha_spec ?
+        if (!spec_is_off(g_config.sio88b_cha_spec) || !spec_is_off(g_config.sio88b_chb_spec)) {
+            serial_backend_t *a = !spec_is_off(g_config.sio88b_cha_spec) ?
                                   io_pick_backend(g_config.sio88b_cha_spec) : NULL;
-            serial_backend_t *b = g_config.sio88b_chb_spec ?
+            serial_backend_t *b = !spec_is_off(g_config.sio88b_chb_spec) ?
                                   io_pick_backend(g_config.sio88b_chb_spec) : NULL;
             sio88_init(0x14, a, b,
                        g_config.sio88b_cha_baud, g_config.sio88b_chb_baud);
         }
-    } else {
-        /* Placeholder path. Absent key or bad spec falls back to
-         * the host-console CMD backend so the emulator always boots
-         * with a working console — a typo doesn't lock the user out. */
+    } else if (!spec_is_explicitly_off(g_config.sio_backend_spec)) {
+        /* Placeholder path. Absent key falls back to the host-console
+         * CMD backend so the emulator always boots with a working
+         * console — a typo doesn't lock the user out. SIO_BACKEND=off
+         * explicitly suppresses even the placeholder. */
         g_sio_backend = io_pick_backend(g_config.sio_backend_spec);
         if (!g_sio_backend) g_sio_backend = serial_cmd_get();
         fprintf(stderr, "sio: backend = %s\n", g_sio_backend->name);
         s100_register(&sio_card, sio_ports, sizeof sio_ports, 0, 0);
     }
 
-    /* Cromemco TU-ART 0A — separate card from SIO-2/88-2SIO, sits at
-     * ports 0x00-0x09. Independent of SIO_BACKEND, so wire it whether
-     * we took the per-channel SIO branch above or fell through to the
-     * placeholder SIO. Last-writer-wins on shared ports (0x02-0x03);
-     * Cromemco profiles set TUART0A and leave SIO2_CHA unset. */
-    if (g_config.tuart0a_spec) {
+    /* Cromemco TU-ART 0A — sits at ports 0x00-0x09. Counted in
+     * has_proper above so a profile that sets only TUART0A still
+     * suppresses the SIO fallback. Backend = NULL is legal (card
+     * registers, channel reads as no-carrier). */
+    if (!spec_is_off(g_config.tuart0a_spec)) {
         serial_backend_t *be = io_pick_backend(g_config.tuart0a_spec);
         cromemco_tuart_0a_init(be);
     }
@@ -575,8 +604,8 @@ void io_init(void) {
     /* PTR-300 line printer card. Only installed if the user wired
      * a backend in CPMEMU.CNF; otherwise the printer port stays
      * unmapped and the BIOS sees the bus pull-up 0xFF (= "no
-     * printer attached"). */
-    if (g_config.ptr300_backend_spec) {
+     * printer attached"). PTR300_BACKEND=off also skips install. */
+    if (!spec_is_off(g_config.ptr300_backend_spec)) {
         serial_backend_t *pb = io_pick_backend(g_config.ptr300_backend_spec);
         if (pb) ptr300_init(g_config.ptr300_port, pb, g_config.ptr300_idle_ms);
         else fprintf(stderr,

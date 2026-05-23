@@ -157,6 +157,13 @@ ROM = ..\..\rom\memon80.hex
 #                                          (300/1200/2400/9600,
 #                                          default 2400)
 #                      See MODEM_CARD.md for the full design.
+#     off|none|disabled  Explicitly disable the card / channel. The
+#                      same as omitting the key for per-channel SIO_*
+#                      keys, but for SIO_BACKEND it ALSO suppresses
+#                      the placeholder fallback (a key-absent
+#                      SIO_BACKEND defaults to cmd; off skips entirely).
+#                      Useful for Cromemco profiles that want the TU-ART
+#                      only, no SIO collision.
 #   Typos fall back to cmd so a bad spec doesn't lock out the console.
 # SIO_BACKEND = cmd
 # SIO_BACKEND = tcp:127.0.0.1:13780
@@ -183,6 +190,21 @@ ROM = ..\..\rom\memon80.hex
 #   88-2SIO (MITS/Altair), 2 x Motorola 6850 ACIA:
 #     SIO88_*  card 1 at port base 10 - ports 10/11 (CHA), 12/13 (CHB)
 #     SIO88B_* card 2 at port base 14 - ports 14/15 (CHA), 16/17 (CHB)
+#
+# TUART0A = form
+#   Cromemco TU-ART 0A (master console TU-ART), 8251-style USART +
+#   five hardware timers, ports 0x00-0x09 (canonical cromemcosim
+#   wiring; port 0x04 is intentionally unclaimed). Same backend
+#   spec syntax as SIO_BACKEND. Setting this key (to anything but
+#   off) installs the card AND counts as a "proper UART" for the
+#   purposes of suppressing the SIO_BACKEND placeholder — so a
+#   Cromemco-only profile can do:
+#     TUART0A   = cmd
+#     SIO2_CHA  = off       ; explicit off keeps port 04 / 22-25 free
+#     SIO88_CHA = off
+#   and end up with only the TU-ART claiming console ports.
+# TUART0A = cmd
+# TUART0A_BAUD = 9600      ; informational only - not gated yet
 #
 # PTR300_BACKEND = form
 #   IMSAI PTR-300 line printer card. Single port (default 0xF6, see
