@@ -134,6 +134,115 @@ static void read_cpu(FILE *f) {
 
 /* ---- Manifest ---------------------------------------------------------- */
 
+/* ---- MMU bank save/restore ------------------------------------------- */
+/* The Z80pack-style MMU has up to MMU_MAXSEG banks of MMU_SEGSIZ bytes
+ * each. Bank 0 is the bank-0 view that lives in g_mem (already
+ * snapshotted as ram.bin); banks 1..MMU_MAXSEG-1 are in g_banks[]
+ * and only matter for CP/M 3-style banked code.
+ *
+ * mmu.bin layout (additive; no SNAPSHOT_VERSION bump):
+ *   u8   version  (1)
+ *   u8   g_selbnk
+ *   u8   bank_mask    bits 1..MMU_MAXSEG-1 set iff that bank has any
+ *                     non-zero byte. Sparse: a profile that doesn't
+ *                     use the MMU writes bank_mask=0 and the file
+ *                     contains just the 3 header bytes.
+ *   per set bit:  MMU_SEGSIZ raw bytes of the bank
+ *
+ * On restore: missing mmu.bin -> g_selbnk = 0 and all g_banks[] zero.
+ * Present + version != 1 -> warn and skip (leave banks unchanged). */
+
+#define MMU_SNAPSHOT_VERSION 1
+
+static int bank_is_nonzero(int i) {
+    const uint8_t *b = g_banks[i];
+    for (int j = 0; j < MMU_SEGSIZ; j++) {
+        if (b[j]) return 1;
+    }
+    return 0;
+}
+
+static int write_mmu(const char *dir) {
+    char p[1024];
+    path_join(p, sizeof p, dir, "mmu.bin");
+    FILE *f = fopen(p, "wb");
+    if (!f) {
+        fprintf(stderr, "snapshot: cannot create %s: %s\n", p, strerror(errno));
+        return -1;
+    }
+    /* Decide which banks to write. Bit 0 of bank_mask is unused (bank 0
+     * is in g_mem). Bits 1..MMU_MAXSEG-1 mark non-empty banks. */
+    uint8_t bank_mask = 0;
+    for (int i = 1; i < MMU_MAXSEG; i++) {
+        if (bank_is_nonzero(i)) bank_mask |= (uint8_t)(1u << i);
+    }
+    fputc(MMU_SNAPSHOT_VERSION, f);
+    fputc(g_selbnk, f);
+    fputc(bank_mask, f);
+    for (int i = 1; i < MMU_MAXSEG; i++) {
+        if (bank_mask & (1u << i)) {
+            size_t w = fwrite(g_banks[i], 1, MMU_SEGSIZ, f);
+            if (w != MMU_SEGSIZ) {
+                fprintf(stderr,
+                    "snapshot: short write to mmu.bin bank %d (%zu / %d)\n",
+                    i, w, MMU_SEGSIZ);
+                fclose(f);
+                return -1;
+            }
+        }
+    }
+    fclose(f);
+    return 0;
+}
+
+static int read_mmu(const char *dir) {
+    char p[1024];
+    path_join(p, sizeof p, dir, "mmu.bin");
+    FILE *f = fopen(p, "rb");
+    if (!f) {
+        /* Missing mmu.bin (old snapshot or no-banks profile): default
+         * to bank 0 and zero the alternate banks so we don't carry
+         * stale data from before the restore. */
+        g_selbnk = 0;
+        for (int i = 1; i < MMU_MAXSEG; i++) {
+            memset(g_banks[i], 0, MMU_SEGSIZ);
+        }
+        return 0;
+    }
+    int version = fgetc(f);
+    if (version != MMU_SNAPSHOT_VERSION) {
+        fprintf(stderr,
+            "snapshot: mmu.bin version %d unsupported; banks unchanged\n",
+            version);
+        fclose(f);
+        return 0;
+    }
+    int sel = fgetc(f);
+    int mask = fgetc(f);
+    if (sel < 0 || mask < 0) {
+        fprintf(stderr, "snapshot: mmu.bin truncated header\n");
+        fclose(f);
+        return 0;
+    }
+    g_selbnk = (uint8_t)sel;
+    for (int i = 1; i < MMU_MAXSEG; i++) {
+        if (mask & (1u << i)) {
+            size_t r = fread(g_banks[i], 1, MMU_SEGSIZ, f);
+            if (r != MMU_SEGSIZ) {
+                fprintf(stderr,
+                    "snapshot: mmu.bin short read at bank %d (%zu / %d)\n",
+                    i, r, MMU_SEGSIZ);
+                fclose(f);
+                return 0;
+            }
+        } else {
+            memset(g_banks[i], 0, MMU_SEGSIZ);
+        }
+    }
+    fclose(f);
+    return 0;
+}
+
 /* Write the manifest with the cards= line populated from the
  * provided comma-separated names. Uses CRLF (host text-file
  * convention) so Notepad-on-Windows renders cleanly. */
@@ -347,8 +456,7 @@ int snapshot_save(const char *path) {
     write_cpu(f);
     fclose(f);
 
-    /* Full 64 K RAM dump - includes ROM regions and bank 0 only.
-     * Phase 3 will extend this to all MMU banks. */
+    /* Bank 0 view (always-mapped lower 64 K). */
     path_join(p, sizeof p, path, "ram.bin");
     f = fopen(p, "wb");
     if (!f) {
@@ -363,6 +471,9 @@ int snapshot_save(const char *path) {
             w, MEM_SIZE);
         return -1;
     }
+
+    /* MMU banks 1..MMU_MAXSEG-1 plus the current bank selector. */
+    if (write_mmu(path) != 0) return -1;
 
     /* Manifest LAST so the cards= line accurately reflects what
      * actually got written. */
@@ -403,6 +514,10 @@ int snapshot_restore(const char *path) {
             r, MEM_SIZE);
         return -1;
     }
+
+    /* MMU banks 1+. Missing mmu.bin (Phase 1/2 snapshot) -> banks
+     * get zeroed and g_selbnk reset to 0. */
+    read_mmu(path);
 
     /* Restore per-card state. Cards listed in the manifest get
      * their state pulled in; cards not listed are left in their
