@@ -15,6 +15,7 @@
 #include "serial_modem.h"
 #include "dcdd.h"
 #include "am9511_card.h"
+#include "snapshot.h"
 
 /* Defined in main.c. Asks the outer run loop to shut down. */
 extern void emulator_request_exit(void);
@@ -1876,6 +1877,55 @@ static void cmd_apu(const char *p) {
                apu_err_name(s));
 }
 
+/* SAVE / RESTORE — emulator state snapshot. Phase 1: CPU + 64 K RAM
+ * only, no card state. Snapshot goes into a folder (not a single
+ * file); path is relative to cpmemu's CWD or absolute. See
+ * snapshot.h for the on-disk format. */
+static void cmd_save(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p == 0) { mon_puts("? need folder name\r\n"); return; }
+
+    /* Strip trailing whitespace from the path argument. */
+    char path[512];
+    size_t n = 0;
+    while (*p && *p != '\r' && *p != '\n' && n < sizeof path - 1) {
+        path[n++] = *p++;
+    }
+    while (n > 0 && (path[n-1] == ' ' || path[n-1] == '\t')) n--;
+    path[n] = 0;
+
+    if (snapshot_save(path) == 0) {
+        mon_printf("Saved snapshot to %s/\r\n", path);
+        trace_printf("MON: SAVE %s ok", path);
+    } else {
+        mon_puts("? save failed\r\n");
+        trace_printf("MON: SAVE %s failed", path);
+    }
+}
+
+static void cmd_restore(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p == 0) { mon_puts("? need folder name\r\n"); return; }
+
+    char path[512];
+    size_t n = 0;
+    while (*p && *p != '\r' && *p != '\n' && n < sizeof path - 1) {
+        path[n++] = *p++;
+    }
+    while (n > 0 && (path[n-1] == ' ' || path[n-1] == '\t')) n--;
+    path[n] = 0;
+
+    if (snapshot_restore(path) == 0) {
+        mon_printf("Restored snapshot from %s/\r\n", path);
+        mon_printf("CPU: PC=%04X SP=%04X cycles=%llu\r\n",
+                   cpu.pc, cpu.sp, (unsigned long long)cpu.cycles);
+        trace_printf("MON: RESTORE %s ok PC=%04X", path, cpu.pc);
+    } else {
+        mon_puts("? restore failed\r\n");
+        trace_printf("MON: RESTORE %s failed", path);
+    }
+}
+
 /* Full system reset. Drives the Z80 RESET line (PC=0, IFF cleared, IM 0)
  * and broadcasts reset to every registered S-100 card via its .reset
  * callback (see s100.h). Cards without a callback are skipped.
@@ -1980,6 +2030,8 @@ static int wrap_cart   (const char *p) { cmd_cart(p);       return MON_CONTINUE;
 static int wrap_modem  (const char *p) { cmd_modem(p);      return MON_CONTINUE; }
 static int wrap_dcdd   (const char *p) { cmd_dcdd(p);       return MON_CONTINUE; }
 static int wrap_apu    (const char *p) { cmd_apu(p);        return MON_CONTINUE; }
+static int wrap_save   (const char *p) { cmd_save(p);       return MON_CONTINUE; }
+static int wrap_restore(const char *p) { cmd_restore(p);    return MON_CONTINUE; }
 static int wrap_irq    (const char *p) { cmd_irq(p);        return MON_CONTINUE; }
 static int wrap_nmi    (const char *p) { (void)p; cmd_nmi_raise(); return MON_CONTINUE; }
 static int wrap_mode   (const char *p) { cmd_mode(p);       return MON_CONTINUE; }
@@ -2060,6 +2112,8 @@ static const cmd_entry_t CMDS[] = {
     { "MODEM",    5, wrap_modem,     "MODEM",                                  "list modem backends and their state",          G_SYS  },
     { "DCDD",     2, wrap_dcdd,      "DCDD [letter | MOUNT x file | UNMOUNT x]", "show / mount / unmount DCDD drives",        G_SYS  },
     { "APU",      3, wrap_apu,       "APU",                                    "show Am9511 APU status (flags, error code)", G_SYS  },
+    { "SAVE",     2, wrap_save,      "SAVE folder",                            "snapshot CPU + RAM to folder",                 G_SYS  },
+    { "RESTORE",  4, wrap_restore,   "RESTORE folder",                         "restore CPU + RAM from folder",                G_SYS  },
     { "TRACE",    2, wrap_trace,     "TRACE [file | -]",                       "show / start / stop tracing",                  G_SYS  },
     { "QUIT",     1, cmd_quit,       "QUIT (Q)",                               "exit emulator",                                G_SYS  },
     { "HELP",     1, cmd_help_disp,  "HELP (H, ?)",                            "this help",                                    G_SYS  },

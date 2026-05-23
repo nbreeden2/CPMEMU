@@ -498,6 +498,48 @@ MON> DCDD UNMOUNT B
   (warm-boot CP/M with Ctrl-C at A> to refresh)
 ```
 
+#### `SAVE` / `RESTORE` — snapshot CPU + RAM to/from a folder
+
+```
+SAVE folder                  snapshot current state to folder/
+RESTORE folder               restore CPU + RAM from a prior snapshot
+```
+
+Writes the current emulator state to a folder (created if absent;
+existing contents overwritten). Phase 1 captures the Z80 register
+file and the full 64 K of bank-0 RAM. Per-card state (DCDD heads,
+SIO control registers, APU stack, etc.) is not yet snapshotted —
+landing in later phases.
+
+The folder contains three files:
+- `manifest.txt` — version, timestamp, cpmemu version, card list
+- `cpu.bin` — 38-byte register dump, explicit little-endian
+- `ram.bin` — 65,536-byte raw memory dump
+
+Path is relative to cpmemu's working directory or absolute. The
+`SAVE` form requires at least the `SA` prefix; `RESTORE` needs
+`REST` (the shorter prefixes collide with `RESET` / `REGISTER`).
+
+Snapshots are intended for debug-session resume, regression tests
+(known-state → run → compare), and bug-repro sharing. They are not
+intended to bridge mismatched ROM / disk-image configurations —
+if you restore against a different ROM than the snapshot was taken
+with, the snapshot's ROM bytes overwrite the new ROM and behaviour
+gets confusing fast.
+
+```
+MON> SAVE snapshots/checkpoint
+Saved snapshot to snapshots/checkpoint/
+
+MON> DE 1000 41 42 43          (modify RAM after the snapshot)
+
+MON> RESTORE snapshots/checkpoint
+Restored snapshot from snapshots/checkpoint/
+CPU: PC=0100 SP=FFFF cycles=12345
+
+MON> EX 1000                   (modifications gone, original RAM back)
+```
+
 #### `STEP` — single-step (non-interactive)
 
 ```
@@ -1431,6 +1473,8 @@ are ambiguous and need three (`RES` and `REG`; `CART` and `CARD`/
 | `MODEM` | `[MODEM]` | `MODEM` | List modem backends and their state |
 | `APU` | `[APU]` | `APU` | Show Am9511 status byte (flags, error code) |
 | `DCDD` | `[DC]` | `DC`, `DC x`, `DC MOUNT x file`, `DC UNMOUNT x` | DCDD floppy mount / unmount / status |
+| `SAVE` | `[SA]` | `SA folder` | Snapshot CPU + RAM to folder |
+| `RESTORE` | `[REST]` | `REST folder` | Restore CPU + RAM from folder |
 | `TRACE` | `[TR]` | `TR`, `TR file`, `TR -` | Trace on/off |
 | `QUIT` | `[Q]` | `Q`, `QU`, `QUIT` | Quit emulator |
 | `HELP` | `[H]` | `H`, `?`, `HE`, `HELP` | Help (categorized listing) |
