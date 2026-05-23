@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-#define CPMEMU_VERSION "0.5"
+#define CPMEMU_VERSION "1.0"
 #define CPMEMU_AUTHOR  "RetroTechReboot@gmail.com"
 
 /* Stderr print gated by g_config.verbose >= 1. Use for status /
