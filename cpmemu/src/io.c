@@ -148,10 +148,38 @@ static void cpa_port_out(uint8_t port, uint8_t val) {
     fprintf(stderr, ANSI_RESET "][%02X]\n", lit);
 }
 
+/* CPA snapshot: the front-panel data switches register (one byte).
+ * The LEDs are write-side only - they reflect whatever the BIOS just
+ * wrote to port FFh and have no persistent state of their own. */
+#define CPA_SNAPSHOT_VERSION 1
+
+static void cpa_serialize(FILE *f) {
+    fputc(CPA_SNAPSHOT_VERSION & 0xFF, f);
+    fputc((CPA_SNAPSHOT_VERSION >> 8) & 0xFF, f);
+    fputc(g_switches, f);
+}
+
+static void cpa_deserialize(FILE *f) {
+    int lo = fgetc(f);
+    int hi = fgetc(f);
+    int sw = fgetc(f);
+    if (lo < 0 || hi < 0 || sw < 0) return;
+    int version = lo | (hi << 8);
+    if (version != CPA_SNAPSHOT_VERSION) {
+        fprintf(stderr,
+            "cpa: snapshot version %d unsupported; switches unchanged\n",
+            version);
+        return;
+    }
+    g_switches = (uint8_t)sw;
+}
+
 static s100_card_t cpa_card = {
-    .name = "CP-A",
-    .port_in  = cpa_port_in,
-    .port_out = cpa_port_out,
+    .name        = "CP-A",
+    .port_in     = cpa_port_in,
+    .port_out    = cpa_port_out,
+    .serialize   = cpa_serialize,
+    .deserialize = cpa_deserialize,
 };
 
 /* ---- MMU card (Z80pack imsaisim binary bank-select) ------------------ */

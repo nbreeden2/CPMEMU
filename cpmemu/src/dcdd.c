@@ -286,12 +286,189 @@ static void dcdd_shutdown(void) {
     }
 }
 
+/* ---- Snapshot save/restore ------------------------------------------- */
+/* Per-drive state preserved across MON> SAVE / RESTORE. Includes both
+ * mount state (which disk image is loaded on each drive, R/O flag)
+ * AND runtime state (head position, sector counter, etc.) so a snapshot
+ * captures the complete drive subsystem, not just what was happening
+ * mid-instruction. The track buffer (cached sector data) is NOT
+ * snapshotted - it's invalidated on restore and lazy-reloaded from
+ * the host file on the next port access. */
+
+#define DCDD_SNAPSHOT_VERSION 2
+
+/* Helpers for length-prefixed string I/O in the snapshot. Length is
+ * a little-endian u16; 0 means "no string" (drive not mounted). */
+static void put_lpstr(FILE *f, const char *s) {
+    uint16_t n = (s && *s) ? (uint16_t)strlen(s) : 0;
+    fputc(n & 0xFF, f);
+    fputc((n >> 8) & 0xFF, f);
+    if (n > 0) fwrite(s, 1, n, f);
+}
+
+static int get_lpstr(FILE *f, char *buf, size_t cap) {
+    int lo = fgetc(f);
+    int hi = fgetc(f);
+    if (lo < 0 || hi < 0) return -1;
+    uint16_t n = (uint16_t)(lo | (hi << 8));
+    if (n >= cap) {
+        /* Read and discard the oversize string so the stream stays
+         * aligned, then signal failure. */
+        for (uint16_t i = 0; i < n; i++) (void)fgetc(f);
+        buf[0] = 0;
+        return -1;
+    }
+    if (n > 0 && fread(buf, 1, n, f) != n) return -1;
+    buf[n] = 0;
+    return (int)n;
+}
+
+static void dcdd_serialize(FILE *f) {
+    /* Header: version (LE uint16) + global state. */
+    fputc(DCDD_SNAPSHOT_VERSION & 0xFF, f);
+    fputc((DCDD_SNAPSHOT_VERSION >> 8) & 0xFF, f);
+    /* g_selected is -1..3; store as unsigned byte, 0xFF for -1. */
+    fputc((g_selected < 0) ? 0xFF : (g_selected & 0xFF), f);
+    fputc(g_interrupts_enabled ? 1 : 0, f);
+    /* Per-drive block (variable size because of the mount path):
+     *   u8           mounted
+     *   u8           readonly
+     *   lpstr        full host path (or empty if not mounted)
+     *   u16          current_track
+     *   u8           head_loaded
+     *   u8           sector_counter
+     *   u8           phase
+     *   u8           data_offset
+     *   u8           write_enabled
+     */
+    for (int i = 0; i < DCDD_NUM_DRIVES; i++) {
+        dcdd_drive_t *d = &g_drv[i];
+        fputc(d->mounted  ? 1 : 0, f);
+        fputc(d->readonly ? 1 : 0, f);
+        put_lpstr(f, d->mounted ? d->path : "");
+        fputc(d->current_track & 0xFF, f);
+        fputc((d->current_track >> 8) & 0xFF, f);
+        fputc(d->head_loaded ? 1 : 0, f);
+        fputc(d->sector_counter & 0xFF, f);
+        fputc(d->phase & 0xFF, f);
+        fputc(d->data_offset & 0xFF, f);
+        fputc(d->write_enabled ? 1 : 0, f);
+    }
+}
+
+static void dcdd_deserialize(FILE *f) {
+    int lo = fgetc(f);
+    int hi = fgetc(f);
+    if (lo < 0 || hi < 0) {
+        fprintf(stderr, "dcdd: snapshot truncated reading version\n");
+        return;
+    }
+    int version = lo | (hi << 8);
+    if (version != DCDD_SNAPSHOT_VERSION) {
+        fprintf(stderr,
+            "dcdd: snapshot version %d unsupported (this build knows %d); "
+            "drive state left unchanged\n",
+            version, DCDD_SNAPSHOT_VERSION);
+        return;
+    }
+    int sel = fgetc(f);
+    int ien = fgetc(f);
+    if (sel < 0 || ien < 0) return;
+    g_selected = (sel == 0xFF) ? -1 : (sel & 0x07);
+    g_interrupts_enabled = ien ? 1 : 0;
+    int mount_changed = 0;
+    for (int i = 0; i < DCDD_NUM_DRIVES; i++) {
+        int mnt = fgetc(f);
+        int ro  = fgetc(f);
+        if (mnt < 0 || ro < 0) {
+            fprintf(stderr,
+                "dcdd: snapshot truncated at drive %c\n", 'A' + i);
+            return;
+        }
+        char path[1024];
+        if (get_lpstr(f, path, sizeof path) < 0) {
+            fprintf(stderr,
+                "dcdd: bad mount path for drive %c (too long or short)\n",
+                'A' + i);
+            return;
+        }
+        int t_lo = fgetc(f);
+        int t_hi = fgetc(f);
+        int hl   = fgetc(f);
+        int sc   = fgetc(f);
+        int ph   = fgetc(f);
+        int doff = fgetc(f);
+        int we   = fgetc(f);
+        if (we < 0) {
+            fprintf(stderr,
+                "dcdd: snapshot truncated at drive %c\n", 'A' + i);
+            return;
+        }
+
+        /* Reconcile mount state with what the snapshot wants. */
+        dcdd_drive_t *d = &g_drv[i];
+        if (!mnt) {
+            /* Snapshot says unmounted - ensure current state matches. */
+            if (d->mounted) {
+                char err[256];
+                if (dcdd_unmount(i, err, sizeof err) == 0) mount_changed = 1;
+                else fprintf(stderr, "dcdd: drive %c: %s\n", 'A' + i, err);
+            }
+        } else {
+            /* Snapshot says mounted to `path`. If currently mounted to
+             * something else, unmount first; then mount the snapshot's
+             * image. If already mounted to the same path, skip the
+             * mount churn. */
+            int need_mount = 1;
+            if (d->mounted && d->path && strcmp(d->path, path) == 0
+                && (d->readonly ? 1 : 0) == (ro ? 1 : 0)) {
+                need_mount = 0;
+            }
+            if (need_mount) {
+                if (d->mounted) {
+                    char err[256];
+                    (void)dcdd_unmount(i, err, sizeof err);
+                }
+                char err[256];
+                if (dcdd_mount(i, path, ro, err, sizeof err) != 0) {
+                    fprintf(stderr,
+                        "dcdd: drive %c: mount '%s' failed: %s\n",
+                        'A' + i, path, err);
+                    /* Keep going - the runtime fields below will be
+                     * applied only if the drive ends up mounted, so a
+                     * mount failure leaves the drive empty and the
+                     * later block-state writes are silently dropped. */
+                } else {
+                    mount_changed = 1;
+                }
+            }
+        }
+
+        /* Runtime state - only apply if the drive ended up mounted
+         * (mount could have failed above, leaving d->mounted == 0). */
+        if (d->mounted) {
+            d->current_track  = (t_lo | (t_hi << 8)) & 0x7FF;
+            d->head_loaded    = hl ? 1 : 0;
+            d->sector_counter = sc & 0x1F;
+            d->phase          = ph & 0x03;
+            d->data_offset    = doff & 0xFF;
+            d->write_enabled  = we ? 1 : 0;
+            d->track_loaded   = 0;
+        }
+    }
+    /* Sync the persisted DCDD.disks.cnf with the post-restore mount
+     * state so a later cpmemu restart matches what's in memory. */
+    if (mount_changed) dcdd_persist();
+}
+
 static s100_card_t dcdd_card = {
-    .name     = "DCDD",
-    .reset    = dcdd_reset,
-    .shutdown = dcdd_shutdown,
-    .port_in  = dcdd_port_in,
-    .port_out = dcdd_port_out,
+    .name        = "DCDD",
+    .reset       = dcdd_reset,
+    .shutdown    = dcdd_shutdown,
+    .port_in     = dcdd_port_in,
+    .port_out    = dcdd_port_out,
+    .serialize   = dcdd_serialize,
+    .deserialize = dcdd_deserialize,
 };
 
 /* Snprintf-into-buffer helper that's safe with a NULL buffer. */

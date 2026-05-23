@@ -2,6 +2,7 @@
 #include "cpu.h"
 #include "memory.h"
 #include "config.h"
+#include "s100.h"
 
 #include <stdio.h>
 #include <stdint.h>
@@ -12,11 +13,11 @@
 #include <direct.h>      /* _mkdir */
 #include <sys/stat.h>    /* _stat */
 
-/* Phase 1 snapshot format version. Bumps when the file layout
- * changes in a non-backward-compatible way. The manifest's
- * version= line carries this number; restore refuses anything it
- * doesn't understand. */
-#define SNAPSHOT_VERSION 1
+/* Snapshot manifest format version. Bumps when the manifest layout
+ * changes in a way old restores can't safely ignore (the cards=
+ * line existed in v1 but was always empty; v2 may actually list
+ * cards). Restore refuses anything it doesn't understand. */
+#define SNAPSHOT_VERSION 2
 
 /* Fixed binary layout of cpu.bin (38 bytes). Format is host-
  * independent (explicit little-endian byte writes), so a snapshot
@@ -133,9 +134,10 @@ static void read_cpu(FILE *f) {
 
 /* ---- Manifest ---------------------------------------------------------- */
 
-/* Write the manifest. Uses CRLF (matches host text-file convention)
- * so opening in Notepad on Windows shows it cleanly. */
-static int write_manifest(const char *dir) {
+/* Write the manifest with the cards= line populated from the
+ * provided comma-separated names. Uses CRLF (host text-file
+ * convention) so Notepad-on-Windows renders cleanly. */
+static int write_manifest(const char *dir, const char *cards_csv) {
     char p[1024];
     path_join(p, sizeof p, dir, "manifest.txt");
     FILE *f = fopen(p, "w");
@@ -150,16 +152,22 @@ static int write_manifest(const char *dir) {
     fprintf(f, "saved=%04d-%02d-%02dT%02d:%02d:%02d\n",
             tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday,
             tm->tm_hour, tm->tm_min, tm->tm_sec);
-    fprintf(f, "phase=1\n");
-    fprintf(f, "cards=\n");      /* Phase 2+ will populate */
+    fprintf(f, "cards=%s\n", cards_csv ? cards_csv : "");
     fclose(f);
     return 0;
 }
 
 /* Read manifest, validate version. Returns 0 on success, -1 on
- * version mismatch or read failure. Other manifest fields are
- * informational only in Phase 1 and aren't parsed. */
-static int read_manifest(const char *dir) {
+ * version mismatch or read failure. Caller passes out buffers for
+ * the cards= line (may be NULL to discard). cards_out is filled
+ * with the raw comma-separated value (no leading/trailing space).
+ *
+ * Accepts versions 1 and 2: v1 had an unused cards= placeholder,
+ * v2 actually uses it. Restoring a v1 snapshot in v2 code is a
+ * no-op for the card-restore loop. */
+static int read_manifest(const char *dir,
+                         char *cards_out, size_t cards_cap) {
+    if (cards_out && cards_cap) cards_out[0] = 0;
     char p[1024];
     path_join(p, sizeof p, dir, "manifest.txt");
     FILE *f = fopen(p, "r");
@@ -167,25 +175,144 @@ static int read_manifest(const char *dir) {
         fprintf(stderr, "snapshot: cannot read %s: %s\n", p, strerror(errno));
         return -1;
     }
-    char line[256];
+    char line[1024];
     int found_version = 0;
     while (fgets(line, sizeof line, f)) {
+        /* Strip trailing newline/whitespace. */
+        size_t n = strlen(line);
+        while (n > 0 && (line[n-1] == '\n' || line[n-1] == '\r' ||
+                         line[n-1] == ' '  || line[n-1] == '\t')) {
+            line[--n] = 0;
+        }
         if (strncmp(line, "version=", 8) == 0) {
             int v = atoi(line + 8);
-            if (v != SNAPSHOT_VERSION) {
+            if (v != 1 && v != SNAPSHOT_VERSION) {
                 fprintf(stderr,
                     "snapshot: incompatible version %d (this build "
-                    "understands %d)\n", v, SNAPSHOT_VERSION);
+                    "understands 1 and %d)\n", v, SNAPSHOT_VERSION);
                 fclose(f);
                 return -1;
             }
             found_version = 1;
+        } else if (strncmp(line, "cards=", 6) == 0 && cards_out) {
+            snprintf(cards_out, cards_cap, "%s", line + 6);
         }
     }
     fclose(f);
     if (!found_version) {
         fprintf(stderr, "snapshot: %s missing version= line\n", p);
         return -1;
+    }
+    return 0;
+}
+
+/* Walk the registered S-100 cards and serialize each one that has
+ * a hook. Writes "card-<NAME>.bin" into dir for each. Builds a
+ * comma-separated names list in cards_out for the manifest's cards=
+ * line. Returns 0 on success, -1 on the first per-card write
+ * failure. */
+static int save_cards(const char *dir,
+                      char *cards_out, size_t cards_cap) {
+    cards_out[0] = 0;
+    size_t cards_used = 0;
+    int n = s100_card_count();
+    for (int i = 0; i < n; i++) {
+        const s100_card_t *c = s100_card_at(i);
+        if (!c || !c->serialize || !c->name) continue;
+
+        char fname[64];
+        snprintf(fname, sizeof fname, "card-%s.bin", c->name);
+        char p[1024];
+        path_join(p, sizeof p, dir, fname);
+        FILE *f = fopen(p, "wb");
+        if (!f) {
+            fprintf(stderr,
+                "snapshot: cannot create %s: %s\n", p, strerror(errno));
+            return -1;
+        }
+        c->serialize(f);
+        fclose(f);
+
+        /* Append name to the CSV. */
+        size_t add = strlen(c->name) + (cards_used > 0 ? 1 : 0);
+        if (cards_used + add + 1 > cards_cap) {
+            fprintf(stderr, "snapshot: cards= list overflow\n");
+            return -1;
+        }
+        if (cards_used > 0) {
+            cards_out[cards_used++] = ',';
+        }
+        memcpy(cards_out + cards_used, c->name, strlen(c->name));
+        cards_used += strlen(c->name);
+        cards_out[cards_used] = 0;
+    }
+    return 0;
+}
+
+/* Restore card state from the cards= list parsed out of the
+ * manifest. For each name, find the registered card and call its
+ * deserialize hook. Silently skips:
+ *   - cards listed in manifest but not registered now (e.g., the
+ *     card was disabled in this profile)
+ *   - cards registered now but not in manifest (e.g., the card is
+ *     new since the snapshot; left in its current state)
+ *   - card-<NAME>.bin files missing on disk (e.g., manifest names
+ *     a card whose section file was deleted)
+ * Returns 0; per-card issues print a warning but don't fail the
+ * whole restore. */
+static int restore_cards(const char *dir, const char *cards_csv) {
+    if (!cards_csv || !*cards_csv) return 0;
+
+    char buf[1024];
+    snprintf(buf, sizeof buf, "%s", cards_csv);
+    char *p = buf;
+    while (*p) {
+        char *comma = strchr(p, ',');
+        if (comma) *comma = 0;
+
+        /* Trim whitespace around the name. */
+        while (*p == ' ' || *p == '\t') p++;
+        char *end = p + strlen(p);
+        while (end > p && (end[-1] == ' ' || end[-1] == '\t')) *--end = 0;
+
+        if (*p) {
+            /* Find the registered card by name. */
+            const s100_card_t *target = NULL;
+            int n = s100_card_count();
+            for (int i = 0; i < n; i++) {
+                const s100_card_t *c = s100_card_at(i);
+                if (c && c->name && strcmp(c->name, p) == 0) {
+                    target = c;
+                    break;
+                }
+            }
+            if (!target) {
+                fprintf(stderr,
+                    "snapshot: card '%s' in manifest is not registered; "
+                    "skipping its state\n", p);
+            } else if (!target->deserialize) {
+                fprintf(stderr,
+                    "snapshot: card '%s' has no deserialize hook; "
+                    "skipping its state\n", p);
+            } else {
+                char fname[64];
+                snprintf(fname, sizeof fname, "card-%s.bin", p);
+                char path[1024];
+                path_join(path, sizeof path, dir, fname);
+                FILE *f = fopen(path, "rb");
+                if (!f) {
+                    fprintf(stderr,
+                        "snapshot: %s missing for card '%s'; "
+                        "skipping its state\n", path, p);
+                } else {
+                    target->deserialize(f);
+                    fclose(f);
+                }
+            }
+        }
+
+        if (!comma) break;
+        p = comma + 1;
     }
     return 0;
 }
@@ -202,7 +329,12 @@ int snapshot_save(const char *path) {
                 path, strerror(errno));
         return -1;
     }
-    if (write_manifest(path) != 0) return -1;
+
+    /* Per-card sections first so we know what to list in the
+     * manifest's cards= line. Each card with a serialize hook
+     * gets its own card-<NAME>.bin in the folder. */
+    char cards_csv[1024];
+    if (save_cards(path, cards_csv, sizeof cards_csv) != 0) return -1;
 
     /* CPU register file */
     char p[1024];
@@ -216,7 +348,7 @@ int snapshot_save(const char *path) {
     fclose(f);
 
     /* Full 64 K RAM dump - includes ROM regions and bank 0 only.
-     * Phase 5 will extend this to all MMU banks. */
+     * Phase 3 will extend this to all MMU banks. */
     path_join(p, sizeof p, path, "ram.bin");
     f = fopen(p, "wb");
     if (!f) {
@@ -231,6 +363,10 @@ int snapshot_save(const char *path) {
             w, MEM_SIZE);
         return -1;
     }
+
+    /* Manifest LAST so the cards= line accurately reflects what
+     * actually got written. */
+    if (write_manifest(path, cards_csv) != 0) return -1;
     return 0;
 }
 
@@ -239,7 +375,9 @@ int snapshot_restore(const char *path) {
         fprintf(stderr, "snapshot: missing path\n");
         return -1;
     }
-    if (read_manifest(path) != 0) return -1;
+
+    char cards_csv[1024];
+    if (read_manifest(path, cards_csv, sizeof cards_csv) != 0) return -1;
 
     char p[1024];
     path_join(p, sizeof p, path, "cpu.bin");
@@ -265,5 +403,11 @@ int snapshot_restore(const char *path) {
             r, MEM_SIZE);
         return -1;
     }
+
+    /* Restore per-card state. Cards listed in the manifest get
+     * their state pulled in; cards not listed are left in their
+     * current state (intentional - they may be new since the
+     * snapshot). */
+    restore_cards(path, cards_csv);
     return 0;
 }

@@ -2,6 +2,7 @@
 #define CPMEMU_S100_H
 
 #include <stdint.h>
+#include <stdio.h>
 
 /* S-100 card registry.
  *
@@ -43,6 +44,16 @@ typedef struct s100_card {
      * call (typically a static const string). Return NULL or leave
      * the slot NULL to skip — most cards don't need this. */
     const char *(*status)(void);
+    /* Optional snapshot hooks (MON> SAVE / RESTORE). serialize writes
+     * the card's internal state to the file; deserialize reads it
+     * back. Both NULL = the card has no state worth preserving.
+     * Format is per-card; convention is to begin with a 2-byte
+     * little-endian version word so each card can evolve its own
+     * snapshot format without invalidating snapshots of unrelated
+     * cards. Cards may return early on a version they don't know
+     * (with a warning) rather than failing the whole restore. */
+    void    (*serialize)  (FILE *f);
+    void    (*deserialize)(FILE *f);
 } s100_card_t;
 
 /* Prepare the registry. Called once at startup before any cards. */
