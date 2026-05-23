@@ -29,18 +29,13 @@ written and are now also shipped:
   `DAZZLER`, `SOUND`, `CPA`, `APU`) — see `CPMEMU.CNF`.
 - **MCP bridge XMODEM file transfer** workflow via port-B
   `tcp-listen` + PCGET / PCPUT.
+- **Save/restore emulator state** — `MON> SAVE` / `RESTORE`,
+  `emulator.save` / `emulator.restore` MCP tools.
+  See [SNAPSHOT.md](SNAPSHOT.md).
 - **RTC, printer (PTR-300), config profiles** — the three
   smaller "additional items" from the original plan.
 
 ## Outstanding work
-
-### Scheduled
-
-- **Save/restore emulator state.** Snapshot CPU regs + RAM +
-  per-card state to a file; restore later. Useful for regression
-  tests, debugging, and long CP/M sessions. Each card grows a
-  serialize / deserialize hook. The only remaining item from the
-  original plan's "Additional items" list.
 
 ### Possible future (not scheduled)
 
