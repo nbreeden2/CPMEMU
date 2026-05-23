@@ -353,3 +353,6 @@ For cards with non-trivial behavior, also add:
   [TEK_DISPLAY.md](TEK_DISPLAY.md), [APU_CARD.md](APU_CARD.md) —
   design specs for cards that shipped; useful as templates for
   non-trivial designs
+- [SNAPSHOT.md](SNAPSHOT.md) — `MON> SAVE` / `RESTORE` design;
+  §8 + §12 cover the per-card `serialize` / `deserialize` hooks
+  on `s100_card_t` if your new card has interesting runtime state
