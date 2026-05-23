@@ -10,6 +10,7 @@
 #include "sio2.h"
 #include "sio88.h"
 #include "cromemco_tuart_card.h"
+#include "cromemco_fdc_card.h"
 #include "ptr300.h"
 #include "sound.h"
 #include "config.h"
@@ -597,6 +598,20 @@ void io_init(void) {
     if (install_tuart1b) {
         serial_backend_t *be = io_pick_backend(g_config.tuart1b_spec);
         cromemco_tuart_1b_init(be);
+    }
+
+    /* Cromemco 4FDC/16FDC. Installs only if CFDC=on AND at least one
+     * drive path is configured. RDOS boot ROM is loaded via the
+     * standard ROM= key (e.g. ROM = D:\\CPMEMU\\rom\\RDOS252.HEX);
+     * the FDC card itself is just the WD1771/WD1793 register surface. */
+    if (g_config.cfdc_enabled &&
+        (g_config.cfdc_drive_path[0] || g_config.cfdc_drive_path[1] ||
+         g_config.cfdc_drive_path[2] || g_config.cfdc_drive_path[3])) {
+        cromemco_fdc_card_init(g_config.cfdc_disks_dir,
+                               g_config.cfdc_drive_path[0],
+                               g_config.cfdc_drive_path[1],
+                               g_config.cfdc_drive_path[2],
+                               g_config.cfdc_drive_path[3]);
     }
 
     if (g_config.fif_enabled) {

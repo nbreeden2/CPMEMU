@@ -158,6 +158,8 @@ void config_free(void) {
     free(g_config.tuart0a_spec);
     free(g_config.tuart1a_spec);
     free(g_config.tuart1b_spec);
+    free(g_config.cfdc_disks_dir);
+    for (int i = 0; i < 4; i++) free(g_config.cfdc_drive_path[i]);
     free(g_config.ptr300_backend_spec);
     free(g_config.disks_root);
     for (int i = 0; i < 4; i++) free(g_config.dcdd_drive_path[i]);
@@ -218,6 +220,7 @@ int config_load(const char *path) {
     g_config.sio2b_enabled   = 1;
     g_config.sio88_enabled   = 1;
     g_config.sio88b_enabled  = 1;
+    g_config.cfdc_enabled    = 1;
 
     int rc = parse_one(path, 0);
     if (rc == 1) {
@@ -508,6 +511,14 @@ static int parse_one(const char *path, int depth) {
         } else if (ieq(key, "TUART1B")) {
             free(g_config.tuart1b_spec);
             g_config.tuart1b_spec = dup_str(val);
+        } else if (ieq(key, "CFDC_DISKS_DIR")) {
+            free(g_config.cfdc_disks_dir);
+            g_config.cfdc_disks_dir = dup_str(val);
+        } else if (ieq(key, "CFDC_DRIVE_A") || ieq(key, "CFDC_DRIVE_B") ||
+                   ieq(key, "CFDC_DRIVE_C") || ieq(key, "CFDC_DRIVE_D")) {
+            int idx = (int)(toupper((unsigned char)key[11]) - 'A');
+            free(g_config.cfdc_drive_path[idx]);
+            g_config.cfdc_drive_path[idx] = dup_str(val);
         } else if (ieq(key, "SIO2_CHA_BAUD")  || ieq(key, "SIO2_CHB_BAUD")  ||
                    ieq(key, "SIO2B_CHA_BAUD") || ieq(key, "SIO2B_CHB_BAUD") ||
                    ieq(key, "SIO88_CHA_BAUD") || ieq(key, "SIO88_CHB_BAUD") ||
@@ -647,7 +658,8 @@ static int parse_one(const char *path, int depth) {
                    ieq(key, "DAZZLER") || ieq(key, "SOUND") ||
                    ieq(key, "CPA")     || ieq(key, "APU")   ||
                    ieq(key, "SIO2")    || ieq(key, "SIO2B") ||
-                   ieq(key, "SIO88")   || ieq(key, "SIO88B")) {
+                   ieq(key, "SIO88")   || ieq(key, "SIO88B")||
+                   ieq(key, "CFDC")) {
             int v;
             if (parse_on_off(val, &v) != 0) {
                 fprintf(stderr, "%s line %d: bad %s '%s' "
@@ -666,7 +678,8 @@ static int parse_one(const char *path, int depth) {
             else if (ieq(key, "SIO2"))    g_config.sio2_enabled    = v;
             else if (ieq(key, "SIO2B"))   g_config.sio2b_enabled   = v;
             else if (ieq(key, "SIO88"))   g_config.sio88_enabled   = v;
-            else                          g_config.sio88b_enabled  = v;
+            else if (ieq(key, "SIO88B"))  g_config.sio88b_enabled  = v;
+            else                          g_config.cfdc_enabled    = v;
         } else {
             fprintf(stderr, "%s line %d: unknown key '%s'\n", fname, lineno, key);
             had_error = 1;

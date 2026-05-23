@@ -1,0 +1,51 @@
+# Profile: cromemco
+#
+# Cromemco System Two/Three-style boot. RDOS 2.52 boot ROM at C000,
+# Cromemco 16FDC at ports 04/30-34, TU-ART 0a as the console at
+# ports 00-09. All the IMSAI/Altair-flavor cards are disabled so
+# their ports don't collide.
+#
+# Launch with:    cpmemu --profile cromemco
+#
+# Asset prep (you only need to do this once):
+#   - Copy   D:\VisualStudio\CPMEMU\Cromemco\roms\rdos252.hex
+#     to     D:\CPMEMU\rom\RDOS252.HEX
+#   - Copy   D:\VisualStudio\CPMEMU\Cromemco\disks\cpm22.dsk
+#     to     D:\CPMEMU\disks\Cromemco\cpm22.dsk
+#   (or change the paths below to wherever you put them.)
+
+# ----- Boot ROM ------------------------------------------------------
+# RDOS 2.52 loads at 0xC000 and is what the FDC's boot jumper kicks to.
+ROM = D:\CPMEMU\rom\RDOS252.HEX
+
+# ----- Console -------------------------------------------------------
+# Cromemco's master TU-ART (ports 00-09). cmd = the cpmemu window.
+TUART0A = cmd
+
+# ----- Disk controller -----------------------------------------------
+CFDC           = on
+CFDC_DISKS_DIR = D:\CPMEMU\disks\Cromemco
+CFDC_DRIVE_A   = cpm22.dsk
+# CFDC_DRIVE_B = dazzler_graphics.dsk
+# CFDC_DRIVE_C = cdos258_8.dsk
+# CFDC_DRIVE_D =
+
+# ----- Disable the IMSAI / Altair cards ------------------------------
+# These would otherwise fight the Cromemco cards for ports or for the
+# default console. SIO2 specifically claims 02-05 which overlaps
+# the TU-ART's 02-03; killing it at the card level is the clean fix.
+SIO2   = off
+SIO2B  = off
+SIO88  = off
+SIO88B = off
+FIF    = off       # port FD       - IMSAI fdcServer bridge
+DCDD   = off       # ports 08-0A   - Altair 88-DCDD floppy
+
+# Leave optional Cromemco-friendly cards on:
+# DAZZLER = on     # ports 0E-0F   - Cromemco graphics card
+# SOUND   = on     # port B0       - cpmemu chiptune card
+# CPA     = on     # port FF       - IMSAI front panel (Cromemco
+#                  #                 RDOS uses it for boot switches)
+# APU     = on     # ports A2-A3   - Am9511 floating-point coprocessor
+# MMU     = on     # ports 40, F3  - bank select (CP/M 3)
+# RTC     = on     # ports 41-42   - real-time clock

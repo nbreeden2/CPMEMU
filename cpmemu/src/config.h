@@ -118,6 +118,15 @@ typedef struct {
     int       sio2b_enabled;
     int       sio88_enabled;
     int       sio88b_enabled;
+    /* Cromemco 4FDC/16FDC. CFDC=on/off card-level enable (default on
+     * but only installed if at least one drive path is set).
+     * CFDC_DISKS_DIR is the host directory holding disk images;
+     * CFDC_DRIVE_A..D are filenames inside it (no path; the upstream
+     * FDC concatenates dir + '/' + filename). NULL drive entries
+     * mean "drive not installed." */
+    int       cfdc_enabled;
+    char     *cfdc_disks_dir;
+    char     *cfdc_drive_path[4];
     /* Absolute host path to the .unpacked disk-image tree the running
      * fdcServer is using. Set from DISKS_ROOT in the CNF; defaults to
      * <exe_dir>/disks when the key is absent (matches the standard

@@ -1,0 +1,123 @@
+#include "cromemco_fdc_card.h"
+#include "s100.h"
+#include "config.h"
+
+/* sim.h before cromemco-fdc.h - the upstream header uses BYTE in
+ * its prototypes but doesn't include sim.h itself. */
+#include "cromemco_fdc/sim.h"
+#include "cromemco_fdc/simglb.h"
+#include "cromemco_fdc/cromemco-fdc.h"
+
+#include <stdio.h>
+#include <string.h>
+
+/* Thin s100 wrapper over the vendored Cromemco 4FDC/16FDC chip
+ * code. The chip itself owns its state in file-scope globals
+ * (disks[], fdc_flags, dtype, ...); we just route CPU port I/O
+ * to the right entry point. Disk mounts are stored as plain
+ * strdup'd buffers so they outlive io_init's stack frame. */
+
+static uint8_t fdc_port_in(uint8_t port) {
+    switch (port) {
+        case 0x04: return cromemco_fdc_aux_in();
+        case 0x30: return cromemco_fdc_status_in();
+        case 0x31: return cromemco_fdc_track_in();
+        case 0x32: return cromemco_fdc_sector_in();
+        case 0x33: return cromemco_fdc_data_in();
+        case 0x34: return cromemco_fdc_diskflags_in();
+        default:   return 0xFF;
+    }
+}
+
+static void fdc_port_out(uint8_t port, uint8_t val) {
+    switch (port) {
+        case 0x04: cromemco_fdc_aux_out      (val); break;
+        case 0x30: cromemco_fdc_cmd_out      (val); break;
+        case 0x31: cromemco_fdc_track_out    (val); break;
+        case 0x32: cromemco_fdc_sector_out   (val); break;
+        case 0x33: cromemco_fdc_data_out     (val); break;
+        case 0x34: cromemco_fdc_diskctl_out  (val); break;
+        default: break;
+    }
+}
+
+static void fdc_reset(void) {
+    cromemco_fdc_reset();
+}
+
+static s100_card_t cromemco_fdc_card = {
+    .name     = "Cromemco 16FDC",
+    .port_in  = fdc_port_in,
+    .port_out = fdc_port_out,
+    .reset    = fdc_reset,
+};
+
+static const uint8_t cromemco_fdc_ports[] = {
+    0x04, 0x30, 0x31, 0x32, 0x33, 0x34,
+};
+
+/* Storage that survives io_init - the upstream FDC keeps pointers
+ * into these via disks[i].fn. */
+static char *g_drive_fn[4];
+
+static void set_drive(int idx, const char *filename) {
+    free(g_drive_fn[idx]);
+    g_drive_fn[idx] = NULL;
+    disks[idx].fn = NULL;
+    if (filename && *filename) {
+        size_t n = strlen(filename) + 1;
+        g_drive_fn[idx] = (char *)malloc(n);
+        if (g_drive_fn[idx]) {
+            memcpy(g_drive_fn[idx], filename, n);
+            disks[idx].fn = g_drive_fn[idx];
+        }
+    }
+}
+
+void cromemco_fdc_card_init(const char *disks_dir,
+                            const char *drive_a,
+                            const char *drive_b,
+                            const char *drive_c,
+                            const char *drive_d) {
+    /* Point the upstream dsk_path() at the configured directory.
+     * dsk_path() concatenates "diskd/disks[i].fn" with a literal
+     * '/' separator - on Windows that yields a mixed-slash path
+     * which the OS accepts. Strip any trailing slash on diskd to
+     * avoid "...Cromemco\\/cpm22.dsk". */
+    if (disks_dir && *disks_dir) {
+        size_t n = strlen(disks_dir);
+        if (n >= MAX_LFN) n = MAX_LFN - 1;
+        memcpy(diskd, disks_dir, n);
+        while (n > 0 && (diskd[n - 1] == '/' || diskd[n - 1] == '\\')) n--;
+        diskd[n] = 0;
+        /* Set diskdir so dsk_path() takes the "use user-supplied
+         * directory" branch instead of falling through to ./disks
+         * and then DISKSDIR. The pointer value just needs to be
+         * non-NULL; the actual string read is from diskd. */
+        diskdir = diskd;
+    } else {
+        diskdir = NULL;
+        diskd[0] = 0;
+    }
+
+    set_drive(0, drive_a);
+    set_drive(1, drive_b);
+    set_drive(2, drive_c);
+    set_drive(3, drive_d);
+
+    /* Reset the controller to a known state. cromemco_fdc_reset()
+     * also calls readDiskmap() (our no-op stub), so it's safe to
+     * call after disks[] is populated. */
+    cromemco_fdc_reset();
+
+    s100_register(&cromemco_fdc_card,
+                  cromemco_fdc_ports, sizeof cromemco_fdc_ports,
+                  0, 0);
+
+    log_status("cfdc: disks_dir=%s drives=[%s,%s,%s,%s]\n",
+               (diskd[0] ? diskd : "(none)"),
+               drive_a ? drive_a : "-",
+               drive_b ? drive_b : "-",
+               drive_c ? drive_c : "-",
+               drive_d ? drive_d : "-");
+}

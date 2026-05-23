@@ -1,0 +1,38 @@
+#ifndef CPMEMU_CROMEMCO_FDC_CARD_H
+#define CPMEMU_CROMEMCO_FDC_CARD_H
+
+/* Cromemco 4FDC / 16FDC S-100 card wrapper.
+ *
+ * Ports (canonical cromemcosim wiring):
+ *   0x04  aux        (drive select / motor control bits)
+ *   0x30  status (R) / cmd (W)
+ *   0x31  track register
+ *   0x32  sector register
+ *   0x33  data register
+ *   0x34  diskflags (R) / diskctl (W)
+ *
+ * Disk mount model:
+ *   The upstream FDC chip code stores per-drive filenames in
+ *   disks[0..3].fn and prefixes them with a single "disk directory"
+ *   path (dsk_path() -> the diskd global). cromemco_fdc_card_init
+ *   wires that: disks_dir is the host directory holding the
+ *   images, and each drive_a..drive_d is a filename inside it
+ *   (NULL = drive not installed).
+ *
+ *   Example for a Cromemco profile:
+ *     disks_dir = "D:\\CPMEMU\\disks\\Cromemco"
+ *     drive_a   = "cpm22.dsk"
+ *     drive_b   = "dazzler_graphics.dsk"
+ *
+ * The boot ROM (RDOS) is loaded into normal CPU memory via the
+ * existing ROM= CNF key (e.g. ROM = D:\\CPMEMU\\rom\\RDOS252.HEX);
+ * the FDC card doesn't manage it. The upstream HAS_BANKED_ROM
+ * code path is left undefined in our build, so fdc_rom_active
+ * stays false throughout and the banked-ROM machinery is dead. */
+void cromemco_fdc_card_init(const char *disks_dir,
+                            const char *drive_a,
+                            const char *drive_b,
+                            const char *drive_c,
+                            const char *drive_d);
+
+#endif

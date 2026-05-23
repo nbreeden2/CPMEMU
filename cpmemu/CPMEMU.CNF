@@ -314,3 +314,29 @@ ROM = ..\..\rom\memon80.hex
 # SIO2B   = on    # ports 22-25   - 2x 8251 USART card 2
 # SIO88   = on    # ports 10-13   - 2x 6850 ACIA card 1
 # SIO88B  = on    # ports 14-17   - 2x 6850 ACIA card 2
+# CFDC    = on    # ports 04, 30-34 - Cromemco 4FDC/16FDC floppy controller
+#                 # (only installs if at least one CFDC_DRIVE_x is set)
+
+# Cromemco 4FDC/16FDC floppy controller (WD1771/WD1793 register set).
+#   CFDC_DISKS_DIR is the host directory that holds the .dsk images.
+#   CFDC_DRIVE_A..D are filenames inside that directory; absent = drive
+#   not installed. The card auto-detects format from file size:
+#     92160     5.25" SSSD     (40 x 18 x 128)
+#    256256     8" SSSD        (77 x 26 x 128)
+#    509184     5.25" DSDD     (40 x 10 x 512 + DSDD mixed)
+#   1256704     8" DSDD with mixed-density track 0
+#
+#   Boot ROM: the 4FDC/16FDC normally has an on-card RDOS boot ROM at
+#   0xC000. Load it via the standard ROM= key:
+#     ROM = D:\\CPMEMU\\rom\\RDOS252.HEX
+#
+#   Period-correct gotcha: the cromemcosim default wires the FDC at
+#   port 04 / 30-34. If you also have IMSAI cards in the profile that
+#   claim port 04 (e.g. some PIO setups), s100_register's last-writer-
+#   wins means whichever installs later owns the port.
+#
+# CFDC_DISKS_DIR = D:\CPMEMU\disks\Cromemco
+# CFDC_DRIVE_A   = cpm22.dsk
+# CFDC_DRIVE_B   = dazzler_graphics.dsk
+# CFDC_DRIVE_C   = cdos258_8.dsk
+# CFDC_DRIVE_D   =
