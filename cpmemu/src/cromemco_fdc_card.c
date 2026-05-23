@@ -9,6 +9,9 @@
 #include "cromemco_fdc/cromemco-fdc.h"
 
 #include <stdio.h>
+#include <stdlib.h>   /* malloc/free - missing this on MSVC silently
+                       * truncates the 64-bit pointer return to 32 bits
+                       * with sign-extension (implicit-int rule). */
 #include <string.h>
 
 /* Thin s100 wrapper over the vendored Cromemco 4FDC/16FDC chip
