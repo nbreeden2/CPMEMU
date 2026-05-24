@@ -127,6 +127,11 @@ typedef struct {
     int       cfdc_enabled;
     char     *cfdc_disks_dir;
     char     *cfdc_drive_path[4];
+    /* Cromemco D+7A I/O. Default off; flip to on to install at the
+     * configured port base (default 0x18: 18 digital + 19-1F analog).
+     * Phase C7.1 is loopback only - no player process / no audio. */
+    int       d7a_enabled;
+    uint8_t   d7a_port_base;
     /* Absolute host path to the .unpacked disk-image tree the running
      * fdcServer is using. Set from DISKS_ROOT in the CNF; defaults to
      * <exe_dir>/disks when the key is absent (matches the standard

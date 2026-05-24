@@ -11,6 +11,7 @@
 #include "sio88.h"
 #include "cromemco_tuart_card.h"
 #include "cromemco_fdc_card.h"
+#include "cromemco_d7a_card.h"
 #include "ptr300.h"
 #include "sound.h"
 #include "config.h"
@@ -612,6 +613,13 @@ void io_init(void) {
                                g_config.cfdc_drive_path[1],
                                g_config.cfdc_drive_path[2],
                                g_config.cfdc_drive_path[3]);
+    }
+
+    /* Cromemco D+7A I/O. Off by default; opt-in via D7A=on. Phase
+     * C7.1 is loopback only - analog and digital reads return
+     * whatever the CPU last wrote. */
+    if (g_config.d7a_enabled) {
+        cromemco_d7a_card_init(g_config.d7a_port_base);
     }
 
     if (g_config.fif_enabled) {

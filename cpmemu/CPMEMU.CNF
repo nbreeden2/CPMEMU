@@ -316,6 +316,10 @@ ROM = ..\..\rom\memon80.hex
 # SIO88B  = on    # ports 14-17   - 2x 6850 ACIA card 2
 # CFDC    = on    # ports 04, 30-34 - Cromemco 4FDC/16FDC floppy controller
 #                 # (only installs if at least one CFDC_DRIVE_x is set)
+# D7A     = off   # ports 18-1F   - Cromemco D+7A I/O (digital + 7 DACs + 7 ADCs)
+#                 # off by default; opt-in for music/speech/lab workloads.
+#                 # See D7A_CARD.md. Phase C7.1 is loopback only - no audio yet.
+# D7A_PORT_BASE = 18   # First port (digital). Card claims base..base+7.
 
 # Cromemco 4FDC/16FDC floppy controller (WD1771/WD1793 register set).
 #   CFDC_DISKS_DIR is the host directory that holds the .dsk images.

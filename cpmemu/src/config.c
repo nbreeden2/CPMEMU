@@ -221,6 +221,8 @@ int config_load(const char *path) {
     g_config.sio88_enabled   = 1;
     g_config.sio88b_enabled  = 1;
     g_config.cfdc_enabled    = 1;
+    g_config.d7a_enabled     = 0;        /* off by default; opt-in via CNF */
+    g_config.d7a_port_base   = 0x18;     /* cromemcosim default wiring */
 
     int rc = parse_one(path, 0);
     if (rc == 1) {
@@ -558,6 +560,15 @@ static int parse_one(const char *path, int depth) {
                 had_error = 1; continue;
             }
             g_config.ptr300_port = (uint8_t)p;
+        } else if (ieq(key, "D7A_PORT_BASE")) {
+            uint16_t p;
+            if (!parse_hex16(val, &p) || p > 0xF8) {
+                fprintf(stderr, "%s line %d: bad D7A_PORT_BASE '%s' "
+                                "(want 00-F8; card claims 8 ports)\n",
+                        fname, lineno, val);
+                had_error = 1; continue;
+            }
+            g_config.d7a_port_base = (uint8_t)p;
         } else if (ieq(key, "PTR300_IDLE_MS")) {
             char *end;
             long n = strtol(val, &end, 10);
@@ -659,7 +670,7 @@ static int parse_one(const char *path, int depth) {
                    ieq(key, "CPA")     || ieq(key, "APU")   ||
                    ieq(key, "SIO2")    || ieq(key, "SIO2B") ||
                    ieq(key, "SIO88")   || ieq(key, "SIO88B")||
-                   ieq(key, "CFDC")) {
+                   ieq(key, "CFDC")    || ieq(key, "D7A")) {
             int v;
             if (parse_on_off(val, &v) != 0) {
                 fprintf(stderr, "%s line %d: bad %s '%s' "
@@ -679,7 +690,8 @@ static int parse_one(const char *path, int depth) {
             else if (ieq(key, "SIO2B"))   g_config.sio2b_enabled   = v;
             else if (ieq(key, "SIO88"))   g_config.sio88_enabled   = v;
             else if (ieq(key, "SIO88B"))  g_config.sio88b_enabled  = v;
-            else                          g_config.cfdc_enabled    = v;
+            else if (ieq(key, "CFDC"))    g_config.cfdc_enabled    = v;
+            else                          g_config.d7a_enabled     = v;
         } else {
             fprintf(stderr, "%s line %d: unknown key '%s'\n", fname, lineno, key);
             had_error = 1;
