@@ -1,0 +1,520 @@
+# CPMEMU Cromemco SDI — Design Notes
+
+*Status: design notes only, no code written. Drafted from the
+"Cromemco SDI Graphics Interface" manual at
+`D:\VisualStudio\CPMEMU\SDI-display\Cromemco SDI Graphics Manual.pdf`
+(OCR'd text at `d:/tmp/sdi_manual.txt` during the drafting session;
+re-extract with `pdftotext` if rebuilding context).*
+
+The Cromemco **SDI (Standard Display Interface)** is a two-board
+S-100 video card that produces an RGB color picture from a
+DMA-accessed frame buffer in main memory. It's the colour-graphics
+sibling to the Dazzler at a much higher tier — proper resolution,
+configurable 16-colour palette, two-page windowing, dual-resolution
+regions, and an auto-fill mode that hardware-accelerates rectangular
+fills.
+
+Adding SDI gets cpmemu running the Cromemco colour graphics corpus
+(early Cromemco demos, scientific visualisation, period games that
+used SDI rather than the simpler Dazzler).
+
+---
+
+## Contents
+
+1. [Goals](#1-goals)
+2. [Non-goals](#2-non-goals)
+3. [Hardware overview](#3-hardware-overview)
+4. [Resolution / mode matrix](#4-resolution--mode-matrix)
+5. [Port map](#5-port-map)
+6. [Frame buffer layout](#6-frame-buffer-layout)
+7. [Colour mapping RAM](#7-colour-mapping-ram)
+8. [Implementation strategy](#8-implementation-strategy)
+9. [Integration with cpmemu](#9-integration-with-cpmemu)
+10. [Display process design](#10-display-process-design)
+11. [Open questions](#11-open-questions)
+12. [Implementation order](#12-implementation-order)
+13. [References](#13-references)
+
+---
+
+## 1. Goals
+
+- **Behavior-compatible with the real SDI at the port level.** Any
+  CP/M/CDOS software that talks to ports 80h-83h should drive an
+  on-screen image identical to what the physical card would
+  produce, modulo NTSC analog quirks (we draw to a host window,
+  not an RGB monitor).
+- **No clean-room reverse engineering needed.** The 1981 Cromemco
+  manual is permissively redistributable (sold for $20 by
+  Cromemco; widely scanned in the retro community). Implementation
+  works from the documented port surface and frame buffer layout.
+- **Drop-in CNF.** `SDI = on` + an optional `SDI_HOST` /
+  `SDI_PORT_TCP` for the display process; the bus-side card
+  registers and starts DMA-watching memory.
+- **External display process, native Windows.** Mirror the
+  established `dazzler-display` / `tek-display` /
+  `sound-player` pattern: a separate SDL3 binary in
+  `sdi-display/build/` that connects over TCP and renders. No
+  in-process display window.
+
+## 2. Non-goals
+
+- **Not bit-exact NTSC.** Real SDI synthesizes an NTSC broadcast
+  signal with documented sync timing (15.734 kHz horizontal,
+  59.94 Hz vertical). We don't model the analog encoder; the
+  picture is rendered to the host window directly. Software that
+  polls the SDI status port for `VG`/`VS`/`HG` scan timing still
+  gets sensible values (see Section 5).
+- **Not cycle-accurate DMA contention.** Real SDI shares the
+  S-100 bus with the CPU and steals cycles. The manual's
+  Section 2.4 explicitly discusses CPU-efficiency knobs (`D` and
+  `R` control bits) to reduce contention. Our DMA is free; the
+  control bits are honoured for behaviour (`D` reduces effective
+  vertical resolution, `R` reduces vertical range), but the CPU
+  side never stalls.
+- **No light-pen / external sync.** The connector pinout includes
+  TTL outputs (3-Bit Composite Sync, etc.) for downstream gear.
+  These are physical-layer features with no software-visible
+  behaviour; nothing to emulate.
+
+---
+
+## 3. Hardware overview
+
+The SDI is two S-100 boards:
+
+- **DMA board** — generates the DMA address sequence to walk the
+  frame buffer, decodes the mode-control bits from port 82h/83h,
+  and produces the sync-pulse train.
+- **Video board** — receives the DMA data stream, looks up
+  pixel values through the 16-entry Colour Mapping RAM, and
+  drives the analog RGB outputs through a DAC.
+
+The two boards are wired together via a ribbon cable (connectors
+J-2 on the DMA board and J-4 on the video board). For our
+purposes the partition doesn't matter — both boards together
+present a single s100 card with four I/O ports and a memory
+range it reads (no memory writes from the card side).
+
+Optional companion: one or two **48KTP** ("48K Two-Port") memory
+boards. These give the SDI a dedicated bus to read the frame
+buffer from without contending with the CPU. The TP/PI bits on
+port 83h select between main memory and the Two-Port RAM as the
+DMA source. For first-cut emulation we ignore TP boards and
+always DMA from main memory; the TP/PI bits become no-ops.
+
+---
+
+## 4. Resolution / mode matrix
+
+Four modes, picked by the size bit (`S` on port 82h: 12K vs 48K
+buffer) and the mapping bit (`F` on port 82h: bit-mapped vs
+nybble-mapped):
+
+| Mode             | Buffer | Image-area bytes | Resolution (HxV) | Colours per pixel        |
+|------------------|--------|------------------|------------------|--------------------------|
+| Nybble 12K       | 12 KB  | 12 288 - 256     | 189 x 121        | 16 (4 bpp)               |
+| Nybble 48K       | 48 KB  | 49 152 - 768     | 378 x 241        | 16 (4 bpp)               |
+| Bit 12K          | 12 KB  | 12 288 - 256     | 378 x 241        | 2 (1 bpp, key code opt.) |
+| Bit 48K          | 48 KB  | 49 152 - 768     | 754 x 482        | 2 (1 bpp, key code opt.) |
+
+The "minus 256/768" accounts for the control-area overhead at
+the top of the buffer (used by window mode and dual-resolution
+mode; see manual Section 2.6/2.7 for the exact byte layout — a
+fixed strip at the start of the buffer).
+
+Base addresses:
+- **12K modes:** base = `0000`, `4000`, `8000`, or `C000` (selected
+  by `B` and `A` on port 82h - bits A15 and A14 of the start address).
+- **48K modes:** base = `4000` mandatory. The buffer fills
+  `4000-FFFF` and overlaps the high 48K of memory.
+
+Programs requiring a 48K image therefore *cannot* coexist with
+anything in 4000-FFFF that isn't also the picture.
+
+---
+
+## 5. Port map
+
+| Port | Direction | Function                                 |
+|------|-----------|------------------------------------------|
+| 80h  | OUT       | Colour Map data byte 1 (red + code)      |
+| 81h  | OUT       | Colour Map data byte 2 (blue + green)    |
+| 82h  | OUT       | Control register (E, S, D, R, C, F, B, A)|
+| 82h  | IN        | Status: scan timing (VG, VS, HG, ODD)    |
+| 83h  | OUT       | TP, PI, IN, AF (bank/page/window/fill)   |
+
+### Port 82h OUT — control register
+
+Bit layout (MSB first per the manual's diagram):
+
+```
+ D7 D6 D5 D4 D3 D2 D1 D0
+  E  S  D  R  C  F  B  A
+```
+
+- **`E`** (D7) — DMA enable. `0` = display off (monitor blank).
+  Effective on/off switch for the card.
+- **`S`** (D6) — Size. `0` = 12K mode, `1` = 48K mode. **Must
+  match the connected RAM type** (a 48K image can't be stored in
+  a 64KZ board, and a 12K image can't be stored in a 48KTP board).
+  For emulation we just read whatever is at the right address.
+- **`D`** (D5) — `1` halves the effective vertical resolution by
+  duplicating each scanline pair (CPU-efficiency feature in 48K
+  mode). Visible in image quality, not in addressing.
+- **`R`** (D4) — `1` reduces vertical picture range to 75% of
+  normal (the bottom 25% goes black). Another CPU-efficiency
+  knob.
+- **`C`** (D3) — Key-code enable. Bit-mapped mode only. `0` = a `0`
+  pixel maps to Colour Map slot 0. `1` = a `0` pixel maps to
+  Colour Map slot 1 (lets two consecutive entries serve as
+  the on/off colours).
+- **`F`** (D2) — Format. `0` = nybble-mapped (4 bpp), `1` =
+  bit-mapped (1 bpp). When `1`, the control-area bits in the
+  buffer also select per-region bit-vs-nybble (dual resolution).
+- **`B`** (D1) — Address bit A15 of the 12K base address.
+  Ignored in 48K mode.
+- **`A`** (D0) — Address bit A14 of the 12K base address.
+  Ignored in 48K mode.
+
+### Port 82h IN — status register
+
+```
+ D7 D6 D5 D4 D3 D2 D1 D0
+  ?  ?  ?  ? ODD HG VS VG
+```
+
+- **`VG`** — Vertical scan gate. `1` during the visible vertical
+  extent. 59.94 Hz toggle.
+- **`VS`** — Vertical blank indicator. Brief `1` pulse at the
+  start of the vertical blanking interval. Used to time
+  colour-map updates without tearing.
+- **`HG`** — Horizontal scan gate. `1` during visible horizontal
+  extent. 15.734 kHz toggle.
+- **`ODD`** — `1` during the first field of each interlaced
+  frame.
+- Upper four bits are documented as "FUTURE USE" — read as 0.
+
+For emulation: drive these from a wall-clock timer in the card's
+tick hook. Software that polls VS to time palette updates should
+see VS go true ~60 times per second.
+
+### Port 83h OUT — secondary control
+
+```
+ D7 D6 D5 D4 D3 D2 D1 D0
+  ?  ?  ?  ?  AF IN PI TP
+```
+
+- **`TP`** (D0) — Two-Port enable. `1` = DMA from a Two-Port RAM
+  board, `0` = DMA from main memory. We initially honour this
+  by always reading from main memory regardless.
+- **`PI`** (D1) — Page select within Two-Port. Ignored when TP=0.
+- **`IN`** (D2) — Interleave / window mode. `1` enables two-page
+  windowing using the control area to pick per-region which
+  48K buffer to draw from.
+- **`AF`** (D3) — Auto-fill mode. Hardware acceleration for
+  rectangular fills (manual Section 2.8). Probably implementable
+  as a memory-write hook in our card that mirrors writes to the
+  target rectangle in the frame buffer.
+- Upper four bits: documented as unused/reserved.
+
+### Ports 80h / 81h OUT — Colour Map load
+
+Each Mapping RAM slot holds a 12-bit colour (4 bits each for R,
+G, B). Loading a slot is a two-byte sequence — **always 80h then
+81h**:
+
+```
+80h:  RRRR CCCC      (red intensity, slot code)
+81h:  BBBB GGGG      (blue, green intensity)
+```
+
+The slot code in the low nybble of the 80h byte selects which
+of the 16 Mapping RAM slots gets updated. Internally there's a
+2-byte FIFO; the second byte's write commits the colour to that
+slot.
+
+Per the manual:
+1. Only change the Colour Map during vertical blank (poll VS on
+   port 82h IN). Updating mid-frame causes visible tearing.
+2. Always write 80h before 81h. The card pairs the two writes
+   by order, not by re-reading the slot code.
+
+In bit-mapped mode only slots 0 and `F` (15) are used (or, with
+the `C` bit on port 82h, slots 1 and `F`). Loading the other
+slots is harmless.
+
+---
+
+## 6. Frame buffer layout
+
+The buffer is split into two regions:
+
+- **Control area** — fixed-size strip at the top of the buffer.
+  Bits don't drive pixels directly; they pick per-region
+  bit-vs-nybble and per-region page (in windowing mode). Used by
+  the `C`/`F` (dual resolution) and `IN`/`PI` (windowing)
+  features.
+  - 12K modes: 256 bytes (`0000-00FF` relative to base)
+  - 48K modes: 768 bytes (`0000-02FF` relative to base)
+- **Image area** — rest of the buffer. One bit (bit-mapped) or one
+  nybble (nybble-mapped) per pixel.
+
+In nybble-mapped 48K mode, the picture is 378 wide x 241 tall =
+~91 098 pixels. At 4 bpp that's ~45 549 bytes. Allowing for the
+768-byte control area and stride padding, the buffer fills the
+48 KB from `4000-FFFF`.
+
+In bit-mapped 48K ("high resolution"), the same buffer carries
+754 x 482 ≈ 363 428 pixels at 1 bpp ≈ 45 429 bytes — same
+arithmetic, finer pixels.
+
+For emulation, the per-pixel address arithmetic is the part most
+worth porting cleanly from the manual's diagrams. The Image Area
+diagrams in Section 2.1 (manual pages 16-17) show the exact byte
+order; if those don't survive OCR cleanly, re-extract from the
+PDF or hand-translate from the original.
+
+---
+
+## 7. Colour mapping RAM
+
+16 slots, each 12 bits (RGB444). Total state: 24 bytes. Loaded
+via the two-write protocol on ports 80h/81h (see Section 5).
+Read from on every pixel during DMA — slot index = image-area
+pixel value.
+
+For the host renderer, RGB444 is exactly what most modern
+graphics APIs want as an indexed palette. Expand to RGB888 on
+the display side (each 4-bit channel mapped to 0/17/34/.../255 or
+linearly scaled).
+
+---
+
+## 8. Implementation strategy
+
+**Clean-room from manual** — no Z80pack vendor path. Upstream
+Z80pack ships `imsai-vio` and `proctec-vdm` video cards but no
+Cromemco SDI. We're on our own. This differs from the TU-ART,
+APU, and 16FDC which were drop-in vendored.
+
+Three parts to build:
+
+1. **`cromemco_sdi.c`** — the bus-side S-100 card. Owns the
+   port surface (80h-83h), the Colour Mapping RAM (24 bytes),
+   and the control state (current mode, base address, autofill
+   target). On `tick`, samples wall-clock to update VG/VS/HG/ODD
+   status bits and emits frame data over TCP.
+
+2. **`sdi-display/`** — separate native Windows binary, sibling
+   to `dazzler-display/`, `tek-display/`, `sound-player/`. SDL3
+   + DirectX/OpenGL renderer. Receives frame data over TCP,
+   draws to an on-screen window. Owns the upscaling decision
+   (the SDI's native resolution is small by modern standards;
+   2x/3x nearest-neighbour upscale is appropriate for the
+   pixelated look).
+
+3. **Wire protocol** — TCP, default port `13752` (one above
+   `sound-player` which has 13751, one above `tek-display`
+   which has 13770). Framed messages: palette update, frame
+   buffer chunk, mode change. See Section 10 for the protocol
+   sketch.
+
+---
+
+## 9. Integration with cpmemu
+
+### CNF keys
+
+```
+SDI            = on               # default off
+SDI_HOST       = 127.0.0.1        # display-side TCP host
+SDI_PORT_TCP   = 13752            # display-side TCP port
+```
+
+Same shape as `SOUND_PORT_TCP` / `DAZZLER_HOST`.
+
+### `s100_card_t` registration
+
+- Ports claimed: `0x80, 0x81, 0x82, 0x83`. Last-writer-wins on
+  port collisions per `s100_register` semantics. None of the
+  current cards (DAZZLER, SIO-2, etc.) use these ports.
+- `reset` zeroes the control register (E=0 → display off),
+  clears the Mapping RAM, clears autofill state.
+- `tick` (called ~1 ms cadence from the run loop) updates
+  status-register fields based on wall clock, kicks the TCP
+  display.
+- `serialize`/`deserialize` for snapshot — palette + control
+  state. The frame buffer itself lives in g_mem and is captured
+  by the existing RAM snapshot.
+
+### Frame-buffer access
+
+Two approaches:
+
+(a) **Periodic full-buffer push.** On `tick`, copy the entire
+image area (12K or 48K) over TCP at ~30 fps. Simple, but moves
+~1.5 MB/s of network traffic for the 48K mode and re-pushes
+unchanged data.
+
+(b) **Memory-write watcher.** Register the frame-buffer range
+with the existing `s100_register(... mem_base, mem_size)` watcher
+that DCDD/MMU already use. Each CPU write to the buffer fires
+`mem_write` on the SDI card; the card queues a dirty span and
+the next tick emits only the changed regions.
+
+Recommend (b) for performance; (a) as a simpler first cut to
+validate the rendering side. The `mem_base`/`mem_size` to
+register depends on the configured base + size — for 48K mode
+register `0x4000`/`0xC000`; for 12K modes register the appropriate
+window based on B+A bits at port 82h's last write.
+
+### Reset / mode change races
+
+Software toggles modes at runtime. When the `S` or `F` bit at
+port 82h changes, the resolution and bytes-per-pixel change.
+Send a "mode change" message to the display process and let it
+re-render from the next memory snapshot. No need to be clever
+about partial frames.
+
+---
+
+## 10. Display process design
+
+Sibling to `dazzler-display/`, `tek-display/`, `sound-player/`.
+Same layout:
+
+```
+sdi-display/
+  src/                 (C or C++, SDL3-based)
+  build/               (sdi-display.exe binary)
+  install.bat          (copies the build artifact)
+  README.md
+```
+
+### Wire protocol (sketch)
+
+Little-endian, length-prefixed messages:
+
+| Cmd | Name      | Payload                                    |
+|-----|-----------|--------------------------------------------|
+| 01  | RESET     | (none)                                     |
+| 02  | MODE      | u8 control_reg, u8 secondary_reg           |
+| 03  | PALETTE   | 24 bytes (16 x RGB444 packed in 12 bits)   |
+| 04  | FRAME     | u32 offset, u32 length, length bytes data  |
+| 05  | STATUS    | (none) - reply only, status bits           |
+
+Display process keeps a local copy of palette + frame buffer.
+On FRAME, splices in the new bytes at the given offset and
+schedules a redraw. On MODE, may need to re-layout the buffer.
+
+### Rendering
+
+Pixels per buffer byte depends on mode:
+
+- Nybble-mapped: 2 pixels per byte (upper nybble = left pixel).
+- Bit-mapped: 8 pixels per byte (MSB = leftmost pixel).
+
+Mode change at runtime → recompute stride and pixel count.
+
+Window upscale: render to native (e.g. 378x241) then blit
+2x or 3x to the SDL window for visibility. Keep nearest-neighbour
+filtering — the SDI's whole aesthetic is sharp blocky pixels.
+
+---
+
+## 11. Open questions
+
+1. **Auto-fill mode (AF on port 83h).** Manual Section 2.8
+   describes hardware-accelerated rectangle fill. Need to read
+   that section closely to spec the exact memory-write semantics.
+   Is it a one-shot ("fill this rectangle, then resume normal
+   DMA"), or a persistent overlay? Sketch from the example
+   programs.
+
+2. **Control-area decoding.** When `F=1` on port 82h
+   (bit-mapped mode), the control area bits select per-region
+   bit-vs-nybble. The diagram in the manual (Section 2.6) shows
+   how a 8x12-cell grid maps to screen regions. Worth working
+   through with a known image (Example 4 "Dual Resolution" in
+   the manual demonstrates this).
+
+3. **Window mode (IN on port 83h).** Two 48K buffers, control
+   area picks per-region which buffer feeds which screen
+   region. Probably the trickiest feature to get right; might
+   be reasonable to stub initially and revisit when we find
+   software that exercises it.
+
+4. **Status register polling cost.** RDOS-era graphics demos
+   may sit in a tight `IN 82h` loop waiting for VS. With our
+   no-cycle-cost CPU, that loop is very fast and the wall-clock
+   advances slowly relative to CPU cycles. Make sure the timer
+   we drive VS from is robust to that — base it on
+   QueryPerformanceCounter, not on a CPU-cycle counter.
+
+5. **Does any real software exist that we can boot to test?**
+   Cromemco shipped an SDI software package (FORTRAN bindings
+   per the manual's intro). The `D:\VisualStudio\CPMEMU\Cromemco\`
+   asset tree doesn't currently include SDI software disks;
+   may need to acquire from cpmuser.com or similar archive.
+
+6. **Source of pixel-aspect-ratio truth.** 378x241 on an NTSC
+   monitor has a specific pixel aspect ratio (not 1:1).
+   Display process should pick: faithful (stretch) or square
+   pixels (rectangular window). Probably configurable via the
+   display-side cnf.
+
+---
+
+## 12. Implementation order
+
+Modeled after the C1-C5 Cromemco progression:
+
+| Phase | Scope                                                              | Verification |
+|-------|--------------------------------------------------------------------|--------------|
+| S1    | s100 card surface (ports 80-83). Stub display. Status bits cycle.  | `MON> CARD` lists SDI. Status bits flip at 60 Hz when polled. |
+| S2    | sdi-display skeleton — SDL3 window, TCP connect, BLACK fill.       | `cpmemu` start → window appears + connects, draws black. |
+| S3    | Palette + nybble-mapped 48K mode. Full-buffer push on tick.        | Hand-loaded palette + image area → recognisable image on screen. |
+| S4    | Memory-write watcher for dirty-region streaming.                   | Bandwidth measurably lower; no visible lag. |
+| S5    | Bit-mapped modes (12K and 48K high-resolution).                    | Hi-res text-style demo renders. |
+| S6    | Auto-fill mode.                                                    | Manual's Example 4 / 5 program reproduces correct rectangular fills. |
+| S7    | Dual-resolution control area.                                      | Manual's Example 4 dual-res image renders correctly. |
+| S8    | Window mode (`IN` on port 83h).                                    | Two-buffer window scene renders; manual's Example 5/6. |
+| S9    | Snapshot serialize/deserialize. CFDC profile gets SDI added.       | Save/restore preserves palette + display state. |
+| S10   | `cromemco-sdi.cnf` profile with a known graphics demo disk.        | End-to-end: launch profile, run demo, expected picture. |
+
+S1-S4 is the meaningful first delivery (you have a colour display
+that period code can drive). S5-S8 fills in the corners. S9-S10 is
+polish.
+
+---
+
+## 13. References
+
+- **Primary spec:** `D:\VisualStudio\CPMEMU\SDI-display\Cromemco
+  SDI Graphics Manual.pdf`. Run through `pdftotext` for searchable
+  text; diagrams and waveforms need the PDF reader. The
+  programmer's guide (chapter 2) is the implementation source of
+  truth; chapter 3 (external connections) and chapter 4
+  (switches) are physical-layer details we mostly ignore.
+- **Existing display-process precedents in this repo:**
+  - [`TEK_DISPLAY.md`](TEK_DISPLAY.md) — design notes for an
+    external SDL3 display process. Same architectural shape
+    proposed here.
+  - [`SOUND_CARD.md`](SOUND_CARD.md) — concrete TCP wire
+    protocol with framed messages, drop-and-reconnect handling,
+    versioning. Good reference for the SDI wire protocol.
+  - [`dazzler-display/`](dazzler-display/) — the already-shipped
+    Cromemco-graphics-card external display. SDI is "Dazzler
+    but better" — same pattern, bigger surface.
+- **Cromemco asset folder:** `D:\VisualStudio\CPMEMU\Cromemco\`.
+  Holds CDOS / CP/M / RDOS disks; **does not currently include
+  SDI demo software**. Acquiring an SDI-targeted disk image is
+  pre-work for S10.
+- **Related project-memory notes:**
+  - `[[project-cromemco-imsai-cards]]` — Cromemco roadmap;
+    SDI now listed as a separate "graphics-track" item.
+  - `[[arch-principles]]` — separate-process display pattern,
+    period-correct user-responsibility stance.
