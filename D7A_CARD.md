@@ -130,7 +130,43 @@ for that channel, **OUT writes the DAC** for that channel. Same
 port address; physical lines are separate.
 
 Default port base is **0x18**, giving ports 18 (digital), 19-1F
-(A1-A7). Configurable.
+(A1-A7).
+
+### Bipolar vs unipolar voltage mode
+
+Each analog channel (ADC and DAC) is independently jumpered for
+one of two voltage ranges on real D+7A hardware:
+
+- **Bipolar** — signed 8-bit, **-2.5V to +2.5V**. Byte `0x80` =
+  **0V** (mid-scale). `0x00` = -2.5V, `0xFF` = +2.5V. The natural
+  mode for AC audio: silence sits at `0x80` and the waveform
+  swings symmetrically around it.
+- **Unipolar** — unsigned 8-bit, **0V to +5V**. Byte `0x00` = 0V
+  (rail-to-rail bottom), `0xFF` = +5V. Used when the program
+  outputs a positive-only signal — DC control voltage, raw 0-255
+  unsigned PCM, lab outputs that drive a positive-only actuator.
+  AC audio in unipolar mode still works (program writes around
+  `0x80` for a +2.5V DC bias; a DC-blocking cap on the speaker
+  removes the bias), but the silence point is the program's
+  convention rather than the card's.
+
+The byte value on the bus is the same in both modes — what changes
+is the **voltage interpretation**. Since cpmemu has no actual
+voltages (we render to audio devices and widget readouts), what
+matters for us is:
+
+- **Audio playback:** the **center point** for AC signals. Both
+  modes typically center on `0x80` for AC content, so the same
+  `(byte - 128)` recentering works for both. The player's mixing
+  math (Section 8) treats this as default.
+- **Non-audio use** (DC measurement / DC output / paddle reads):
+  the player may need a per-channel mode hint so its slider/LED
+  readout shows volts correctly. A future polish item.
+
+For **first cut**, the player assumes **bipolar / center=0x80**
+for every audio channel. This is the dominant convention for
+MUSIC/SPEECH and the closest to "just works." Per-channel mode
+config is in the open-questions list.
 
 ---
 
@@ -246,27 +282,27 @@ and reversible.
 
 ## 7. Architecture
 
+cpmemu's card is **dumb** — it forwards every CPU port access as a
+typed event over TCP, with no audio policy on the bus side. All
+audio routing / mixing / sample-rate decisions live in the player,
+where they can be changed without rebuilding the emulator.
+
 ```
 cpmemu (8080 side)                              d7a-player (host side)
 ─────────────────────────────────                ──────────────────────────────
-cromemco_d7a_card.c
-  port_out(18h..1Fh, byte):
-    if digital port:
-      store last_digital_out
-      send DIGITAL_OUT msg                ───▶  update digital-panel widget
-    if analog port:
-      store last_analog_out[N]
-      io_add_wait(20)        ; 5µs at 4 MHz
-      if N in audio-out channel pair:
-        compute mixed PCM sample
-        send PCM_SAMPLE msg               ───▶  buffered FIFO (~50ms)
-                                                 │
-                                                 ▼
-                                                 SDL3 audio device,
-                                                 8 kHz default (CNF).
-                                                 Audio thread pulls
-                                                 samples from FIFO,
-                                                 under-runs emit silence.
+cromemco_d7a_card.c                              maintains last_dac[7],
+  port_out(18h..1Fh, byte):                      last_digital_out.
+    if digital port:                             Loads its own config:
+      store last_digital_out                       audio_left  = 1, 3
+      send DIGITAL_OUT msg               ───▶      audio_right = 2, 4
+    if analog port:                                sample_rate = 8000
+      store last_analog_out[N]                   On ANALOG_OUT(N, byte):
+      io_add_wait(20)        ; 5µs at 4 MHz       update last_dac[N];
+      send ANALOG_OUT msg                ───▶    if N is in left mix: emit
+                                                   one mixed left sample;
+                                                 if N is in right mix: emit
+                                                   one mixed right sample;
+                                                 push to SDL3 audio queue.
 
   port_in(18h..1Fh):
     if digital port:
@@ -295,41 +331,58 @@ return last-known values (`0x80` = mid-voltage initially).
 
 ## 8. Audio mixing path
 
-### Which DAC channels are audio?
+**The D+7A DACs are 8-bit. The wire protocol carries 8-bit
+per-channel events. All audio routing and mixing happens on the
+player side; cpmemu sends raw per-port writes and is otherwise
+ignorant of "audio".**
 
-The MUSIC/SPEECH corpus typically used **two of the seven DACs**
-as a stereo (or mono-via-summing) audio source. Which two is
-program-specific. Make it a CNF choice:
+### Why mixing lives in the player, not cpmemu
+
+Real D+7A hardware had **no audio mixer on the card** — the seven
+DAC outputs were just seven voltage lines on the back panel. If
+you wanted "DAC A1 + DAC A3 averaged into a speaker," you wired
+A1 and A3 into a passive summing network and ran the output to
+the speaker. Which channels were audio and how they were combined
+was a *cabling* decision, not a *card* decision.
+
+The emulator mirrors that. cpmemu's card forwards every CPU port
+write as an `ANALOG_OUT(channel, byte)` event over TCP. The
+player keeps a `last_dac[7]` table updated on every event, and
+its own config describes the "cabling":
 
 ```
-D7A_AUDIO_L = 1     ; DAC A1 → left audio channel
-D7A_AUDIO_R = 2     ; DAC A2 → right audio channel
+# d7a-player config (player-side, NOT in cpmemu's CNF)
+audio_left  = 1, 3        # sum DACs A1 + A3, averaged
+audio_right = 2, 4        # sum DACs A2 + A4, averaged
+sample_rate = 8000        # the program's expected write rate
 ```
 
-Defaults to `1` and `2` (matches most period programs). Set
-either to `0` to skip that channel; same value for both means
-mono (the byte is sent to both ears).
+That puts the "Sum A1 with A3" decision exactly where it belongs:
+in the thing that knows what cabling the user has in mind. A
+different program with different cabling expectations gets a
+different player config; cpmemu doesn't change.
 
-DAC channels not used for audio still operate as DACs from the
-program's perspective (writes update `last_analog_out[N]`); they
-just don't contribute to the audio stream.
+### From event to mixed sample
 
-### From byte to PCM
+When an `ANALOG_OUT(channel, byte)` arrives at the player:
 
-D+7A DAC bytes are **8-bit unsigned, mid-scale = 0x80**
-(typical convention; the actual zero-volt point on real hardware
-depends on jumpers, but software treats 0x80 as silence). Per
-sample:
+1. Update `last_dac[channel - 1] = byte`.
+2. If `channel` is in the **left** mix-set, compute and emit a
+   left sample = `(sum(last_dac[L1..Ln]) - 128 * N) / N`, where
+   N is the size of the left mix-set. This recenters around 0
+   and averages instead of summing — mirrors how a passive
+   summing network would have behaved on real hardware (no
+   clipping if both DACs are at full-scale).
+3. Same for the right mix-set, if `channel` is in it.
+4. If `channel` is in NEITHER mix-set, no audio emitted; the
+   value is just remembered for future mixes (e.g., if the
+   program reconfigures the cabling mid-run via a config
+   reload).
 
-```c
-int16_t left  = ((int)last_analog_out[D7A_AUDIO_L] - 128) << 8;
-int16_t right = ((int)last_analog_out[D7A_AUDIO_R] - 128) << 8;
-```
-
-Each time the audio L or R channel gets written by the CPU, emit
-one PCM_SAMPLE message carrying the most-recent (left, right)
-pair. The audio device's sample rate (Section 12) determines
-how the player consumes them.
+Promotion from 8-bit signed centered to whatever the SDL3 audio
+device wants (S16, F32, U8) happens at the device-push boundary.
+For S16, multiply by 256. For F32, divide by 128.0. The wire
+protocol does not commit to a device format.
 
 ### Sample-rate matching
 
@@ -337,8 +390,8 @@ The program writes samples at *its* loop rate (e.g. 8 kHz). The
 player's audio device runs at *its* sample rate (e.g. 8 kHz or
 48 kHz). Three scenarios:
 
-1. **Program rate == device rate** (both 8 kHz): one PCM message
-   per audio frame. Trivial.
+1. **Program rate == device rate** (both 8 kHz): one mixed sample
+   per ANALOG_OUT message that touches an audio channel. Trivial.
 2. **Program rate < device rate** (program 8 kHz, device 48 kHz):
    the player upsamples by **sample-and-hold** — each incoming
    sample is repeated 6 times. Acceptable for the period sound
@@ -419,53 +472,83 @@ TCP, default port **13753** (one above `sdi-display`'s 13752,
 which itself is one above `sound-player`'s 13751). Little-endian,
 length-prefixed messages.
 
-| Cmd | Name           | Direction      | Payload                            |
-|-----|----------------|----------------|------------------------------------|
-| 01  | RESET          | cpmemu → player| (none) — clear all state            |
-| 02  | DIGITAL_OUT    | cpmemu → player| u8 byte                            |
-| 03  | DIGITAL_IN     | player → cpmemu| u8 byte                            |
-| 04  | ANALOG_OUT     | cpmemu → player| u8 channel (1-7), u8 byte          |
-| 05  | ANALOG_IN      | player → cpmemu| u8 channel (1-7), u8 byte          |
-| 06  | PCM_SAMPLE     | cpmemu → player| i16 left, i16 right (host-endian)  |
-| 07  | HELLO          | both           | u16 protocol_version, u32 sample_rate |
+| Cmd | Name           | Direction      | Payload                          |
+|-----|----------------|----------------|----------------------------------|
+| 01  | RESET          | cpmemu → player| (none) — clear all state          |
+| 02  | DIGITAL_OUT    | cpmemu → player| u8 byte                          |
+| 03  | DIGITAL_IN     | player → cpmemu| u8 byte                          |
+| 04  | ANALOG_OUT     | cpmemu → player| u8 channel (1-7), u8 byte (DAC)  |
+| 05  | ANALOG_IN      | player → cpmemu| u8 channel (1-7), u8 byte (ADC)  |
+| 06  | HELLO          | both           | u16 protocol_version             |
 
-`PCM_SAMPLE` is a derived message — cpmemu's card synthesises
-it from the audio-channel writes per Section 8. The player
-doesn't need to mix; it just plays the samples. This keeps the
-client (player) thin and the audio policy (which channels are
-audio, mono vs stereo, mixing formula) on the cpmemu side where
-it's CNF-driven.
+**Note: no PCM_SAMPLE.** The protocol carries **raw 8-bit
+per-channel DAC events**. The player owns audio mixing (Section 8)
+— it maintains `last_dac[7]` and computes a mixed sample to push
+to its audio device whenever an ANALOG_OUT touches a channel
+in its configured mix-set. This means:
 
-If the player wants raw per-channel ANALOG_OUT for scope/meter
-visualisation, those are sent in addition to PCM_SAMPLE.
+- The card emulation is dumb — just forwards CPU writes.
+- "Sum A1 with A3 to mono", stereo separation, scope-trace
+  visualisation, raw WAV capture — all are player-side concerns
+  configurable without rebuilding cpmemu.
+- HELLO carries protocol version only; no sample rate. cpmemu
+  has no audio knowledge to advertise.
 
 Reconnect / drop semantics: identical to `sound-player`. cpmemu
-buffers nothing during a disconnect; samples emitted while the
+buffers nothing during a disconnect; events emitted while the
 player is down are lost. On reconnect, cpmemu re-sends the
-current `last_analog_out[]` and `last_digital_out` so the
-widgets resync.
+current `last_analog_out[]` (7 ANALOG_OUT messages, one per
+channel) and `last_digital_out` (one DIGITAL_OUT) so the player
+widgets and `last_dac[]` resync.
 
 ---
 
 ## 12. Configuration
 
+cpmemu-side CNF — bus-level only, no audio knobs:
+
 ```
-D7A           = on               ; card-level enable (default off)
-D7A_PORT_BASE = 18               ; first port (digital); analog A1..A7 at +1..+7
-D7A_HOST      = 127.0.0.1        ; player TCP host
-D7A_PORT_TCP  = 13753            ; player TCP port
-D7A_AUDIO_L   = 1                ; DAC channel feeding audio left (1..7, 0=off)
-D7A_AUDIO_R   = 2                ; DAC channel feeding audio right (1..7, 0=off)
-D7A_SAMPLE_RATE = 8000           ; PCM sample rate sent to player (Hz)
-D7A_DIG_IN_DEFAULT = 00          ; digital-in value when player isn't connected (hex byte)
+D7A                = on            ; card-level enable (default off)
+D7A_PORT_BASE      = 18            ; first port (digital); analog A1..A7 at +1..+7
+D7A_HOST           = 127.0.0.1     ; player TCP host
+D7A_PORT_TCP       = 13753         ; player TCP port
+D7A_DIG_IN_DEFAULT = 00            ; digital-in value when player isn't connected (hex byte)
 ```
 
 If `D7A = on` but `CPU_SPEED` is unset/unlimited, log the
 audio-timing warning from Section 5.
 
-If `D7A_AUDIO_L` and `D7A_AUDIO_R` are both `0`, the audio path
-is disabled entirely (no PCM_SAMPLE messages). Useful for
-non-audio D+7A workloads (lab data acquisition, control output).
+Player-side config (lives next to `d7a-player.exe`, e.g.
+`d7a-player.cnf`):
+
+```
+# Which DAC channels (1-7) feed each audio output. Comma-separated
+# list; channels are averaged (not summed) so the output stays in
+# range no matter how many channels are mixed. Empty list = output
+# disabled. Defaults: audio_left = 1, audio_right = 2.
+audio_left  = 1, 3
+audio_right = 2, 4
+
+# Source sample rate (Hz). Match the program's expected loop rate;
+# 8000 is typical for MUSIC.COM-era audio. Player will up/down-
+# sample to the system audio device's native rate.
+sample_rate = 8000
+
+# SDL3 audio output device buffer depth in milliseconds. Smaller
+# = lower latency, more vulnerable to underruns. Default 50ms.
+audio_buffer_ms = 50
+
+# Per-channel voltage mode (bipolar/unipolar) - see Section 3.
+# Default bipolar matches the conventional MUSIC/SPEECH setup.
+# Override per-channel if your program is using a different jumper.
+dac_mode_default = bipolar
+# dac_mode_5 = unipolar       ; example: DAC 5 is in unipolar mode
+```
+
+For non-audio D+7A workloads (lab data acquisition, control
+output) the player can be launched with `audio_left =` (empty)
+and `audio_right =` (empty) — events still flow for widget/scope
+display but no sound is produced.
 
 ---
 
@@ -476,20 +559,24 @@ non-audio D+7A workloads (lab data acquisition, control output).
    (`0x18`-`0x1F`). Confirm against the MUSIC/SPEECH source
    listings or by tracing what those programs OUT to. If
    `0x18` is right, the default config above matches.
-2. **DAC zero-point.** 0x80 = silence is convention for 8-bit
-   unsigned audio; verify against an actual MUSIC.COM trace
-   that silence is `0x80` (not `0x00`). The card might
-   bias-shift internally.
-3. **Stereo vs mono mixing for the speaker.** The user notes
-   that on real hardware "two voltages are mixed and sent to a
-   speaker" — so mono summing might be more period-accurate
-   than stereo separation. CNF should allow
-   `D7A_AUDIO_MIX = stereo | mono-sum | mono-avg` to let the
-   user choose.
+2. **DAC zero-point per voltage mode.** In bipolar mode `0x80`
+   = 0V is unambiguous. In unipolar mode the program-side
+   convention (DC-biased AC around `0x80` vs raw `0x00`-based
+   unsigned PCM) varies. Verify against an actual MUSIC.COM
+   byte trace — if it's centered around `0x80`, our bipolar
+   default-center math works for both modes.
+3. **Per-channel voltage mode wiring.** Section 3 introduces
+   the bipolar/unipolar split; the player config sketch in
+   Section 12 has `dac_mode_default` and per-channel overrides.
+   For the C7.5 first cut, **bipolar-everything is fine** —
+   the SUM-A1-A3 mixing math `(byte - 128)` is the same for
+   bipolar and "AC content in unipolar." Revisit if a program
+   demands true per-mode handling (e.g. DC voltage measurement).
 4. **Audio buffer policy.** What buffer depth in d7a-player?
    Too shallow (e.g. 10ms) means small CPU pauses cause audible
    gaps. Too deep (e.g. 500ms) means perceptible
-   user-input-to-sound latency. Start at ~50ms, make it CNF.
+   user-input-to-sound latency. Start at ~50ms, make it player-
+   config.
 5. **What about the digital "control byte"?** Some D+7A
    variants reserved certain digital-out bits for ADC channel
    selection (the chip used a multiplexer; one byte to the
@@ -500,10 +587,9 @@ non-audio D+7A workloads (lab data acquisition, control output).
 6. **CPU_SPEED sanity check.** What's the actual sample rate
    of the MUSIC.COM / SPEECH.COM programs on the disk? Some
    may want 4 MHz × something-other-than-500 cycles, yielding
-   a different rate. If they're not all 8 kHz, the
-   `D7A_SAMPLE_RATE` CNF gives the user a knob; if they're
-   wildly different from 8 kHz, we may want to auto-detect by
-   timestamping the first N samples and inferring rate.
+   a different rate. The player's `sample_rate` config gives
+   the user a knob; if programs vary wildly, the player could
+   later auto-detect by timestamping the first N events.
 
 ---
 
@@ -514,8 +600,8 @@ non-audio D+7A workloads (lab data acquisition, control output).
 | C7.1   | `cromemco_d7a_card.c` — s100 card claiming 8 ports. Loopback: analog OUT stores byte; analog IN reads back stored byte (echoes). Digital both directions echo via stored bytes. No external process yet. `MON> CARD` lists it. |
 | C7.2   | 5µs settling wait state implementation: `g_io_wait_states` in io.c, cpu.c IN/OUT instructions add it, D+7A analog port handlers call `io_add_wait(20)`. Verifiable by tracing a tight `OUT-INC-JNZ` loop and confirming each iteration takes ~62 T-states vs. ~32 without the wait. |
 | C7.3   | `d7a-player/` skeleton — native Windows SDL3 binary, sibling layout to `dazzler-display/`. TCP listen, accept connect, log received messages to stdout. No audio device yet. |
-| C7.4   | Wire protocol from Section 11 — HELLO/RESET/DIGITAL/ANALOG/PCM_SAMPLE. cpmemu side sends ANALOG_OUT on every DAC write; player just logs. |
-| C7.5   | Audio device in d7a-player — SDL3 audio queue, 8 kHz default, plays PCM_SAMPLE messages live. **Milestone: MUSIC.COM with CPU_SPEED=4 sounds right in real time.** |
+| C7.4   | Wire protocol from Section 11 — HELLO/RESET/DIGITAL/ANALOG. cpmemu side sends ANALOG_OUT (and DIGITAL_OUT) on every CPU write; player decodes and logs semantically. No mixing or audio yet. |
+| C7.5   | Audio in d7a-player — SDL3 init, audio device open, player-side config (`audio_left`, `audio_right`, `sample_rate`) loaded, `last_dac[7]` updated on each ANALOG_OUT, mixing math from Section 8 produces audio samples, SDL3 audio queue plays them live. **Milestone: MUSIC.COM with CPU_SPEED=4 sounds right in real time.** |
 | C7.6   | Digital I/O panel in d7a-player — 8 LEDs (output), 8 toggle buttons (input). |
 | C7.7   | Analog input sliders in d7a-player — 7 sliders, ANALOG_IN messages when moved. |
 | C7.8   | Snapshot serialize/deserialize for the card's 16 bytes of state. |
