@@ -9,9 +9,15 @@
 audio_left  = 1, 3
 audio_right = 1, 3
 
-# Source sample rate (Hz). Match the program's expected loop rate;
-# 8000 is typical for MUSIC.COM-era audio.
-sample_rate = 8000
+# Source sample rate (Hz). This is the rate cpmemu writes ANALOG_OUT
+# messages. Audio is now event-driven: every ANALOG_OUT that touches
+# a channel in audio_left/right causes one sample to be pushed to
+# SDL, so SDL needs to consume at the per-write rate (NOT half of
+# it - it's one push per write, not per write-pair).
+# PLAYZ80.COM = ~22 kHz of writes; SAY.COM = similar.
+# Watch the "[rx: N msgs ... Hz]" line in the console - set this to
+# match.
+sample_rate = 22000
 
 # SDL3 audio output device buffer depth in milliseconds. Smaller =
 # lower latency, more vulnerable to underruns. (C7.5a hint only; the
@@ -29,3 +35,26 @@ audio_lowpass_hz = off
 # state, 8 clickable buttons that send DIGITAL_IN to cpmemu).
 # Set off if you want headless audio playback only.
 show_widget = on
+
+# D+7A voltage-mode jumper. Only consulted in audio_format = avg
+# (below). The hi_lo format combines two DAC bytes as a signed
+# 16-bit value directly and doesn't need this knob.
+#   bipolar  - two's complement signed 8-bit, silence = 0x00.
+#   unipolar - unsigned offset binary, silence = 0x80.
+dac_mode = bipolar
+
+# How to combine the audio_left / audio_right channel lists into one
+# S16 sample.
+#   avg   - average the channels, each treated as an 8-bit voice
+#           (per the dac_mode interpretation above). Works for
+#           "two voltages summed at unity weight in a passive mixer".
+#   hi_lo - two channels: first = LOW byte, second = HIGH byte
+#           of a signed 16-bit value. PLAYZ80.COM / SAY.COM produce
+#           this format - they synthesize 16-bit audio from a pair
+#           of 8-bit DACs via a 256:1 resistor weighting in the
+#           hardware audio path. For these programs:
+#             audio_left  = 1, 3   ; ch1 = LOW, ch3 = HIGH
+#             audio_right = 1, 3
+# Default hi_lo because that's what the canonical period audio
+# programs need.
+audio_format = hi_lo

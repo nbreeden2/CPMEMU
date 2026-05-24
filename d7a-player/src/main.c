@@ -64,6 +64,34 @@ static int cfg_audio_right_n   = 2;
 static int cfg_audio_lowpass_hz = -1;     /* -1 = off */
 static int cfg_show_widget      = 1;      /* 0 = headless audio only */
 
+/* DAC byte interpretation per D+7A hardware jumper position:
+ *   bipolar  - signed two's complement 8-bit, -2.5V to +2.5V,
+ *              silence = 0x00 (this is what PLAYZ80/SAY assume)
+ *   unipolar - unsigned offset 8-bit,         0V   to +5V,
+ *              silence = 0x80 (for AC audio in unipolar with DC-
+ *              blocking cap), 0x00 = rail bottom
+ * 1 = bipolar, 0 = unipolar. Default bipolar since the period
+ * audio software targets it. */
+static int cfg_dac_bipolar      = 1;
+
+/* How the channel list in audio_left/right gets combined into one
+ * S16 sample.
+ *   avg   - average the channels, treating each as an 8-bit voice
+ *           (per the dac_mode interpretation above). Models a
+ *           passive summing network with unity weights - what
+ *           PLAYZ80 and SAY use (two independent voices, each
+ *           bipolar two's-complement, hardware mixes them into a
+ *           single speaker).
+ *   hi_lo - two channels: first = LOW byte, second = HIGH byte of
+ *           a signed 16-bit value. Provided for any program that
+ *           uses the trick of two 8-bit DACs weighted 256:1 to get
+ *           16-bit resolution.
+ * Default avg because that's the period-correct model for the
+ * dominant audio programs (PLAYZ80/SAY). */
+#define AUDIO_FORMAT_AVG   0
+#define AUDIO_FORMAT_HI_LO 1
+static int cfg_audio_format = AUDIO_FORMAT_AVG;
+
 /* ======================================================================
  * Globals
  *
@@ -78,6 +106,15 @@ static int cfg_show_widget      = 1;      /* 0 = headless audio only */
 static SOCKET g_listener = INVALID_SOCKET;
 static volatile LONG g_shutdown = 0;
 static SDL_AudioStream *g_audio_stream = NULL;
+
+/* Audio thread + stop flag. The thread paces itself at cfg_sample_rate
+ * using SDL_DelayPrecise so each sample reads g_last_dac[] at the
+ * correct wall-clock time (rather than the callback model which
+ * burst-produces a whole buffer's worth of samples in microseconds
+ * all reading approximately the same g_last_dac snapshot - that
+ * yielded aliasing/noise instead of audio). */
+static SDL_Thread       *g_audio_thread = NULL;
+static volatile int      g_audio_thread_stop = 0;
 
 static volatile uint8_t g_last_dac[7] = {0x80,0x80,0x80,0x80,0x80,0x80,0x80};
 static volatile uint8_t g_last_digital = 0;
@@ -117,6 +154,20 @@ static float lpf_state_right = 0.0f;
 static float lpf_alpha       = 1.0f;
 
 static int g_beep_on_start = 0;  /* --beep CLI flag */
+static int g_tone_mode     = 0;  /* --tone: audio thread emits synthetic sine */
+
+/* Per-message verbose logging. OFF by default - at 8 kHz the
+ * windows console printf throughput is too slow to keep up with
+ * PLAYZ80's stream, and the lag back-pressures the TCP recv path
+ * enough that cpmemu's send() times out and audio frames get
+ * dropped. Net result without this gate: audible noise instead
+ * of music. Enable with --verbose for protocol debugging. */
+static int g_verbose = 0;
+static int g_analog_msg_count = 0;     /* periodic summary instead */
+
+/* Audio-thread actual-rate counter. Incremented every sample,
+ * sampled and zeroed every ~2s by the main loop's summary path. */
+static volatile int g_audio_samples = 0;
 
 static BOOL WINAPI console_ctrl_handler(DWORD ctrl) {
     if (ctrl == CTRL_C_EVENT || ctrl == CTRL_BREAK_EVENT ||
@@ -226,6 +277,14 @@ static int load_config(const char *path) {
             if      (strcmp(val, "on")  == 0 || strcmp(val, "1") == 0) cfg_show_widget = 1;
             else if (strcmp(val, "off") == 0 || strcmp(val, "0") == 0) cfg_show_widget = 0;
             else fprintf(stderr, "config: bad show_widget '%s' (want on/off)\n", val);
+        } else if (strcmp(key, "dac_mode") == 0) {
+            if      (strcmp(val, "bipolar")  == 0) cfg_dac_bipolar = 1;
+            else if (strcmp(val, "unipolar") == 0) cfg_dac_bipolar = 0;
+            else fprintf(stderr, "config: bad dac_mode '%s' (want bipolar/unipolar)\n", val);
+        } else if (strcmp(key, "audio_format") == 0) {
+            if      (strcmp(val, "avg")   == 0) cfg_audio_format = AUDIO_FORMAT_AVG;
+            else if (strcmp(val, "hi_lo") == 0) cfg_audio_format = AUDIO_FORMAT_HI_LO;
+            else fprintf(stderr, "config: bad audio_format '%s' (want avg/hi_lo)\n", val);
         } else {
             fprintf(stderr, "config: line %d: unknown key '%s'\n", lineno, key);
         }
@@ -255,6 +314,9 @@ static void print_config_summary(void) {
         printf("                    %d Hz\n", cfg_audio_lowpass_hz);
     }
     printf("  show_widget     = %s\n", cfg_show_widget ? "on" : "off");
+    printf("  dac_mode        = %s\n", cfg_dac_bipolar ? "bipolar" : "unipolar");
+    printf("  audio_format    = %s\n",
+           cfg_audio_format == AUDIO_FORMAT_HI_LO ? "hi_lo (16-bit from 2 DACs)" : "avg");
     fflush(stdout);
 }
 
@@ -266,68 +328,131 @@ static void print_config_summary(void) {
 
 /* Compute one mixed S16 sample for one stereo side. channels[] is a
  * mix-set of DAC channel numbers (1..7); n is its size. Returns a
- * centered S16 value: 0 = silence, ±32256 ≈ full scale. */
+ * centered S16 value: 0 = silence, ±32256 ≈ full scale.
+ *
+ * Byte->signed mapping depends on the D+7A's voltage-mode jumper:
+ *
+ *   bipolar (default, what PLAYZ80/SAY assume):
+ *     The byte is two's complement signed. 0x00 = 0V silence,
+ *     0x7F = +2.5V, 0x80 = -2.5V, 0xFF = -1/256 step. Cast int8_t
+ *     to get the centered value. NO -128 offset.
+ *
+ *   unipolar:
+ *     The byte is unsigned offset binary. 0x00 = 0V (rail bottom),
+ *     0x80 = +2.5V, 0xFF = +5V. For AC audio the program centers
+ *     around 0x80; we subtract 128 to recenter at 0.
+ *
+ * The earlier "always subtract 128" math worked for unipolar but
+ * created a giant discontinuity at 0x80<->0x7F for bipolar
+ * sources, producing audible noise instead of the smooth wave the
+ * program intended.
+ */
 static int16_t mix_one(const int *channels, int n) {
     if (n == 0) return 0;
-    int sum = 0;
-    for (int i = 0; i < n; i++) {
-        sum += g_last_dac[channels[i] - 1];
+
+    if (cfg_audio_format == AUDIO_FORMAT_HI_LO) {
+        /* Two channels: first = LOW byte, second = HIGH byte of a
+         * signed 16-bit audio sample. Hardware wiring uses ~256:1
+         * resistor weights to combine two 8-bit DACs into one
+         * 16-bit DAC. PLAYZ80 / SAY produce this format.
+         *
+         * If only one channel is given, fall through as if it were
+         * the high byte (low = 0). If more than two, ignore extras.
+         */
+        int lo = (n >= 2) ? g_last_dac[channels[0] - 1] : 0;
+        int hi = (n >= 1) ? g_last_dac[channels[n >= 2 ? 1 : 0] - 1] : 0;
+        /* (hi << 8) | lo, interpreted as signed 16-bit. */
+        return (int16_t)((uint16_t)((unsigned)hi << 8) | (unsigned)lo);
     }
-    int avg = sum / n;
-    /* Recenter around 0 (bipolar: 0x80 -> 0; 0x00 -> -128; 0xFF -> +127)
-     * and scale to S16 (×256 promotes 8-bit centered to S16 range). */
-    return (int16_t)((avg - 128) * 256);
+
+    /* AUDIO_FORMAT_AVG: average the channels treated as 8-bit
+     * voices, dispatched per bipolar/unipolar interpretation. */
+    int sum = 0;
+    if (cfg_dac_bipolar) {
+        for (int i = 0; i < n; i++) {
+            sum += (int)(int8_t)g_last_dac[channels[i] - 1];  /* signed */
+        }
+    } else {
+        for (int i = 0; i < n; i++) {
+            sum += (int)g_last_dac[channels[i] - 1] - 128;    /* offset */
+        }
+    }
+    int avg = sum / n;  /* range -128..+127 either way */
+    return (int16_t)(avg * 256);
 }
 
-/* SDL audio callback. Called by SDL's audio thread when the device
- * needs more samples. We produce them at cfg_sample_rate; SDL handles
- * resampling to the device's native rate transparently.
+/* Audio is now event-driven: every ANALOG_OUT message that touches
+ * a channel in cfg_audio_left/right causes one mixed S16 sample
+ * to be pushed to the SDL stream (see apply_frame). No timer
+ * thread - the SAMPLE RATE is whatever cpmemu's CPU produces at,
+ * which is the source program's actual audio rate (one sample per
+ * port write). For PLAYZ80 that's 22 kHz of writes -> 22 kHz of
+ * mixed samples.
  *
- * Per D7A_CARD.md Section 8: timer-driven, NOT event-driven. Each
- * tick reads the current g_last_dac[] snapshot, mixes per
- * cfg_audio_left/right, optionally applies the IIR LPF, pushes one
- * S16 stereo frame. This mirrors how real DACs latch the byte
- * continuously and the cap+speaker integrate on their own clock,
- * so the 5us gap between PLAYZ80's A1 and A3 writes is invisible -
- * both arrive into g_last_dac[] before the next callback tick. */
-static void audio_callback(void *userdata, SDL_AudioStream *stream,
-                           int additional_amount, int total_amount) {
-    (void)userdata; (void)total_amount;
-    if (additional_amount <= 0) return;
+ * Why this beats the previous timer-driven thread: the audio
+ * thread sampling at e.g. 11 kHz against cpmemu's 22 kHz writes
+ * raced - half the time the audio sample caught state mid-pair
+ * (new A1, old A3) and the phase drift created audible artifacts.
+ * Event-driven means each sample reflects the EXACT g_last_dac at
+ * the moment of the write, perfectly synchronized to the source.
+ *
+ * cfg_sample_rate now means "what rate SDL is told to consume",
+ * which should match the source's per-write rate. For PLAYZ80,
+ * 22000.
+ *
+ * --tone mode is preserved: a small timer thread generates a 440
+ * Hz sine, independent of incoming ANALOG_OUT. Diagnostic only. */
 
-    /* Each S16-stereo frame = 4 bytes. */
-    int frames = additional_amount / 4;
-    if (frames <= 0) return;
+static volatile int g_tone_thread_stop = 0;
+static SDL_Thread  *g_tone_thread = NULL;
 
-    /* Stack buffer up to 2048 frames (8 KB); heap fallback for bigger
-     * requests (rare - SDL typically asks for tens of ms at a time). */
-    enum { STACK_FRAMES = 2048 };
-    int16_t stack_buf[STACK_FRAMES * 2];
-    int16_t *buf = stack_buf;
-    int16_t *heap = NULL;
-    if (frames > STACK_FRAMES) {
-        heap = (int16_t *)malloc((size_t)frames * 4);
-        if (!heap) return;
-        buf = heap;
+static int SDLCALL tone_thread_main(void *userdata) {
+    (void)userdata;
+    Uint64 sample_period_ns = 1000000000ULL / (Uint64)cfg_sample_rate;
+    Uint64 next_ns = SDL_GetTicksNS();
+    double phase = 0.0;
+    double step  = 2.0 * 3.14159265358979 * 440.0 / (double)cfg_sample_rate;
+    while (!g_tone_thread_stop) {
+        int16_t s = (int16_t)(sin(phase) * 8000.0);
+        phase += step;
+        if (phase > 2.0 * 3.14159265358979) phase -= 2.0 * 3.14159265358979;
+        int16_t frame[2] = { s, s };
+        SDL_PutAudioStreamData(g_audio_stream, frame, sizeof frame);
+        g_audio_samples++;
+        next_ns += sample_period_ns;
+        Uint64 now_ns = SDL_GetTicksNS();
+        if (next_ns > now_ns) SDL_DelayPrecise(next_ns - now_ns);
+        else if (now_ns - next_ns > 10000000ULL) next_ns = now_ns;
     }
+    return 0;
+}
 
-    for (int i = 0; i < frames; i++) {
-        int16_t l = mix_one(cfg_audio_left,  cfg_audio_left_n);
-        int16_t r = mix_one(cfg_audio_right, cfg_audio_right_n);
+/* Helper used from apply_frame on every ANALOG_OUT that touches an
+ * audio-mix channel. Mixes current g_last_dac state, optionally
+ * applies the LPF, pushes one S16 stereo frame to SDL. Called from
+ * the recv (main) thread; the SDL stream is thread-safe so this is
+ * safe regardless of whether tone-thread is also pushing. */
+static int audio_channel_in_mix(int channel_1based) {
+    for (int i = 0; i < cfg_audio_left_n; i++)
+        if (cfg_audio_left[i]  == channel_1based) return 1;
+    for (int i = 0; i < cfg_audio_right_n; i++)
+        if (cfg_audio_right[i] == channel_1based) return 1;
+    return 0;
+}
 
-        if (lpf_alpha < 1.0f) {
-            lpf_state_left  = lpf_state_left  * (1.0f - lpf_alpha) + (float)l * lpf_alpha;
-            lpf_state_right = lpf_state_right * (1.0f - lpf_alpha) + (float)r * lpf_alpha;
-            l = (int16_t)lpf_state_left;
-            r = (int16_t)lpf_state_right;
-        }
-
-        buf[i * 2 + 0] = l;
-        buf[i * 2 + 1] = r;
+static void push_audio_sample_from_recv(void) {
+    if (!g_audio_stream || g_tone_mode) return;
+    int16_t l = mix_one(cfg_audio_left,  cfg_audio_left_n);
+    int16_t r = mix_one(cfg_audio_right, cfg_audio_right_n);
+    if (lpf_alpha < 1.0f) {
+        lpf_state_left  = lpf_state_left  * (1.0f - lpf_alpha) + (float)l * lpf_alpha;
+        lpf_state_right = lpf_state_right * (1.0f - lpf_alpha) + (float)r * lpf_alpha;
+        l = (int16_t)lpf_state_left;
+        r = (int16_t)lpf_state_right;
     }
-
-    SDL_PutAudioStreamData(stream, buf, frames * 4);
-    if (heap) free(heap);
+    int16_t frame[2] = { l, r };
+    SDL_PutAudioStreamData(g_audio_stream, frame, sizeof frame);
+    g_audio_samples++;
 }
 
 static int audio_init(void) {
@@ -346,8 +471,13 @@ static int audio_init(void) {
         .channels = 2,
         .freq     = cfg_sample_rate,
     };
+    /* callback = NULL: we push samples ourselves from audio_thread_main.
+     * The callback model burst-produced ~80 samples per fire from a
+     * single g_last_dac snapshot, which aliased everything in our
+     * 22 kHz ANALOG_OUT stream down to ~100 Hz. Thread + SDL_DelayPrecise
+     * gives true per-sample timing. */
     g_audio_stream = SDL_OpenAudioDeviceStream(
-        SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, audio_callback, NULL);
+        SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
     if (!g_audio_stream) {
         fprintf(stderr, "SDL_OpenAudioDeviceStream failed: %s\n", SDL_GetError());
         SDL_Quit();
@@ -367,7 +497,23 @@ static int audio_init(void) {
     lpf_state_right = 0.0f;
 
     SDL_ResumeAudioStreamDevice(g_audio_stream);
-    printf("audio: opened S16 stereo @ %d Hz", cfg_sample_rate);
+
+    /* If --tone, spin up a synthesizer thread that ignores
+     * incoming ANALOG_OUT and just generates 440 Hz. Otherwise no
+     * audio thread is needed - apply_frame pushes per-message. */
+    if (g_tone_mode) {
+        g_tone_thread_stop = 0;
+        g_tone_thread = SDL_CreateThread(tone_thread_main, "d7a-tone", NULL);
+        if (!g_tone_thread) {
+            fprintf(stderr, "SDL_CreateThread failed: %s\n", SDL_GetError());
+            SDL_DestroyAudioStream(g_audio_stream);
+            g_audio_stream = NULL;
+            SDL_Quit();
+            return -1;
+        }
+    }
+
+    printf("audio: opened S16 stereo @ %d Hz (event-driven push)", cfg_sample_rate);
     if (lpf_alpha < 1.0f) {
         printf(", IIR LPF @ %d Hz (alpha=%.3f)", cfg_audio_lowpass_hz, lpf_alpha);
     }
@@ -397,6 +543,11 @@ static void audio_play_startup_beep(void) {
 }
 
 static void audio_shutdown(void) {
+    if (g_tone_thread) {
+        g_tone_thread_stop = 1;
+        SDL_WaitThread(g_tone_thread, NULL);
+        g_tone_thread = NULL;
+    }
     if (g_audio_stream) {
         SDL_DestroyAudioStream(g_audio_stream);
         g_audio_stream = NULL;
@@ -521,6 +672,13 @@ static int ui_init(void) {
      * resizes the window. */
     SDL_SetRenderLogicalPresentation(g_renderer, WINDOW_W, WINDOW_H,
                                      SDL_LOGICAL_PRESENTATION_LETTERBOX);
+    /* Disable VSYNC. The default (1 = sync to monitor refresh) makes
+     * SDL_RenderPresent block ~16ms on a 60 Hz monitor, which stalls
+     * the recv loop and back-pressures cpmemu's send at PLAYZ80's
+     * ~55 KB/s rate. We don't need smooth animation - the widget
+     * just shows latched bytes. Throttle render via our own 60 fps
+     * cap in the main loop instead. */
+    SDL_SetRenderVSync(g_renderer, 0);
     printf("ui: window %dx%d opened\n", WINDOW_W, WINDOW_H);
     fflush(stdout);
     return 0;
@@ -652,14 +810,17 @@ static int ui_hit_test_button(float lx, float ly) {
 }
 
 /* Helper: update a slider value, send ANALOG_IN if it actually
- * changed. Logs the change. */
+ * changed. Logs only in verbose mode - a drag emits dozens of
+ * MOUSE_MOTION events and we don't want them in the hot path. */
 static void slider_set(int ch, uint8_t v) {
     if (g_adc_sliders[ch] == v) return;
     g_adc_sliders[ch] = v;
     send_analog_in_frame((uint8_t)(ch + 1), v);
-    printf("UI: slider A%d -> %02X (%+4d) -> ANALOG_IN\n",
-           ch + 1, (unsigned)v, (int)v - 128);
-    fflush(stdout);
+    if (g_verbose) {
+        printf("UI: slider A%d -> %02X (%+4d) -> ANALOG_IN\n",
+               ch + 1, (unsigned)v, (int)v - 128);
+        fflush(stdout);
+    }
 }
 
 /* Drain SDL events. Returns 1 if the user asked to quit (window
@@ -726,9 +887,15 @@ static int ui_pump(void) {
  * digital state lives in file-scope globals so it survives client
  * disconnect/reconnect and is visible to the SDL audio thread.
  * ====================================================================== */
+/* rx_buf sized for ~75ms of PLAYZ80 traffic at full tilt
+ * (~11000 msgs/s × 5 bytes = 55 KB/s, so 4 KB buffers ~75ms of
+ * latency in the worst case). Original 256 bytes was way
+ * undersized - filled in 5 ms at PLAYZ80's rate, which combined
+ * with VSYNC-blocked render at 16ms caused recv to fall behind
+ * and cpmemu's send to time out. */
 typedef struct {
     SOCKET   sock;
-    uint8_t  rx_buf[256];
+    uint8_t  rx_buf[4096];
     size_t   rx_len;
 } client_state_t;
 
@@ -786,8 +953,22 @@ static void apply_frame(client_state_t *c, uint8_t type,
             break;
         }
         g_last_dac[ch - 1] = (uint8_t)val;
-        int centered = (int)val - 128;
-        printf("ANALOG_OUT   ch=%u val=%02X (%+4d)\n", ch, val, centered);
+        /* Event-driven audio: if this channel feeds an audio mix,
+         * compute & push one sample to SDL right now. Synchronizes
+         * the audio sample rate to cpmemu's actual write rate -
+         * no timer race possible. */
+        if (audio_channel_in_mix((int)ch)) {
+            push_audio_sample_from_recv();
+        }
+        /* Hot path. Console printf is too slow to log every message
+         * at PLAYZ80's ~22 kHz rate - the lag back-pressures recv
+         * and cpmemu starts dropping frames. Count instead, print
+         * a one-line summary periodically (see main loop). */
+        g_analog_msg_count++;
+        if (g_verbose) {
+            int centered = (int)val - 128;
+            printf("ANALOG_OUT   ch=%u val=%02X (%+4d)\n", ch, val, centered);
+        }
         break;
     }
     case FRAME_HELLO: {
@@ -837,34 +1018,48 @@ static void drain_frames(client_state_t *c) {
     }
 }
 
-/* Pump one non-blocking recv on the active client. Returns:
- *    0 if connection still alive (or nothing to do this tick)
+/* Pump non-blocking recv on the active client. Loops until either
+ * the kernel buffer is empty (WSAEWOULDBLOCK) or our rx buffer is
+ * full - drains everything available this tick rather than just
+ * one recv-worth. Returns:
+ *    0 if connection still alive
  *   -1 if the connection should be closed (clean close, reset, or
- *      malformed frame). Updates *c (rx buffer) and may close c->sock
- *      indirectly via drain_frames. */
+ *      malformed frame). May close c->sock indirectly via
+ *      drain_frames. */
 static int client_pump(client_state_t *c) {
     if (c->sock == INVALID_SOCKET) return -1;
-    if (c->rx_len >= sizeof c->rx_buf) {
-        printf("** rx buffer full with no progress, closing\n");
-        return -1;
-    }
-    int n = recv(c->sock, (char *)(c->rx_buf + c->rx_len),
-                 (int)(sizeof c->rx_buf - c->rx_len), 0);
-    if (n == 0) {
-        printf("[client closed connection]\n");
-        return -1;
-    }
-    if (n == SOCKET_ERROR) {
-        int e = WSAGetLastError();
-        if (e == WSAEWOULDBLOCK) return 0;          /* expected on idle ticks */
-        if (e == WSAEINTR || e == WSAECONNRESET) {
-            printf("[client reset]\n");
+    for (;;) {
+        if (c->rx_len >= sizeof c->rx_buf) {
+            /* Drain what we can first, then retry. */
+            drain_frames(c);
+            if (c->sock == INVALID_SOCKET) return -1;
+            if (c->rx_len >= sizeof c->rx_buf) {
+                /* drain_frames couldn't make any progress - means
+                 * the buffer contains a single oversized "frame"
+                 * (>4KB length prefix), which is impossible for our
+                 * protocol. Treat as protocol error. */
+                printf("** rx buffer full with no progress, closing\n");
+                return -1;
+            }
+        }
+        int n = recv(c->sock, (char *)(c->rx_buf + c->rx_len),
+                     (int)(sizeof c->rx_buf - c->rx_len), 0);
+        if (n == 0) {
+            printf("[client closed connection]\n");
             return -1;
         }
-        fprintf(stderr, "recv: WSA error %d\n", e);
-        return -1;
+        if (n == SOCKET_ERROR) {
+            int e = WSAGetLastError();
+            if (e == WSAEWOULDBLOCK) break;          /* kernel buffer drained */
+            if (e == WSAEINTR || e == WSAECONNRESET) {
+                printf("[client reset]\n");
+                return -1;
+            }
+            fprintf(stderr, "recv: WSA error %d\n", e);
+            return -1;
+        }
+        c->rx_len += (size_t)n;
     }
-    c->rx_len += (size_t)n;
     drain_frames(c);
     if (c->sock == INVALID_SOCKET) return -1;
     return 0;
@@ -878,23 +1073,26 @@ static void set_socket_nonblocking(SOCKET s) {
 int main(int argc, char **argv) {
     int port = DEFAULT_PORT;
 
-    /* Tiny ad-hoc CLI parser: accept --beep (in any position) and
-     * an optional positional port number. */
+    /* Tiny ad-hoc CLI parser. Flags accepted in any position. */
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
         if (strcmp(a, "--beep") == 0) {
             g_beep_on_start = 1;
+        } else if (strcmp(a, "--verbose") == 0 || strcmp(a, "-v") == 0) {
+            g_verbose = 1;
+        } else if (strcmp(a, "--tone") == 0) {
+            g_tone_mode = 1;
         } else if (a[0] != '-') {
             int p = atoi(a);
             if (p <= 0 || p > 65535) {
-                fprintf(stderr, "usage: %s [--beep] [port]   (default %d)\n",
+                fprintf(stderr, "usage: %s [--beep] [--verbose] [port]   (default %d)\n",
                         argv[0], DEFAULT_PORT);
                 return 1;
             }
             port = p;
         } else {
             fprintf(stderr, "unknown option '%s'\n", a);
-            fprintf(stderr, "usage: %s [--beep] [port]   (default %d)\n",
+            fprintf(stderr, "usage: %s [--beep] [--verbose] [port]   (default %d)\n",
                     argv[0], DEFAULT_PORT);
             return 1;
         }
@@ -969,8 +1167,11 @@ int main(int argc, char **argv) {
     set_socket_nonblocking(g_listener);
 
     printf("d7a-player: listening on 127.0.0.1:%d\n", port);
-    printf("d7a-player: phase C7.7 - + analog input sliders\n");
+    printf("d7a-player: phase C7.9 - ready for PLAYZ80%s\n",
+           g_verbose ? " (verbose logging on)" : "");
     fflush(stdout);
+
+    Uint64 last_summary_ms = SDL_GetTicks();
 
     /* Event-driven main loop. Ticks at ~60 Hz, interleaving:
      *   - SDL event pump (window close, mouse clicks)
@@ -1039,6 +1240,26 @@ int main(int argc, char **argv) {
         if (now - last_render_ms >= render_interval_ms) {
             ui_render();
             last_render_ms = now;
+        }
+
+        /* Periodic summary (every ~2s): the message rate from cpmemu
+         * and the audio thread's actual sample production rate.
+         * The two should be related by ~2× for PLAYZ80 (one audio
+         * sample per A1+A3 pair) and the audio rate should track
+         * cfg_sample_rate within a few percent. */
+        if (now - last_summary_ms >= 2000) {
+            double secs = (double)(now - last_summary_ms) / 1000.0;
+            int audio_samples = g_audio_samples;
+            g_audio_samples = 0;
+            if (g_analog_msg_count > 0 || audio_samples > 0) {
+                printf("[rx: %d msgs (%.0f Hz)  audio: %d samples (%.0f Hz, want %d)]\n",
+                       g_analog_msg_count, (double)g_analog_msg_count / secs,
+                       audio_samples,      (double)audio_samples / secs,
+                       cfg_sample_rate);
+                fflush(stdout);
+            }
+            g_analog_msg_count = 0;
+            last_summary_ms = now;
         }
 
         /* Throttle so we're not pegging a CPU core. 4ms ≈ 250 Hz which
