@@ -672,8 +672,8 @@ int cpu_step(void) {
     case 0xF6: cpu.a = or8 (cpu.a, fetch8()); t = 7; break;
     case 0xFE: cp8(cpu.a, fetch8());          t = 7; break;
 
-    case 0xD3: { uint8_t p = fetch8(); io_out(p, cpu.a); t = 11; break; }  /* OUT (n),A */
-    case 0xDB: { uint8_t p = fetch8(); cpu.a = io_in(p); t = 11; break; }  /* IN A,(n) */
+    case 0xD3: { uint8_t p = fetch8(); io_out(p, cpu.a); t = 11 + g_io_wait_states; break; }  /* OUT (n),A */
+    case 0xDB: { uint8_t p = fetch8(); cpu.a = io_in(p); t = 11 + g_io_wait_states; break; }  /* IN A,(n) */
 
     case 0xCB: t = exec_cb(); break;
     case 0xED: t = exec_ed(); break;
@@ -768,24 +768,26 @@ static int exec_ed(void) {
     inc_r();
 
     switch (op) {
-    /* IN r,(C) / OUT (C),r / IN (C) */
-    case 0x40: cpu.b = io_in(cpu.c); cpu.f = (cpu.f & FC) | (cpu.b & (FS | FY | FX)) | parity_tbl[cpu.b] | (cpu.b == 0 ? FZ : 0); return 12;
-    case 0x48: cpu.c = io_in(cpu.c); cpu.f = (cpu.f & FC) | (cpu.c & (FS | FY | FX)) | parity_tbl[cpu.c] | (cpu.c == 0 ? FZ : 0); return 12;
-    case 0x50: cpu.d = io_in(cpu.c); cpu.f = (cpu.f & FC) | (cpu.d & (FS | FY | FX)) | parity_tbl[cpu.d] | (cpu.d == 0 ? FZ : 0); return 12;
-    case 0x58: cpu.e = io_in(cpu.c); cpu.f = (cpu.f & FC) | (cpu.e & (FS | FY | FX)) | parity_tbl[cpu.e] | (cpu.e == 0 ? FZ : 0); return 12;
-    case 0x60: cpu.h = io_in(cpu.c); cpu.f = (cpu.f & FC) | (cpu.h & (FS | FY | FX)) | parity_tbl[cpu.h] | (cpu.h == 0 ? FZ : 0); return 12;
-    case 0x68: cpu.l = io_in(cpu.c); cpu.f = (cpu.f & FC) | (cpu.l & (FS | FY | FX)) | parity_tbl[cpu.l] | (cpu.l == 0 ? FZ : 0); return 12;
-    case 0x70: { uint8_t v = io_in(cpu.c); cpu.f = (cpu.f & FC) | (v & (FS | FY | FX)) | parity_tbl[v] | (v == 0 ? FZ : 0); return 12; }
-    case 0x78: cpu.a = io_in(cpu.c); cpu.f = (cpu.f & FC) | (cpu.a & (FS | FY | FX)) | parity_tbl[cpu.a] | (cpu.a == 0 ? FZ : 0); return 12;
+    /* IN r,(C) / OUT (C),r / IN (C). g_io_wait_states is updated by
+     * io_in / io_out; cards that need a settling delay (D+7A analog
+     * ports) bump it via io_add_wait inside their port_in/port_out. */
+    case 0x40: cpu.b = io_in(cpu.c); cpu.f = (cpu.f & FC) | (cpu.b & (FS | FY | FX)) | parity_tbl[cpu.b] | (cpu.b == 0 ? FZ : 0); return 12 + g_io_wait_states;
+    case 0x48: cpu.c = io_in(cpu.c); cpu.f = (cpu.f & FC) | (cpu.c & (FS | FY | FX)) | parity_tbl[cpu.c] | (cpu.c == 0 ? FZ : 0); return 12 + g_io_wait_states;
+    case 0x50: cpu.d = io_in(cpu.c); cpu.f = (cpu.f & FC) | (cpu.d & (FS | FY | FX)) | parity_tbl[cpu.d] | (cpu.d == 0 ? FZ : 0); return 12 + g_io_wait_states;
+    case 0x58: cpu.e = io_in(cpu.c); cpu.f = (cpu.f & FC) | (cpu.e & (FS | FY | FX)) | parity_tbl[cpu.e] | (cpu.e == 0 ? FZ : 0); return 12 + g_io_wait_states;
+    case 0x60: cpu.h = io_in(cpu.c); cpu.f = (cpu.f & FC) | (cpu.h & (FS | FY | FX)) | parity_tbl[cpu.h] | (cpu.h == 0 ? FZ : 0); return 12 + g_io_wait_states;
+    case 0x68: cpu.l = io_in(cpu.c); cpu.f = (cpu.f & FC) | (cpu.l & (FS | FY | FX)) | parity_tbl[cpu.l] | (cpu.l == 0 ? FZ : 0); return 12 + g_io_wait_states;
+    case 0x70: { uint8_t v = io_in(cpu.c); cpu.f = (cpu.f & FC) | (v & (FS | FY | FX)) | parity_tbl[v] | (v == 0 ? FZ : 0); return 12 + g_io_wait_states; }
+    case 0x78: cpu.a = io_in(cpu.c); cpu.f = (cpu.f & FC) | (cpu.a & (FS | FY | FX)) | parity_tbl[cpu.a] | (cpu.a == 0 ? FZ : 0); return 12 + g_io_wait_states;
 
-    case 0x41: io_out(cpu.c, cpu.b); return 12;
-    case 0x49: io_out(cpu.c, cpu.c); return 12;
-    case 0x51: io_out(cpu.c, cpu.d); return 12;
-    case 0x59: io_out(cpu.c, cpu.e); return 12;
-    case 0x61: io_out(cpu.c, cpu.h); return 12;
-    case 0x69: io_out(cpu.c, cpu.l); return 12;
-    case 0x71: io_out(cpu.c, 0);     return 12;   /* OUT (C),0 undocumented */
-    case 0x79: io_out(cpu.c, cpu.a); return 12;
+    case 0x41: io_out(cpu.c, cpu.b); return 12 + g_io_wait_states;
+    case 0x49: io_out(cpu.c, cpu.c); return 12 + g_io_wait_states;
+    case 0x51: io_out(cpu.c, cpu.d); return 12 + g_io_wait_states;
+    case 0x59: io_out(cpu.c, cpu.e); return 12 + g_io_wait_states;
+    case 0x61: io_out(cpu.c, cpu.h); return 12 + g_io_wait_states;
+    case 0x69: io_out(cpu.c, cpu.l); return 12 + g_io_wait_states;
+    case 0x71: io_out(cpu.c, 0);     return 12 + g_io_wait_states;   /* OUT (C),0 undocumented */
+    case 0x79: io_out(cpu.c, cpu.a); return 12 + g_io_wait_states;
 
     /* SBC/ADC HL,rr */
     case 0x42: SET_HL(sbc16(HL(), BC()));    return 15;
@@ -944,76 +946,86 @@ static int exec_ed(void) {
         return 16;
     }
 
-    /* Block I/O */
+    /* Block I/O. Capture g_io_wait_states right after the io_in/
+     * io_out call so the wait count survives the surrounding
+     * bookkeeping and gets included in the returned cycle count. */
     case 0xA2: { /* INI */
         uint8_t v = io_in(cpu.c);
+        int w = g_io_wait_states;
         mem_write(HL(), v);
         cpu.b--;
         SET_HL(HL() + 1);
         cpu.f = (cpu.b == 0 ? FZ : 0) | FN;
-        return 16;
+        return 16 + w;
     }
     case 0xAA: { /* IND */
         uint8_t v = io_in(cpu.c);
+        int w = g_io_wait_states;
         mem_write(HL(), v);
         cpu.b--;
         SET_HL(HL() - 1);
         cpu.f = (cpu.b == 0 ? FZ : 0) | FN;
-        return 16;
+        return 16 + w;
     }
     case 0xB2: { /* INIR */
         uint8_t v = io_in(cpu.c);
+        int w = g_io_wait_states;
         mem_write(HL(), v);
         cpu.b--;
         SET_HL(HL() + 1);
         cpu.f = FZ | FN;
-        if (cpu.b != 0) { cpu.pc -= 2; cpu.f &= ~FZ; return 21; }
+        if (cpu.b != 0) { cpu.pc -= 2; cpu.f &= ~FZ; return 21 + w; }
         (void)v;
-        return 16;
+        return 16 + w;
     }
     case 0xBA: { /* INDR */
         uint8_t v = io_in(cpu.c);
+        int w = g_io_wait_states;
         mem_write(HL(), v);
         cpu.b--;
         SET_HL(HL() - 1);
         cpu.f = FZ | FN;
-        if (cpu.b != 0) { cpu.pc -= 2; cpu.f &= ~FZ; return 21; }
+        if (cpu.b != 0) { cpu.pc -= 2; cpu.f &= ~FZ; return 21 + w; }
         (void)v;
-        return 16;
+        return 16 + w;
     }
     case 0xA3: { /* OUTI */
         uint8_t v = mem_read(HL());
         io_out(cpu.c, v);
+        int w = g_io_wait_states;
         cpu.b--;
         SET_HL(HL() + 1);
         cpu.f = (cpu.b == 0 ? FZ : 0) | FN;
-        return 16;
+        return 16 + w;
     }
     case 0xAB: { /* OUTD */
         uint8_t v = mem_read(HL());
         io_out(cpu.c, v);
+        int w = g_io_wait_states;
         cpu.b--;
         SET_HL(HL() - 1);
         cpu.f = (cpu.b == 0 ? FZ : 0) | FN;
-        return 16;
+        return 16 + w;
     }
     case 0xB3: { /* OTIR */
         uint8_t v = mem_read(HL());
         io_out(cpu.c, v);
+        int w = g_io_wait_states;
         cpu.b--;
         SET_HL(HL() + 1);
         cpu.f = FZ | FN;
-        if (cpu.b != 0) { cpu.pc -= 2; cpu.f &= ~FZ; return 21; }
-        return 16;
+        if (cpu.b != 0) { cpu.pc -= 2; cpu.f &= ~FZ; return 21 + w; }
+        return 16 + w;
     }
     case 0xBB: { /* OTDR */
         uint8_t v = mem_read(HL());
         io_out(cpu.c, v);
+        int w = g_io_wait_states;
         cpu.b--;
         SET_HL(HL() - 1);
         cpu.f = FZ | FN;
-        if (cpu.b != 0) { cpu.pc -= 2; cpu.f &= ~FZ; return 21; }
-        return 16;
+        if (cpu.b != 0) { cpu.pc -= 2; cpu.f &= ~FZ; return 21 + w; }
+        return 16 + w;
     }
 
     default:

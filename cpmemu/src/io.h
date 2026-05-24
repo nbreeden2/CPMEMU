@@ -21,6 +21,18 @@ serial_backend_t *io_pick_backend(const char *spec);
 uint8_t io_in (uint8_t port);
 void    io_out(uint8_t port, uint8_t value);
 
+/* Per-access wait-state side channel. io_in/io_out zero this on entry;
+ * cards that need to extend the bus cycle (e.g. D+7A's 5us analog-
+ * settling delay) call io_add_wait(N) from inside their port_in/
+ * port_out handler to add N T-states. The CPU's IN/OUT instructions
+ * read g_io_wait_states after the io_in/io_out call returns and add
+ * it to the instruction's cycle count.
+ *
+ * Cards that don't opt in (most of them) leave g_io_wait_states at 0
+ * and the instruction takes its normal 11/12/16/21 cycles. */
+extern int g_io_wait_states;
+void io_add_wait(int n);
+
 /* IMSAI CP-A port FF is two independent things: the DATA switches on
  * the front panel (read via IN A,(FF)) and the Programmed Output LEDs
  * (written via OUT (FF),A). The emulator holds them as separate state.

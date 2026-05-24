@@ -309,13 +309,21 @@ int io_logio_get(int idx, uint8_t *port_out, const char **path_out) {
  * (not in s100_port_*) so that direct s100_port_in/_out calls from
  * MCP / monitor inspection do NOT fire a port breakpoint — only
  * actual emulated-CPU I/O does. */
+int g_io_wait_states;
+
+void io_add_wait(int n) {
+    g_io_wait_states += n;
+}
+
 uint8_t io_in(uint8_t port) {
+    g_io_wait_states = 0;
     uint8_t v = s100_port_in(port);
     if (g_bpio_active) bpio_check(port, BPIO_DIR_R, v);
     return v;
 }
 
 void io_out(uint8_t port, uint8_t val) {
+    g_io_wait_states = 0;
     s100_port_out(port, val);
     if (g_bpio_active) bpio_check(port, BPIO_DIR_W, val);
     /* Walk LOGIO slots. Small fixed array — fast in the common case
