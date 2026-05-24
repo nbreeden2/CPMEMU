@@ -1,0 +1,10 @@
+build/
+*.obj
+*.pdb
+*.ilk
+*.exe
+*.dll
+
+# SDL3 SDK — uses dazzler-display's bundled copy as fallback,
+# or a user-pointed SDL2_DIR. Not part of this repo.
+SDL3-*/
