@@ -337,13 +337,81 @@ static void d7a_shutdown(void) {
     }
 }
 
+/* Snapshot format: 2-byte version header + 16 bytes of state
+ * (digital_out, digital_in, 7x analog_out, 7x analog_in). port_base
+ * intentionally NOT serialized - it's a startup-config decision
+ * driven by the current CNF, not state-machine state to restore. */
+#define D7A_SNAPSHOT_VERSION 1
+
+static void d7a_serialize(FILE *f) {
+    fputc(D7A_SNAPSHOT_VERSION & 0xFF, f);
+    fputc((D7A_SNAPSHOT_VERSION >> 8) & 0xFF, f);
+    fputc(g_digital_out, f);
+    fputc(g_digital_in,  f);
+    for (int i = 0; i < D7A_NUM_ANALOG; i++) fputc(g_analog_out[i], f);
+    for (int i = 0; i < D7A_NUM_ANALOG; i++) fputc(g_analog_in[i],  f);
+}
+
+static void d7a_deserialize(FILE *f) {
+    int lo = fgetc(f), hi = fgetc(f);
+    if (lo < 0 || hi < 0) return;
+    int version = lo | (hi << 8);
+    if (version != D7A_SNAPSHOT_VERSION) {
+        fprintf(stderr,
+            "d7a: snapshot version %d unsupported; state unchanged\n",
+            version);
+        return;
+    }
+    int dout = fgetc(f);
+    int din  = fgetc(f);
+    if (dout < 0 || din < 0) return;
+    uint8_t a_out[D7A_NUM_ANALOG];
+    uint8_t a_in[D7A_NUM_ANALOG];
+    for (int i = 0; i < D7A_NUM_ANALOG; i++) {
+        int v = fgetc(f);
+        if (v < 0) return;
+        a_out[i] = (uint8_t)v;
+    }
+    for (int i = 0; i < D7A_NUM_ANALOG; i++) {
+        int v = fgetc(f);
+        if (v < 0) return;
+        a_in[i] = (uint8_t)v;
+    }
+    /* All-or-nothing apply: only commit after every byte read OK,
+     * so a truncated snapshot leaves the live card untouched. */
+    g_digital_out = (uint8_t)dout;
+    g_digital_in  = (uint8_t)din;
+    memcpy(g_analog_out, a_out, sizeof a_out);
+    memcpy(g_analog_in,  a_in,  sizeof a_in);
+
+    /* If a player is connected, push the restored OUT state so its
+     * LEDs / audio mix engine reflect the restored values. (The
+     * player's UI inputs - slider positions, buttons - live in the
+     * player process and aren't part of cpmemu's snapshot. On
+     * reconnect the player will re-push them via its accept-time
+     * resync.) */
+    if (sock != INVALID_SOCKET) {
+        send_frame(FRAME_DIGITAL_OUT, &g_digital_out, 1);
+        for (int i = 0; i < D7A_NUM_ANALOG; i++) {
+            uint8_t pay[2] = { (uint8_t)(i + 1), g_analog_out[i] };
+            send_frame(FRAME_ANALOG_OUT, pay, sizeof pay);
+        }
+    }
+}
+
 static s100_card_t d7a_card = {
-    .name     = "Cromemco D+7A I/O",
-    .port_in  = d7a_port_in,
-    .port_out = d7a_port_out,
-    .reset    = d7a_reset,
-    .tick     = d7a_tick,
-    .shutdown = d7a_shutdown,
+    /* "D+7AIO" not "D+7A I/O" - the slash in I/O would make
+     * fopen("card-Cromemco D+7A I/O.bin", "w") try to traverse a
+     * non-existent "card-Cromemco D+7A I/" directory. Cromemco
+     * marketed the card as "D+7AIO" anyway. */
+    .name        = "Cromemco D+7AIO",
+    .port_in     = d7a_port_in,
+    .port_out    = d7a_port_out,
+    .reset       = d7a_reset,
+    .tick        = d7a_tick,
+    .shutdown    = d7a_shutdown,
+    .serialize   = d7a_serialize,
+    .deserialize = d7a_deserialize,
 };
 
 void cromemco_d7a_card_init(uint8_t port_base) {
