@@ -7,14 +7,11 @@
  * an analog-input slider widget. See D7A_CARD.md for the full
  * design and wire protocol.
  *
- * Phase C7.6 status: live mix engine + digital LED/button widget.
- * Audio: SDL3 audio callback samples g_last_dac[] at sample_rate,
- *   mixes per cfg_audio_left/right, optional one-pole IIR LPF.
- * UI:    SDL3 window (480x200) shows 8 LEDs for digital OUT
- *   (driven by cpmemu) and 8 clickable buttons for digital IN
- *   (user clicks send DIGITAL_IN to cpmemu).
- * Main loop is now SDL event-driven (poll SDL events + non-
- *   blocking accept/recv + render at ~30 fps in one thread).
+ * Phase C7.7 status: + analog input sliders. Widget now has three
+ * sections in a 480x380 window:
+ *   OUT LEDs    - cpmemu drives, player displays
+ *   IN buttons  - user clicks, player sends DIGITAL_IN
+ *   ADC sliders - user drags, player sends ANALOG_IN per channel
  *
  * Skip the window entirely with show_widget = off in the cnf if
  * you only want headless audio playback.
@@ -89,6 +86,17 @@ static volatile uint8_t g_last_digital = 0;
  * widget buttons; sent to cpmemu via DIGITAL_IN frame whenever
  * a bit toggles. */
 static uint8_t g_digital_in_buttons = 0;
+
+/* User-driven ADC values. Edited by mouse drag on the slider
+ * widgets; sent to cpmemu via ANALOG_IN(channel, byte) frames on
+ * every change. Initial 0x80 = bipolar mid-voltage (silence for
+ * audio sources, no offset for sensor reads). */
+static uint8_t g_adc_sliders[7] = {0x80,0x80,0x80,0x80,0x80,0x80,0x80};
+
+/* Which slider (0..6) the user is currently dragging, or -1 if not
+ * dragging. Set in MOUSE_BUTTON_DOWN, updated in MOUSE_MOTION,
+ * cleared in MOUSE_BUTTON_UP. */
+static int g_drag_slider = -1;
 
 /* The active client socket, set by the main loop on accept(),
  * cleared on disconnect. UI code uses this to send DIGITAL_IN
@@ -410,18 +418,33 @@ static void audio_shutdown(void) {
  *          g_digital_in_buttons and sends DIGITAL_IN frame.
  *   y=180  bit-number labels under buttons
  *
- * Forward decl - the click handler needs send_digital_in_frame()
- * which is defined further down with the other wire-protocol code. */
+ * Forward decls - the click/drag handlers need
+ * send_digital_in_frame and send_analog_in_frame, which are
+ * defined further down with the other wire-protocol code. */
 static void send_digital_in_frame(uint8_t byte);
+static void send_analog_in_frame(uint8_t channel, uint8_t byte);
 
-#define CELL_W      50
-#define CELL_H      40
-#define CELL_GAP    5
-#define CELL_X0     40
-#define LED_ROW_Y   30
-#define BTN_ROW_Y   125
-#define WINDOW_W    480
-#define WINDOW_H    200
+#define CELL_W            50
+#define CELL_H            40
+#define CELL_GAP          5
+#define CELL_X0           40
+#define LED_ROW_Y         30
+#define BTN_ROW_Y         125
+#define WINDOW_W          480
+#define WINDOW_H          400
+
+/* Slider section (C7.7). 7 rows, one per ADC channel A1..A7.
+ * SLIDER_HEADER_Y must clear the button-row digit labels which sit at
+ * y = BTN_ROW_Y + CELL_H + 8 = 173..181 (debug font is 8px tall). */
+#define SLIDER_HEADER_Y   195
+#define SLIDER_Y0         215            /* first track top */
+#define SLIDER_ROW_H      22             /* track-top to next-track-top */
+#define SLIDER_TRACK_X    50
+#define SLIDER_TRACK_W    300
+#define SLIDER_TRACK_H    14
+#define SLIDER_THUMB_W    3
+#define SLIDER_LABEL_X    15
+#define SLIDER_VALUE_X    360
 
 static SDL_FRect cell_rect(int bit_idx_lsb, int row_y) {
     /* bit_idx_lsb: 0 = LSB (rightmost), 7 = MSB (leftmost) */
@@ -433,6 +456,45 @@ static SDL_FRect cell_rect(int bit_idx_lsb, int row_y) {
         (float)CELL_H,
     };
     return r;
+}
+
+static SDL_FRect slider_track_rect(int channel_idx_zero) {
+    /* channel_idx_zero: 0..6 for A1..A7 */
+    SDL_FRect r = {
+        (float)SLIDER_TRACK_X,
+        (float)(SLIDER_Y0 + channel_idx_zero * SLIDER_ROW_H),
+        (float)SLIDER_TRACK_W,
+        (float)SLIDER_TRACK_H,
+    };
+    return r;
+}
+
+/* Hit-test the slider tracks. Returns the channel index (0..6) the
+ * user is pointing at, or -1 if the click is outside any track.
+ * Used both on MOUSE_BUTTON_DOWN (to start dragging) and to allow
+ * click-to-jump anywhere on the track. */
+static int ui_hit_test_slider(float lx, float ly) {
+    if (lx < SLIDER_TRACK_X || lx >= SLIDER_TRACK_X + SLIDER_TRACK_W) return -1;
+    if (ly < SLIDER_Y0) return -1;
+    int row = (int)((ly - SLIDER_Y0) / SLIDER_ROW_H);
+    if (row < 0 || row >= 7) return -1;
+    /* Reject clicks that landed in the gap below the track within
+     * the row (so the value-label area isn't a click target). */
+    float track_y = (float)(SLIDER_Y0 + row * SLIDER_ROW_H);
+    if (ly >= track_y + SLIDER_TRACK_H) return -1;
+    return row;
+}
+
+/* Map an x coordinate (already inside the track horizontally) to
+ * a 0..255 DAC value. Clamps at the edges. */
+static uint8_t slider_value_from_x(float lx) {
+    float frac = (lx - (float)SLIDER_TRACK_X) / (float)SLIDER_TRACK_W;
+    if (frac < 0.0f) frac = 0.0f;
+    if (frac > 1.0f) frac = 1.0f;
+    int v = (int)(frac * 255.0f + 0.5f);
+    if (v < 0)   v = 0;
+    if (v > 255) v = 255;
+    return (uint8_t)v;
 }
 
 static int ui_init(void) {
@@ -520,6 +582,52 @@ static void ui_render(void) {
                             lbl);
     }
 
+    /* ADC slider section. */
+    SDL_SetRenderDrawColor(g_renderer, 200, 200, 200, 255);
+    SDL_RenderDebugText(g_renderer, CELL_X0, SLIDER_HEADER_Y,
+                        "ADC (drag to set)");
+
+    for (int ch = 0; ch < 7; ch++) {
+        SDL_FRect track = slider_track_rect(ch);
+        uint8_t v = g_adc_sliders[ch];
+
+        /* Track background. */
+        SDL_SetRenderDrawColor(g_renderer, 40, 40, 48, 255);
+        SDL_RenderFillRect(g_renderer, &track);
+
+        /* Filled bar from left edge to thumb. Cyan-ish so it visibly
+         * differs from the OUT (red) and IN (green) sections. */
+        SDL_FRect fill = track;
+        fill.w = (float)v * (float)SLIDER_TRACK_W / 255.0f;
+        SDL_SetRenderDrawColor(g_renderer, 60, 130, 180, 255);
+        SDL_RenderFillRect(g_renderer, &fill);
+
+        /* Thumb - a vertical bar slightly taller than the track. */
+        SDL_FRect thumb = {
+            track.x + (float)v * (float)SLIDER_TRACK_W / 255.0f - SLIDER_THUMB_W / 2.0f,
+            track.y - 2.0f,
+            (float)SLIDER_THUMB_W,
+            (float)SLIDER_TRACK_H + 4.0f,
+        };
+        SDL_SetRenderDrawColor(g_renderer, 240, 240, 240, 255);
+        SDL_RenderFillRect(g_renderer, &thumb);
+
+        /* Outline. */
+        SDL_SetRenderDrawColor(g_renderer, 130, 150, 180, 255);
+        SDL_RenderRect(g_renderer, &track);
+
+        /* Channel label "A1:" left of track. */
+        char lbl[8];
+        snprintf(lbl, sizeof lbl, "A%d:", ch + 1);
+        SDL_SetRenderDrawColor(g_renderer, 200, 200, 200, 255);
+        SDL_RenderDebugText(g_renderer, SLIDER_LABEL_X, track.y + 3.0f, lbl);
+
+        /* Value text right of track: "80 (+0)" style. */
+        char val[16];
+        snprintf(val, sizeof val, "%02X (%+4d)", (unsigned)v, (int)v - 128);
+        SDL_RenderDebugText(g_renderer, SLIDER_VALUE_X, track.y + 3.0f, val);
+    }
+
     /* Connection status at the bottom. */
     SDL_SetRenderDrawColor(g_renderer, 160, 160, 160, 255);
     SDL_RenderDebugText(g_renderer, CELL_X0, WINDOW_H - 14,
@@ -543,6 +651,17 @@ static int ui_hit_test_button(float lx, float ly) {
     return -1;
 }
 
+/* Helper: update a slider value, send ANALOG_IN if it actually
+ * changed. Logs the change. */
+static void slider_set(int ch, uint8_t v) {
+    if (g_adc_sliders[ch] == v) return;
+    g_adc_sliders[ch] = v;
+    send_analog_in_frame((uint8_t)(ch + 1), v);
+    printf("UI: slider A%d -> %02X (%+4d) -> ANALOG_IN\n",
+           ch + 1, (unsigned)v, (int)v - 128);
+    fflush(stdout);
+}
+
 /* Drain SDL events. Returns 1 if the user asked to quit (window
  * close or Escape key); 0 otherwise. */
 static int ui_pump(void) {
@@ -555,25 +674,45 @@ static int ui_pump(void) {
         case SDL_EVENT_KEY_DOWN:
             if (e.key.scancode == SDL_SCANCODE_ESCAPE) return 1;
             break;
-        case SDL_EVENT_MOUSE_BUTTON_DOWN:
-            if (e.button.button == SDL_BUTTON_LEFT) {
-                /* SDL_MOUSE_BUTTON_EVENT.x/y are in the renderer's
-                 * logical coordinate space when logical presentation
-                 * is set. */
+        case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+            if (e.button.button != SDL_BUTTON_LEFT) break;
+            float lx, ly;
+            SDL_RenderCoordinatesFromWindow(g_renderer,
+                                            e.button.x, e.button.y,
+                                            &lx, &ly);
+            /* Try buttons (DIGITAL_IN) first. */
+            int bit = ui_hit_test_button(lx, ly);
+            if (bit >= 0) {
+                g_digital_in_buttons ^= (uint8_t)(1u << bit);
+                send_digital_in_frame(g_digital_in_buttons);
+                printf("UI: button bit %d %s -> DIGITAL_IN=%02X\n",
+                       bit,
+                       (g_digital_in_buttons >> bit) & 1 ? "ON " : "OFF",
+                       (unsigned)g_digital_in_buttons);
+                fflush(stdout);
+                break;
+            }
+            /* Then sliders (ANALOG_IN). Click-to-jump + start drag. */
+            int slider = ui_hit_test_slider(lx, ly);
+            if (slider >= 0) {
+                g_drag_slider = slider;
+                slider_set(slider, slider_value_from_x(lx));
+            }
+            break;
+        }
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+            if (e.button.button == SDL_BUTTON_LEFT) g_drag_slider = -1;
+            break;
+        case SDL_EVENT_MOUSE_MOTION:
+            if (g_drag_slider >= 0 && (e.motion.state & SDL_BUTTON_LMASK)) {
                 float lx, ly;
                 SDL_RenderCoordinatesFromWindow(g_renderer,
-                                                e.button.x, e.button.y,
+                                                e.motion.x, e.motion.y,
                                                 &lx, &ly);
-                int bit = ui_hit_test_button(lx, ly);
-                if (bit >= 0) {
-                    g_digital_in_buttons ^= (uint8_t)(1u << bit);
-                    send_digital_in_frame(g_digital_in_buttons);
-                    printf("UI: button bit %d %s -> DIGITAL_IN=%02X\n",
-                           bit,
-                           (g_digital_in_buttons >> bit) & 1 ? "ON " : "OFF",
-                           (unsigned)g_digital_in_buttons);
-                    fflush(stdout);
-                }
+                /* Stay on the locked slider even if the cursor
+                 * wanders vertically off the track - feels more
+                 * natural than abruptly releasing. */
+                slider_set(g_drag_slider, slider_value_from_x(lx));
             }
             break;
         default: break;
@@ -612,6 +751,14 @@ static void send_digital_in_frame(uint8_t byte) {
     uint8_t frame[4] = { 0x00, 0x02, FRAME_DIGITAL_IN, byte };
     /* Best-effort send. If it fails the main loop will notice on
      * the next recv and close the socket. */
+    send(g_active_client, (const char *)frame, sizeof frame, 0);
+}
+
+/* Send ANALOG_IN(channel, byte) frame. channel is 1..7. Same
+ * best-effort / no-op-when-offline semantics as DIGITAL_IN. */
+static void send_analog_in_frame(uint8_t channel, uint8_t byte) {
+    if (g_active_client == INVALID_SOCKET) return;
+    uint8_t frame[5] = { 0x00, 0x03, FRAME_ANALOG_IN, channel, byte };
     send(g_active_client, (const char *)frame, sizeof frame, 0);
 }
 
@@ -822,7 +969,7 @@ int main(int argc, char **argv) {
     set_socket_nonblocking(g_listener);
 
     printf("d7a-player: listening on 127.0.0.1:%d\n", port);
-    printf("d7a-player: phase C7.6 - live mix engine + digital widget\n");
+    printf("d7a-player: phase C7.7 - + analog input sliders\n");
     fflush(stdout);
 
     /* Event-driven main loop. Ticks at ~60 Hz, interleaving:
@@ -859,6 +1006,14 @@ int main(int argc, char **argv) {
                 char host[INET_ADDRSTRLEN] = "?";
                 inet_ntop(AF_INET, &caddr.sin_addr, host, sizeof host);
                 printf("[connected from %s:%d]\n", host, ntohs(caddr.sin_port));
+
+                /* Resync the user's widget state to cpmemu so it
+                 * picks up where the UI left off (slider moves /
+                 * button toggles done while offline). */
+                send_digital_in_frame(g_digital_in_buttons);
+                for (int i = 0; i < 7; i++) {
+                    send_analog_in_frame((uint8_t)(i + 1), g_adc_sliders[i]);
+                }
                 fflush(stdout);
             } else {
                 int e = WSAGetLastError();

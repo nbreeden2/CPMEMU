@@ -319,6 +319,13 @@ static void d7a_reset(void) {
 }
 
 static void d7a_tick(void) {
+    /* Drive (re)connect attempts via tick too, not just lazy-on-
+     * port_out. A read-only workload (CPU only does IN A,(19h)
+     * to read ADC values, never writes) would otherwise never
+     * open the TCP socket and never see the player's ANALOG_IN
+     * frames. ensure_connected has its own backoff window so
+     * polling here is cheap when the player is offline. */
+    ensure_connected();
     recv_pump();
 }
 
