@@ -525,9 +525,10 @@ Player-side config (lives next to `d7a-player.exe`, e.g.
 # Which DAC channels (1-7) feed each audio output. Comma-separated
 # list; channels are averaged (not summed) so the output stays in
 # range no matter how many channels are mixed. Empty list = output
-# disabled. Defaults: audio_left = 1, audio_right = 2.
+# disabled. Defaults match PLAYZ80.COM and SAY.COM: A1 + A3 averaged,
+# same content on both ears (mono via stereo).
 audio_left  = 1, 3
-audio_right = 2, 4
+audio_right = 1, 3
 
 # Source sample rate (Hz). Match the program's expected loop rate;
 # 8000 is typical for MUSIC.COM-era audio. Player will up/down-
@@ -554,11 +555,16 @@ display but no sound is produced.
 
 ## 13. Open questions
 
-1. **Which port base does period software actually use?** The
-   plan-doc memory entry says cromemcosim uses ports 24-31
-   (`0x18`-`0x1F`). Confirm against the MUSIC/SPEECH source
-   listings or by tracing what those programs OUT to. If
-   `0x18` is right, the default config above matches.
+1. ~~**Which port base does period software actually use?**~~
+   **Confirmed by user (2026-05-24):** `PLAYZ80.COM` (music) and
+   `SAY.COM` (voice) on the period Cromemco disks both target
+   DAC channels **A1 and A3** of the 7-channel set (A1..A7),
+   summed to a single mono speaker on the back panel. That
+   matches the cromemcosim default port base `0x18` (so A1 sits
+   at port 0x19 and A3 at 0x1B) and pins the default player mix
+   to `audio_left = 1, 3 / audio_right = 1, 3` (same content
+   on both ears = mono via stereo). Port base for non-PLAYZ80
+   software still worth verifying if other programs show up.
 2. **DAC zero-point per voltage mode.** In bipolar mode `0x80`
    = 0V is unambiguous. In unipolar mode the program-side
    convention (DC-biased AC around `0x80` vs raw `0x00`-based
