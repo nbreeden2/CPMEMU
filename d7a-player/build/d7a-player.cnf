@@ -10,13 +10,19 @@ audio_left  = 1, 3
 audio_right = 1, 3
 
 # Source sample rate (Hz). This is the rate cpmemu writes ANALOG_OUT
-# messages. Audio is now event-driven: every ANALOG_OUT that touches
-# a channel in audio_left/right causes one sample to be pushed to
-# SDL, so SDL needs to consume at the per-write rate (NOT half of
-# it - it's one push per write, not per write-pair).
-# PLAYZ80.COM = ~22 kHz of writes; SAY.COM = similar.
+# messages. Audio is event-driven: every ANALOG_OUT that touches a
+# channel in audio_left/right causes one sample to be pushed to SDL,
+# so SDL needs to consume at the per-write rate (NOT half of it -
+# it's one push per write, not per write-pair).
 # Watch the "[rx: N msgs ... Hz]" line in the console - set this to
-# match.
+# roughly match. Per program:
+#   PLAYZ80.COM = ~22000 Hz (continuous writes to A1+A3)
+#   SAY.COM     = ~6500 Hz average, varies 4000-8500 (writes A1
+#                 only, pauses between phonemes). Variable rate
+#                 means SDL drains too fast or too slow during
+#                 different parts of speech - tolerable but not
+#                 perfect. A proper fix needs a timer-driven audio
+#                 thread (deferred to a future C7.x phase).
 sample_rate = 22000
 
 # SDL3 audio output device buffer depth in milliseconds. Smaller =
