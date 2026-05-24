@@ -294,15 +294,23 @@ cromemco_d7a_card.c                              maintains last_dac[7],
   port_out(18h..1Fh, byte):                      last_digital_out.
     if digital port:                             Loads its own config:
       store last_digital_out                       audio_left  = 1, 3
-      send DIGITAL_OUT msg               ───▶      audio_right = 2, 4
+      send DIGITAL_OUT msg               ───▶      audio_right = 1, 3
     if analog port:                                sample_rate = 8000
       store last_analog_out[N]                   On ANALOG_OUT(N, byte):
-      io_add_wait(20)        ; 5µs at 4 MHz       update last_dac[N];
-      send ANALOG_OUT msg                ───▶    if N is in left mix: emit
-                                                   one mixed left sample;
-                                                 if N is in right mix: emit
-                                                   one mixed right sample;
-                                                 push to SDL3 audio queue.
+      io_add_wait(20)        ; 5µs at 4 MHz       update last_dac[N]
+      send ANALOG_OUT msg                ───▶    (no audio side-effect)
+
+                                                 Audio thread, independently
+                                                 ticking at sample_rate Hz:
+                                                   read current last_dac[]
+                                                   mix L = avg(left set) - 128
+                                                   mix R = avg(right set) - 128
+                                                   (optional one-pole IIR LPF)
+                                                   push S16 LR frame to SDL3
+                                                 → mirrors how the real DAC +
+                                                 cap pair worked: DAC latches
+                                                 the byte continuously, cap
+                                                 and speaker integrate.
 
   port_in(18h..1Fh):
     if digital port:
@@ -362,27 +370,70 @@ in the thing that knows what cabling the user has in mind. A
 different program with different cabling expectations gets a
 different player config; cpmemu doesn't change.
 
-### From event to mixed sample
+### From event to mixed sample — timer-driven, not event-driven
 
-When an `ANALOG_OUT(channel, byte)` arrives at the player:
+ANALOG_OUT messages **just update** `last_dac[]`. They do not
+themselves emit audio samples. A separate audio thread inside
+the player runs at the configured `sample_rate` (e.g. 8 kHz)
+and on each tick:
 
-1. Update `last_dac[channel - 1] = byte`.
-2. If `channel` is in the **left** mix-set, compute and emit a
-   left sample = `(sum(last_dac[L1..Ln]) - 128 * N) / N`, where
-   N is the size of the left mix-set. This recenters around 0
-   and averages instead of summing — mirrors how a passive
-   summing network would have behaved on real hardware (no
-   clipping if both DACs are at full-scale).
-3. Same for the right mix-set, if `channel` is in it.
-4. If `channel` is in NEITHER mix-set, no audio emitted; the
-   value is just remembered for future mixes (e.g., if the
-   program reconfigures the cabling mid-run via a config
-   reload).
+1. Read current `last_dac[]` (atomic snapshot).
+2. Left sample = `(sum(last_dac[L1..Ln]) - 128 * N) / N`, where
+   N is the size of the left mix-set. Recenters around 0 and
+   averages instead of summing — mirrors how a passive summing
+   network would have behaved on real hardware (no clipping
+   if both DACs are at full-scale).
+3. Same for right sample.
+4. Optional one-pole IIR low-pass filter (Section 8.3 below).
+5. Push one S16 stereo frame to the SDL3 audio device.
+
+**Why timer-driven, not event-driven:** PLAYZ80 / SAY's CPU
+loop writes A1, settles 5µs, writes A3, all within a ~10µs
+window per audio sample. If we emitted one mixed sample per
+incoming ANALOG_OUT message, we'd produce a burst of two
+samples ~5µs apart per audio frame (200 kHz of intermediate-
+state garbage) and the "between-writes" sample would be wrong
+(A1 updated, A3 still old). Real hardware doesn't see this
+because the DAC latches the byte continuously and the speaker
++ cap integrate over a much longer time window. Sampling at
+the audio rate on a separate clock matches that integration
+behaviour exactly.
 
 Promotion from 8-bit signed centered to whatever the SDL3 audio
 device wants (S16, F32, U8) happens at the device-push boundary.
 For S16, multiply by 256. For F32, divide by 128.0. The wire
 protocol does not commit to a device format.
+
+### Optional one-pole IIR low-pass filter
+
+Real D+7A audio wiring put a small smoothing cap at the speaker
+side of the resistor sum, forming an RC low-pass. That cap did
+**two** jobs:
+
+- Smoothed quantization steps between consecutive DAC bytes
+  (so e.g. 0x80 → 0x81 came out as a soft curve rather than a
+  hard step).
+- Smoothed any sub-sample-period jitter (the 5µs gap between
+  A1 and A3 writes, plus other CPU-loop variations).
+
+Pure averaging math (`(A + B) / 2`) does **only the resistor
+summing** part, not the smoothing. Period-correct audio wants
+the smoothing too. We model it with a one-pole IIR filter, one
+multiply-add per sample:
+
+```
+out = out * (1 - α) + in * α
+```
+
+where α controls the cutoff. α=1.0 = no filtering (raw passthru).
+α=0.5 = aggressive smoothing. For a target cutoff `fc` at sample
+rate `fs`: α ≈ `fc / (fc + fs/2π)`.
+
+Player config: `audio_lowpass_hz = 4000` (cutoff in Hz) or
+`audio_lowpass_hz = off`. **Default off** so the first cut
+plays the raw bit-perfect mix and we can hear whether the
+result sounds reasonable before guessing at a cap value. Turn
+it on if PLAYZ80 sounds too "edgy" or too digital-crackly.
 
 ### Sample-rate matching
 
@@ -530,14 +581,24 @@ Player-side config (lives next to `d7a-player.exe`, e.g.
 audio_left  = 1, 3
 audio_right = 1, 3
 
-# Source sample rate (Hz). Match the program's expected loop rate;
-# 8000 is typical for MUSIC.COM-era audio. Player will up/down-
-# sample to the system audio device's native rate.
+# Source sample rate (Hz). The audio thread reads last_dac[] at
+# this rate and emits one mixed L/R frame per tick - matches the
+# program's expected loop rate. 8000 is typical for MUSIC.COM-era
+# audio. Player will up/down-sample to the system audio device's
+# native rate (typically 48000).
 sample_rate = 8000
 
 # SDL3 audio output device buffer depth in milliseconds. Smaller
 # = lower latency, more vulnerable to underruns. Default 50ms.
 audio_buffer_ms = 50
+
+# Optional one-pole IIR low-pass filter on each mixed sample,
+# modeling the cap that real D+7A wiring placed at the speaker.
+# Smooths DAC quantization steps and any sub-sample-period
+# jitter. Cutoff in Hz (typical: 3000-6000 for period audio),
+# or "off" to play the raw mix. Default off - turn on if
+# PLAYZ80 sounds too edgy.
+audio_lowpass_hz = off
 
 # Per-channel voltage mode (bipolar/unipolar) - see Section 3.
 # Default bipolar matches the conventional MUSIC/SPEECH setup.
@@ -583,6 +644,12 @@ display but no sound is produced.
    gaps. Too deep (e.g. 500ms) means perceptible
    user-input-to-sound latency. Start at ~50ms, make it player-
    config.
+4a.**LPF cutoff tuning.** If the raw mix sounds too edgy /
+   crackly, enable the IIR LPF. The right cutoff depends on
+   the original cap value (which we don't know — varies by
+   build). Probably between 3000 and 6000 Hz. The ear is the
+   judge; experiment with `audio_lowpass_hz = N` until PLAYZ80
+   sounds period-correct.
 5. **What about the digital "control byte"?** Some D+7A
    variants reserved certain digital-out bits for ADC channel
    selection (the chip used a multiplexer; one byte to the
@@ -607,7 +674,8 @@ display but no sound is produced.
 | C7.2   | 5µs settling wait state implementation: `g_io_wait_states` in io.c, cpu.c IN/OUT instructions add it, D+7A analog port handlers call `io_add_wait(20)`. Verifiable by tracing a tight `OUT-INC-JNZ` loop and confirming each iteration takes ~62 T-states vs. ~32 without the wait. |
 | C7.3   | `d7a-player/` skeleton — native Windows SDL3 binary, sibling layout to `dazzler-display/`. TCP listen, accept connect, log received messages to stdout. No audio device yet. |
 | C7.4   | Wire protocol from Section 11 — HELLO/RESET/DIGITAL/ANALOG. cpmemu side sends ANALOG_OUT (and DIGITAL_OUT) on every CPU write; player decodes and logs semantically. No mixing or audio yet. |
-| C7.5   | Audio in d7a-player — SDL3 init, audio device open, player-side config (`audio_left`, `audio_right`, `sample_rate`) loaded, `last_dac[7]` updated on each ANALOG_OUT, mixing math from Section 8 produces audio samples, SDL3 audio queue plays them live. **Milestone: MUSIC.COM with CPU_SPEED=4 sounds right in real time.** |
+| C7.5a  | SDL3 + player config skeleton. Pulls in SDL3 dependency (same shape as dazzler-display), parses `d7a-player.cnf`, opens an SDL3 audio device, plays silence. No mix yet. Validates the build + config plumbing in isolation. |
+| C7.5b  | Mix engine and playback. Audio thread ticks at `sample_rate`, reads `last_dac[]`, computes mixed L/R per `audio_left`/`audio_right` config, optional IIR LPF, pushes S16 frames to SDL3. **Milestone: MUSIC.COM with CPU_SPEED=4 sounds right in real time.** |
 | C7.6   | Digital I/O panel in d7a-player — 8 LEDs (output), 8 toggle buttons (input). |
 | C7.7   | Analog input sliders in d7a-player — 7 sliders, ANALOG_IN messages when moved. |
 | C7.8   | Snapshot serialize/deserialize for the card's 16 bytes of state. |
