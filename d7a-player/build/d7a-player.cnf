@@ -24,3 +24,8 @@ audio_buffer_ms = 50
 # jitter. Cutoff in Hz (typical 3000-6000 for period audio), or
 # "off" to play the raw mix. Default off.
 audio_lowpass_hz = off
+
+# Open the digital I/O widget window (8 LEDs showing DIGITAL_OUT
+# state, 8 clickable buttons that send DIGITAL_IN to cpmemu).
+# Set off if you want headless audio playback only.
+show_widget = on

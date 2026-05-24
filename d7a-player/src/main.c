@@ -7,18 +7,19 @@
  * an analog-input slider widget. See D7A_CARD.md for the full
  * design and wire protocol.
  *
- * Phase C7.5b status: live mix engine. Audio callback runs in
- * SDL's audio thread, samples g_last_dac[] at cfg_sample_rate,
- * mixes per cfg_audio_left/right, optional one-pole IIR low-pass
- * filter, pushes one S16 stereo frame per tick. With PLAYZ80 /
- * SAY running on cpmemu at CPU_SPEED=4, the program loop's port
- * writes update g_last_dac[] at the program's rate (~8 kHz) and
- * the audio thread synthesizes a continuous sample stream from
- * that snapshot - matches the latched-DAC + integrating-cap model
- * of real hardware.
+ * Phase C7.6 status: live mix engine + digital LED/button widget.
+ * Audio: SDL3 audio callback samples g_last_dac[] at sample_rate,
+ *   mixes per cfg_audio_left/right, optional one-pole IIR LPF.
+ * UI:    SDL3 window (480x200) shows 8 LEDs for digital OUT
+ *   (driven by cpmemu) and 8 clickable buttons for digital IN
+ *   (user clicks send DIGITAL_IN to cpmemu).
+ * Main loop is now SDL event-driven (poll SDL events + non-
+ *   blocking accept/recv + render at ~30 fps in one thread).
  *
- * Startup beep moved behind --beep CLI flag (was always-on in
- * C7.5a as proof-of-life).
+ * Skip the window entirely with show_widget = off in the cnf if
+ * you only want headless audio playback.
+ *
+ * Startup beep behind --beep CLI flag.
  */
 
 #define WIN32_LEAN_AND_MEAN
@@ -64,6 +65,7 @@ static int cfg_audio_left_n    = 2;
 static int cfg_audio_right[7]  = { 1, 3, 0, 0, 0, 0, 0 };
 static int cfg_audio_right_n   = 2;
 static int cfg_audio_lowpass_hz = -1;     /* -1 = off */
+static int cfg_show_widget      = 1;      /* 0 = headless audio only */
 
 /* ======================================================================
  * Globals
@@ -82,6 +84,23 @@ static SDL_AudioStream *g_audio_stream = NULL;
 
 static volatile uint8_t g_last_dac[7] = {0x80,0x80,0x80,0x80,0x80,0x80,0x80};
 static volatile uint8_t g_last_digital = 0;
+
+/* User-driven digital-IN byte. Edited by mouse clicks on the
+ * widget buttons; sent to cpmemu via DIGITAL_IN frame whenever
+ * a bit toggles. */
+static uint8_t g_digital_in_buttons = 0;
+
+/* The active client socket, set by the main loop on accept(),
+ * cleared on disconnect. UI code uses this to send DIGITAL_IN
+ * frames when a button is clicked. NULL/INVALID when no client
+ * is connected - clicks are still allowed and update the buttons
+ * locally, but no frame is sent. */
+static SOCKET g_active_client = INVALID_SOCKET;
+
+/* SDL window + renderer for the digital widget. NULL when
+ * show_widget = off. */
+static SDL_Window   *g_window   = NULL;
+static SDL_Renderer *g_renderer = NULL;
 
 /* IIR LPF state - audio thread only. lpf_alpha computed at init
  * from cfg_audio_lowpass_hz; 1.0 = passthrough (filter disabled). */
@@ -195,6 +214,10 @@ static int load_config(const char *path) {
                 }
                 cfg_audio_lowpass_hz = v;
             }
+        } else if (strcmp(key, "show_widget") == 0) {
+            if      (strcmp(val, "on")  == 0 || strcmp(val, "1") == 0) cfg_show_widget = 1;
+            else if (strcmp(val, "off") == 0 || strcmp(val, "0") == 0) cfg_show_widget = 0;
+            else fprintf(stderr, "config: bad show_widget '%s' (want on/off)\n", val);
         } else {
             fprintf(stderr, "config: line %d: unknown key '%s'\n", lineno, key);
         }
@@ -223,6 +246,7 @@ static void print_config_summary(void) {
     if (cfg_audio_lowpass_hz >= 0) {
         printf("                    %d Hz\n", cfg_audio_lowpass_hz);
     }
+    printf("  show_widget     = %s\n", cfg_show_widget ? "on" : "off");
     fflush(stdout);
 }
 
@@ -373,6 +397,192 @@ static void audio_shutdown(void) {
 }
 
 /* ======================================================================
+ * UI - digital widget (8 LEDs + 8 buttons).
+ *
+ * Layout (480x200 window):
+ *   y=10   header "OUT (cpmemu -> LEDs)"
+ *   y=30   8 LED rects, 50px wide each, 40 tall, 5px gap, x-start 40
+ *          each shows g_last_digital bit N (red filled if set, dark grey
+ *          if clear). Bit 7 leftmost (MSB), bit 0 rightmost.
+ *   y=85   bit-number labels under LEDs
+ *   y=105  header "IN (click to toggle)"
+ *   y=125  8 button rects, same layout, click toggles bit in
+ *          g_digital_in_buttons and sends DIGITAL_IN frame.
+ *   y=180  bit-number labels under buttons
+ *
+ * Forward decl - the click handler needs send_digital_in_frame()
+ * which is defined further down with the other wire-protocol code. */
+static void send_digital_in_frame(uint8_t byte);
+
+#define CELL_W      50
+#define CELL_H      40
+#define CELL_GAP    5
+#define CELL_X0     40
+#define LED_ROW_Y   30
+#define BTN_ROW_Y   125
+#define WINDOW_W    480
+#define WINDOW_H    200
+
+static SDL_FRect cell_rect(int bit_idx_lsb, int row_y) {
+    /* bit_idx_lsb: 0 = LSB (rightmost), 7 = MSB (leftmost) */
+    int col = 7 - bit_idx_lsb;
+    SDL_FRect r = {
+        (float)(CELL_X0 + col * (CELL_W + CELL_GAP)),
+        (float)row_y,
+        (float)CELL_W,
+        (float)CELL_H,
+    };
+    return r;
+}
+
+static int ui_init(void) {
+    if (!cfg_show_widget) return 0;
+
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+        fprintf(stderr, "SDL_InitSubSystem(VIDEO) failed: %s\n", SDL_GetError());
+        return -1;
+    }
+    g_window = SDL_CreateWindow("D+7A Digital I/O", WINDOW_W, WINDOW_H,
+                                SDL_WINDOW_RESIZABLE);
+    if (!g_window) {
+        fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
+        return -1;
+    }
+    g_renderer = SDL_CreateRenderer(g_window, NULL);
+    if (!g_renderer) {
+        fprintf(stderr, "SDL_CreateRenderer failed: %s\n", SDL_GetError());
+        SDL_DestroyWindow(g_window);
+        g_window = NULL;
+        return -1;
+    }
+    /* Logical presentation - keeps the layout fixed even if the user
+     * resizes the window. */
+    SDL_SetRenderLogicalPresentation(g_renderer, WINDOW_W, WINDOW_H,
+                                     SDL_LOGICAL_PRESENTATION_LETTERBOX);
+    printf("ui: window %dx%d opened\n", WINDOW_W, WINDOW_H);
+    fflush(stdout);
+    return 0;
+}
+
+static void ui_shutdown(void) {
+    if (g_renderer) { SDL_DestroyRenderer(g_renderer); g_renderer = NULL; }
+    if (g_window)   { SDL_DestroyWindow  (g_window);   g_window   = NULL; }
+}
+
+static void ui_render(void) {
+    if (!g_renderer) return;
+
+    /* Background. */
+    SDL_SetRenderDrawColor(g_renderer, 24, 24, 28, 255);
+    SDL_RenderClear(g_renderer);
+
+    /* Section headers. */
+    SDL_SetRenderDrawColor(g_renderer, 200, 200, 200, 255);
+    SDL_RenderDebugText(g_renderer, CELL_X0, 10, "OUT (cpmemu -> LEDs)");
+    SDL_RenderDebugText(g_renderer, CELL_X0, 105, "IN (click to toggle)");
+
+    /* LEDs row - g_last_digital. */
+    uint8_t out_byte = g_last_digital;
+    for (int b = 0; b < 8; b++) {
+        SDL_FRect r = cell_rect(b, LED_ROW_Y);
+        int on = (out_byte >> b) & 1;
+        /* Filled body. */
+        if (on) SDL_SetRenderDrawColor(g_renderer, 220,  60,  60, 255); /* red */
+        else    SDL_SetRenderDrawColor(g_renderer,  60,  60,  64, 255); /* dark */
+        SDL_RenderFillRect(g_renderer, &r);
+        /* Outline. */
+        SDL_SetRenderDrawColor(g_renderer, 140, 140, 140, 255);
+        SDL_RenderRect(g_renderer, &r);
+        /* Bit label below. */
+        char lbl[2] = { (char)('0' + b), 0 };
+        SDL_SetRenderDrawColor(g_renderer, 200, 200, 200, 255);
+        SDL_RenderDebugText(g_renderer,
+                            r.x + r.w / 2.0f - 4.0f,
+                            r.y + r.h + 8.0f,
+                            lbl);
+    }
+
+    /* Buttons row - g_digital_in_buttons. */
+    uint8_t in_byte = g_digital_in_buttons;
+    for (int b = 0; b < 8; b++) {
+        SDL_FRect r = cell_rect(b, BTN_ROW_Y);
+        int on = (in_byte >> b) & 1;
+        if (on) SDL_SetRenderDrawColor(g_renderer,  60, 220,  60, 255); /* green */
+        else    SDL_SetRenderDrawColor(g_renderer,  30,  60,  30, 255); /* dim green */
+        SDL_RenderFillRect(g_renderer, &r);
+        SDL_SetRenderDrawColor(g_renderer, 140, 200, 140, 255);
+        SDL_RenderRect(g_renderer, &r);
+        char lbl[2] = { (char)('0' + b), 0 };
+        SDL_SetRenderDrawColor(g_renderer, 200, 200, 200, 255);
+        SDL_RenderDebugText(g_renderer,
+                            r.x + r.w / 2.0f - 4.0f,
+                            r.y + r.h + 8.0f,
+                            lbl);
+    }
+
+    /* Connection status at the bottom. */
+    SDL_SetRenderDrawColor(g_renderer, 160, 160, 160, 255);
+    SDL_RenderDebugText(g_renderer, CELL_X0, WINDOW_H - 14,
+                        g_active_client == INVALID_SOCKET
+                            ? "(cpmemu not connected)"
+                            : "(cpmemu connected)");
+
+    SDL_RenderPresent(g_renderer);
+}
+
+/* Detect a click inside one of the IN button cells. Returns the bit
+ * index (0..7, LSB-first) or -1 if the click landed outside any
+ * button. Uses the logical (un-letterboxed) coordinates SDL gives us
+ * for mouse events after SDL_SetRenderLogicalPresentation. */
+static int ui_hit_test_button(float lx, float ly) {
+    if (ly < BTN_ROW_Y || ly >= BTN_ROW_Y + CELL_H) return -1;
+    for (int b = 0; b < 8; b++) {
+        SDL_FRect r = cell_rect(b, BTN_ROW_Y);
+        if (lx >= r.x && lx < r.x + r.w) return b;
+    }
+    return -1;
+}
+
+/* Drain SDL events. Returns 1 if the user asked to quit (window
+ * close or Escape key); 0 otherwise. */
+static int ui_pump(void) {
+    if (!g_renderer) return 0;
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+        switch (e.type) {
+        case SDL_EVENT_QUIT:
+            return 1;
+        case SDL_EVENT_KEY_DOWN:
+            if (e.key.scancode == SDL_SCANCODE_ESCAPE) return 1;
+            break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            if (e.button.button == SDL_BUTTON_LEFT) {
+                /* SDL_MOUSE_BUTTON_EVENT.x/y are in the renderer's
+                 * logical coordinate space when logical presentation
+                 * is set. */
+                float lx, ly;
+                SDL_RenderCoordinatesFromWindow(g_renderer,
+                                                e.button.x, e.button.y,
+                                                &lx, &ly);
+                int bit = ui_hit_test_button(lx, ly);
+                if (bit >= 0) {
+                    g_digital_in_buttons ^= (uint8_t)(1u << bit);
+                    send_digital_in_frame(g_digital_in_buttons);
+                    printf("UI: button bit %d %s -> DIGITAL_IN=%02X\n",
+                           bit,
+                           (g_digital_in_buttons >> bit) & 1 ? "ON " : "OFF",
+                           (unsigned)g_digital_in_buttons);
+                    fflush(stdout);
+                }
+            }
+            break;
+        default: break;
+        }
+    }
+    return 0;
+}
+
+/* ======================================================================
  * Per-client state. Just the receive scratch now - the actual DAC /
  * digital state lives in file-scope globals so it survives client
  * disconnect/reconnect and is visible to the SDL audio thread.
@@ -390,6 +600,19 @@ typedef struct {
 static void reset_audio_state(void) {
     for (int i = 0; i < 7; i++) g_last_dac[i] = 0x80;
     g_last_digital = 0;
+}
+
+/* Send DIGITAL_IN(byte) frame to the connected client. Silently
+ * does nothing if no client is connected; the UI still tracks
+ * button state locally so the player can be exercised without
+ * cpmemu running. Frame format matches the cpmemu side -
+ * [u16 BE length][type][payload]. */
+static void send_digital_in_frame(uint8_t byte) {
+    if (g_active_client == INVALID_SOCKET) return;
+    uint8_t frame[4] = { 0x00, 0x02, FRAME_DIGITAL_IN, byte };
+    /* Best-effort send. If it fails the main loop will notice on
+     * the next recv and close the socket. */
+    send(g_active_client, (const char *)frame, sizeof frame, 0);
 }
 
 static void apply_frame(client_state_t *c, uint8_t type,
@@ -467,35 +690,42 @@ static void drain_frames(client_state_t *c) {
     }
 }
 
-static int serve_client(SOCKET sock) {
-    client_state_t c = {0};
-    c.sock = sock;
-    /* DAC state lives in globals (g_last_dac); cpmemu sends a resync
-     * burst right after HELLO that sets them to the current 8080-
-     * side values, so we don't need to do anything special here. */
-
-    for (;;) {
-        if (g_shutdown) return 0;
-        if (c.rx_len >= sizeof c.rx_buf) {
-            printf("** rx buffer full with no progress, closing\n");
-            return -1;
-        }
-        int n = recv(sock, (char *)(c.rx_buf + c.rx_len),
-                     (int)(sizeof c.rx_buf - c.rx_len), 0);
-        if (n == 0) { printf("[client closed connection]\n"); return 0; }
-        if (n == SOCKET_ERROR) {
-            int e = WSAGetLastError();
-            if (e == WSAEINTR || e == WSAECONNRESET) {
-                printf("[client reset]\n");
-                return 0;
-            }
-            fprintf(stderr, "recv: WSA error %d\n", e);
-            return -1;
-        }
-        c.rx_len += (size_t)n;
-        drain_frames(&c);
-        if (c.sock == INVALID_SOCKET) return -1;
+/* Pump one non-blocking recv on the active client. Returns:
+ *    0 if connection still alive (or nothing to do this tick)
+ *   -1 if the connection should be closed (clean close, reset, or
+ *      malformed frame). Updates *c (rx buffer) and may close c->sock
+ *      indirectly via drain_frames. */
+static int client_pump(client_state_t *c) {
+    if (c->sock == INVALID_SOCKET) return -1;
+    if (c->rx_len >= sizeof c->rx_buf) {
+        printf("** rx buffer full with no progress, closing\n");
+        return -1;
     }
+    int n = recv(c->sock, (char *)(c->rx_buf + c->rx_len),
+                 (int)(sizeof c->rx_buf - c->rx_len), 0);
+    if (n == 0) {
+        printf("[client closed connection]\n");
+        return -1;
+    }
+    if (n == SOCKET_ERROR) {
+        int e = WSAGetLastError();
+        if (e == WSAEWOULDBLOCK) return 0;          /* expected on idle ticks */
+        if (e == WSAEINTR || e == WSAECONNRESET) {
+            printf("[client reset]\n");
+            return -1;
+        }
+        fprintf(stderr, "recv: WSA error %d\n", e);
+        return -1;
+    }
+    c->rx_len += (size_t)n;
+    drain_frames(c);
+    if (c->sock == INVALID_SOCKET) return -1;
+    return 0;
+}
+
+static void set_socket_nonblocking(SOCKET s) {
+    u_long mode = 1;
+    ioctlsocket(s, FIONBIO, &mode);
 }
 
 int main(int argc, char **argv) {
@@ -538,6 +768,7 @@ int main(int argc, char **argv) {
 
     if (audio_init() != 0) return 1;
     if (g_beep_on_start) audio_play_startup_beep();
+    if (ui_init() != 0) return 1;
 
     /* Register Ctrl-C handler AFTER SDL_Init so our handler is invoked
      * first (Windows console-control handlers fire in reverse
@@ -586,39 +817,85 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    /* Non-blocking listener so accept() doesn't stall the SDL event
+     * pump or rendering. */
+    set_socket_nonblocking(g_listener);
+
     printf("d7a-player: listening on 127.0.0.1:%d\n", port);
-    printf("d7a-player: phase C7.5b - live mix engine\n");
+    printf("d7a-player: phase C7.6 - live mix engine + digital widget\n");
     fflush(stdout);
 
+    /* Event-driven main loop. Ticks at ~60 Hz, interleaving:
+     *   - SDL event pump (window close, mouse clicks)
+     *   - non-blocking accept (waiting for a client)
+     *   - non-blocking recv on the active client
+     *   - render the widget
+     *   - sleep briefly so we don't peg a core
+     * The audio path runs in SDL's own thread via the callback set
+     * up in audio_init, so this loop doesn't need to schedule it. */
+    client_state_t c = {0};
+    c.sock = INVALID_SOCKET;
+    Uint64 last_render_ms = 0;
+    const Uint64 render_interval_ms = 16;   /* ~60 fps */
+
     while (!g_shutdown) {
-        struct sockaddr_in caddr;
-        int caddr_len = (int)sizeof caddr;
-        SOCKET client = accept(g_listener, (struct sockaddr *)&caddr,
-                               &caddr_len);
-        if (client == INVALID_SOCKET) {
-            if (g_shutdown) break;
-            int e = WSAGetLastError();
-            if (e == WSAEINTR) continue;
-            fprintf(stderr, "accept: WSA error %d\n", e);
+        if (ui_pump()) {
+            /* Window close / Escape - same as Ctrl-C. */
+            InterlockedExchange(&g_shutdown, 1);
             break;
         }
 
-        char host[INET_ADDRSTRLEN] = "?";
-        inet_ntop(AF_INET, &caddr.sin_addr, host, sizeof host);
-        printf("[connected from %s:%d]\n", host, ntohs(caddr.sin_port));
-        fflush(stdout);
+        /* Accept a new client if we don't have one. */
+        if (c.sock == INVALID_SOCKET) {
+            struct sockaddr_in caddr;
+            int caddr_len = (int)sizeof caddr;
+            SOCKET client = accept(g_listener, (struct sockaddr *)&caddr,
+                                   &caddr_len);
+            if (client != INVALID_SOCKET) {
+                set_socket_nonblocking(client);
+                c.sock = client;
+                c.rx_len = 0;
+                g_active_client = client;
+                char host[INET_ADDRSTRLEN] = "?";
+                inet_ntop(AF_INET, &caddr.sin_addr, host, sizeof host);
+                printf("[connected from %s:%d]\n", host, ntohs(caddr.sin_port));
+                fflush(stdout);
+            } else {
+                int e = WSAGetLastError();
+                if (e != WSAEWOULDBLOCK && e != WSAEINTR) {
+                    fprintf(stderr, "accept: WSA error %d\n", e);
+                    /* Don't exit - try again next tick. */
+                }
+            }
+        } else {
+            /* Pump active client. */
+            if (client_pump(&c) < 0) {
+                closesocket(c.sock);
+                c.sock = INVALID_SOCKET;
+                g_active_client = INVALID_SOCKET;
+                reset_audio_state();
+                printf("[disconnected - audio state reset to silence]\n");
+                fflush(stdout);
+            }
+        }
 
-        serve_client(client);
-        closesocket(client);
-        /* cpmemu went away - drop the DAC outputs back to silence so
-         * a sustained tone doesn't keep playing. */
-        reset_audio_state();
-        printf("[disconnected - audio state reset to silence]\n");
-        fflush(stdout);
+        /* Render at ~60 fps. SDL_GetTicks is millisecond resolution. */
+        Uint64 now = SDL_GetTicks();
+        if (now - last_render_ms >= render_interval_ms) {
+            ui_render();
+            last_render_ms = now;
+        }
+
+        /* Throttle so we're not pegging a CPU core. 4ms ≈ 250 Hz which
+         * is plenty to feel responsive to mouse clicks and to read
+         * incoming frames as they arrive. */
+        SDL_Delay(4);
     }
 
+    if (c.sock != INVALID_SOCKET) closesocket(c.sock);
     closesocket(g_listener);
     WSACleanup();
+    ui_shutdown();
     audio_shutdown();
     printf("d7a-player: bye\n");
     return 0;
