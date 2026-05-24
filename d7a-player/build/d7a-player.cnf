@@ -1,0 +1,26 @@
+# d7a-player config. See ../../D7A_CARD.md Section 12 for the full reference.
+
+# Which DAC channels (1-7) feed each audio output. Comma-separated;
+# the channels are averaged (not summed) so the output stays in range
+# no matter how many DACs are in the mix. Defaults match PLAYZ80.COM
+# and SAY.COM: A1 + A3 averaged, same content on both ears (mono via
+# stereo). Set both to the same channels for mono, different for
+# stereo separation.
+audio_left  = 1, 3
+audio_right = 1, 3
+
+# Source sample rate (Hz). Match the program's expected loop rate;
+# 8000 is typical for MUSIC.COM-era audio.
+sample_rate = 8000
+
+# SDL3 audio output device buffer depth in milliseconds. Smaller =
+# lower latency, more vulnerable to underruns. (C7.5a hint only; the
+# mix engine uses it for write sizing in C7.5b.)
+audio_buffer_ms = 50
+
+# Optional one-pole IIR low-pass filter on each mixed sample,
+# modeling the cap that real D+7A wiring placed after the resistor
+# sum. Smooths DAC quantization steps and any sub-sample-period
+# jitter. Cutoff in Hz (typical 3000-6000 for period audio), or
+# "off" to play the raw mix. Default off.
+audio_lowpass_hz = off
