@@ -160,6 +160,7 @@ void config_free(void) {
     free(g_config.tuart1b_spec);
     free(g_config.cfdc_disks_dir);
     for (int i = 0; i < 4; i++) free(g_config.cfdc_drive_path[i]);
+    free(g_config.d7a_host);
     free(g_config.ptr300_backend_spec);
     free(g_config.disks_root);
     for (int i = 0; i < 4; i++) free(g_config.dcdd_drive_path[i]);
@@ -223,6 +224,9 @@ int config_load(const char *path) {
     g_config.cfdc_enabled    = 1;
     g_config.d7a_enabled     = 0;        /* off by default; opt-in via CNF */
     g_config.d7a_port_base   = 0x18;     /* cromemcosim default wiring */
+    g_config.d7a_host        = NULL;     /* card code falls back to 127.0.0.1 */
+    g_config.d7a_port_tcp    = 0;        /* card code falls back to 13753 */
+    g_config.d7a_dig_in_default = 0x00;
 
     int rc = parse_one(path, 0);
     if (rc == 1) {
@@ -569,6 +573,29 @@ static int parse_one(const char *path, int depth) {
                 had_error = 1; continue;
             }
             g_config.d7a_port_base = (uint8_t)p;
+        } else if (ieq(key, "D7A_HOST")) {
+            free(g_config.d7a_host);
+            g_config.d7a_host = dup_str(val);
+        } else if (ieq(key, "D7A_PORT_TCP")) {
+            char *end;
+            long n = strtol(val, &end, 10);
+            while (*end == ' ' || *end == '\t') end++;
+            if (*end != 0 || n <= 0 || n > 65535) {
+                fprintf(stderr, "%s line %d: bad D7A_PORT_TCP '%s' "
+                                "(want 1-65535)\n",
+                        fname, lineno, val);
+                had_error = 1; continue;
+            }
+            g_config.d7a_port_tcp = (int)n;
+        } else if (ieq(key, "D7A_DIG_IN_DEFAULT")) {
+            uint16_t v;
+            if (!parse_hex16(val, &v) || v > 0xFF) {
+                fprintf(stderr, "%s line %d: bad D7A_DIG_IN_DEFAULT '%s' "
+                                "(want 1-2 hex digits, 00-FF)\n",
+                        fname, lineno, val);
+                had_error = 1; continue;
+            }
+            g_config.d7a_dig_in_default = (uint8_t)v;
         } else if (ieq(key, "PTR300_IDLE_MS")) {
             char *end;
             long n = strtol(val, &end, 10);
