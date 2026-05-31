@@ -93,6 +93,16 @@ used during port development.
 
 `--input` and `--connect` are mutually exclusive.
 
+### Canvas size
+
+By default the canvas is the period-correct **1024×780** 4:3 Tek CRT.
+Pass **`--TEK1024`** (or `--square`) for a full **1024×1024** 1:1
+square canvas — it reveals the band above the old CRT top edge and
+gives square pixels, handy for compute-art like a Mandelbrot. The
+HUD, alpha-text home, and hardcopy all follow the active size;
+`--TEK780` forces the default. tek-display stays pure-CLI — wrap the
+full launch line in a scenario `.bat` rather than a config file.
+
 ## cpmemu-side configuration
 
 cpmemu's existing `tcp-listen` SIO backend is the wire. Two
@@ -206,6 +216,11 @@ instead of Cairo, but every name and signature is upstream's.
 --keepsize         Don't reset the font size on screen erase. Some
                    historic plot files don't re-issue the size
                    escape after a clear and look wrong without this.
+--TEK1024,         Use a full 1024x1024 1:1 square canvas instead of
+  --square         the default 4:3 storage-tube CRT (1024x780).
+                   Reveals the normally-off-tube top band; square
+                   pixels. For compute-art like the APU Mandelbrot.
+--TEK780           Force the default 4:3 canvas (1024x780).
 -h, --help         This help.
 ```
 

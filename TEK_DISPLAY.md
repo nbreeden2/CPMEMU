@@ -258,10 +258,17 @@ don't persist), which only writes to `temporary_tex`.
 
 ### 7.1 Window and texture setup
 
-- Create a window at the upstream default `1024 × 780` (4014 native
-  raster). Resizable; on resize, recreate textures at the new size
-  and recompute the coordinate scale exactly the way upstream does
-  (`hDotsPerChar`, `vDotsPerChar`, sub-pixel preservation).
+- Create a window at the default `1024 × 780` (period-correct 4014
+  4:3 CRT). The `--TEK1024` / `--square` flag instead uses a full
+  `1024 × 1024` 1:1 square canvas — revealing the normally-off-tube
+  top band — for compute-art like the APU Mandelbrot; `--TEK780`
+  forces the default. The canvas height is a single runtime value
+  (`g_tek_h` in `main.c`, `#define`d as `TEK_H`); the window
+  geometry, HUD layout, texture sizes, alpha-text home, and hardcopy
+  all derive from it, so `tube.c` needs **no change** — it sizes
+  itself from the textures it's handed and clips out-of-range plots.
+  Resizable; SDL3 logical presentation scales to the window
+  (letterbox, aspect-locked).
 - Two `SDL_Texture` instances, both `SDL_TEXTUREACCESS_STREAMING`,
   `SDL_PIXELFORMAT_ARGB8888`. Stream-access lets us lock and write
   pixels directly, which is what the fade loop needs.
@@ -430,6 +437,10 @@ We'll read the source once we get to Step 5 and decide concretely.
    modes (default 1024×780, `-fullv` max-vertical, `-full`
    undecorated, ARDS-only 1080×1414). For v1 we ship the default
    and accept resize (with rescaling). Fullscreen later.
+   *Update (2026-05-31):* added `--TEK1024` / `--square` — a full
+   1024×1024 1:1 square canvas (vs the 4:3 default) that reveals the
+   normally-off-tube top band, for compute-art like the APU
+   Mandelbrot. `--TEK780` forces the 4:3 default.
 5. **APL mode.** ~75 lines of upstream code, drives a fancy
    character-remap table. Defer; revisit only if a real APL demo
    surfaces.

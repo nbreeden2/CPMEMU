@@ -27,7 +27,22 @@
 #include "tube.h"
 
 #define TEK_W   1024
-#define TEK_H    780
+
+/* Storage-tube canvas height. Default 780 is the period-correct 4:3
+ * Tek 4010 CRT; --TEK1024 / --square switch to the full 1024x1024 1:1
+ * addressable square (revealing the normally-off-tube top band).
+ *
+ * TEK_H is #defined to the g_tek_h *variable*, not a constant: every
+ * geometry macro below (WIN_LOGICAL_H, HUD_TOP, the HUD_*_Y controls)
+ * and the texture sizes are written as (TEK_H + ...), so they all
+ * follow g_tek_h automatically as runtime expressions. tube.c needs no
+ * change at all — it sizes its buffers from the textures we hand it
+ * and clips out-of-range plots. g_tek_h is set once during arg parsing,
+ * before any of these macros are used (first use is window creation). */
+#define TEK_H_DEFAULT  780
+#define TEK_H_SQUARE   1024
+static int g_tek_h = TEK_H_DEFAULT;
+#define TEK_H          g_tek_h
 
 /* Control strip (HUD) below the plot area.
  *
@@ -346,11 +361,11 @@ static void hud_render(SDL_Renderer *ren) {
     SDL_RenderLine(ren, 0.f, (float)HUD_TOP, (float)TEK_W, (float)HUD_TOP);
 
     /* --- Power switch (rocker) -------------------------------- */
-    SDL_FRect pow_r = { HUD_POW_X, HUD_POW_Y, HUD_POW_W, HUD_POW_H };
+    SDL_FRect pow_r = { HUD_POW_X, (float)HUD_POW_Y, HUD_POW_W, HUD_POW_H };
     /* ON half (left) — currently active, brighter background. */
-    SDL_FRect pow_on  = { HUD_POW_X+1, HUD_POW_Y+1,
+    SDL_FRect pow_on  = { HUD_POW_X+1, (float)(HUD_POW_Y+1),
                           HUD_POW_W/2 - 1, HUD_POW_H - 2 };
-    SDL_FRect pow_off = { HUD_POW_X + HUD_POW_W/2, HUD_POW_Y+1,
+    SDL_FRect pow_off = { HUD_POW_X + HUD_POW_W/2, (float)(HUD_POW_Y+1),
                           HUD_POW_W/2 - 1, HUD_POW_H - 2 };
     SDL_SetRenderDrawColor(ren, 0, 70, 0, 255);
     SDL_RenderFillRect(ren, &pow_on);
@@ -371,7 +386,7 @@ static void hud_render(SDL_Renderer *ren) {
     hud_draw_text(ren, HUD_POW_X + HUD_POW_W/2 + 11,  HUD_POW_Y + 4, "OFF", 2);
 
     /* --- Intensity thumbwheel --------------------------------- */
-    SDL_FRect wh = { HUD_WHEEL_X, HUD_WHEEL_Y, HUD_WHEEL_W, HUD_WHEEL_H };
+    SDL_FRect wh = { HUD_WHEEL_X, (float)HUD_WHEEL_Y, HUD_WHEEL_W, HUD_WHEEL_H };
     SDL_SetRenderDrawColor(ren, 0, 40, 0, 255);
     SDL_RenderFillRect(ren, &wh);
     SDL_SetRenderDrawColor(ren, 0, 110, 0, 255);
@@ -404,7 +419,7 @@ static void hud_render(SDL_Renderer *ren) {
                   HUD_WHEEL_Y + (HUD_WHEEL_H - 16)/2, ilabel, 1);
 
     /* --- HARDCOPY button -------------------------------------- */
-    SDL_FRect hc = { HUD_HC_X, HUD_HC_Y, HUD_HC_W, HUD_HC_H };
+    SDL_FRect hc = { HUD_HC_X, (float)HUD_HC_Y, HUD_HC_W, HUD_HC_H };
     SDL_SetRenderDrawColor(ren, 0, 50, 0, 255);
     SDL_RenderFillRect(ren, &hc);
     SDL_SetRenderDrawColor(ren, 0, 110, 0, 255);
@@ -424,9 +439,10 @@ static void hud_render(SDL_Renderer *ren) {
 }
 
 /* Capture the storage-tube area to a timestamped BMP next to the exe.
- * Always saves at the canonical 1024 x 780 Tek resolution regardless of
- * the current window size — by rendering the storage textures into an
- * offscreen target of that size and reading pixels from it. The naive
+ * Always saves at the active canvas resolution (1024x780, or 1024x1024
+ * in --TEK1024/--square mode) regardless of the current window size —
+ * by rendering the storage textures into an offscreen target of that
+ * size and reading pixels from it. The naive
  * approach (SDL_RenderReadPixels on the backbuffer with a 1024x780
  * rect) would only capture the upper-left fragment when the user has
  * resized the window larger, since the rect is in physical window
@@ -565,6 +581,11 @@ static void usage(const char *prog) {
         "                     erase. Some historic plot files don't\n"
         "                     re-issue the size escape after a clear\n"
         "                     and look wrong without this.\n"
+        "  --TEK1024, --square  Full 1024x1024 1:1 square canvas\n"
+        "                     instead of the default 4:3 storage-tube\n"
+        "                     CRT (1024x780). Reveals the normally-off-\n"
+        "                     tube top band; square 1:1 pixels.\n"
+        "  --TEK780           Force the default 4:3 canvas (1024x780).\n"
         "  --user-intensity N Pre-set the HUD intensity wheel (5..100,\n"
         "                     default 50). Equivalent to opening the\n"
         "                     program and clicking the wheel up to N\n"
@@ -630,6 +651,11 @@ int main(int argc, char *argv[]) {
                 return 2;
             }
             user_intensity = (int)v;
+        } else if (strcmp(argv[i], "--TEK1024") == 0 ||
+                   strcmp(argv[i], "--square") == 0) {
+            g_tek_h = TEK_H_SQUARE;
+        } else if (strcmp(argv[i], "--TEK780") == 0) {
+            g_tek_h = TEK_H_DEFAULT;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             usage(argv[0]); return 0;
         } else {
@@ -643,6 +669,14 @@ int main(int argc, char *argv[]) {
     }
     if (input_path && tube_load_input_file(input_path) != 0) return 1;
     if (want_connect) net_state = NET_DISCONNECTED;
+
+    /* Active canvas size. tube.c sizes its own buffers from the
+     * textures created below; windowHeight drives alpha-mode text home,
+     * so it must track the chosen height (780 or 1024). */
+    windowWidth  = TEK_W;
+    windowHeight = TEK_H;
+    fprintf(stderr, "tek-display: canvas %dx%d %s\n", TEK_W, g_tek_h,
+            (g_tek_h == TEK_H_SQUARE) ? "(square 1:1)" : "(4:3 CRT)");
 
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
