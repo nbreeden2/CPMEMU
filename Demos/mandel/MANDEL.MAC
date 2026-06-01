@@ -34,7 +34,9 @@ CHSF    EQU     15H             ; float change sign
 PTO     EQU     17H             ; push copy of TOS
 POPC    EQU     18H             ; pop (drop TOS)
 FLTS    EQU     1DH             ; 16-bit int -> float
-FIXD    EQU     1EH             ; float -> 32-bit int (for the zoom readout)
+FLTD    EQU     1CH             ; 32-bit int -> float (decimal parse)
+FIXS    EQU     1FH             ; float -> 16-bit int (decimal print)
+FIXD    EQU     1EH             ; float -> 32-bit int (zoom readout / print)
 SBUSY   EQU     80H             ; status: busy   (bit 7)
 SSIGN   EQU     40H             ; status: TOS negative (bit 6)
 
@@ -145,6 +147,7 @@ CPYF	MACRO	DST,SRC
 
 START:  LD      SP,STKTOP
 
+        MKINT   TEN,10          ; 10.0 - RDFLT needs it during PARSE
         CALL    PARSE           ; command line -> resolution + optional P1/P2
         LD      DE,BANNER       ; "MANDELBROT ...\r\nPlotting "
         CALL    PSTR
@@ -160,6 +163,8 @@ START:  LD      SP,STKTOP
         DIVF    DX0,T3,TA       ; DX0 = 3/NX = full-view step (zoom ref)
         MKINT   TA,1
         DIVF    PT5,TA,TWO      ; PT5 = 0.5 (round the zoom factor to nearest)
+        MKINT   TA,1000
+        MULF    MILLION,TA,TA   ; 1e6   (6-decimal print scale)
 
 ; build the full (un-zoomed) view, then fall into RENDER
 INITVIEW:
@@ -178,23 +183,14 @@ INITVIEW:
         CMD     CHSF
         POPF    IM0             ; IM0 = -1.5
 
-        ; if /P1 and /P2 were both given, jump straight to that zoom box
+        ; if /P1 and /P2 were both given, jump straight to that zoom box.
+        ; CX1/CY1/CX2/CY2 are complex coords parsed from the command line;
         ; (one-shot: clear the flag so a later reset goes to the full view)
         LD      A,(HAVEP)
         CP      3
         JR      NZ,RENDER
         XOR     A
         LD      (HAVEP),A
-        LD      HL,(P1X)
-        LD      (GX),HL
-        LD      HL,(P1Y)
-        LD      (GY),HL
-        CALL    MAPC1
-        LD      HL,(P2X)
-        LD      (GX),HL
-        LD      HL,(P2Y)
-        LD      (GY),HL
-        CALL    MAPC2
         CALL    ZOOMIT
 
 ; (re)render the set for the current RE0/IM0/DX/DY view
@@ -339,10 +335,10 @@ GINLOOP:
         JP      Z,INITVIEW
         CP      'r'
         JP      Z,INITVIEW
-        LD      DE,POS1M        ; feedback: where corner 1 landed
+        CALL    MAPC1           ; (GX,GY) -> CX1,CY1 (complex)
+        LD      DE,POS1M        ; feedback: the complex coords of corner 1
         CALL    PSTR
-        CALL    PR16
-        CALL    MAPC1           ; (GX,GY) -> CX1,CY1
+        CALL    RPTC1           ; "re,im" (+ bell)
 
         CALL    GINSUB          ; corner 2
         CALL    GINRD
@@ -355,10 +351,10 @@ GINLOOP:
         JP      Z,INITVIEW
         CP      'r'
         JP      Z,INITVIEW
-        LD      DE,POS2M        ; feedback: where corner 2 landed
+        CALL    MAPC2           ; (GX,GY) -> CX2,CY2 (complex)
+        LD      DE,POS2M        ; feedback: the complex coords of corner 2
         CALL    PSTR
-        CALL    PR16
-        CALL    MAPC2           ; (GX,GY) -> CX2,CY2
+        CALL    RPTC2           ; "re,im" (+ bell)
 
         CALL    ZOOMIT          ; CX1/CY1/CX2/CY2 -> new square view
         JP      RENDER
@@ -765,39 +761,39 @@ PR1:    LD      A,1
 PR2:    LD      A,2
 PRSET:  LD      (CELLSHV),A
         JP      PTOK
+; /P1=re,im or /P2=re,im : complex (math) corner coords as decimals
 PPOS:   CALL    ADV             ; past 'P'
         CALL    PEEK            ; '1' or '2'
-        PUSH    AF
+        LD      (PSEL),A
         CALL    ADV
         CALL    PEEK
         CP      '='
-        JR      NZ,PPX1
+        JP      NZ,PTOK
         CALL    ADV             ; past '='
-        CALL    PNUM            ; DE = x
-        PUSH    DE
-        CALL    PEEK
-        CP      ','
-        JR      NZ,PPX2
-        CALL    ADV             ; past ','
-        CALL    PNUM            ; DE = y
-        POP     HL              ; HL = x
-        POP     AF              ; A = '1'/'2'
+        CALL    RDFLT           ; FRES = re
+        LD      A,(PSEL)
         CP      '2'
-        JR      Z,PST2
-        LD      (P1X),HL
-        LD      (P1Y),DE
+        JR      Z,PPR2
+        CPYF    CX1,FRES
+        JR      PPCM
+PPR2:   CPYF    CX2,FRES
+PPCM:   CALL    PEEK
+        CP      ','
+        JP      NZ,PTOK
+        CALL    ADV             ; past ','
+        CALL    RDFLT           ; FRES = im
+        LD      A,(PSEL)
+        CP      '2'
+        JR      Z,PPI2
+        CPYF    CY1,FRES
         LD      A,(HAVEP)
         OR      1
         LD      (HAVEP),A
         JP      PTOK
-PST2:   LD      (P2X),HL
-        LD      (P2Y),DE
+PPI2:   CPYF    CY2,FRES
         LD      A,(HAVEP)
         OR      2
         LD      (HAVEP),A
-        JP      PTOK
-PPX2:   POP     DE              ; discard x
-PPX1:   POP     AF              ; discard '1'/'2'
         JP      PTOK
 PEND:   CALL    SETRES          ; CELLSHV -> NXV/NYV/CELLV/CELLM
         RET
@@ -865,6 +861,226 @@ SRCX:   LD      A,C
         LD      (CELLV),A
         DEC     A
         LD      (CELLM),A
+        RET
+
+; =====================================================================
+; DECIMAL FLOAT I/O  (complex coords printed/parsed as signed decimals)
+; =====================================================================
+
+; ---- report corner 1 / 2 complex coords as "re,im" (+ bell) -------
+RPTC1:  LD      A,07H
+        CALL    PUTC
+        PSHF    CX1
+        CALL    PRFLT
+        LD      A,','
+        CALL    PUTC
+        PSHF    CY1
+        CALL    PRFLT
+        JR      RPCRLF
+RPTC2:  LD      A,07H
+        CALL    PUTC
+        PSHF    CX2
+        CALL    PRFLT
+        LD      A,','
+        CALL    PUTC
+        PSHF    CY2
+        CALL    PRFLT
+RPCRLF: LD      A,13
+        CALL    PUTC
+        LD      A,10
+        CALL    PUTC
+        RET
+
+; ---- print the float on the APU TOS as a signed decimal -----------
+;      format [-]D.DDDDDD  (|v| < 10 here, so one integer digit).
+;      Consumes TOS.
+PRFLT:  PSHF    ZERO4           ; v + 0 -> v ; status SIGN = sign of v
+        LD      A,FADD
+        CALL    APUCMD
+        BIT     6,A
+        JR      Z,PFL1
+        LD      A,'-'
+        CALL    PUTC
+        CMD     CHSF            ; TOS = |v|
+PFL1:   CMD     PTO             ; [|v|, |v|]
+        LD      A,FIXS
+        CALL    APUCMD          ; [|v|, int16]
+        IN      A,(DATP)        ; pop int16 (MSB first)
+        LD      (TI+1),A
+        IN      A,(DATP)
+        LD      (TI),A          ; TI = trunc(|v|) ; TOS = |v|
+        LD      A,(TI)
+        ADD     A,'0'
+        CALL    PUTC            ; integer digit
+        LD      A,'.'
+        CALL    PUTC
+        LD      HL,(TI)
+        CALL    ITOF            ; FTMP = float(TI)
+        PSHF    FTMP            ; [|v|, float(TI)]
+        LD      A,FSUB
+        CALL    APUCMD          ; [frac]  (|v| - TI)
+        PSHF    MILLION
+        LD      A,FMUL
+        CALL    APUCMD          ; [frac*1e6]
+        LD      A,FIXD
+        CALL    APUCMD          ; [int32]
+        LD      HL,NUM+3        ; pop int32 -> NUM (LE)
+        LD      C,DATP
+        LD      B,4
+        INDR
+        CALL    PR6             ; 6 digits, leading zeros
+        RET
+
+; ---- print NUM (32-bit) as exactly 6 decimal digits ---------------
+PR6:    LD      A,6
+        LD      (DCNT6),A
+PR6A:   CALL    DIV10N          ; NUM/=10 ; A = digit
+        ADD     A,'0'
+        PUSH    AF
+        LD      A,(DCNT6)
+        DEC     A
+        LD      (DCNT6),A
+        JR      NZ,PR6A
+        LD      A,6
+        LD      (DCNT6),A
+PR6B:   POP     AF
+        CALL    PUTC
+        LD      A,(DCNT6)
+        DEC     A
+        LD      (DCNT6),A
+        JR      NZ,PR6B
+        RET
+
+; ---- read a signed decimal from the tail -> float in FRES ---------
+;      [-]ddd[.ddd]   (uses PEEK/ADV)
+RDFLT:  XOR     A
+        LD      (SGN),A
+        LD      (FDIGN),A
+        LD      HL,0
+        LD      (ACC),HL
+        LD      (ACC+2),HL
+        CALL    PEEK
+        CP      '-'
+        JR      NZ,RDF1
+        LD      A,1
+        LD      (SGN),A
+        CALL    ADV
+RDF1:   CALL    PEEK            ; integer digits
+        CP      '0'
+        JR      C,RDF2
+        CP      '9'+1
+        JR      NC,RDF2
+        SUB     '0'
+        CALL    ACX10
+        CALL    ADV
+        JR      RDF1
+RDF2:   CALL    PEEK
+        CP      '.'
+        JR      NZ,RDF4
+        CALL    ADV
+RDF3:   CALL    PEEK            ; fractional digits
+        CP      '0'
+        JR      C,RDF4
+        CP      '9'+1
+        JR      NC,RDF4
+        SUB     '0'
+        CALL    ACX10
+        LD      A,(FDIGN)
+        INC     A
+        LD      (FDIGN),A
+        CALL    ADV
+        JR      RDF3
+RDF4:   LD      HL,ACC          ; push 32-bit int, FLTD -> float
+        LD      C,DATP
+        LD      B,4
+        OTIR
+        LD      A,FLTD
+        CALL    APUCMD          ; [float(ACC)]
+        LD      A,(FDIGN)
+RDF5:   OR      A               ; /10, FDIGN times
+        JR      Z,RDF6
+        PUSH    AF
+        PSHF    TEN
+        LD      A,FDIV
+        CALL    APUCMD
+        POP     AF
+        DEC     A
+        JR      RDF5
+RDF6:   LD      A,(SGN)
+        OR      A
+        JR      Z,RDF7
+        CMD     CHSF
+RDF7:   POPF    FRES
+        RET
+
+; ---- ACC (4-byte LE) = ACC*10 + A   (A = digit 0..9) --------------
+ACX10:  PUSH    AF
+        LD      HL,ACC          ; TMP4 = ACC
+        LD      DE,TMP4
+        LD      BC,4
+        LDIR
+        LD      HL,ACC          ; ACC <<= 1  (x2)
+        CALL    SHL4
+        LD      HL,TMP4         ; TMP4 <<= 3 (x8)
+        CALL    SHL4
+        LD      HL,TMP4
+        CALL    SHL4
+        LD      HL,TMP4
+        CALL    SHL4
+        CALL    ADD4            ; ACC = x2 + x8 = x10
+        POP     AF              ; ACC += digit
+        LD      HL,ACC
+        ADD     A,(HL)
+        LD      (HL),A
+        INC     HL
+        LD      A,0
+        ADC     A,(HL)
+        LD      (HL),A
+        INC     HL
+        LD      A,0
+        ADC     A,(HL)
+        LD      (HL),A
+        INC     HL
+        LD      A,0
+        ADC     A,(HL)
+        LD      (HL),A
+        RET
+
+; ---- shift the 4-byte LE value at (HL) left by 1 ------------------
+SHL4:   OR      A               ; clear carry
+        PUSH    HL
+        RL      (HL)
+        INC     HL
+        RL      (HL)
+        INC     HL
+        RL      (HL)
+        INC     HL
+        RL      (HL)
+        POP     HL
+        RET
+
+; ---- ACC (4-byte LE) += TMP4 (4-byte LE) -------------------------
+ADD4:   OR      A               ; clear carry
+        LD      HL,ACC
+        LD      DE,TMP4
+        LD      A,(DE)
+        ADC     A,(HL)
+        LD      (HL),A
+        INC     HL
+        INC     DE
+        LD      A,(DE)
+        ADC     A,(HL)
+        LD      (HL),A
+        INC     HL
+        INC     DE
+        LD      A,(DE)
+        ADC     A,(HL)
+        LD      (HL),A
+        INC     HL
+        INC     DE
+        LD      A,(DE)
+        ADC     A,(HL)
+        LD      (HL),A
         RET
 
 ; =====================================================================
@@ -940,6 +1156,17 @@ P2X:    DS      2
 P2Y:    DS      2
 TPTR:   DS      2               ; command-tail parse pointer
 TCNT:   DS      1               ; command-tail remaining count
+; ---- decimal float I/O ----
+MILLION: DS     4               ; 1e6 (6-decimal scale)
+TEN:    DS      4               ; 10.0
+TI:     DS      2               ; integer part during float print
+FRES:   DS      4               ; parsed float result
+ACC:    DS      4               ; 32-bit decimal accumulator (parse)
+TMP4:   DS      4               ; 32-bit shift temp
+SGN:    DS      1               ; parse: negative flag
+FDIGN:  DS      1               ; parse: fractional-digit count
+DCNT6:  DS      1               ; PR6 digit counter
+PSEL:   DS      1               ; /P1 vs /P2 selector
         DS      64
 STKTOP:
 

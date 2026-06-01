@@ -61,20 +61,23 @@ In the cpmemu console window, at the Memon ROM `>` prompt:
 ```
 >BO          (boot CP/M)
 A>B:
-B>MANDEL                                full set, 256x256 (default)
-B>MANDEL /1024                          full set, 1024x1024
-B>MANDEL /512 /P1=713,832 /P2=750,796   re-render that box at 512x512
+B>MANDEL                                       full set, 256x256 (default)
+B>MANDEL /1024                                 full set, 1024x1024
+B>MANDEL /512 /P1=-0.745,0.113 /P2=-0.735,0.123  that box at 512x512
 ```
 
 Command-line switches (parsed from the CP/M command tail):
 
 - **`/128` `/256` `/512` `/1024`** — render resolution (default `/256`).
   256 is responsive; 1024 is crisp but the compute-bound interior is slow.
-- **`/P1=x,y` `/P2=x,y`** — two corner positions (Tek coords 0..1023 — the
-  `x,y` the `Position N set at ...` report prints). Given both, the demo
-  jumps straight to that zoom box instead of the full view, so you can
-  explore at 256 and re-render a found region at 1024. Corner order /
-  direction don't matter; without them you get the full Mandelbrot.
+- **`/P1=re,im` `/P2=re,im`** — two corners as **complex (math) coordinates**
+  — exactly the `re,im` decimals the `Position N set at ...` report prints
+  (e.g. `-0.743640,0.131825`). Given both, the demo jumps straight to that
+  box instead of the full view, so you can explore at 256 and re-render a
+  found region at 1024. Because the coordinates are absolute complex values
+  (not screen pixels), they reproduce a region found by **any depth of
+  zoom** — copy the two reported corners verbatim. Corner order / direction
+  don't matter; without them you get the full Mandelbrot.
 
 The console shows one `.` per row; the Tek window fills in the set, then it
 enters the interactive zoom loop (below). `MANDEL` runs until you press `X`.
@@ -103,8 +106,11 @@ Click two corners to zoom; right-click resets, X exits.
 
 - **Left-click two opposite corners** of a box (any corners, any
   direction — the math uses absolute differences + the box centre) to
-  zoom into that region. Each click echoes `Position N set at x,y` (Tek
-  coords 0..1023) so you can see where it landed.
+  zoom into that region. Each click echoes `Position N set at re,im` — the
+  **complex (math) coordinates** of that point (a bell rings too). Copy
+  both lines into `/P1=re,im /P2=re,im` to re-render the exact region at
+  another resolution; because they're absolute complex values they survive
+  any depth of zoom.
 - **Right-click** resets to the full set.
 - **Press `X`** (crosshair up) to exit back to CP/M.
 
