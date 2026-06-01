@@ -1351,6 +1351,34 @@ def _encode_png(width: int, height: int, rgba: bytes,
     return sig + chunk(b"IHDR", ihdr) + chunk(b"IDAT", idat) + chunk(b"IEND", iend)
 
 
+def _bmp_to_png(data: bytes) -> bytes:
+    """Convert an uncompressed 32-bpp BMP (what SDL_SaveBMP writes for an
+    ARGB8888 surface - bottom-up rows, BGRA) to PNG via _encode_png.
+    Reverses rows to top-down, swaps BGRA->RGBA, forces alpha opaque."""
+    if data[:2] != b"BM":
+        raise ValueError("not a BMP")
+    offset = struct.unpack_from("<I", data, 10)[0]
+    width = struct.unpack_from("<i", data, 18)[0]
+    height = struct.unpack_from("<i", data, 22)[0]
+    bpp = struct.unpack_from("<H", data, 28)[0]
+    if bpp != 32:
+        raise ValueError(f"expected a 32-bpp BMP, got {bpp}-bpp")
+    h = abs(height)
+    rowsize = width * 4
+    pix = data[offset:offset + rowsize * h]
+    if height > 0:                       # bottom-up: reverse row order
+        rows = [pix[i * rowsize:(i + 1) * rowsize] for i in range(h)]
+        src = b"".join(reversed(rows))
+    else:
+        src = pix
+    rgba = bytearray(len(src))            # BGRA -> RGBA (C-speed strided copy)
+    rgba[0::4] = src[2::4]               # R <- B
+    rgba[1::4] = src[1::4]               # G
+    rgba[2::4] = src[0::4]               # B <- R
+    rgba[3::4] = b"\xff" * (len(src) // 4)
+    return _encode_png(width, h, bytes(rgba), scale=1)
+
+
 @mcp.tool()
 async def dazzler_screenshot(scale: int = 4) -> Image:
     """Render the current DAZZLER frame as a PNG and return it as
@@ -1370,6 +1398,49 @@ async def dazzler_screenshot(scale: int = 4) -> Image:
     mode = int(state.get("mode", 0))
     w, h, pix, mode_name = _decode_dazzler(fb, mode)
     png = _encode_png(w, h, bytes(pix), scale=max(1, int(scale)))
+    return Image(data=png, format="png")
+
+
+@mcp.tool()
+async def tek_screenshot(timeout_s: float = 8.0) -> Image:
+    """Capture the current tek-display storage-tube screen as a PNG and
+    return it as an image in the conversation - the Tek equivalent of
+    dazzler_screenshot.
+
+    The Tek pixels live in tek-display (a separate process), not in
+    cpmemu, so this works out-of-band: it drops a 'tek-shot.req' trigger
+    file next to tek-display.exe; a capture-capable tek-display notices
+    it (polls a few times a second), saves the storage tube (plot only,
+    no HUD) to 'tek-shot.bmp', and touches 'tek-shot.ok' when done. We
+    wait for the marker, then decode the BMP to PNG.
+
+    Requires: a running tek-display window built with the external-
+    capture trigger. tek-display.exe is assumed to live one level up
+    from the disks tree. Returns the active canvas (1024x780 default, or
+    1024x1024 in --TEK1024/--square mode)."""
+    tek_dir = os.path.dirname(await _get_disks_root())
+    req = os.path.join(tek_dir, "tek-shot.req")
+    okf = os.path.join(tek_dir, "tek-shot.ok")
+    bmp = os.path.join(tek_dir, "tek-shot.bmp")
+    for p in (req, okf, bmp):
+        try:
+            os.remove(p)
+        except FileNotFoundError:
+            pass
+    with open(req, "wb"):                # fire the trigger
+        pass
+    deadline = time.time() + max(1.0, float(timeout_s))
+    while time.time() < deadline:
+        if os.path.exists(okf):
+            break
+        await asyncio.sleep(0.1)
+    else:
+        raise RuntimeError(
+            "tek-display did not produce tek-shot.ok within "
+            f"{timeout_s}s - is a capture-capable tek-display window "
+            "running? (rebuild tek-display if it predates the trigger.)")
+    with open(bmp, "rb") as f:
+        png = _bmp_to_png(f.read())
     return Image(data=png, format="png")
 
 

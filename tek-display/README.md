@@ -262,6 +262,21 @@ B>PLOT *.PLT -L -C -D 40  ← all plots, looping, clear between, 4 s delay (at 2
   glyph data, which itself comes from the IBM PC VGA ROM 8×16
   font (public-domain factual content).
 
+## Screenshot capture
+
+Two ways to grab the storage tube (plot only, no HUD), both at the
+active canvas size:
+
+- **HUD button** — click `[HARDCOPY]`; writes a timestamped
+  `tek-cap-YYYYMMDD-HHMMSS.bmp` next to the exe.
+- **External trigger** — used by the `tek_screenshot` MCP bridge tool so
+  an agent can capture the Tek without a human clicking the HUD. Drop an
+  empty `tek-shot.req` next to the exe; the main loop polls for it
+  (`poll_capture_request`), saves the tube to `tek-shot.bmp`, and touches
+  `tek-shot.ok` when the BMP is complete. A requester deletes any stale
+  `tek-shot.{ok,bmp}`, writes `tek-shot.req`, waits for `tek-shot.ok`,
+  then reads `tek-shot.bmp` (a 32-bpp bottom-up BGRA BMP).
+
 ## Future work
 
 - **APL mode**, **GIN mode** (mouse-input crosshair), **ARDS

@@ -310,6 +310,43 @@ static char  g_hud_status[80] = "";
 static DWORD g_hud_status_until = 0;
 static int   g_hardcopy_pending = 0;
 
+/* When non-empty, the next hardcopy is an external screenshot request
+ * and is saved to this path instead of a timestamped file. */
+static char  g_capture_path[MAX_PATH] = "";
+
+/* Directory of this exe, no trailing separator. 1 on success. */
+static int exe_dir(char *buf, size_t buflen) {
+    char exepath[MAX_PATH];
+    DWORD n = GetModuleFileNameA(NULL, exepath, sizeof exepath);
+    if (n == 0 || n >= sizeof exepath) return 0;
+    char *sep = strrchr(exepath, '\\');
+    if (!sep) sep = strrchr(exepath, '/');
+    int dirlen = sep ? (int)(sep - exepath) : 0;
+    if ((size_t)dirlen >= buflen) return 0;
+    memcpy(buf, exepath, (size_t)dirlen);
+    buf[dirlen] = '\0';
+    return 1;
+}
+
+/* External screenshot trigger: a requester (the tek_screenshot MCP
+ * tool, or any script) drops an empty "tek-shot.req" next to the exe.
+ * We arm a hardcopy to the fixed "tek-shot.bmp" and, once saved, touch
+ * "tek-shot.ok" so the requester knows the BMP is complete. Polled a
+ * few times a second from the main loop. */
+static void poll_capture_request(void) {
+    char dir[MAX_PATH];
+    if (!exe_dir(dir, sizeof dir)) return;
+    char req[MAX_PATH + 32];
+    snprintf(req, sizeof req, "%s\\tek-shot.req", dir);
+    if (GetFileAttributesA(req) == INVALID_FILE_ATTRIBUTES) return;
+    DeleteFileA(req);                       /* consume the request */
+    char okf[MAX_PATH + 32];
+    snprintf(okf, sizeof okf, "%s\\tek-shot.ok", dir);
+    DeleteFileA(okf);                       /* clear any stale marker */
+    snprintf(g_capture_path, sizeof g_capture_path, "%s\\tek-shot.bmp", dir);
+    g_hardcopy_pending = 1;                 /* render loop does the save */
+}
+
 static void hud_set_status(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
@@ -482,34 +519,43 @@ static void hud_save_hardcopy(SDL_Renderer *ren,
         return;
     }
 
-    SYSTEMTIME st;
-    GetLocalTime(&st);
-
-    char exepath[MAX_PATH];
-    DWORD n = GetModuleFileNameA(NULL, exepath, sizeof exepath);
-    if (n == 0 || n >= sizeof exepath) {
+    char dir[MAX_PATH];
+    if (!exe_dir(dir, sizeof dir)) {
         hud_set_status("path lookup failed");
         SDL_DestroySurface(surf);
         return;
     }
-    char *sep = strrchr(exepath, '\\');
-    if (!sep) sep = strrchr(exepath, '/');
-    int dirlen = sep ? (int)(sep - exepath) : 0;
 
+    int is_capture = (g_capture_path[0] != '\0');
     char path[MAX_PATH + 64];
-    snprintf(path, sizeof path,
-        "%.*s\\tek-cap-%04d%02d%02d-%02d%02d%02d.bmp",
-        dirlen, exepath,
-        st.wYear, st.wMonth, st.wDay,
-        st.wHour, st.wMinute, st.wSecond);
+    if (is_capture) {
+        /* external screenshot request: the agreed capture path */
+        snprintf(path, sizeof path, "%s", g_capture_path);
+    } else {
+        /* interactive HARDCOPY button: timestamped file next to the exe */
+        SYSTEMTIME st;
+        GetLocalTime(&st);
+        snprintf(path, sizeof path,
+            "%s\\tek-cap-%04d%02d%02d-%02d%02d%02d.bmp",
+            dir, st.wYear, st.wMonth, st.wDay,
+            st.wHour, st.wMinute, st.wSecond);
+    }
 
     if (SDL_SaveBMP(surf, path)) {
         const char *fname = strrchr(path, '\\');
         hud_set_status("SAVED %s", fname ? fname + 1 : path);
         fprintf(stderr, "tek-display: hardcopy saved to %s\n", path);
+        if (is_capture) {
+            /* touch the done-marker so the requester reads a complete BMP */
+            char okf[MAX_PATH + 32];
+            snprintf(okf, sizeof okf, "%s\\tek-shot.ok", dir);
+            FILE *f = fopen(okf, "wb");
+            if (f) fclose(f);
+        }
     } else {
         hud_set_status("save failed: %s", SDL_GetError());
     }
+    if (is_capture) g_capture_path[0] = '\0';
     SDL_DestroySurface(surf);
 }
 
@@ -742,7 +788,9 @@ int main(int argc, char *argv[]) {
 
     int first = 1;
     int running = 1;
+    int capframe = 0;
     while (running) {
+        if ((++capframe % 10) == 0) poll_capture_request();
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_EVENT_QUIT) running = 0;
