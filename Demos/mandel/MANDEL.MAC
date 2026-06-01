@@ -699,7 +699,18 @@ ZTHP:   POPF    TH
         CPYF    SIDE,TH
         JR      ZSD
 ZSTW:   CPYF    SIDE,TW
-ZSD:    ADDF    T0,CX1,CX2      ; centre
+ZSD:    ; degenerate (zero-size) box? leave the view unchanged - a
+        ; 0/0 FDIV poisons the APU until a RESET.  Am9511 0.0 is all-zero.
+        LD      HL,SIDE
+        LD      A,(HL)
+        INC     HL
+        OR      (HL)
+        INC     HL
+        OR      (HL)
+        INC     HL
+        OR      (HL)
+        RET     Z
+        ADDF    T0,CX1,CX2      ; centre
         DIVF    CXC,T0,TWO
         ADDF    T0,CY1,CY2
         DIVF    CYC,T0,TWO
