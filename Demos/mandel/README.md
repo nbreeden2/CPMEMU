@@ -61,11 +61,23 @@ In the cpmemu console window, at the Memon ROM `>` prompt:
 ```
 >BO          (boot CP/M)
 A>B:
-B>MANDEL
+B>MANDEL                                full set, 256x256 (default)
+B>MANDEL /1024                          full set, 1024x1024
+B>MANDEL /512 /P1=713,832 /P2=750,796   re-render that box at 512x512
 ```
 
-The console shows one `.` per row; the Tek window fills in the set.
-`MANDEL` warm-boots back to `B>` when done.
+Command-line switches (parsed from the CP/M command tail):
+
+- **`/128` `/256` `/512` `/1024`** — render resolution (default `/256`).
+  256 is responsive; 1024 is crisp but the compute-bound interior is slow.
+- **`/P1=x,y` `/P2=x,y`** — two corner positions (Tek coords 0..1023 — the
+  `x,y` the `Position N set at ...` report prints). Given both, the demo
+  jumps straight to that zoom box instead of the full view, so you can
+  explore at 256 and re-render a found region at 1024. Corner order /
+  direction don't matter; without them you get the full Mandelbrot.
+
+The console shows one `.` per row; the Tek window fills in the set, then it
+enters the interactive zoom loop (below). `MANDEL` runs until you press `X`.
 
 Equivalent manual launch:
 
@@ -133,28 +145,28 @@ the boundary goes blocky, then flat. The demo defaults to **256×256** (not
   scanline. This is genuinely solid (no halftone gaps) and far fewer
   bytes on the wire than plotting every pixel as a point. At native
   1024 res (`CELLSH = 0`) it's one stroke per run per row; the cell
-  shift loops are guarded by `IF CELLSH GT 0` so `CELLSH = 0` assembles
-  clean.
+  cell shifts are runtime (`SHLHL`/`SHRHL`, zero-guarded for `CELLSH = 0`).
 - **Two long jumps are `JP`, not `JR`.** Once the macros expand, the
   per-pixel iteration loop body exceeds the +/-127-byte `JR` range, so the
   escape-skip and loop back-edge use absolute `JP`.
 
-### Resolution / depth knobs (top of `MANDEL.MAC`)
+### Resolution / depth
 
-`CELLSH = log2(1024 / NX)` - the cell that scales the `NX` x `NY` compute
-grid up to the 1024-wide tube (and the band height the fill draws).
+Resolution is a **runtime** choice (the `/128 /256 /512 /1024` switch
+above), not an assemble-time constant. Internally it's one value,
+`CELLSH = log2(1024 / NX)`, set by the command parser; `NX/NY/CELL` derive
+from it (`SETRES`), and the cell shifts are runtime (`SHLHL` / `SHRHL`).
 
-| EQU | 128x128 | 256x256 | 1024x1024 (native) |
-|---|---|---|---|
-| `NX`, `NY` | 128 | 256 | 1024 |
-| `CELLSH` | 3 | 2 | 0 |
-| typical run | seconds | ~1 min | ~3 min |
+| `/switch` | `/128` | `/256` (default) | `/512` | `/1024` |
+|---|---|---|---|---|
+| `CELLSH` | 3 | 2 | 1 | 0 |
+| full-view run | seconds | ~1 min | ~mins | ~3 min |
 
-`MAXIT = 48` is the escape limit (raise for crisper edges, at more
-compute). The view is square: re in [-2.25, 0.75], im in [-1.5, 1.5]
-(`dx = dy = 3/NX`, `re0 = -9/4`, `im0 = -3/2`). 1024x1024 is fast in
-practice because the exterior escapes in 1-2 iterations and most rows
-emit nothing - only the cardioid-interior rows run the full `MAXIT`.
+`MAXIT = 48` (top of `MANDEL.MAC`) is the escape limit — raise for crisper
+edges at more compute. The full view is square: re in [-2.25, 0.75], im in
+[-1.5, 1.5] (`dx = dy = 3/NX`, `re0 = -9/4`, `im0 = -3/2`). The full view
+is fast (exterior escapes in 1-2 iterations, most rows emit nothing);
+*zoomed-in* views are slower — more all-interior, full-`MAXIT` rows.
 
 ## Authors
 

@@ -44,10 +44,9 @@ TKSTA   EQU     05H             ; status; bit0 = TxRDY, bit1 = RxRDY
 RXRDY   EQU     02H             ; status bit 1: a GIN report byte is waiting
 
 ; ---- Image / view parameters ----------------------------------------
-NX      EQU     256             ; columns  (256 = responsive zoom; 1024 = static)
-NY      EQU     256             ; rows
-CELLSH  EQU     2               ; log2(1024/NX): 2 for 256, 0 for 1024, 3 for 128
-CELL    EQU     1 SHL CELLSH    ; pixel cell size in Tek units (filled solid)
+; Resolution is RUNTIME: command-line /128 /256 /512 /1024 set CELLSHV
+; (= log2(1024/NX)); NXV/NYV/CELLV/CELLM all derive from it (SETRES).
+DEFCSH  EQU     2               ; default CELLSH = 256x256
 MAXIT   EQU     48              ; escape-iteration limit
 ; complex view: re in [-2.25, 0.75]  (width 3), im in [-1.5, 1.5]
 ;   dx = dy = 3/NX,   re0 = -9/4,   im0 = -3/2          (square aspect)
@@ -137,17 +136,7 @@ CPYF	MACRO	DST,SRC
         LDIR
 	ENDM
 
-; HL >>= CELLSH : turn a Tek coordinate (0..1023) into a pixel column
-; index for the current grid.  No-op at CELLSH=0 (native 1024 res).
-PXSHIFT	MACRO
-	LOCAL	PSL
-	IF	CELLSH GT 0
-        LD      B,CELLSH
-PSL:    SRL     H
-        RR      L
-        DJNZ    PSL
-	ENDIF
-	ENDM
+; (PXSHIFT retired - the runtime SHRHL routine does HL >>= CELLSHV.)
 
 ; =====================================================================
 ; ENTRY
@@ -156,15 +145,18 @@ PSL:    SRL     H
 
 START:  LD      SP,STKTOP
 
-        ; banner on the CP/M console
-        LD      DE,BANNER
+        CALL    PARSE           ; command line -> resolution + optional P1/P2
+        LD      DE,BANNER       ; "MANDELBROT ...\r\nPlotting "
+        CALL    PSTR
+        CALL    PRNXV           ; NXVxNXV
+        LD      DE,PLOTM        ; " (one . per row)...\r\n"
         CALL    PSTR
 
         ; --- constants that never change --------------------------
         MKINT   FOUR,4          ; FOUR = 4.0 (bail-out radius^2)
         MKINT   TWO,2           ; 2.0 (used by the zoom math)
         MKINT   T3,3
-        MKINT   TA,NX
+        CALL    FNX             ; TA = float(NXV)
         DIVF    DX0,T3,TA       ; DX0 = 3/NX = full-view step (zoom ref)
         MKINT   TA,1
         DIVF    PT5,TA,TWO      ; PT5 = 0.5 (round the zoom factor to nearest)
@@ -185,6 +177,25 @@ INITVIEW:
         PSHF    IM0
         CMD     CHSF
         POPF    IM0             ; IM0 = -1.5
+
+        ; if /P1 and /P2 were both given, jump straight to that zoom box
+        ; (one-shot: clear the flag so a later reset goes to the full view)
+        LD      A,(HAVEP)
+        CP      3
+        JR      NZ,RENDER
+        XOR     A
+        LD      (HAVEP),A
+        LD      HL,(P1X)
+        LD      (GX),HL
+        LD      HL,(P1Y)
+        LD      (GY),HL
+        CALL    MAPC1
+        LD      HL,(P2X)
+        LD      (GX),HL
+        LD      HL,(P2Y)
+        LD      (GY),HL
+        CALL    MAPC2
+        CALL    ZOOMIT
 
 ; (re)render the set for the current RE0/IM0/DX/DY view
 RENDER:
@@ -271,7 +282,7 @@ COLNXT: ; advance column
         LD      HL,(PX)
         INC     HL
         LD      (PX),HL
-        LD      DE,NX
+        LD      DE,(NXV)
         OR      A
         SBC     HL,DE
         JP      C,COLLP         ; px < NX -> next column
@@ -279,7 +290,8 @@ COLNXT: ; advance column
         LD      A,(INSPAN)
         OR      A
         JP      Z,ROWADV
-        LD      HL,NX-1
+        LD      HL,(NXV)
+        DEC     HL
         LD      (EX),HL
         CALL    DRAWSPAN
 
@@ -287,7 +299,7 @@ ROWADV: ; advance row
         LD      HL,(PY)
         INC     HL
         LD      (PY),HL
-        LD      DE,NY
+        LD      DE,(NYV)
         OR      A
         SBC     HL,DE
         JP      C,ROWLP         ; py < NY -> next row
@@ -330,17 +342,7 @@ GINLOOP:
         LD      DE,POS1M        ; feedback: where corner 1 landed
         CALL    PSTR
         CALL    PR16
-        ; corner 1 -> complex (CX1,CY1) = (RE0+GX*DX, IM0+GY*DY)
-        LD      HL,(GX)
-        PXSHIFT                 ; Tek X -> pixel column
-        CALL    ITOF
-        MULF    CX1,FTMP,DX
-        ADDF    CX1,CX1,RE0
-        LD      HL,(GY)
-        PXSHIFT                 ; Tek Y -> pixel row
-        CALL    ITOF
-        MULF    CY1,FTMP,DY
-        ADDF    CY1,CY1,IM0
+        CALL    MAPC1           ; (GX,GY) -> CX1,CY1
 
         CALL    GINSUB          ; corner 2
         CALL    GINRD
@@ -356,61 +358,9 @@ GINLOOP:
         LD      DE,POS2M        ; feedback: where corner 2 landed
         CALL    PSTR
         CALL    PR16
-        LD      HL,(GX)
-        PXSHIFT                 ; Tek X -> pixel column
-        CALL    ITOF
-        MULF    CX2,FTMP,DX
-        ADDF    CX2,CX2,RE0
-        LD      HL,(GY)
-        PXSHIFT                 ; Tek Y -> pixel row
-        CALL    ITOF
-        MULF    CY2,FTMP,DY
-        ADDF    CY2,CY2,IM0
+        CALL    MAPC2           ; (GX,GY) -> CX2,CY2
 
-        ; TW = |cx2-cx1|
-        PSHF    CX2
-        PSHF    CX1
-        LD      A,FSUB
-        CALL    APUCMD          ; TOS = cx2-cx1 ; A = status
-        BIT     6,A             ; SIGN: negative?
-        JR      Z,TWP
-        CMD     CHSF
-TWP:    POPF    TW
-        ; TH = |cy2-cy1|
-        PSHF    CY2
-        PSHF    CY1
-        LD      A,FSUB
-        CALL    APUCMD
-        BIT     6,A
-        JR      Z,THP
-        CMD     CHSF
-THP:    POPF    TH
-        ; SIDE = max(TW,TH)  (square-fit: keep the whole box visible)
-        PSHF    TW
-        PSHF    TH
-        LD      A,FSUB
-        CALL    APUCMD          ; TOS = TW-TH ; A = status
-        LD      E,A
-        CMD     POPC            ; drop, we only wanted the sign
-        BIT     6,E             ; SIGN set => TW < TH
-        JR      Z,SIDETW
-        CPYF    SIDE,TH
-        JR      SIDED
-SIDETW: CPYF    SIDE,TW
-SIDED:
-        ; centre: CXC=(cx1+cx2)/2, CYC=(cy1+cy2)/2
-        ADDF    T0,CX1,CX2
-        DIVF    CXC,T0,TWO
-        ADDF    T0,CY1,CY2
-        DIVF    CYC,T0,TWO
-        ; new RE0/IM0 = centre - SIDE/2
-        DIVF    THALF,SIDE,TWO
-        SUBF    RE0,CXC,THALF
-        SUBF    IM0,CYC,THALF
-        ; new DX = DY = SIDE / NX
-        MKINT   TA,NX
-        DIVF    DX,SIDE,TA
-        CPYF    DY,DX
+        CALL    ZOOMIT          ; CX1/CY1/CX2/CY2 -> new square view
         JP      RENDER
 
 ; --- exit back to CP/M (X pressed at the GIN prompt) ---------------
@@ -504,30 +454,19 @@ GINRD:  CALL    TKIN
 ; CELL stacked horizontal Tek vectors fill the cell band solid.
 ;   X0 = SX*CELL,  X1 = EX*CELL + (CELL-1),  Y = PY*CELL .. +CELL-1
 DRAWSPAN:
-        LD      HL,(SX)         ; X0 = SX << CELLSH
-        IF      CELLSH GT 0
-        LD      B,CELLSH
-DSX0:   ADD     HL,HL
-        DJNZ    DSX0
-        ENDIF
+        LD      HL,(SX)         ; X0 = SX << CELLSHV
+        CALL    SHLHL
         LD      (VX0),HL
-        LD      HL,(EX)         ; X1 = (EX << CELLSH) | (CELL-1)
-        IF      CELLSH GT 0
-        LD      B,CELLSH
-DSX1:   ADD     HL,HL
-        DJNZ    DSX1
-        LD      A,L
-        OR      CELL-1          ; extend to the right edge of the cell
-        LD      L,A
-        ENDIF
+        LD      HL,(EX)         ; X1 = (EX << CELLSHV) | (CELL-1)
+        CALL    SHLHL
+        LD      A,(CELLM)
+        OR      L
+        LD      L,A             ; extend to the right edge of the cell
         LD      (VX1),HL
-        LD      HL,(PY)         ; Y0 = PY << CELLSH
-        IF      CELLSH GT 0
-        LD      B,CELLSH
-DSY:    ADD     HL,HL
-        DJNZ    DSY
-        ENDIF
-        LD      C,CELL          ; fill CELL scanlines (Y0 .. Y0+CELL-1)
+        LD      HL,(PY)         ; Y0 = PY << CELLSHV
+        CALL    SHLHL
+        LD      A,(CELLV)
+        LD      C,A             ; fill CELL scanlines (Y0 .. Y0+CELL-1)
 DSROW:  LD      (VY),HL
         PUSH    HL
         PUSH    BC
@@ -647,8 +586,10 @@ DV16:   ADD     HL,HL
 DV16N:  DJNZ    DV16
         RET
 
-; ---- print the last GIN coords as "GX,GY" + CRLF -----------------
-PR16:   LD      HL,(GX)         ; print GX
+; ---- print the last GIN coords as "GX,GY" + CRLF (+ bell) --------
+PR16:   LD      A,07H           ; Ctrl-G bell: audio "click accepted"
+        CALL    PUTC
+        LD      HL,(GX)         ; print GX
         LD      (NUM),HL
         LD      HL,0
         LD      (NUM+2),HL
@@ -666,11 +607,261 @@ PR16:   LD      HL,(GX)         ; print GX
         CALL    PUTC
         RET
 
+; ---- print NXV "x" NXV (e.g. "256x256") --------------------------
+PRNXV:  LD      HL,(NXV)
+        LD      (NUM),HL
+        LD      HL,0
+        LD      (NUM+2),HL
+        CALL    PRNUM
+        LD      A,'x'
+        CALL    PUTC
+        LD      HL,(NXV)
+        LD      (NUM),HL
+        LD      HL,0
+        LD      (NUM+2),HL
+        CALL    PRNUM
+        RET
+
+; ---- HL >>= CELLSHV  (Tek coord -> pixel column) -----------------
+SHRHL:  LD      A,(CELLSHV)
+        OR      A
+        RET     Z
+        LD      B,A
+SHRL:   SRL     H
+        RR      L
+        DJNZ    SHRL
+        RET
+
+; ---- HL <<= CELLSHV  (pixel -> Tek coord) ------------------------
+SHLHL:  LD      A,(CELLSHV)
+        OR      A
+        RET     Z
+        LD      B,A
+SHLL:   ADD     HL,HL
+        DJNZ    SHLL
+        RET
+
+; ---- TA = float(NXV) ---------------------------------------------
+FNX:    LD      HL,(NXV)
+        CALL    ITOF            ; FTMP = float(NXV)
+        CPYF    TA,FTMP
+        RET
+
+; ---- map (GX,GY) -> complex corner 1/2 (uses current view) -------
+MAPC1:  LD      HL,(GX)
+        CALL    SHRHL
+        CALL    ITOF
+        MULF    CX1,FTMP,DX
+        ADDF    CX1,CX1,RE0
+        LD      HL,(GY)
+        CALL    SHRHL
+        CALL    ITOF
+        MULF    CY1,FTMP,DY
+        ADDF    CY1,CY1,IM0
+        RET
+MAPC2:  LD      HL,(GX)
+        CALL    SHRHL
+        CALL    ITOF
+        MULF    CX2,FTMP,DX
+        ADDF    CX2,CX2,RE0
+        LD      HL,(GY)
+        CALL    SHRHL
+        CALL    ITOF
+        MULF    CY2,FTMP,DY
+        ADDF    CY2,CY2,IM0
+        RET
+
+; ---- CX1/CY1/CX2/CY2 -> new square-fit RE0/IM0/DX/DY -------------
+ZOOMIT: PSHF    CX2             ; TW = |cx2-cx1|
+        PSHF    CX1
+        LD      A,FSUB
+        CALL    APUCMD
+        BIT     6,A
+        JR      Z,ZTWP
+        CMD     CHSF
+ZTWP:   POPF    TW
+        PSHF    CY2             ; TH = |cy2-cy1|
+        PSHF    CY1
+        LD      A,FSUB
+        CALL    APUCMD
+        BIT     6,A
+        JR      Z,ZTHP
+        CMD     CHSF
+ZTHP:   POPF    TH
+        PSHF    TW              ; SIDE = max(TW,TH)
+        PSHF    TH
+        LD      A,FSUB
+        CALL    APUCMD
+        LD      E,A
+        CMD     POPC
+        BIT     6,E             ; SIGN set => TW < TH
+        JR      Z,ZSTW
+        CPYF    SIDE,TH
+        JR      ZSD
+ZSTW:   CPYF    SIDE,TW
+ZSD:    ADDF    T0,CX1,CX2      ; centre
+        DIVF    CXC,T0,TWO
+        ADDF    T0,CY1,CY2
+        DIVF    CYC,T0,TWO
+        DIVF    THALF,SIDE,TWO  ; RE0/IM0 = centre - SIDE/2
+        SUBF    RE0,CXC,THALF
+        SUBF    IM0,CYC,THALF
+        CALL    FNX             ; DX = DY = SIDE / NXV
+        DIVF    DX,SIDE,TA
+        CPYF    DY,DX
+        RET
+
+; ---- command-tail parse: /128 /256 /512 /1024, /P1=x,y /P2=x,y ---
+PARSE:  LD      A,DEFCSH
+        LD      (CELLSHV),A     ; default 256x256
+        XOR     A
+        LD      (HAVEP),A
+        LD      A,(0080H)       ; tail length
+        LD      (TCNT),A
+        LD      HL,0081H
+        LD      (TPTR),HL
+PTOK:   CALL    PEEK
+        OR      A
+        JP      Z,PEND          ; end of tail
+        CP      ' '
+        JR      NZ,PSW
+        CALL    ADV
+        JP      PTOK
+PSW:    CP      '/'
+        JR      Z,PSLASH
+        CALL    ADV             ; stray char
+        JP      PTOK
+PSLASH: CALL    ADV             ; past '/'
+        CALL    PEEK
+        CP      'P'
+        JR      Z,PPOS
+        CP      'p'
+        JR      Z,PPOS
+        CALL    PNUM            ; DE = resolution
+        LD      A,D             ; map high byte: 4->0 2->1 1->2 else 3
+        CP      4
+        JR      Z,PR0
+        CP      2
+        JR      Z,PR1
+        CP      1
+        JR      Z,PR2
+        LD      A,3
+        JR      PRSET
+PR0:    XOR     A
+        JR      PRSET
+PR1:    LD      A,1
+        JR      PRSET
+PR2:    LD      A,2
+PRSET:  LD      (CELLSHV),A
+        JP      PTOK
+PPOS:   CALL    ADV             ; past 'P'
+        CALL    PEEK            ; '1' or '2'
+        PUSH    AF
+        CALL    ADV
+        CALL    PEEK
+        CP      '='
+        JR      NZ,PPX1
+        CALL    ADV             ; past '='
+        CALL    PNUM            ; DE = x
+        PUSH    DE
+        CALL    PEEK
+        CP      ','
+        JR      NZ,PPX2
+        CALL    ADV             ; past ','
+        CALL    PNUM            ; DE = y
+        POP     HL              ; HL = x
+        POP     AF              ; A = '1'/'2'
+        CP      '2'
+        JR      Z,PST2
+        LD      (P1X),HL
+        LD      (P1Y),DE
+        LD      A,(HAVEP)
+        OR      1
+        LD      (HAVEP),A
+        JP      PTOK
+PST2:   LD      (P2X),HL
+        LD      (P2Y),DE
+        LD      A,(HAVEP)
+        OR      2
+        LD      (HAVEP),A
+        JP      PTOK
+PPX2:   POP     DE              ; discard x
+PPX1:   POP     AF              ; discard '1'/'2'
+        JP      PTOK
+PEND:   CALL    SETRES          ; CELLSHV -> NXV/NYV/CELLV/CELLM
+        RET
+
+; ---- peek current tail char in A (0 at end); does not advance ----
+PEEK:   LD      A,(TCNT)
+        OR      A
+        RET     Z
+        LD      HL,(TPTR)
+        LD      A,(HL)
+        RET
+; ---- advance tail one char ---------------------------------------
+ADV:    LD      A,(TCNT)
+        OR      A
+        RET     Z
+        DEC     A
+        LD      (TCNT),A
+        LD      HL,(TPTR)
+        INC     HL
+        LD      (TPTR),HL
+        RET
+; ---- parse decimal digits -> DE (stops at first non-digit) -------
+PNUM:   LD      DE,0
+PNL:    CALL    PEEK
+        CP      '0'
+        RET     C
+        CP      '9'+1
+        RET     NC
+        SUB     '0'
+        PUSH    AF
+        LD      H,D
+        LD      L,E
+        ADD     HL,HL           ; 2*DE
+        LD      B,H
+        LD      C,L
+        ADD     HL,HL           ; 4*DE
+        ADD     HL,HL           ; 8*DE
+        ADD     HL,BC           ; 10*DE
+        POP     AF
+        LD      C,A
+        LD      B,0
+        ADD     HL,BC           ; +digit
+        EX      DE,HL
+        CALL    ADV
+        JR      PNL
+; ---- CELLSHV -> NXV/NYV (=1024>>CELLSHV), CELLV (=1<<), CELLM ----
+SETRES: LD      HL,1024
+        LD      A,(CELLSHV)
+        OR      A
+        JR      Z,SRX
+        LD      B,A
+SRRL:   SRL     H
+        RR      L
+        DJNZ    SRRL
+SRX:    LD      (NXV),HL
+        LD      (NYV),HL
+        LD      A,(CELLSHV)
+        OR      A
+        LD      C,1
+        JR      Z,SRCX
+        LD      B,A
+SRCL:   SLA     C
+        DJNZ    SRCL
+SRCX:   LD      A,C
+        LD      (CELLV),A
+        DEC     A
+        LD      (CELLM),A
+        RET
+
 ; =====================================================================
 ; DATA
 ; =====================================================================
 BANNER: DB      'MANDELBROT via Am9511 APU -> Tek 4010',13,10
-        DB      'Plotting 256x256 (one . per row)...',13,10,'$'
+        DB      'Plotting $'
+PLOTM:  DB      ' (one . per row)...',13,10,'$'
 DONEM:  DB      13,10,'Done.',13,10,'$'
 ZOOMM:  DB      13,10,'Click two corners to zoom;'
         DB      ' right-click resets, X exits.',13,10,'$'
@@ -725,6 +916,19 @@ DX0:    DS      4               ; full-view pixel step (zoom reference)
 ZF:     DS      4               ; zoom factor (float)
 PT5:    DS      4               ; 0.5 (round the zoom factor to nearest)
 NUM:    DS      4               ; 32-bit int staging for decimal print
+; ---- runtime resolution + command-line ----
+CELLSHV: DS     1               ; log2(1024/NX); from /128 /256 /512 /1024
+CELLV:  DS      1               ; 1 << CELLSHV
+CELLM:  DS      1               ; CELLV - 1 (cell-fill mask)
+NXV:    DS      2               ; columns = 1024 >> CELLSHV
+NYV:    DS      2               ; rows
+HAVEP:  DS      1               ; bit0 = P1 set, bit1 = P2 set
+P1X:    DS      2               ; command-line start corners (Tek coords)
+P1Y:    DS      2
+P2X:    DS      2
+P2Y:    DS      2
+TPTR:   DS      2               ; command-tail parse pointer
+TCNT:   DS      1               ; command-tail remaining count
         DS      64
 STKTOP:
 
