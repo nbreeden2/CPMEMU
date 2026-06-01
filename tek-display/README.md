@@ -66,9 +66,9 @@ If you want an independent SDL3 install, drop one under
 
 ## Run
 
-Two modes:
+Three modes:
 
-### Live, connected to cpmemu
+### Live, connected to cpmemu (TCP)
 
 ```
 build\tek-display.exe --connect
@@ -81,6 +81,30 @@ The window title reflects connection state — *waiting* /
 *connecting* / *connected*. Reconnect retries every 1 s after a
 disconnect, so you can launch the two programs in either order.
 
+### Live, over a host serial port (real hardware)
+
+```
+build\tek-display.exe --serial COM3          # 9600 8N1 (default)
+build\tek-display.exe --serial COM3:19200    # pick the baud
+```
+
+Talks to a **physical machine** over an RS-232 host serial port —
+e.g. a real IMSAI 8080 / Z80 running `MANDEL` and emitting the Tek
+escape stream out its serial card. The port is **8N1, no flow
+control**; the baud must match the machine's serial port. Keystrokes
+and GIN crosshair reports go back out the same port, so click-to-zoom
+works against real silicon exactly as it does against cpmemu.
+
+The port is (re)opened every second until it appears, so start
+tek-display and the machine in either order. The title shows
+`opening COMx...` then `COMx @ BAUD 8N1`. For wires faster than
+~19200, add `--baud 0` so the decoder isn't the bottleneck.
+
+> On the machine, point your Tek program at whatever serial port is
+> cabled to the host (a null-modem cable / USB-RS-232 adapter). For
+> `MANDEL` that's the SIO-2 channel-B ports it already plots to
+> (data `04` / status `05`); wire that card to the host port.
+
 ### Offline, replaying a `.plt` file
 
 ```
@@ -91,7 +115,7 @@ Loads the file into the decoder's input ring at startup. Useful
 for testing the renderer without standing up cpmemu, and what we
 used during port development.
 
-`--input` and `--connect` are mutually exclusive.
+`--connect`, `--serial` and `--input` are mutually exclusive.
 
 ### Canvas size
 
@@ -204,9 +228,14 @@ instead of Cairo, but every name and signature is upstream's.
 --connect TARGET   Connect to cpmemu's tcp-listen serial backend.
                    TARGET is HOST:PORT or just PORT (default host
                    127.0.0.1, default port 13770).
+--serial COMx[:BAUD]  Talk to a physical machine (real IMSAI/Z80) over
+                   a host serial port. 8N1, no flow control; BAUD
+                   default 9600. Re-opened until present (either start
+                   order). For >19200 add --baud 0. Bidirectional, so
+                   GIN click-to-zoom works against real hardware.
 --input FILE       Offline mode: feed FILE (a .plt or raw escape
                    stream) to the decoder. Mutually exclusive with
-                   --connect.
+                   --connect / --serial.
 --baud N           Throttle decoder consumption to N baud (default
                    19200, matches upstream rricharz). 0 disables
                    throttling. Above 19200 the fade is auto-skipped.
