@@ -575,14 +575,11 @@ void tube_drawCharacter(cairo_t *cr, cairo_t *cr2, char ch) {
 
 void tube_crosshair(cairo_t *cr, cairo_t *cr2) {
     (void)cr; (void)cr2;
-    if (!ready) return;
-    int x = tube_x0, y = yflip(tube_y0);
-    uint32_t bright = tube_color_argb(BRIGHT_SPOT_INTENSITY,
-                                      BRIGHT_SPOT_SATURATION, 200);
-    /* Two long lines crossing at (x, y). */
-    draw_line(pix_temp, pitch_temp_px, 0,         y, tex_w - 1, y, bright, 0, 0, 1);
-    draw_line(pix_temp, pitch_temp_px, x,         0, x, tex_h - 1,    bright, 0, 0, 1);
-    isBrightSpot = 1;
+    /* The live GIN crosshair is drawn as an SDL overlay in main.c so it
+     * tracks the mouse. We deliberately do NOT burn one onto the storage
+     * tube here: it would sit at the fixed text-cursor position and, not
+     * being faded by the tube machinery while idle, would linger as a
+     * second, stationary crosshair. */
 }
 
 void tube_doCursor(cairo_t *cr2) {

@@ -34,17 +34,19 @@ CHSF    EQU     15H             ; float change sign
 PTO     EQU     17H             ; push copy of TOS
 POPC    EQU     18H             ; pop (drop TOS)
 FLTS    EQU     1DH             ; 16-bit int -> float
+FIXD    EQU     1EH             ; float -> 32-bit int (for the zoom readout)
 SBUSY   EQU     80H             ; status: busy   (bit 7)
 SSIGN   EQU     40H             ; status: TOS negative (bit 6)
 
 ; ---- Tek SIO-2 channel B (Option B wiring) --------------------------
-TKDAT   EQU     04H             ; data port
-TKSTA   EQU     05H             ; status; bit0 = TxRDY
+TKDAT   EQU     04H             ; data port (write = plot, read = GIN report)
+TKSTA   EQU     05H             ; status; bit0 = TxRDY, bit1 = RxRDY
+RXRDY   EQU     02H             ; status bit 1: a GIN report byte is waiting
 
 ; ---- Image / view parameters ----------------------------------------
-NX      EQU     1024            ; columns  (1024 = native Tek res, 1:1)
-NY      EQU     1024            ; rows
-CELLSH  EQU     0               ; log2(1024/NX): 0 for 1024, 2 for 256, 3 for 128
+NX      EQU     256             ; columns  (256 = responsive zoom; 1024 = static)
+NY      EQU     256             ; rows
+CELLSH  EQU     2               ; log2(1024/NX): 2 for 256, 0 for 1024, 3 for 128
 CELL    EQU     1 SHL CELLSH    ; pixel cell size in Tek units (filled solid)
 MAXIT   EQU     48              ; escape-iteration limit
 ; complex view: re in [-2.25, 0.75]  (width 3), im in [-1.5, 1.5]
@@ -135,6 +137,18 @@ CPYF	MACRO	DST,SRC
         LDIR
 	ENDM
 
+; HL >>= CELLSH : turn a Tek coordinate (0..1023) into a pixel column
+; index for the current grid.  No-op at CELLSH=0 (native 1024 res).
+PXSHIFT	MACRO
+	LOCAL	PSL
+	IF	CELLSH GT 0
+        LD      B,CELLSH
+PSL:    SRL     H
+        RR      L
+        DJNZ    PSL
+	ENDIF
+	ENDM
+
 ; =====================================================================
 ; ENTRY
 ; =====================================================================
@@ -146,17 +160,18 @@ START:  LD      SP,STKTOP
         LD      DE,BANNER
         CALL    PSTR
 
-        ; --- Tek: clear screen (each span is drawn as GS vectors) ---
-        LD      A,1BH           ; ESC
-        CALL    TKOUT
-        LD      A,0CH           ; FF  -> clear + home
-        CALL    TKOUT
-
-        ; --- build the floating constants on the APU ---------------
+        ; --- constants that never change --------------------------
         MKINT   FOUR,4          ; FOUR = 4.0 (bail-out radius^2)
+        MKINT   TWO,2           ; 2.0 (used by the zoom math)
         MKINT   T3,3
         MKINT   TA,NX
-        DIVF    DX,T3,TA        ; DX = 3 / NX
+        DIVF    DX0,T3,TA       ; DX0 = 3/NX = full-view step (zoom ref)
+        MKINT   TA,1
+        DIVF    PT5,TA,TWO      ; PT5 = 0.5 (round the zoom factor to nearest)
+
+; build the full (un-zoomed) view, then fall into RENDER
+INITVIEW:
+        CPYF    DX,DX0          ; DX = full-view step
         CPYF    DY,DX           ; DY = DX  (square)
         MKINT   T3,9
         MKINT   TA,4
@@ -170,6 +185,14 @@ START:  LD      SP,STKTOP
         PSHF    IM0
         CMD     CHSF
         POPF    IM0             ; IM0 = -1.5
+
+; (re)render the set for the current RE0/IM0/DX/DY view
+RENDER:
+        ; --- Tek: clear screen (each span is drawn as GS vectors) ---
+        LD      A,1BH           ; ESC
+        CALL    TKOUT
+        LD      A,0CH           ; FF  -> clear + home
+        CALL    TKOUT
 
         ; --- scan rows --------------------------------------------
         LD      HL,0
@@ -269,8 +292,129 @@ ROWADV: ; advance row
         SBC     HL,DE
         JP      C,ROWLP         ; py < NY -> next row
 
-        ; done
-        LD      DE,DONEM
+        ; --- report the zoom factor (DX0 / DX) on the console ------
+        DIVF    ZF,DX0,DX
+        ADDF    ZF,ZF,PT5       ; round to nearest (FIXD truncates)
+        PSHF    ZF
+        LD      A,FIXD
+        CALL    APUCMD          ; TOS = (32-bit int) zoom
+        LD      HL,NUM+3        ; pop 32-bit int (MSB first) into NUM (LE)
+        LD      C,DATP
+        LD      B,4
+        INDR
+        LD      DE,ZMSG
+        CALL    PSTR
+        CALL    PRNUM           ; NUM as unsigned decimal
+        LD      A,'x'
+        CALL    PUTC
+        LD      A,13
+        CALL    PUTC
+        LD      A,10
+        CALL    PUTC
+
+        ; --- interactive zoom: two GIN corners -> new square view ----
+        LD      DE,ZOOMM        ; prompt on the console
+        CALL    PSTR
+GINLOOP:
+        CALL    GINSUB          ; ESC SUB -> Tek crosshair (corner 1)
+        CALL    GINRD           ; -> GK, GX, GY
+        LD      A,(GK)
+        CP      'X'             ; X / x  = exit MANDEL
+        JP      Z,DOEXIT
+        CP      'x'
+        JP      Z,DOEXIT
+        CP      'R'             ; right-click / R = reset to the full view
+        JP      Z,INITVIEW
+        CP      'r'
+        JP      Z,INITVIEW
+        LD      DE,POS1M        ; feedback: where corner 1 landed
+        CALL    PSTR
+        CALL    PR16
+        ; corner 1 -> complex (CX1,CY1) = (RE0+GX*DX, IM0+GY*DY)
+        LD      HL,(GX)
+        PXSHIFT                 ; Tek X -> pixel column
+        CALL    ITOF
+        MULF    CX1,FTMP,DX
+        ADDF    CX1,CX1,RE0
+        LD      HL,(GY)
+        PXSHIFT                 ; Tek Y -> pixel row
+        CALL    ITOF
+        MULF    CY1,FTMP,DY
+        ADDF    CY1,CY1,IM0
+
+        CALL    GINSUB          ; corner 2
+        CALL    GINRD
+        LD      A,(GK)
+        CP      'X'
+        JP      Z,DOEXIT
+        CP      'x'
+        JP      Z,DOEXIT
+        CP      'R'
+        JP      Z,INITVIEW
+        CP      'r'
+        JP      Z,INITVIEW
+        LD      DE,POS2M        ; feedback: where corner 2 landed
+        CALL    PSTR
+        CALL    PR16
+        LD      HL,(GX)
+        PXSHIFT                 ; Tek X -> pixel column
+        CALL    ITOF
+        MULF    CX2,FTMP,DX
+        ADDF    CX2,CX2,RE0
+        LD      HL,(GY)
+        PXSHIFT                 ; Tek Y -> pixel row
+        CALL    ITOF
+        MULF    CY2,FTMP,DY
+        ADDF    CY2,CY2,IM0
+
+        ; TW = |cx2-cx1|
+        PSHF    CX2
+        PSHF    CX1
+        LD      A,FSUB
+        CALL    APUCMD          ; TOS = cx2-cx1 ; A = status
+        BIT     6,A             ; SIGN: negative?
+        JR      Z,TWP
+        CMD     CHSF
+TWP:    POPF    TW
+        ; TH = |cy2-cy1|
+        PSHF    CY2
+        PSHF    CY1
+        LD      A,FSUB
+        CALL    APUCMD
+        BIT     6,A
+        JR      Z,THP
+        CMD     CHSF
+THP:    POPF    TH
+        ; SIDE = max(TW,TH)  (square-fit: keep the whole box visible)
+        PSHF    TW
+        PSHF    TH
+        LD      A,FSUB
+        CALL    APUCMD          ; TOS = TW-TH ; A = status
+        LD      E,A
+        CMD     POPC            ; drop, we only wanted the sign
+        BIT     6,E             ; SIGN set => TW < TH
+        JR      Z,SIDETW
+        CPYF    SIDE,TH
+        JR      SIDED
+SIDETW: CPYF    SIDE,TW
+SIDED:
+        ; centre: CXC=(cx1+cx2)/2, CYC=(cy1+cy2)/2
+        ADDF    T0,CX1,CX2
+        DIVF    CXC,T0,TWO
+        ADDF    T0,CY1,CY2
+        DIVF    CYC,T0,TWO
+        ; new RE0/IM0 = centre - SIDE/2
+        DIVF    THALF,SIDE,TWO
+        SUBF    RE0,CXC,THALF
+        SUBF    IM0,CYC,THALF
+        ; new DX = DY = SIDE / NX
+        MKINT   TA,NX
+        DIVF    DX,SIDE,TA
+        CPYF    DY,DX
+        JP      RENDER
+
+; --- exit back to CP/M (X pressed at the GIN prompt) ---------------
+DOEXIT: LD      DE,EXITM
         CALL    PSTR
         JP      0               ; warm boot
 
@@ -305,6 +449,55 @@ TKW:    IN      A,(TKSTA)
         JR      Z,TKW
         LD      A,B
         OUT     (TKDAT),A
+        RET
+
+; ---- read one byte from the Tek wire (wait for RxRDY) -------------
+TKIN:   IN      A,(TKSTA)
+        AND     RXRDY           ; bit1 = a GIN byte is waiting
+        JR      Z,TKIN
+        IN      A,(TKDAT)
+        RET
+
+; ---- ESC SUB: ask the Tek for a GIN crosshair report --------------
+GINSUB: LD      A,1BH           ; ESC
+        CALL    TKOUT
+        LD      A,1AH           ; SUB
+        CALL    TKOUT
+        RET
+
+; ---- read one GIN report: key, Xhi, Xlo, Yhi, Ylo, CR -------------
+; X/Y are packed as 0x20+(v>>5), 0x20+(v&31).  Leaves GK,GX,GY set.
+GINRD:  CALL    TKIN
+        LD      (GK),A          ; key char (' '=corner, 'R'=reset)
+        CALL    TKIN            ; Xhi
+        AND     1FH
+        LD      L,A
+        LD      H,0
+        ADD     HL,HL
+        ADD     HL,HL
+        ADD     HL,HL
+        ADD     HL,HL
+        ADD     HL,HL           ; HL = (Xhi&1F) << 5
+        CALL    TKIN            ; Xlo
+        AND     1FH
+        OR      L
+        LD      L,A
+        LD      (GX),HL         ; GX = x  (0..1023)
+        CALL    TKIN            ; Yhi
+        AND     1FH
+        LD      L,A
+        LD      H,0
+        ADD     HL,HL
+        ADD     HL,HL
+        ADD     HL,HL
+        ADD     HL,HL
+        ADD     HL,HL
+        CALL    TKIN            ; Ylo
+        AND     1FH
+        OR      L
+        LD      L,A
+        LD      (GY),HL         ; GY = y  (0..1023)
+        CALL    TKIN            ; CR (discard)
         RET
 
 ; ---- draw filled span [SX..EX] at row PY ---------------------------
@@ -396,12 +589,95 @@ PUTC:   LD      E,A             ; A = char
         CALL    BDOS
         RET
 
+; ---- print 32-bit unsigned int at NUM (little-endian) in decimal --
+; DIV10N clobbers BC, so we can't keep a digit counter in a register;
+; push a sentinel below the digit stack and emit until we hit it.
+PRNUM:  LD      A,0FFH          ; sentinel (never a digit char)
+        PUSH    AF
+PRNL:   CALL    DIV10N          ; NUM /= 10 ; A = remainder digit
+        ADD     A,'0'
+        PUSH    AF              ; stash the digit char
+        LD      HL,NUM          ; NUM == 0 yet?
+        LD      A,(HL)
+        INC     HL
+        OR      (HL)
+        INC     HL
+        OR      (HL)
+        INC     HL
+        OR      (HL)
+        JR      NZ,PRNL
+PRND:   POP     AF              ; emit digits in reverse until the sentinel
+        INC     A               ; 0FFh -> 0 (sentinel); a digit -> nonzero
+        JR      Z,PRDONE
+        DEC     A               ; restore the digit char
+        CALL    PUTC
+        JR      PRND
+PRDONE: RET
+
+; ---- NUM (4 bytes LE) /= 10 ; remainder (0..9) returned in A ------
+DIV10N: LD      HL,NUM+3        ; most-significant byte first
+        LD      B,4
+        LD      C,0             ; running remainder
+D10L:   LD      A,C
+        LD      D,A
+        LD      E,(HL)          ; DE = remainder*256 + byte
+        PUSH    HL
+        PUSH    BC
+        EX      DE,HL           ; HL = remainder*256 + byte
+        CALL    DIVHL10         ; HL = quotient, A = remainder
+        POP     BC
+        LD      C,A             ; carry remainder to the next byte
+        LD      A,L             ; quotient byte (always < 256 here)
+        POP     HL
+        LD      (HL),A
+        DEC     HL
+        DJNZ    D10L
+        LD      A,C
+        RET
+
+; ---- HL /= 10 ; quotient in HL, remainder in A -------------------
+DIVHL10: XOR    A
+        LD      B,16
+DV16:   ADD     HL,HL
+        RLA
+        CP      10
+        JR      C,DV16N
+        SUB     10
+        INC     L
+DV16N:  DJNZ    DV16
+        RET
+
+; ---- print the last GIN coords as "GX,GY" + CRLF -----------------
+PR16:   LD      HL,(GX)         ; print GX
+        LD      (NUM),HL
+        LD      HL,0
+        LD      (NUM+2),HL
+        CALL    PRNUM
+        LD      A,','
+        CALL    PUTC
+        LD      HL,(GY)         ; print GY
+        LD      (NUM),HL
+        LD      HL,0
+        LD      (NUM+2),HL
+        CALL    PRNUM
+        LD      A,13
+        CALL    PUTC
+        LD      A,10
+        CALL    PUTC
+        RET
+
 ; =====================================================================
 ; DATA
 ; =====================================================================
 BANNER: DB      'MANDELBROT via Am9511 APU -> Tek 4010',13,10
-        DB      'Plotting 1024x1024 (one . per row)...',13,10,'$'
+        DB      'Plotting 256x256 (one . per row)...',13,10,'$'
 DONEM:  DB      13,10,'Done.',13,10,'$'
+ZOOMM:  DB      13,10,'Click two corners to zoom;'
+        DB      ' right-click resets, X exits.',13,10,'$'
+ZMSG:   DB      13,10,'Zoom: $'
+POS1M:  DB      'Position 1 set at $'
+POS2M:  DB      'Position 2 set at $'
+EXITM:  DB      13,10,'Exiting MANDEL.',13,10,'$'
 ZERO4:  DB      0,0,0,0         ; the Am9511 float 0.0
 
 ; uninitialised scratch, in CSEG (built at runtime; lives in the TPA)
@@ -430,6 +706,25 @@ EX:     DS      2               ; run end column
 VX0:    DS      2               ; span draw: left Tek X
 VX1:    DS      2               ; span draw: right Tek X
 VY:     DS      2               ; span draw: current Tek Y
+; ---- GIN / zoom scratch ----
+GK:     DS      1               ; GIN report key char (' '=corner, 'R'=reset)
+GX:     DS      2               ; GIN report x (0..1023)
+GY:     DS      2               ; GIN report y (0..1023)
+TWO:    DS      4               ; 2.0
+CX1:    DS      4               ; zoom-box complex corners
+CY1:    DS      4
+CX2:    DS      4
+CY2:    DS      4
+TW:     DS      4               ; |cx2-cx1|
+TH:     DS      4               ; |cy2-cy1|
+SIDE:   DS      4               ; max(TW,TH) = new view side
+CXC:    DS      4               ; box centre (real)
+CYC:    DS      4               ; box centre (imag)
+THALF:  DS      4               ; SIDE/2
+DX0:    DS      4               ; full-view pixel step (zoom reference)
+ZF:     DS      4               ; zoom factor (float)
+PT5:    DS      4               ; 0.5 (round the zoom factor to nearest)
+NUM:    DS      4               ; 32-bit int staging for decimal print
         DS      64
 STKTOP:
 

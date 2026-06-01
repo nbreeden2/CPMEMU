@@ -80,6 +80,38 @@ no chip) and a **connected Tek** (it spins in the chB TxRDY wait until
 `tek-display` dials in). `CPU_SPEED = 0` (unlimited) in `mandel.cnf`
 keeps the 128x128 run snappy.
 
+## Interactive zoom (GIN)
+
+After each render the demo enters the Tek **GIN** (graphic-input) mode,
+prints `Zoom: Nx` (magnification vs the full view), and prompts:
+
+```
+Click two corners to zoom; right-click resets, X exits.
+```
+
+- **Left-click two opposite corners** of a box (any corners, any
+  direction — the math uses absolute differences + the box centre) to
+  zoom into that region. Each click echoes `Position N set at x,y` (Tek
+  coords 0..1023) so you can see where it landed.
+- **Right-click** resets to the full set.
+- **Press `X`** (crosshair up) to exit back to CP/M.
+
+A crosshair follows the mouse while GIN is active. The host reads the
+click back over **SIO-2 channel B** — the same wire it plots to: `TKIN`
+polls RxRDY (status bit 1, port 05) and reads port 04; `GINRD` unpacks the
+6-byte report `[key, Xhi, Xlo, Yhi, Ylo, CR]`; two corners drive a
+square-fit view recompute on the APU.
+
+**Zoom factor = `3 / (box width in the complex plane)`** — a *small* box
+is a *big* jump. The readout is `FIXD(DX0/DX + 0.5)` (rounded; the chip's
+`FDIV` returns 0.9999997 for x/x and `FIXD` truncates toward zero).
+
+**Precision limit:** the Am9511 is single precision only (24-bit mantissa,
+~7 digits — no double/quad), so the deepest useful zoom is **≈ 2²⁴ ≈
+1.5×10⁷**. Past that, adjacent pixels compute the same complex number and
+the boundary goes blocky, then flat. The demo defaults to **256×256** (not
+1024) so the compute-bound zoomed-in interior renders stay responsive.
+
 ## Design notes
 
 - **Floats live in chip-native format in memory.** All constants are

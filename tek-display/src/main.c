@@ -355,6 +355,39 @@ static void hud_set_status(const char *fmt, ...) {
     g_hud_status_until = GetTickCount() + 5000;
 }
 
+/* --- GIN (Tektronix graphic input) --------------------------------
+ * The decoder enters GIN on ESC SUB (sets isGinMode=1, mode=60). We
+ * drive the rest from the SDL side: a crosshair overlay follows the
+ * mouse, and a click reports the position back to the host, which reads
+ * it off SIO-2 channel B. Left click = a corner (key char ' '), right
+ * click = reset (key 'R'). One click ends GIN, exactly like striking a
+ * key on a real 4010. */
+extern int mode;            /* decoder mode; 60 = GIN/crosshair */
+extern int isGinMode;       /* set to 1 by the decoder's ginMode() */
+
+static float g_mouse_lx = 0.f, g_mouse_ly = 0.f;  /* last mouse pos, logical */
+
+/* Report a GIN strike at logical (lx,ly): key char + 4 packed coordinate
+ * bytes + CR, over the socket. Byte order matches the decoder's
+ * sendCoordinates(): Xhi, Xlo, Yhi, Ylo. The Tek origin is bottom-left,
+ * so screen Y is flipped. Then leave GIN so subsequent host bytes parse
+ * as normal graphics again. */
+static void gin_report(uint8_t key, float lx, float ly) {
+    int tx = (int)(lx + 0.5f);
+    int ty = (TEK_H - 1) - (int)(ly + 0.5f);
+    if (tx < 0) tx = 0; else if (tx > 1023) tx = 1023;
+    if (ty < 0) ty = 0; else if (ty > 1023) ty = 1023;
+    uint8_t rep[6] = {
+        key,
+        (uint8_t)(0x20 + (tx >> 5)), (uint8_t)(0x20 + (tx & 31)),
+        (uint8_t)(0x20 + (ty >> 5)), (uint8_t)(0x20 + (ty & 31)),
+        0x0D,
+    };
+    net_send(rep, sizeof rep);
+    isGinMode = 0;              /* one strike ends GIN */
+    mode = 0;
+}
+
 /* Render an 8x16 ASCII glyph string at integer logical coords with a
  * given pixel scale. SDL_RenderFillRect each lit pixel — fine for the
  * dozen-glyph order we have on the HUD per frame. Caller sets the draw
@@ -794,14 +827,28 @@ int main(int argc, char *argv[]) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_EVENT_QUIT) running = 0;
-            else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
-                     ev.button.button == SDL_BUTTON_LEFT) {
-                int rc = hud_handle_click(ren, ev.button.x, ev.button.y);
-                if (rc == -1) running = 0;
-                /* HUD click swallowed regardless of rc — the click
-                 * landed on the strip area; non-HUD areas of the strip
-                 * just fall through harmlessly. Plot area clicks
-                 * (ly < TEK_H) fall through here too since rc == 0. */
+            else if (ev.type == SDL_EVENT_MOUSE_MOTION) {
+                /* Track the mouse in logical coords for the GIN crosshair. */
+                SDL_RenderCoordinatesFromWindow(ren, ev.motion.x, ev.motion.y,
+                                                &g_mouse_lx, &g_mouse_ly);
+            }
+            else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+                float lx, ly;
+                SDL_RenderCoordinatesFromWindow(ren, ev.button.x, ev.button.y,
+                                                &lx, &ly);
+                if (isGinMode && ly < (float)TEK_H) {
+                    /* GIN strike: report the crosshair position (left = a
+                     * corner, right = reset). */
+                    uint8_t key = (ev.button.button == SDL_BUTTON_RIGHT)
+                                  ? 'R' : ' ';
+                    gin_report(key, lx, ly);
+                }
+                else if (ev.button.button == SDL_BUTTON_LEFT) {
+                    int rc = hud_handle_click(ren, ev.button.x, ev.button.y);
+                    if (rc == -1) running = 0;
+                    /* HUD click swallowed regardless of rc; plot-area left
+                     * clicks outside GIN fall through harmlessly (rc == 0). */
+                }
             }
             else if (ev.type == SDL_EVENT_KEY_DOWN) {
                 /* App-level shortcuts first — these never go on the
@@ -835,17 +882,23 @@ int main(int argc, char *argv[]) {
                     if (k >= SDLK_A && k <= SDLK_Z) b = (uint8_t)(k - SDLK_A + 1);
                     else have_byte = 0;
                 } else have_byte = 0;
-                if (have_byte) net_send(&b, 1);
+                /* Suppressed during GIN: a raw special-key byte would
+                 * corrupt the 6-byte report stream the host is reading. */
+                if (have_byte && !isGinMode) net_send(&b, 1);
             }
             else if (ev.type == SDL_EVENT_TEXT_INPUT) {
-                /* Printable text — UTF-8 string. For our 7-bit ASCII
-                 * world, just forward each byte that fits in 0x20..0x7F.
-                 * Non-ASCII bytes are dropped (the user's CP/M apps
-                 * don't expect them). */
                 const char *s = ev.text.text;
-                while (*s) {
-                    uint8_t b = (uint8_t)*s++;
-                    if (b >= 0x20 && b < 0x7F) net_send(&b, 1);
+                if (isGinMode) {
+                    /* A typed key during GIN reports key + crosshair pos,
+                     * exactly like striking a key on a real 4010 — so e.g.
+                     * 'X' can mean "exit" to the host program. */
+                    if (*s) gin_report((uint8_t)*s, g_mouse_lx, g_mouse_ly);
+                } else {
+                    /* Printable text -> forward each 0x20..0x7E byte. */
+                    while (*s) {
+                        uint8_t b = (uint8_t)*s++;
+                        if (b >= 0x20 && b < 0x7F) net_send(&b, 1);
+                    }
                 }
             }
         }
@@ -872,6 +925,14 @@ int main(int argc, char *argv[]) {
         if (g_hardcopy_pending) {
             hud_save_hardcopy(ren, tex_perm, tex_temp);
             g_hardcopy_pending = 0;
+        }
+
+        /* GIN crosshair overlay — live (not stored in the tube), follows
+         * the mouse so the user can aim a zoom-box corner. */
+        if (isGinMode && g_mouse_ly < (float)TEK_H) {
+            SDL_SetRenderDrawColor(ren, 40, 255, 40, 255);
+            SDL_RenderLine(ren, 0.f, g_mouse_ly, (float)TEK_W, g_mouse_ly);
+            SDL_RenderLine(ren, g_mouse_lx, 0.f, g_mouse_lx, (float)TEK_H);
         }
 
         hud_render(ren);

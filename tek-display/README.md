@@ -277,8 +277,17 @@ active canvas size:
   `tek-shot.{ok,bmp}`, writes `tek-shot.req`, waits for `tek-shot.ok`,
   then reads `tek-shot.bmp` (a 32-bpp bottom-up BGRA BMP).
 
+## GIN mode (graphic input)
+
+Implemented. On `ESC SUB` (0x1B 0x1A) the decoder enters crosshair mode
+(`isGinMode`); main.c draws a live crosshair overlay that follows the
+mouse, and a **click or key** sends a Tek GIN report
+`[key, Xhi, Xlo, Yhi, Ylo, CR]` back over the socket (left-click → `' '`,
+right-click → `'R'`, a typed key → that char — like striking a key on a
+real 4010). The host reads it off the same SIO channel it plots to. See
+`gin_report()` in `main.c`; `Demos\mandel`'s click-to-zoom is the demo.
+
 ## Future work
 
-- **APL mode**, **GIN mode** (mouse-input crosshair), **ARDS
-  decoder** — non-goals for v1, present in upstream and could
-  be ported when there's a use case.
+- **APL mode**, **ARDS decoder** — non-goals for v1, present in
+  upstream and could be ported when there's a use case.
