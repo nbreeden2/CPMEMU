@@ -825,14 +825,22 @@ int main(int argc, char *argv[]) {
     while (running) {
         if ((++capframe % 10) == 0) poll_capture_request();
         SDL_Event ev;
+        int swallow_click = 0;   /* eats the window-activating click (it
+                                  * arrives in the same event batch as
+                                  * FOCUS_GAINED) so it isn't taken as a
+                                  * GIN corner / HUD press */
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_EVENT_QUIT) running = 0;
+            else if (ev.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
+                swallow_click = 1;
+            }
             else if (ev.type == SDL_EVENT_MOUSE_MOTION) {
                 /* Track the mouse in logical coords for the GIN crosshair. */
                 SDL_RenderCoordinatesFromWindow(ren, ev.motion.x, ev.motion.y,
                                                 &g_mouse_lx, &g_mouse_ly);
             }
             else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+                if (swallow_click) { swallow_click = 0; continue; }
                 float lx, ly;
                 SDL_RenderCoordinatesFromWindow(ren, ev.button.x, ev.button.y,
                                                 &lx, &ly);
