@@ -822,17 +822,18 @@ int main(int argc, char *argv[]) {
     int first = 1;
     int running = 1;
     int capframe = 0;
+    Uint64 swallow_until = 0;    /* eat mouse clicks until this tick: set on
+                                  * FOCUS_GAINED so the window-activating
+                                  * click (which can land a frame or two
+                                  * later - e.g. a title-bar click) isn't
+                                  * taken as a GIN corner / HUD press */
     while (running) {
         if ((++capframe % 10) == 0) poll_capture_request();
         SDL_Event ev;
-        int swallow_click = 0;   /* eats the window-activating click (it
-                                  * arrives in the same event batch as
-                                  * FOCUS_GAINED) so it isn't taken as a
-                                  * GIN corner / HUD press */
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_EVENT_QUIT) running = 0;
             else if (ev.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
-                swallow_click = 1;
+                swallow_until = SDL_GetTicks() + 250;
             }
             else if (ev.type == SDL_EVENT_MOUSE_MOTION) {
                 /* Track the mouse in logical coords for the GIN crosshair. */
@@ -840,7 +841,7 @@ int main(int argc, char *argv[]) {
                                                 &g_mouse_lx, &g_mouse_ly);
             }
             else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
-                if (swallow_click) { swallow_click = 0; continue; }
+                if (SDL_GetTicks() < swallow_until) { swallow_until = 0; continue; }
                 float lx, ly;
                 SDL_RenderCoordinatesFromWindow(ren, ev.button.x, ev.button.y,
                                                 &lx, &ly);
@@ -915,7 +916,17 @@ int main(int argc, char *argv[]) {
         update_title(win);
 
         tube_begin_frame();
-        tek4010_draw(NULL, NULL, first);
+        {
+            int gin_was = isGinMode;
+            tek4010_draw(NULL, NULL, first);
+            /* Just entered GIN (crosshair) mode? Discard any mouse clicks
+             * queued before now (focus/title-bar clicks, accidental clicks
+             * during the render) so a stale one isn't taken as corner 1. */
+            if (isGinMode && !gin_was) {
+                SDL_FlushEvent(SDL_EVENT_MOUSE_BUTTON_DOWN);
+                SDL_FlushEvent(SDL_EVENT_MOUSE_BUTTON_UP);
+            }
+        }
         tube_end_frame();
         first = 0;
 
