@@ -1,0 +1,437 @@
+; =====================================================================
+; MANDEL.MAC  -  Mandelbrot set on a Tektronix 4010, computed on the
+;                Am9511A APU, for CPMEMU.   Z80 (M80 .Z80 / L80).
+;
+;   - All floating point runs on the Am9511 (ports A2/A3).  The Z80
+;     never does FP itself; it only shuttles 4-byte operands to/from
+;     the chip's byte stack and issues opcodes.
+;   - The Z80 block-I/O ops are a natural fit for the chip's LIFO
+;     byte stack:  push a float with OTIR (ascending), pop it with
+;     INDR (descending) so the bytes land back in the same layout.
+;   - Output is Tek 4010 point-plot: ESC FF (clear), FS (point mode),
+;     then one coordinate per in-set pixel, to SIO-2 channel B.
+;
+;   Build (on CP/M, e.g. the hd-APU-Test disk which carries M80/L80):
+;       M80 =MANDEL
+;       L80 MANDEL,MANDEL/N/E
+;   Run with APU on, SIO-2 chB wired to the Tek, tek-display --TEK1024.
+;
+;   Neil Breeden & Claude, 2026-05-31.
+; =====================================================================
+
+        .Z80
+
+; ---- Am9511 ports ---------------------------------------------------
+DATP    EQU     0A2H            ; data stack  (OUT=push, IN=pop)
+STAP    EQU     0A3H            ; command (OUT) / status (IN)
+
+; ---- Am9511 opcodes (float format = 0, so opcode == command byte) ---
+FADD    EQU     10H
+FSUB    EQU     11H             ; NOS - TOS
+FMUL    EQU     12H
+FDIV    EQU     13H             ; NOS / TOS
+CHSF    EQU     15H             ; float change sign
+PTO     EQU     17H             ; push copy of TOS
+POPC    EQU     18H             ; pop (drop TOS)
+FLTS    EQU     1DH             ; 16-bit int -> float
+SBUSY   EQU     80H             ; status: busy   (bit 7)
+SSIGN   EQU     40H             ; status: TOS negative (bit 6)
+
+; ---- Tek SIO-2 channel B (Option B wiring) --------------------------
+TKDAT   EQU     04H             ; data port
+TKSTA   EQU     05H             ; status; bit0 = TxRDY
+
+; ---- Image / view parameters ----------------------------------------
+NX      EQU     1024            ; columns  (1024 = native Tek res, 1:1)
+NY      EQU     1024            ; rows
+CELLSH  EQU     0               ; log2(1024/NX): 0 for 1024, 2 for 256, 3 for 128
+CELL    EQU     1 SHL CELLSH    ; pixel cell size in Tek units (filled solid)
+MAXIT   EQU     48              ; escape-iteration limit
+; complex view: re in [-2.25, 0.75]  (width 3), im in [-1.5, 1.5]
+;   dx = dy = 3/NX,   re0 = -9/4,   im0 = -3/2          (square aspect)
+
+; ---- CP/M -----------------------------------------------------------
+BDOS    EQU     5
+CONOUT  EQU     2
+PSTRNG  EQU     9
+
+; =====================================================================
+; APU MACROS
+; =====================================================================
+
+; push 4-byte float at ADDR onto the chip stack (low,mid,high,exp)
+PSHF	MACRO	ADDR
+        LD      HL,ADDR
+        LD      C,DATP
+        LD      B,4
+        OTIR
+	ENDM
+
+; pop 4-byte float from the chip stack into ADDR.  The chip emits
+; exp,high,mid,low; INDR (descending) from ADDR+3 lands them as
+; [low,mid,high,exp] -- same layout PSHF expects.
+POPF	MACRO	ADDR
+        LD      HL,ADDR+3
+        LD      C,DATP
+        LD      B,4
+        INDR
+	ENDM
+
+; issue command OP and wait for not-busy.  Returns status in A.
+CMD	MACRO	OP
+        LD      A,OP
+        CALL    APUCMD
+	ENDM
+
+; dst = src * src
+SQF	MACRO	DST,SRC
+        PSHF    SRC
+        CMD     PTO
+        CMD     FMUL
+        POPF    DST
+	ENDM
+
+; dst = a (op) b
+ADDF	MACRO	DST,A1,B1
+        PSHF    A1
+        PSHF    B1
+        CMD     FADD
+        POPF    DST
+	ENDM
+SUBF	MACRO	DST,A1,B1
+        PSHF    A1
+        PSHF    B1
+        CMD     FSUB
+        POPF    DST
+	ENDM
+MULF	MACRO	DST,A1,B1
+        PSHF    A1
+        PSHF    B1
+        CMD     FMUL
+        POPF    DST
+	ENDM
+DIVF	MACRO	DST,A1,B1
+        PSHF    A1
+        PSHF    B1
+        CMD     FDIV
+        POPF    DST
+	ENDM
+
+; dst = float(integer constant N)
+MKINT	MACRO	DST,N
+        LD      HL,N
+        CALL    ITOF            ; FTMP = float(HL)
+        LD      HL,FTMP
+        LD      DE,DST
+        LD      BC,4
+        LDIR
+	ENDM
+
+; copy 4-byte float SRC -> DST
+CPYF	MACRO	DST,SRC
+        LD      HL,SRC
+        LD      DE,DST
+        LD      BC,4
+        LDIR
+	ENDM
+
+; =====================================================================
+; ENTRY
+; =====================================================================
+        CSEG
+
+START:  LD      SP,STKTOP
+
+        ; banner on the CP/M console
+        LD      DE,BANNER
+        CALL    PSTR
+
+        ; --- Tek: clear screen (each span is drawn as GS vectors) ---
+        LD      A,1BH           ; ESC
+        CALL    TKOUT
+        LD      A,0CH           ; FF  -> clear + home
+        CALL    TKOUT
+
+        ; --- build the floating constants on the APU ---------------
+        MKINT   FOUR,4          ; FOUR = 4.0 (bail-out radius^2)
+        MKINT   T3,3
+        MKINT   TA,NX
+        DIVF    DX,T3,TA        ; DX = 3 / NX
+        CPYF    DY,DX           ; DY = DX  (square)
+        MKINT   T3,9
+        MKINT   TA,4
+        DIVF    RE0,T3,TA       ; 2.25
+        PSHF    RE0
+        CMD     CHSF
+        POPF    RE0             ; RE0 = -2.25
+        MKINT   T3,3
+        MKINT   TA,2
+        DIVF    IM0,T3,TA       ; 1.5
+        PSHF    IM0
+        CMD     CHSF
+        POPF    IM0             ; IM0 = -1.5
+
+        ; --- scan rows --------------------------------------------
+        LD      HL,0
+        LD      (PY),HL
+ROWLP:  ; cy = IM0 + py*DY
+        LD      HL,(PY)
+        CALL    ITOF            ; FTMP = float(py)
+        MULF    CY,FTMP,DY
+        ADDF    CY,CY,IM0
+        ; new row: no in-set span open yet
+        XOR     A
+        LD      (INSPAN),A
+        ; progress: one dot per row on the console
+        LD      A,'.'
+        CALL    PUTC
+
+        LD      HL,0
+        LD      (PX),HL
+COLLP:  ; cx = RE0 + px*DX
+        LD      HL,(PX)
+        CALL    ITOF            ; FTMP = float(px)
+        MULF    CX,FTMP,DX
+        ADDF    CX,CX,RE0
+
+        ; z = 0
+        CPYF    ZX,ZERO4
+        CPYF    ZY,ZERO4
+        LD      A,MAXIT
+        LD      (ITC),A
+
+ITLP:   SQF     ZX2,ZX          ; zx2 = zx*zx
+        SQF     ZY2,ZY          ; zy2 = zy*zy
+        ; mag = zx2 + zy2 ; escaped if mag >= 4
+        PSHF    ZX2
+        PSHF    ZY2
+        CMD     FADD            ; TOS = mag
+        PSHF    FOUR
+        LD      A,FSUB
+        CALL    APUCMD          ; TOS = mag - 4 ; A = status
+        LD      E,A             ; save status
+        CMD     POPC            ; drop (mag-4) -> stack empty
+        BIT     6,E             ; SIGN: set => mag<4 (stay), clear => escaped
+        JP      Z,ESCD          ; (JP: loop body too large for a JR)
+        ; --- z = z^2 + c ---
+        MULF    T0,ZX,ZY        ; t0 = zx*zy        (old zx,zy)
+        ADDF    T0,T0,T0        ; t0 = 2*zx*zy
+        ADDF    ZY,T0,CY        ; zy = 2 zx zy + cy (update zy)
+        SUBF    T1,ZX2,ZY2      ; t1 = zx2 - zy2
+        ADDF    ZX,T1,CX        ; zx = t1 + cx      (update zx)
+        LD      A,(ITC)
+        DEC     A
+        LD      (ITC),A
+        JP      NZ,ITLP         ; (JP: loop body too large for a JR)
+        ; survived MAXIT -> in the set: open a span if not already in one
+        LD      A,(INSPAN)
+        OR      A
+        JP      NZ,COLNXT       ; already inside a run -> keep extending
+        LD      HL,(PX)
+        LD      (SX),HL         ; run opens at this column
+        LD      A,1
+        LD      (INSPAN),A
+        JP      COLNXT
+
+ESCD:   ; pixel escaped: close the run if one is open
+        LD      A,(INSPAN)
+        OR      A
+        JP      Z,COLNXT        ; nothing open
+        LD      HL,(PX)
+        DEC     HL
+        LD      (EX),HL         ; run ends at the previous column
+        CALL    DRAWSPAN
+        XOR     A
+        LD      (INSPAN),A
+
+COLNXT: ; advance column
+        LD      HL,(PX)
+        INC     HL
+        LD      (PX),HL
+        LD      DE,NX
+        OR      A
+        SBC     HL,DE
+        JP      C,COLLP         ; px < NX -> next column
+        ; row done: close a run that reaches the right edge
+        LD      A,(INSPAN)
+        OR      A
+        JP      Z,ROWADV
+        LD      HL,NX-1
+        LD      (EX),HL
+        CALL    DRAWSPAN
+
+ROWADV: ; advance row
+        LD      HL,(PY)
+        INC     HL
+        LD      (PY),HL
+        LD      DE,NY
+        OR      A
+        SBC     HL,DE
+        JP      C,ROWLP         ; py < NY -> next row
+
+        ; done
+        LD      DE,DONEM
+        CALL    PSTR
+        JP      0               ; warm boot
+
+; =====================================================================
+; SUBROUTINES
+; =====================================================================
+
+; ---- issue APU command in A, wait for not-busy, return status in A --
+APUCMD: OUT     (STAP),A
+APUW:   IN      A,(STAP)
+        BIT     7,A             ; BUSY?
+        JR      NZ,APUW
+        RET                     ; A = status (BUSY clear)
+
+; ---- 16-bit signed int in HL -> float in FTMP ----------------------
+ITOF:   LD      A,L
+        OUT     (DATP),A        ; push low byte
+        LD      A,H
+        OUT     (DATP),A        ; push high byte
+        LD      A,FLTS
+        CALL    APUCMD          ; convert -> float on TOS
+        LD      HL,FTMP+3
+        LD      C,DATP
+        LD      B,4
+        INDR                    ; pop float -> FTMP
+        RET
+
+; ---- send byte in A to the Tek wire (poll TxRDY) -------------------
+TKOUT:  LD      B,A             ; stash byte
+TKW:    IN      A,(TKSTA)
+        AND     1               ; TxRDY?
+        JR      Z,TKW
+        LD      A,B
+        OUT     (TKDAT),A
+        RET
+
+; ---- draw filled span [SX..EX] at row PY ---------------------------
+; CELL stacked horizontal Tek vectors fill the cell band solid.
+;   X0 = SX*CELL,  X1 = EX*CELL + (CELL-1),  Y = PY*CELL .. +CELL-1
+DRAWSPAN:
+        LD      HL,(SX)         ; X0 = SX << CELLSH
+        IF      CELLSH GT 0
+        LD      B,CELLSH
+DSX0:   ADD     HL,HL
+        DJNZ    DSX0
+        ENDIF
+        LD      (VX0),HL
+        LD      HL,(EX)         ; X1 = (EX << CELLSH) | (CELL-1)
+        IF      CELLSH GT 0
+        LD      B,CELLSH
+DSX1:   ADD     HL,HL
+        DJNZ    DSX1
+        LD      A,L
+        OR      CELL-1          ; extend to the right edge of the cell
+        LD      L,A
+        ENDIF
+        LD      (VX1),HL
+        LD      HL,(PY)         ; Y0 = PY << CELLSH
+        IF      CELLSH GT 0
+        LD      B,CELLSH
+DSY:    ADD     HL,HL
+        DJNZ    DSY
+        ENDIF
+        LD      C,CELL          ; fill CELL scanlines (Y0 .. Y0+CELL-1)
+DSROW:  LD      (VY),HL
+        PUSH    HL
+        PUSH    BC
+        LD      A,1DH           ; GS -> vector mode (next coord = dark move)
+        CALL    TKOUT
+        LD      HL,(VX0)
+        CALL    TKXY            ; dark move to (X0,Y)
+        LD      HL,(VX1)
+        CALL    TKXY            ; draw to (X1,Y)
+        POP     BC
+        POP     HL
+        INC     HL
+        DEC     C
+        JP      NZ,DSROW
+        RET
+
+; ---- emit one Tek coordinate: X in HL, Y in (VY) -------------------
+; emits HiY,LoY,HiX,LoX (full 4-byte coordinate, no suppression)
+TKXY:   PUSH    HL              ; save X
+        LD      HL,(VY)
+        LD      A,L
+        AND     1FH
+        OR      60H
+        LD      D,A             ; D = LoY
+        LD      HL,(VY)
+        LD      B,5
+TKYS:   SRL     H
+        RR      L
+        DJNZ    TKYS            ; HL = Y >> 5
+        LD      A,L
+        AND     1FH
+        OR      20H
+        CALL    TKOUT           ; HiY
+        LD      A,D
+        CALL    TKOUT           ; LoY
+        POP     HL              ; X
+        LD      A,L
+        AND     1FH
+        OR      40H
+        LD      D,A             ; D = LoX
+        LD      B,5
+TKXS:   SRL     H
+        RR      L
+        DJNZ    TKXS            ; HL = X >> 5
+        LD      A,L
+        AND     1FH
+        OR      20H
+        CALL    TKOUT           ; HiX
+        LD      A,D
+        CALL    TKOUT           ; LoX  (completes the coordinate)
+        RET
+
+; ---- console helpers (CP/M BDOS) -----------------------------------
+PSTR:   LD      C,PSTRNG        ; DE -> '$'-terminated string
+        CALL    BDOS
+        RET
+PUTC:   LD      E,A             ; A = char
+        LD      C,CONOUT
+        CALL    BDOS
+        RET
+
+; =====================================================================
+; DATA
+; =====================================================================
+BANNER: DB      'MANDELBROT via Am9511 APU -> Tek 4010',13,10
+        DB      'Plotting 1024x1024 (one . per row)...',13,10,'$'
+DONEM:  DB      13,10,'Done.',13,10,'$'
+ZERO4:  DB      0,0,0,0         ; the Am9511 float 0.0
+
+; uninitialised scratch, in CSEG (built at runtime; lives in the TPA)
+FTMP:   DS      4               ; int->float result / general temp
+FOUR:   DS      4
+DX:     DS      4
+DY:     DS      4
+RE0:    DS      4
+IM0:    DS      4
+CX:     DS      4
+CY:     DS      4
+ZX:     DS      4
+ZY:     DS      4
+ZX2:    DS      4
+ZY2:    DS      4
+T0:     DS      4
+T1:     DS      4
+T3:     DS      4               ; const-build temps
+TA:     DS      4
+PX:     DS      2
+PY:     DS      2
+ITC:    DS      1
+INSPAN: DS      1               ; 1 while inside an in-set run on this row
+SX:     DS      2               ; run start column
+EX:     DS      2               ; run end column
+VX0:    DS      2               ; span draw: left Tek X
+VX1:    DS      2               ; span draw: right Tek X
+VY:     DS      2               ; span draw: current Tek Y
+        DS      64
+STKTOP:
+
+        END     START
+

@@ -1,0 +1,34 @@
+# Profile: mandel
+#
+# Mandelbrot-on-Tektronix demo. The Am9511 APU does the z = z^2 + c
+# floating-point math; SIO-2 channel B is wired to tek-display, which
+# renders the storage-tube point plot. Run tek-display with --TEK1024.
+#
+# Launch (in order):
+#   1. cpmemu --profile mandel
+#   2. tek-display.exe --connect --TEK1024     (it dials in)
+#   3. at CP/M:   B:   then   MANDEL
+#
+# Source / README / launcher live in the Demos\mandel project.
+
+# Cards (FIF / DCDD / MMU / RTC / APU / D7A)
+# IMSAI FIF disk controller - needed for disk I/O
+FIF  = on
+DCDD = off
+MMU  = off
+RTC  = off
+# AM9511 floating-point unit - the demo's math engine
+APU  = on
+D7A  = off
+
+ROM       = ..\..\..\rom\memon80.hex
+# Unlimited clock - keeps the 128x128 APU run snappy
+CPU_SPEED = 0
+
+[SIO2]
+# Channel A = CP/M console in the cmd window
+CHA_BAUD = 9600
+CHA      = cmd
+# Channel B = Tek wire; tek-display dials in here
+CHB_BAUD = 9600
+CHB      = tcp-listen:13770
