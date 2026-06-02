@@ -41,8 +41,12 @@ SBUSY   EQU     80H             ; status: busy   (bit 7)
 SSIGN   EQU     40H             ; status: TOS negative (bit 6)
 
 ; ---- Tek SIO-2 channel B (Option B wiring) --------------------------
-TKDAT   EQU     04H             ; data port (write = plot, read = GIN report)
-TKSTA   EQU     05H             ; status; bit0 = TxRDY, bit1 = RxRDY
+; Tek wire = an 8251 channel.  These are the DEFAULT ports (Z80pack
+; SIO-2 card 1 channel B); /PORT=NN (NN hex) overrides at runtime ->
+; TKDATV = NN, TKSTAV = NN+1.  Card 1 chA = 02/03, chB = 04/05;
+; card 2 chA = 22/23, chB = 24/25.
+TKDAT   EQU     04H             ; default data port (write=plot, read=GIN)
+TKSTA   EQU     05H             ; default status/control (= data+1)
 RXRDY   EQU     02H             ; status bit 1: a GIN report byte is waiting
 
 ; ---- Image / view parameters ----------------------------------------
@@ -149,6 +153,9 @@ START:  LD      SP,STKTOP
 
         MKINT   TEN,10          ; 10.0 - RDFLT needs it during PARSE
         CALL    PARSE           ; command line -> resolution + optional P1/P2
+        LD      A,(DOINIT)      ; /INIT : program the 8251 (real hardware)
+        OR      A
+        CALL    NZ,SERINIT
         LD      DE,BANNER       ; "MANDELBROT ...\r\nPlotting "
         CALL    PSTR
         CALL    PRNXV           ; NXVxNXV
@@ -388,20 +395,49 @@ ITOF:   LD      A,L
         INDR                    ; pop float -> FTMP
         RET
 
+; ---- initialise the 8251 USART on the Tek channel (/INIT) ---------
+; 00 00 00 (flush to command state) 40 (internal reset) 4E (mode: 8 data,
+; no parity, 1 stop, x16 clock) 37 (cmd: TxEN RxEN DTR RTS error-reset).
+; Baud is strapped on the card.  No-op vs cpmemu (it ignores control
+; writes).  The loop's own cycles give the 8251 its write-recovery time.
+SERINIT: LD     A,(TKSTAV)
+        LD      C,A             ; control = status port (runtime)
+        LD      B,0             ; 8-bit port: addr-hi = 0 for OUT (C)
+        LD      HL,INITSEQ
+        LD      D,6             ; B is the port hi byte, so count in D
+SINL:   LD      A,(HL)
+        OUT     (C),A
+        INC     HL
+        DEC     D
+        JR      NZ,SINL
+        RET
+INITSEQ: DB     0,0,0,40H,4EH,37H
+
 ; ---- send byte in A to the Tek wire (poll TxRDY) -------------------
-TKOUT:  LD      B,A             ; stash byte
-TKW:    IN      A,(TKSTA)
+; Runtime ports (TKDATV/TKSTAV) -> Z80 OUT (C)/IN (C) with B=0.
+TKOUT:  LD      E,A             ; stash the byte
+        LD      B,0             ; addr-hi = 0
+        LD      A,(TKSTAV)
+        LD      C,A             ; C = status port
+TKW:    IN      A,(C)
         AND     1               ; TxRDY?
         JR      Z,TKW
-        LD      A,B
-        OUT     (TKDAT),A
+        LD      A,(TKDATV)
+        LD      C,A             ; C = data port
+        LD      A,E
+        OUT     (C),A
         RET
 
 ; ---- read one byte from the Tek wire (wait for RxRDY) -------------
-TKIN:   IN      A,(TKSTA)
+TKIN:   LD      B,0             ; addr-hi = 0
+        LD      A,(TKSTAV)
+        LD      C,A             ; C = status port
+TKIW:   IN      A,(C)
         AND     RXRDY           ; bit1 = a GIN byte is waiting
-        JR      Z,TKIN
-        IN      A,(TKDAT)
+        JR      Z,TKIW
+        LD      A,(TKDATV)
+        LD      C,A             ; C = data port
+        IN      A,(C)
         RET
 
 ; ---- ESC SUB: ask the Tek for a GIN crosshair report --------------
@@ -723,6 +759,11 @@ PARSE:  LD      A,DEFCSH
         LD      (CELLSHV),A     ; default 256x256
         XOR     A
         LD      (HAVEP),A
+        LD      (DOINIT),A      ; /INIT off unless requested
+        LD      A,TKDAT         ; default Tek ports (override: /PORT=NN)
+        LD      (TKDATV),A
+        LD      A,TKSTA
+        LD      (TKSTAV),A
         LD      A,(0080H)       ; tail length
         LD      (TCNT),A
         LD      HL,0081H
@@ -744,6 +785,10 @@ PSLASH: CALL    ADV             ; past '/'
         JR      Z,PPOS
         CP      'p'
         JR      Z,PPOS
+        CP      'I'
+        JP      Z,PINIT
+        CP      'i'
+        JP      Z,PINIT
         CALL    PNUM            ; DE = resolution
         LD      A,D             ; map high byte: 4->0 2->1 1->2 else 3
         CP      4
@@ -763,7 +808,11 @@ PRSET:  LD      (CELLSHV),A
         JP      PTOK
 ; /P1=re,im or /P2=re,im : complex (math) corner coords as decimals
 PPOS:   CALL    ADV             ; past 'P'
-        CALL    PEEK            ; '1' or '2'
+        CALL    PEEK            ; '1'/'2' (P1/P2) or 'O' (PORT)
+        CP      'O'
+        JP      Z,PPORT
+        CP      'o'
+        JP      Z,PPORT
         LD      (PSEL),A
         CALL    ADV
         CALL    PEEK
@@ -795,6 +844,57 @@ PPI2:   CPYF    CY2,FRES
         OR      2
         LD      (HAVEP),A
         JP      PTOK
+; /INIT : program the 8251 on the Tek channel before plotting
+PINIT:  LD      A,1
+        LD      (DOINIT),A
+PISK:   CALL    PEEK            ; consume the rest of the token
+        OR      A
+        JP      Z,PTOK
+        CP      ' '
+        JP      Z,PTOK
+        CALL    ADV
+        JR      PISK
+; /PORT=NN : Tek data port = NN (hex); status/control = NN+1
+PPORT:  CALL    PEEK            ; skip the rest of "PORT" up to '='
+        OR      A
+        JP      Z,PTOK
+        CP      '='
+        JR      Z,PPOEQ
+        CALL    ADV
+        JR      PPORT
+PPOEQ:  CALL    ADV             ; past '='
+        CALL    PHEX            ; A = parsed hex byte
+        LD      (TKDATV),A
+        INC     A
+        LD      (TKSTAV),A
+        JP      PTOK
+; parse hex digits from the tail -> A (8-bit); stops at first non-hex
+PHEX:   LD      E,0
+PHXL:   CALL    PEEK
+        CP      '0'
+        JR      C,PHXR
+        CP      '9'+1
+        JR      NC,PHXAF
+        SUB     '0'             ; 0..9
+        JR      PHXA
+PHXAF:  AND     0DFH            ; fold a-f -> A-F
+        CP      'A'
+        JR      C,PHXR
+        CP      'F'+1
+        JR      NC,PHXR
+        SUB     'A'-10          ; 10..15
+PHXA:   LD      D,A             ; E = E*16 + digit
+        LD      A,E
+        ADD     A,A
+        ADD     A,A
+        ADD     A,A
+        ADD     A,A
+        ADD     A,D
+        LD      E,A
+        CALL    ADV
+        JR      PHXL
+PHXR:   LD      A,E
+        RET
 PEND:   CALL    SETRES          ; CELLSHV -> NXV/NYV/CELLV/CELLM
         RET
 
@@ -1167,6 +1267,9 @@ SGN:    DS      1               ; parse: negative flag
 FDIGN:  DS      1               ; parse: fractional-digit count
 DCNT6:  DS      1               ; PR6 digit counter
 PSEL:   DS      1               ; /P1 vs /P2 selector
+DOINIT: DS      1               ; /INIT : program the 8251 at startup
+TKDATV: DS      1               ; runtime Tek data port (default TKDAT)
+TKSTAV: DS      1               ; runtime Tek status/control port (= data+1)
         DS      64
 STKTOP:
 

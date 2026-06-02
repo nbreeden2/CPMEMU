@@ -78,6 +78,18 @@ Command-line switches (parsed from the CP/M command tail):
   (not screen pixels), they reproduce a region found by **any depth of
   zoom** — copy the two reported corners verbatim. Corner order / direction
   don't matter; without them you get the full Mandelbrot.
+- **`/PORT=NN`** — Tek serial port, `NN` in **hex** (default `04`). The
+  status/control port is `NN+1`. Defaults to `04`/`05` (Z80pack SIO-2
+  card 1 channel B, which `mandel.cnf` wires to tek-display). For a real
+  machine on a different channel use e.g. `/PORT=22` (card 2 chA → 22/23).
+  Implemented with the Z80 `OUT (C)`/`IN (C)` form so the port is runtime.
+- **`/INIT`** — program the 8251 USART on the Tek channel before plotting
+  (`00 00 00 40 4E 37` → reset, mode 8N1 ×16, TxEN|RxEN|DTR|RTS). Needed on
+  **real hardware** if CP/M didn't initialize that channel; baud is strapped
+  on the card. No-op against cpmemu (it ignores 8251 control writes).
+
+So a real-hardware run on a card-2 port might be:
+`MANDEL /1024 /PORT=22 /INIT`
 
 The console shows one `.` per row; the Tek window fills in the set, then it
 enters the interactive zoom loop (below). `MANDEL` runs until you press `X`.
