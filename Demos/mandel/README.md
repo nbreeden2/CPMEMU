@@ -16,7 +16,8 @@ left dark.
     |                          z = z^2 + c
     |  in-set runs -> filled Tek vectors
     v
-   SIO-2 chB (ports 04/05)  --TCP-->  tek-display --TEK1024
+   console chA (02/03) + CON_AUX relay  --TCP-->  tek-display --TEK1024
+       (default = VT132 AUX port; /SIO uses the dedicated chB 04/05 wire)
 ```
 
 ## Files
@@ -54,17 +55,24 @@ From `D:\CPMEMU\`:
 MANDEL.BAT
 ```
 
-That starts `fdcserver` (disk I/O), `tek-display.exe --connect --TEK1024`
-(the storage tube), and `cpmemu --profile mandel` (APU on, chB -> Tek).
+That starts `fdcserver` (disk I/O), `tek-display.exe --connect 13771 --TEK1024`
+(the storage tube on the AUX port), and `cpmemu --profile mandel` (APU on).
 In the cpmemu console window, at the Memon ROM `>` prompt:
 
 ```
 >BO          (boot CP/M)
 A>B:
-B>MANDEL                                       full set, 256x256 (default)
-B>MANDEL /1024                                 full set, 1024x1024
-B>MANDEL /512 /P1=-0.745,0.113 /P2=-0.735,0.123  that box at 512x512
+B>MANDEL                                       full set, 256x256 (default = AUX port)
+B>MANDEL /1024                                 full set, 1024x1024 over AUX
+B>MANDEL /SIO                                  dedicated chB wire + click-to-zoom
+B>MANDEL /SIO /P1=-0.745,0.113 /P2=-0.735,0.123  that box, zoomable
 ```
+
+> **AUX is the default** (it's how the demo runs on the High Nibble IMSAI
+> emulator and any VT100+Tek-on-AUX setup). On cpmemu the AUX path is
+> currently **render-only** — see `/AUX` below. For interactive
+> click-to-zoom today, use **`/SIO`** (the dedicated chB wire) with
+> `tek-display --connect` (port 13770).
 
 Command-line switches (parsed from the CP/M command tail):
 
@@ -78,27 +86,50 @@ Command-line switches (parsed from the CP/M command tail):
   (not screen pixels), they reproduce a region found by **any depth of
   zoom** — copy the two reported corners verbatim. Corner order / direction
   don't matter; without them you get the full Mandelbrot.
-- **`/PORT=NN`** — Tek serial port, `NN` in **hex** (default `04`). The
-  status/control port is `NN+1`. Defaults to `04`/`05` (Z80pack SIO-2
-  card 1 channel B, which `mandel.cnf` wires to tek-display). For a real
-  machine on a different channel use e.g. `/PORT=22` (card 2 chA → 22/23).
-  Implemented with the Z80 `OUT (C)`/`IN (C)` form so the port is runtime.
+- **`/AUX`** *(default)* — drive the Tek through the **console's VT132 AUX
+  port**, exactly like `PLOT.COM`. This is how the demo runs on the High
+  Nibble emulator and any VT100+Tek-on-AUX rig, so it's the **default** —
+  `/AUX` only states it explicitly. The Tek bytes ride the console wire
+  bracketed by `ESC[?38h` … `ESC<ETX>`; the terminal (or cpmemu's `CON_AUX`
+  relay) splits them off to the Tek while normal text still shows on the
+  console. The port defaults to the **console channel** (`02`/`03`);
+  `/PORT=NN` overrides for a real machine whose console UART is elsewhere,
+  and the 8251 is **not** reprogrammed (CP/M owns the console).
+  - **Emulated:** `mandel.cnf` carries `CON_AUX = tcp-listen:13771`; connect
+    the Tek with `tek-display --connect 13771 --TEK1024`.
+  - **Real IMSAI:** the Tek hangs off the real VT100's AUX port;
+    `/PORT=NN` is the console UART data port if it isn't `02`.
+  - **Limitation (this pass):** AUX is **render-only** on cpmemu — the
+    GIN/zoom back-channel needs the console *return path* (Tek→console
+    input), which isn't wired yet, so it renders the set and returns to
+    CP/M (the storage tube holds the image). Use **`/SIO`** for zoom today.
+- **`/SIO`** — opt out of AUX and drive a **dedicated Tek SIO channel**
+  (default `04`/`05`, the chB wire `mandel.cnf` exposes on `tcp-listen:13770`).
+  Keeps full **click-to-zoom**. Use it on cpmemu for interactive zoom before
+  the AUX return path lands, or on real hardware with a dedicated Tek wire.
+- **`/PORT=NN`** — Tek port, `NN` in **hex**; status/control is `NN+1`.
+  Overrides the mode default (console `02` for AUX, `04` for `/SIO`). For a
+  real machine on a different channel use e.g. `/PORT=22` (card 2 chA →
+  22/23). Z80 `OUT (C)`/`IN (C)` form, so the port is runtime.
 - **`/INIT`** — program the 8251 USART on the Tek channel before plotting
   (`00 00 00 40 4E 37` → reset, mode 8N1 ×16, TxEN|RxEN|DTR|RTS). Needed on
-  **real hardware** if CP/M didn't initialize that channel; baud is strapped
-  on the card. No-op against cpmemu (it ignores 8251 control writes).
+  **real hardware** in `/SIO` mode if CP/M didn't initialize that channel;
+  baud is strapped on the card. No-op against cpmemu, and ignored in AUX
+  mode (CP/M already owns the console UART).
 
-So a real-hardware run on a card-2 port might be:
-`MANDEL /1024 /PORT=22 /INIT`
+So a dedicated-wire run on a card-2 port might be:
+`MANDEL /SIO /1024 /PORT=22 /INIT`; the default AUX run is just `MANDEL /1024`.
 
-The console shows one `.` per row; the Tek window fills in the set, then it
-enters the interactive zoom loop (below). `MANDEL` runs until you press `X`.
+In `/SIO` mode the console shows one `.` per row, the Tek fills in the set,
+then it enters the interactive zoom loop (below) and runs until you press
+`X`. In the default AUX mode the dots are suppressed and (this pass) it
+renders and exits.
 
-Equivalent manual launch:
+Equivalent manual launch (default AUX):
 
 ```
 start /d disks fdcserver
-start tek-display.exe --connect --TEK1024
+start tek-display.exe --connect 13771 --TEK1024
 start cpmemu --profile mandel
 ```
 

@@ -24,6 +24,14 @@ D7A  = off
 ROM       = ..\rom\memon80.hex
 CPU_SPEED = 0
 
+# MANDEL drives the Tek through the console (CHA) VT132 AUX port BY
+# DEFAULT (like the High Nibble emulator / a real VT100+Tek-on-AUX rig).
+# The console relay diverts the ESC[?38h..ESC<ETX> bracketed vectors
+# here, so connect the Tek window with  --connect 13771 . The dedicated
+# CHB wire below (tcp-listen:13770) is only used by  MANDEL /SIO  (which
+# keeps click-to-zoom). Global scope - must sit above the [SIO2] section.
+CON_AUX = tcp-listen:13771
+
 [SIO2]
 # Channel A = CP/M console in the cmd window
 CHA_BAUD = 9600

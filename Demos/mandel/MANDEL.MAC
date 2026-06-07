@@ -49,6 +49,12 @@ TKDAT   EQU     04H             ; default data port (write=plot, read=GIN)
 TKSTA   EQU     05H             ; default status/control (= data+1)
 RXRDY   EQU     02H             ; status bit 1: a GIN report byte is waiting
 
+; ---- Console SIO-2 channel A (for /AUX) -----------------------------
+; /AUX hangs the Tek off the console's VT132 AUX port, so Tek bytes ride
+; the console channel (card 1 chA = 02/03) instead of a dedicated wire.
+CONPORT EQU     02H             ; console data port (cmd window / VT100)
+CONSTA  EQU     03H             ; console status/control (= data+1)
+
 ; ---- Image / view parameters ----------------------------------------
 ; Resolution is RUNTIME: command-line /128 /256 /512 /1024 set CELLSHV
 ; (= log2(1024/NX)); NXV/NYV/CELLV/CELLM all derive from it (SETRES).
@@ -153,14 +159,31 @@ START:  LD      SP,STKTOP
 
         MKINT   TEN,10          ; 10.0 - RDFLT needs it during PARSE
         CALL    PARSE           ; command line -> resolution + optional P1/P2
-        LD      A,(DOINIT)      ; /INIT : program the 8251 (real hardware)
+        LD      A,(AUXMOD)
+        OR      A
+        JR      Z,DOSERI        ; not /AUX -> normal /INIT path
+        ; --- /AUX: Tek rides the console AUX port ---------------------
+        LD      A,(PORTSET)     ; default the port to the console unless /PORT
+        OR      A
+        JR      NZ,AFTERI       ; /PORT given -> keep it; never init console UART
+        LD      A,CONPORT
+        LD      (TKDATV),A
+        LD      A,CONSTA
+        LD      (TKSTAV),A
+        JR      AFTERI          ; AUX uses the live console UART; no 8251 init
+DOSERI: LD      A,(DOINIT)      ; /INIT : program the 8251 (real hardware)
         OR      A
         CALL    NZ,SERINIT
+AFTERI:
         LD      DE,BANNER       ; "MANDELBROT ...\r\nPlotting "
         CALL    PSTR
         CALL    PRNXV           ; NXVxNXV
+        LD      A,(AUXMOD)      ; AUX suppresses the per-row dots
+        OR      A
         LD      DE,PLOTM        ; " (one . per row)...\r\n"
-        CALL    PSTR
+        JR      Z,PBANN
+        LD      DE,PLOTMA       ; " over the AUX port...\r\n"
+PBANN:  CALL    PSTR
 
         ; --- constants that never change --------------------------
         MKINT   FOUR,4          ; FOUR = 4.0 (bail-out radius^2)
@@ -219,9 +242,14 @@ ROWLP:  ; cy = IM0 + py*DY
         ; new row: no in-set span open yet
         XOR     A
         LD      (INSPAN),A
-        ; progress: one dot per row on the console
+        ; progress: one dot per row on the console (suppressed in /AUX -
+        ; a console write there would toggle the AUX redirect every row)
+        LD      A,(AUXMOD)
+        OR      A
+        JR      NZ,NODOT
         LD      A,'.'
         CALL    PUTC
+NODOT:
 
         LD      HL,0
         LD      (PX),HL
@@ -328,6 +356,17 @@ ROWADV: ; advance row
         CALL    PUTC
 
         ; --- interactive zoom: two GIN corners -> new square view ----
+        ; /AUX has no GIN return path yet (one-way relay) -> render-only:
+        ; skip the click prompt + zoom loop and return to CP/M cleanly
+        ; (the storage tube keeps the image). DOEXIT's PSTR closes the
+        ; redirect (ESC ETX).
+        LD      A,(AUXMOD)
+        OR      A
+        JR      Z,ZPROMPT
+        LD      DE,AUXZM        ; "render only" note, not the click prompt
+        CALL    PSTR
+        JP      DOEXIT
+ZPROMPT:
         LD      DE,ZOOMM        ; prompt on the console
         CALL    PSTR
 GINLOOP:
@@ -415,7 +454,13 @@ INITSEQ: DB     0,0,0,40H,4EH,37H
 
 ; ---- send byte in A to the Tek wire (poll TxRDY) -------------------
 ; Runtime ports (TKDATV/TKSTAV) -> Z80 OUT (C)/IN (C) with B=0.
-TKOUT:  LD      E,A             ; stash the byte
+; TKOUT first ensures the VT132 AUX redirect is on (no-op unless /AUX).
+; TKOUTR is the raw writer; the AUX-escape emitters call it directly so
+; they don't re-enter the toggle.
+TKOUT:  PUSH    AF
+        CALL    AUXENT          ; /AUX: ensure the console is redirecting
+        POP     AF
+TKOUTR: LD      E,A             ; stash the byte
         LD      B,0             ; addr-hi = 0
         LD      A,(TKSTAV)
         LD      C,A             ; C = status port
@@ -426,6 +471,57 @@ TKW:    IN      A,(C)
         LD      C,A             ; C = data port
         LD      A,E
         OUT     (C),A
+        RET
+
+; ---- /AUX VT132 AUX-redirect lazy toggle ---------------------------
+; AUXENT: ensure the console is redirecting to its AUX port (emit
+;   ESC [ ? 3 8 h once).  AUXEXT: ensure it is not (emit ESC ETX once).
+; Both no-op unless AUXMOD.  Escapes go out via the raw writer TKOUTR
+; (which clobbers BC/E), so both save/restore DE/HL/BC and clobber only
+; A - i.e. transparent to TKOUT's D/HL and PSTR's DE string pointer.
+AUXENT: LD      A,(AUXMOD)
+        OR      A
+        RET     Z
+        LD      A,(AUXON)
+        OR      A
+        RET     NZ              ; already redirecting
+        LD      A,1
+        LD      (AUXON),A
+        PUSH    DE
+        PUSH    HL
+        PUSH    BC
+        LD      HL,AUXSEQ
+        LD      B,6
+AENL:   LD      A,(HL)
+        PUSH    HL
+        PUSH    BC
+        CALL    TKOUTR
+        POP     BC
+        POP     HL
+        INC     HL
+        DJNZ    AENL
+        POP     BC
+        POP     HL
+        POP     DE
+        RET
+AUXSEQ: DB      1BH,'[','?','3','8','h'   ; ESC [ ? 3 8 h  (AUX redirect on)
+
+AUXEXT: LD      A,(AUXMOD)
+        OR      A
+        RET     Z
+        LD      A,(AUXON)
+        OR      A
+        RET     Z               ; already not redirecting
+        XOR     A
+        LD      (AUXON),A
+        PUSH    DE              ; TKOUTR clobbers E; keep PSTR's pointer
+        PUSH    BC
+        LD      A,1BH           ; ESC
+        CALL    TKOUTR
+        LD      A,03H           ; ETX  (AUX redirect off)
+        CALL    TKOUTR
+        POP     BC
+        POP     DE
         RET
 
 ; ---- read one byte from the Tek wire (wait for RxRDY) -------------
@@ -552,10 +648,17 @@ TKXS:   SRL     H
         RET
 
 ; ---- console helpers (CP/M BDOS) -----------------------------------
-PSTR:   LD      C,PSTRNG        ; DE -> '$'-terminated string
+; In /AUX mode each console write first closes the AUX redirect (ESC
+; ETX) so text lands on the VT screen, not the Tek.  AUXEXT preserves DE
+; (PSTR's string pointer) and is a no-op unless AUXMOD.
+PSTR:   CALL    AUXEXT          ; /AUX: return the stream to the console
+        LD      C,PSTRNG        ; DE -> '$'-terminated string
         CALL    BDOS
         RET
-PUTC:   LD      E,A             ; A = char
+PUTC:   PUSH    AF
+        CALL    AUXEXT          ; /AUX: return the stream to the console
+        POP     AF
+        LD      E,A             ; A = char
         LD      C,CONOUT
         CALL    BDOS
         RET
@@ -760,6 +863,10 @@ PARSE:  LD      A,DEFCSH
         XOR     A
         LD      (HAVEP),A
         LD      (DOINIT),A      ; /INIT off unless requested
+        LD      (AUXON),A       ; AUX redirect not active
+        LD      (PORTSET),A     ; /PORT not yet seen
+        LD      A,1             ; AUX is the DEFAULT mode (/SIO opts out)
+        LD      (AUXMOD),A
         LD      A,TKDAT         ; default Tek ports (override: /PORT=NN)
         LD      (TKDATV),A
         LD      A,TKSTA
@@ -789,6 +896,14 @@ PSLASH: CALL    ADV             ; past '/'
         JP      Z,PINIT
         CP      'i'
         JP      Z,PINIT
+        CP      'A'
+        JP      Z,PAUX
+        CP      'a'
+        JP      Z,PAUX
+        CP      'S'
+        JP      Z,PSIO
+        CP      's'
+        JP      Z,PSIO
         CALL    PNUM            ; DE = resolution
         LD      A,D             ; map high byte: 4->0 2->1 1->2 else 3
         CP      4
@@ -854,6 +969,30 @@ PISK:   CALL    PEEK            ; consume the rest of the token
         JP      Z,PTOK
         CALL    ADV
         JR      PISK
+; /AUX : route Tek output through the console via the VT132 AUX redirect
+; (this is the DEFAULT; the switch is kept so it can be stated explicitly)
+PAUX:   LD      A,1
+        LD      (AUXMOD),A
+PASK:   CALL    PEEK            ; consume the rest of the token
+        OR      A
+        JP      Z,PTOK
+        CP      ' '
+        JP      Z,PTOK
+        CALL    ADV
+        JR      PASK
+; /SIO : opt out of AUX - drive a dedicated Tek SIO channel (default 04/05,
+; override with /PORT=NN). Keeps full GIN/zoom; use for real hardware with
+; a dedicated Tek wire, or on cpmemu for click-to-zoom before the AUX
+; return path lands.
+PSIO:   XOR     A
+        LD      (AUXMOD),A
+PSSK:   CALL    PEEK            ; consume the rest of the token
+        OR      A
+        JP      Z,PTOK
+        CP      ' '
+        JP      Z,PTOK
+        CALL    ADV
+        JR      PSSK
 ; /PORT=NN : Tek data port = NN (hex); status/control = NN+1
 PPORT:  CALL    PEEK            ; skip the rest of "PORT" up to '='
         OR      A
@@ -867,6 +1006,8 @@ PPOEQ:  CALL    ADV             ; past '='
         LD      (TKDATV),A
         INC     A
         LD      (TKSTAV),A
+        LD      A,1
+        LD      (PORTSET),A     ; explicit /PORT suppresses the AUX default
         JP      PTOK
 ; parse hex digits from the tail -> A (8-bit); stops at first non-hex
 PHEX:   LD      E,0
@@ -1189,9 +1330,12 @@ ADD4:   OR      A               ; clear carry
 BANNER: DB      'MANDELBROT via Am9511 APU -> Tek 4010',13,10
         DB      'Plotting $'
 PLOTM:  DB      ' (one . per row)...',13,10,'$'
+PLOTMA: DB      ' over the AUX port...',13,10,'$'
 DONEM:  DB      13,10,'Done.',13,10,'$'
 ZOOMM:  DB      13,10,'Click two corners to zoom;'
         DB      ' right-click resets, X exits.',13,10,'$'
+AUXZM:  DB      13,10,'AUX mode: render only - zoom needs the console'
+        DB      ' return path.',13,10,'$'
 ZMSG:   DB      13,10,'Zoom: $'
 POS1M:  DB      'Position 1 set at $'
 POS2M:  DB      'Position 2 set at $'
@@ -1270,6 +1414,9 @@ PSEL:   DS      1               ; /P1 vs /P2 selector
 DOINIT: DS      1               ; /INIT : program the 8251 at startup
 TKDATV: DS      1               ; runtime Tek data port (default TKDAT)
 TKSTAV: DS      1               ; runtime Tek status/control port (= data+1)
+AUXMOD: DS      1               ; /AUX : 1 = route Tek out the console AUX port
+AUXON:  DS      1               ; /AUX state: 1 = console currently redirecting
+PORTSET: DS     1               ; 1 = /PORT given (suppresses the AUX default)
         DS      64
 STKTOP:
 
