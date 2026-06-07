@@ -64,6 +64,13 @@ typedef struct {
      * The placeholder is suppressed when any of the SIO2_xxx /
      * SIO88_xxx keys below are present — proper-card path takes over. */
     char     *sio_backend_spec;
+    /* CON_AUX — VT100/VT132 AUX-port relay target. Same spec syntax as
+     * SIO_BACKEND. When set (and the console is on the CMD backend),
+     * console TX bracketed by the VT132 AUX escapes ESC[?38h .. ESC<ETX>
+     * is diverted here instead of the host console — typically
+     * tcp-listen:PORT for a tek-display Tek 4010. NULL = key absent, no
+     * relay (ESC[?38h just passes through to conhost, which ignores it). */
+    char     *con_aux_spec;
     /* Per-channel backend specs for the proper IMSAI/Cromemco SIO-2
      * (2x 8251) and MITS/Altair 88-2SIO (2x 6850) cards. Each takes
      * the same SIO_BACKEND-style spec as above. NULL = channel

@@ -85,6 +85,38 @@ ROM = ..\..\rom\memon80.hex
 #   adjustable via the monitor's CLOCK command.
 # CPU_SPEED = 2
 
+# CON_AUX = form
+#   VT100/VT132 AUX-port relay. An expanded VT100's AUX port is always
+#   present; this makes it generally available on the console (CMD)
+#   backend. Console TX bracketed by the VT132 AUX-redirect escapes
+#   (ESC[?38h on, ESC<ETX> off) is diverted to this backend instead of
+#   the host CMD window - exactly like a VT100/VT132 relaying its serial
+#   stream out the AUX connector. Normal console text still shows in the
+#   CMD window; only the bracketed run is diverted. Period PLOT10 software
+#   (PLOT.COM) uses this to send Tek 4010 vectors to a Tek terminal hung
+#   off the VT's AUX port while normal text still shows on the console.
+#
+#   Same spec syntax as SIO_BACKEND, so the AUX port can drive anything:
+#     tcp-listen:PORT  a Tek 4010 (tek-display attaches here) - PLOT.COM
+#     file:PATH        capture an AUX printer/plotter spool to disk
+#     com:COMn[:baud]  a real serial printer / plotter / Tek on a dongle
+#     tcp:HOST:PORT    a network (JetDirect-style) printer/plotter
+#   Distinct from a [SIO2] CHB dedicated Tek wire (e.g. tcp-listen:13770
+#   used by PLOT2.COM); the relay rides the single console wire instead.
+#   Launch the Tek window to receive it:
+#     tek-display\build\tek-display.exe --connect 13771
+#   Absent = no relay (ESC[?38h passes to conhost, which ignores it).
+#
+#   SCOPE: CON_AUX is a GLOBAL key (like ROM, CPU_SPEED, SIO_BACKEND,
+#   AUTOSTART). It must sit in global scope, NOT inside an open [SECTION].
+#   A bare key under an open section inherits that section's name prefix,
+#   so CON_AUX placed after e.g. [PTR300] becomes 'PTR300_CON_AUX' and
+#   fails with "unknown key". Close the section first with a [] line, or
+#   put CON_AUX above all [SECTION] headers. Example (the [] returns to
+#   global scope in case a section was left open above):
+# []
+# CON_AUX = tcp-listen:13771
+
 # CONTROL_PORT = n
 #   TCP port for the programmatic control protocol (see src/control.c).
 #   Enables the mcp-bridge and other JSON-RPC clients. Bound to

@@ -609,6 +609,21 @@ void io_init(void) {
         cromemco_tuart_1b_init(be);
     }
 
+    /* VT100/VT132 AUX-port relay. When CON_AUX names a backend, wire it
+     * onto the console (CMD) backend: console TX bytes bracketed by the
+     * VT132 AUX-redirect escapes (ESC[?38h .. ESC<ETX>) are diverted
+     * there — typically a tcp-listen wire that tek-display attaches to,
+     * standing in for a Tek 4010 on the VT's AUX port. Only meaningful
+     * when the console is on the CMD backend; harmless otherwise (the
+     * relay just never sees the escape stream). */
+    if (!spec_is_off(g_config.con_aux_spec)) {
+        serial_backend_t *aux = io_pick_backend(g_config.con_aux_spec);
+        if (aux) {
+            serial_cmd_set_aux(aux);
+            fprintf(stderr, "con: aux port = %s\n", aux->name);
+        }
+    }
+
     /* Cromemco 4FDC/16FDC. Installs only if CFDC=on AND at least one
      * drive path is configured. RDOS boot ROM is loaded via the
      * standard ROM= key (e.g. ROM = D:\\CPMEMU\\rom\\RDOS252.HEX);

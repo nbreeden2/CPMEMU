@@ -147,6 +147,7 @@ void config_free(void) {
     free(g_config.rom_path);
     free(g_config.dazzler_host);
     free(g_config.sio_backend_spec);
+    free(g_config.con_aux_spec);
     free(g_config.sio2_cha_spec);
     free(g_config.sio2_chb_spec);
     free(g_config.sio2b_cha_spec);
@@ -484,6 +485,10 @@ static int parse_one(const char *path, int depth) {
              * and syntax errors surface there with the full value. */
             free(g_config.sio_backend_spec);
             g_config.sio_backend_spec = dup_str(val);
+        } else if (ieq(key, "CON_AUX")) {
+            /* Opaque string — io.c parses it via io_pick_backend. */
+            free(g_config.con_aux_spec);
+            g_config.con_aux_spec = dup_str(val);
         } else if (ieq(key, "SIO2_CHA")) {
             free(g_config.sio2_cha_spec);
             g_config.sio2_cha_spec = dup_str(val);

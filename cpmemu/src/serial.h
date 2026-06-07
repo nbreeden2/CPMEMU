@@ -64,4 +64,12 @@ struct serial_backend {
  * physical stdio pair. tty_init() must have been called first. */
 serial_backend_t *serial_cmd_get(void);
 
+/* Wire an "AUX port" backend onto the console (VT100/VT132) backend.
+ * While the console TX stream is in VT132 AUX-redirect mode (entered
+ * with ESC [ ? 3 8 h, left with ESC <ETX>), bytes are diverted to this
+ * backend instead of the host console — mirroring a VT100/VT132 with a
+ * Tek 4010 hung off its AUX serial port. Pass NULL to detach. Only
+ * meaningful when the console is bound to the CMD backend. */
+void serial_cmd_set_aux(serial_backend_t *aux);
+
 #endif
