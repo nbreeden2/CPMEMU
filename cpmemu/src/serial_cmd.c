@@ -32,19 +32,33 @@
  * console. With no AUX backend wired the path is byte-for-byte
  * identical to before. */
 
+static serial_backend_t *aux = NULL;   /* NULL = no relay; pass-through */
+
+/* RX is the union of the host keyboard and the AUX back-channel.
+ *
+ * AUX-port return path: a real VT100/VT132 AUX connector is bidirectional
+ * — the Tek 4010's GIN crosshair report, a serial printer's status, or
+ * PLOT's "Ctrl-C on the Tek" all travel back up the AUX wire to the host
+ * console. We model that by always merging the AUX backend's RX into
+ * console input: whatever tek-display (or whatever is wired to CON_AUX)
+ * sends back reads as console RX. AUX bytes take priority over the
+ * keyboard. Callers use the poll-then-read pattern (sio2 refresh_rx, the
+ * BDOS console-status check), so cmd_rx is reached with a byte ready. */
 static int cmd_rx_ready(serial_backend_t *b) {
     (void)b;
-    return tty_rx_ready();
+    if (tty_rx_ready()) return 1;
+    if (aux && aux->rx_ready && aux->rx_ready(aux)) return 1;
+    return 0;
 }
 
 static uint8_t cmd_rx(serial_backend_t *b) {
     (void)b;
+    if (aux && aux->rx_ready && aux->rx_ready(aux)) return aux->rx(aux);
     return tty_rx();
 }
 
 /* ---- VT132 AUX relay state ------------------------------------------ */
-
-static serial_backend_t *aux = NULL;   /* NULL = no relay; pass-through */
+/* (the aux backend pointer is declared above cmd_rx_ready, which uses it) */
 
 /* Enter-AUX sequence: ESC [ ? 3 8 h. Bytes matching a prefix are held
  * (not emitted); on mismatch the held prefix is flushed to the console

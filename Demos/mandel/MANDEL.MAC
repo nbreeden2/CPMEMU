@@ -356,17 +356,9 @@ ROWADV: ; advance row
         CALL    PUTC
 
         ; --- interactive zoom: two GIN corners -> new square view ----
-        ; /AUX has no GIN return path yet (one-way relay) -> render-only:
-        ; skip the click prompt + zoom loop and return to CP/M cleanly
-        ; (the storage tube keeps the image). DOEXIT's PSTR closes the
-        ; redirect (ESC ETX).
-        LD      A,(AUXMOD)
-        OR      A
-        JR      Z,ZPROMPT
-        LD      DE,AUXZM        ; "render only" note, not the click prompt
-        CALL    PSTR
-        JP      DOEXIT
-ZPROMPT:
+        ; GIN works in both modes: /SIO reads the report off the dedicated
+        ; channel; AUX reads it off the console (cpmemu's CON_AUX return
+        ; path merges the Tek's GIN bytes into console RX).
         LD      DE,ZOOMM        ; prompt on the console
         CALL    PSTR
 GINLOOP:
@@ -1334,8 +1326,6 @@ PLOTMA: DB      ' over the AUX port...',13,10,'$'
 DONEM:  DB      13,10,'Done.',13,10,'$'
 ZOOMM:  DB      13,10,'Click two corners to zoom;'
         DB      ' right-click resets, X exits.',13,10,'$'
-AUXZM:  DB      13,10,'AUX mode: render only - zoom needs the console'
-        DB      ' return path.',13,10,'$'
 ZMSG:   DB      13,10,'Zoom: $'
 POS1M:  DB      'Position 1 set at $'
 POS2M:  DB      'Position 2 set at $'

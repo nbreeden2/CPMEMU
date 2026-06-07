@@ -64,15 +64,15 @@ In the cpmemu console window, at the Memon ROM `>` prompt:
 A>B:
 B>MANDEL                                       full set, 256x256 (default = AUX port)
 B>MANDEL /1024                                 full set, 1024x1024 over AUX
-B>MANDEL /SIO                                  dedicated chB wire + click-to-zoom
-B>MANDEL /SIO /P1=-0.745,0.113 /P2=-0.735,0.123  that box, zoomable
+B>MANDEL /P1=-0.745,0.113 /P2=-0.735,0.123     that box (AUX, zoomable)
+B>MANDEL /SIO                                  dedicated chB wire instead
 ```
 
-> **AUX is the default** (it's how the demo runs on the High Nibble IMSAI
-> emulator and any VT100+Tek-on-AUX setup). On cpmemu the AUX path is
-> currently **render-only** — see `/AUX` below. For interactive
-> click-to-zoom today, use **`/SIO`** (the dedicated chB wire) with
-> `tek-display --connect` (port 13770).
+> **AUX is the default** — it's how the demo runs on the High Nibble IMSAI
+> emulator and any VT100+Tek-on-AUX setup. Click-to-zoom works over AUX:
+> cpmemu's `CON_AUX` relay merges the Tek's GIN report back into console
+> input. `/SIO` selects the older dedicated-channel wire instead (real
+> hardware with a dedicated Tek port, or `tek-display --connect` on 13770).
 
 Command-line switches (parsed from the CP/M command tail):
 
@@ -96,17 +96,16 @@ Command-line switches (parsed from the CP/M command tail):
   `/PORT=NN` overrides for a real machine whose console UART is elsewhere,
   and the 8251 is **not** reprogrammed (CP/M owns the console).
   - **Emulated:** `mandel.cnf` carries `CON_AUX = tcp-listen:13771`; connect
-    the Tek with `tek-display --connect 13771 --TEK1024`.
-  - **Real IMSAI:** the Tek hangs off the real VT100's AUX port;
+    the Tek with `tek-display --connect 13771 --TEK1024`. **Click-to-zoom
+    works:** the relay's return path merges the Tek's GIN report into
+    console input, where `TKIN` reads it off the console channel.
+  - **Real IMSAI:** the Tek hangs off the real VT100's AUX port (the AUX
+    connector is bidirectional, so GIN comes back the same way);
     `/PORT=NN` is the console UART data port if it isn't `02`.
-  - **Limitation (this pass):** AUX is **render-only** on cpmemu — the
-    GIN/zoom back-channel needs the console *return path* (Tek→console
-    input), which isn't wired yet, so it renders the set and returns to
-    CP/M (the storage tube holds the image). Use **`/SIO`** for zoom today.
 - **`/SIO`** — opt out of AUX and drive a **dedicated Tek SIO channel**
   (default `04`/`05`, the chB wire `mandel.cnf` exposes on `tcp-listen:13770`).
-  Keeps full **click-to-zoom**. Use it on cpmemu for interactive zoom before
-  the AUX return path lands, or on real hardware with a dedicated Tek wire.
+  Use it on real hardware with a dedicated Tek wire, or when you'd rather
+  keep the Tek off the console channel. Full click-to-zoom either way.
 - **`/PORT=NN`** — Tek port, `NN` in **hex**; status/control is `NN+1`.
   Overrides the mode default (console `02` for AUX, `04` for `/SIO`). For a
   real machine on a different channel use e.g. `/PORT=22` (card 2 chA →
@@ -120,10 +119,10 @@ Command-line switches (parsed from the CP/M command tail):
 So a dedicated-wire run on a card-2 port might be:
 `MANDEL /SIO /1024 /PORT=22 /INIT`; the default AUX run is just `MANDEL /1024`.
 
-In `/SIO` mode the console shows one `.` per row, the Tek fills in the set,
-then it enters the interactive zoom loop (below) and runs until you press
-`X`. In the default AUX mode the dots are suppressed and (this pass) it
-renders and exits.
+The Tek fills in the set, then the demo enters the interactive zoom loop
+(below) and runs until you press `X` — in both AUX and `/SIO` modes. In
+`/SIO` mode the console also shows one `.` per row; AUX suppresses the dots
+(they'd toggle the redirect every row).
 
 Equivalent manual launch (default AUX):
 
@@ -158,10 +157,14 @@ Click two corners to zoom; right-click resets, X exits.
 - **Press `X`** (crosshair up) to exit back to CP/M.
 
 A crosshair follows the mouse while GIN is active. The host reads the
-click back over **SIO-2 channel B** — the same wire it plots to: `TKIN`
-polls RxRDY (status bit 1, port 05) and reads port 04; `GINRD` unpacks the
-6-byte report `[key, Xhi, Xlo, Yhi, Ylo, CR]`; two corners drive a
-square-fit view recompute on the APU.
+click back over the **same wire it plots to**: `TKIN` polls RxRDY (status
+bit 1) and reads the data port; `GINRD` unpacks the 6-byte report
+`[key, Xhi, Xlo, Yhi, Ylo, CR]`; two corners drive a square-fit view
+recompute on the APU. In `/SIO` mode that wire is the dedicated channel
+(`04`/`05`). In the default **AUX** mode it's the **console channel**
+(`02`/`03`): cpmemu's `CON_AUX` relay merges the Tek's GIN bytes into
+console RX, so `TKIN` finds them on the console status/data ports — the
+same path a real VT100 takes when the Tek on its AUX port replies.
 
 **Zoom factor = `3 / (box width in the complex plane)`** — a *small* box
 is a *big* jump. The readout is `FIXD(DX0/DX + 0.5)` (rounded; the chip's

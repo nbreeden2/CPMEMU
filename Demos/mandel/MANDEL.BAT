@@ -3,9 +3,9 @@ REM   fdcserver (disk I/O) + tek-display --TEK1024 + cpmemu --profile mandel
 REM At the CP/M console:   B:   then   MANDEL
 REM
 REM   Default = VT132 AUX port (rides the console):  MANDEL
-REM     tek-display --connect 13771   (this BAT). Render-only for now; the
-REM     GIN/zoom return path is the next step.
-REM   Dedicated chB wire + click-to-zoom:            MANDEL /SIO
+REM     tek-display --connect 13771   (this BAT). Full click-to-zoom: the
+REM     CON_AUX relay returns the Tek's GIN report to console input.
+REM   Dedicated chB wire instead:                    MANDEL /SIO
 REM     needs tek-display --connect   (port 13770) instead of 13771.
 cls
 pushd "%~dp0"
