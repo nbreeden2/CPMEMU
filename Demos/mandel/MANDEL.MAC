@@ -1,6 +1,6 @@
 ; =====================================================================
-; MANDEL.MAC  -  Mandelbrot set on a Tektronix 4010, computed on the
-;                Am9511A APU, for CPMEMU.   Z80 (M80 .Z80 / L80).
+; MANDEL.MAC  -  Mandelbrot set on a Tek 40xx, computed on the
+;                Am9511A APU.   Z80 (M80 .Z80 / L80).
 ;
 ;   - All floating point runs on the Am9511 (ports A2/A3).  The Z80
 ;     never does FP itself; it only shuttles 4-byte operands to/from
@@ -8,13 +8,15 @@
 ;   - The Z80 block-I/O ops are a natural fit for the chip's LIFO
 ;     byte stack:  push a float with OTIR (ascending), pop it with
 ;     INDR (descending) so the bytes land back in the same layout.
-;   - Output is Tek 4010 point-plot: ESC FF (clear), FS (point mode),
-;     then one coordinate per in-set pixel, to SIO-2 channel B.
+;   - Output is Tek 40xx vectors: ESC FF clears, then each in-set run
+;     is drawn as a solid filled band (GS + dark-move + draw vector).
+;   - The serial card / UART and ports are a BUILD-TIME choice in
+;     MANDEL.INC (default IMSAI SIO-2 / 8251; see OTHERS.TXT).  At run
+;     time /AUX (default) rides the console terminal's AUX port and
+;     /SIO uses a dedicated channel.
 ;
-;   Build (on CP/M, e.g. the hd-APU-Test disk which carries M80/L80):
-;       M80 =MANDEL
-;       L80 MANDEL,MANDEL/N/E
-;   Run with APU on, SIO-2 chB wired to the Tek, tek-display --TEK1024.
+;   Build (on CP/M, with M80/L80):
+;       SUBMIT MANDEL          (or  M80 =MANDEL  then  L80 MANDEL,MANDEL/N/E)
 ;
 ;   Neil Breeden & Claude, 2026-05-31.
 ; =====================================================================
@@ -40,20 +42,24 @@ FIXD    EQU     1EH             ; float -> 32-bit int (zoom readout / print)
 SBUSY   EQU     80H             ; status: busy   (bit 7)
 SSIGN   EQU     40H             ; status: TOS negative (bit 6)
 
-; ---- Tek SIO-2 channel B (Option B wiring) --------------------------
-; Tek wire = an 8251 channel.  These are the DEFAULT ports (Z80pack
-; SIO-2 card 1 channel B); /PORT=NN (NN hex) overrides at runtime ->
-; TKDATV = NN, TKSTAV = NN+1.  Card 1 chA = 02/03, chB = 04/05;
-; card 2 chA = 22/23, chB = 24/25.
-TKDAT   EQU     04H             ; default data port (write=plot, read=GIN)
-TKSTA   EQU     05H             ; default status/control (= data+1)
-RXRDY   EQU     02H             ; status bit 1: a GIN report byte is waiting
-
-; ---- Console SIO-2 channel A (for /AUX) -----------------------------
-; /AUX hangs the Tek off the console's VT132 AUX port, so Tek bytes ride
-; the console channel (card 1 chA = 02/03) instead of a dedicated wire.
-CONPORT EQU     02H             ; console data port (cmd window / VT100)
-CONSTA  EQU     03H             ; console status/control (= data+1)
+; ---- Serial card / UART configuration ------------------------------
+; The card + ports live in MANDEL.INC (edit it for your machine; see
+; OTHERS.TXT).  It exports the card flag (ISIO2 / A2SIO), AUXPORT (the
+; /AUX console UART data port), SIOPORT (the /SIO dedicated UART data
+; port) and SIOINIT.  The UART electrical details derive from the flag:
+        INCLUDE MANDEL.INC
+        IF ISIO2                ; Intel 8251 (IMSAI SIO-2 and many more)
+STAOFF  EQU     1               ; status/control port = data + 1
+TXMASK  EQU     01H             ; TxRDY = status bit 0
+RXMASK  EQU     02H             ; RxRDY = status bit 1
+INITLEN EQU     6               ; bytes in the init sequence (see SERINIT)
+        ENDIF
+        IF A2SIO                ; Motorola 6850 (Altair 88-2SIO and more)
+STAOFF  EQU     0FFH            ; status/control = data - 1 (8-bit ADD wrap)
+TXMASK  EQU     02H             ; TxRDY = TDRE = status bit 1
+RXMASK  EQU     01H             ; RxRDY = RDRF = status bit 0
+INITLEN EQU     2
+        ENDIF
 
 ; ---- Image / view parameters ----------------------------------------
 ; Resolution is RUNTIME: command-line /128 /256 /512 /1024 set CELLSHV
@@ -159,22 +165,23 @@ START:  LD      SP,STKTOP
 
         MKINT   TEN,10          ; 10.0 - RDFLT needs it during PARSE
         CALL    PARSE           ; command line -> resolution + optional P1/P2
+        ; --- pick the Tek wire from the runtime mode (/AUX or /SIO) ---
+        ;   /AUX (default): console UART (AUXPORT); never re-inited.
+        ;   /SIO          : dedicated UART (SIOPORT); inited if SIOINIT.
         LD      A,(AUXMOD)
         OR      A
-        JR      Z,DOSERI        ; not /AUX -> normal /INIT path
-        ; --- /AUX: Tek rides the console AUX port ---------------------
-        LD      A,(PORTSET)     ; default the port to the console unless /PORT
-        OR      A
-        JR      NZ,AFTERI       ; /PORT given -> keep it; never init console UART
-        LD      A,CONPORT
-        LD      (TKDATV),A
-        LD      A,CONSTA
+        JR      Z,SETSIO        ; AUXMOD=0 -> /SIO
+        LD      A,AUXPORT       ; /AUX: Tek data port = console UART
+        JR      SETPRT
+SETSIO: LD      A,SIOPORT       ; /SIO: Tek data port = dedicated UART
+SETPRT: LD      (TKDATV),A
+        ADD     A,STAOFF        ; status = data + STAOFF (8251 +1 / 6850 -1)
         LD      (TKSTAV),A
-        JR      AFTERI          ; AUX uses the live console UART; no 8251 init
-DOSERI: LD      A,(DOINIT)      ; /INIT : program the 8251 (real hardware)
+        IF SIOINIT
+        LD      A,(AUXMOD)      ; init the dedicated UART in /SIO mode only
         OR      A
-        CALL    NZ,SERINIT
-AFTERI:
+        CALL    Z,SERINIT
+        ENDIF
         LD      DE,BANNER       ; "MANDELBROT ...\r\nPlotting "
         CALL    PSTR
         CALL    PRNXV           ; NXVxNXV
@@ -426,23 +433,31 @@ ITOF:   LD      A,L
         INDR                    ; pop float -> FTMP
         RET
 
-; ---- initialise the 8251 USART on the Tek channel (/INIT) ---------
-; 00 00 00 (flush to command state) 40 (internal reset) 4E (mode: 8 data,
-; no parity, 1 stop, x16 clock) 37 (cmd: TxEN RxEN DTR RTS error-reset).
-; Baud is strapped on the card.  No-op vs cpmemu (it ignores control
-; writes).  The loop's own cycles give the 8251 its write-recovery time.
+; ---- initialise the dedicated UART (/SIO mode, when SIOINIT) ------
+; Writes INITSEQ (INITLEN bytes) to the control/status port.  The bytes
+; and length come from the configured UART (see the driver block and
+; MANDEL.INC): 8251 = reset + 8N1 x16 + TxEN/RxEN/DTR/RTS; 6850 = master
+; reset + /16 8N1 RTS-low.  Baud is strapped on the card.  No-op vs
+; cpmemu.  The loop's own cycles give the UART its write-recovery time.
 SERINIT: LD     A,(TKSTAV)
         LD      C,A             ; control = status port (runtime)
         LD      B,0             ; 8-bit port: addr-hi = 0 for OUT (C)
         LD      HL,INITSEQ
-        LD      D,6             ; B is the port hi byte, so count in D
+        LD      D,INITLEN       ; B is the port hi byte, so count in D
 SINL:   LD      A,(HL)
         OUT     (C),A
         INC     HL
         DEC     D
         JR      NZ,SINL
         RET
-INITSEQ: DB     0,0,0,40H,4EH,37H
+; init sequence for the configured UART (length = INITLEN above)
+INITSEQ:
+        IF ISIO2
+        DB      0,0,0,40H,4EH,37H   ; 8251: reset, 8N1 x16, TxEN RxEN DTR RTS
+        ENDIF
+        IF A2SIO
+        DB      03H,15H             ; 6850: master reset, /16 8N1, RTS low
+        ENDIF
 
 ; ---- send byte in A to the Tek wire (poll TxRDY) -------------------
 ; Runtime ports (TKDATV/TKSTAV) -> Z80 OUT (C)/IN (C) with B=0.
@@ -457,7 +472,7 @@ TKOUTR: LD      E,A             ; stash the byte
         LD      A,(TKSTAV)
         LD      C,A             ; C = status port
 TKW:    IN      A,(C)
-        AND     1               ; TxRDY?
+        AND     TXMASK          ; TxRDY (8251 bit0 / 6850 TDRE bit1)?
         JR      Z,TKW
         LD      A,(TKDATV)
         LD      C,A             ; C = data port
@@ -521,7 +536,7 @@ TKIN:   LD      B,0             ; addr-hi = 0
         LD      A,(TKSTAV)
         LD      C,A             ; C = status port
 TKIW:   IN      A,(C)
-        AND     RXRDY           ; bit1 = a GIN byte is waiting
+        AND     RXMASK          ; RxRDY (8251 bit1 / 6850 RDRF bit0)?
         JR      Z,TKIW
         LD      A,(TKDATV)
         LD      C,A             ; C = data port
@@ -854,15 +869,9 @@ PARSE:  LD      A,DEFCSH
         LD      (CELLSHV),A     ; default 256x256
         XOR     A
         LD      (HAVEP),A
-        LD      (DOINIT),A      ; /INIT off unless requested
         LD      (AUXON),A       ; AUX redirect not active
-        LD      (PORTSET),A     ; /PORT not yet seen
         LD      A,1             ; AUX is the DEFAULT mode (/SIO opts out)
         LD      (AUXMOD),A
-        LD      A,TKDAT         ; default Tek ports (override: /PORT=NN)
-        LD      (TKDATV),A
-        LD      A,TKSTA
-        LD      (TKSTAV),A
         LD      A,(0080H)       ; tail length
         LD      (TCNT),A
         LD      HL,0081H
@@ -884,10 +893,6 @@ PSLASH: CALL    ADV             ; past '/'
         JR      Z,PPOS
         CP      'p'
         JR      Z,PPOS
-        CP      'I'
-        JP      Z,PINIT
-        CP      'i'
-        JP      Z,PINIT
         CP      'A'
         JP      Z,PAUX
         CP      'a'
@@ -915,11 +920,7 @@ PRSET:  LD      (CELLSHV),A
         JP      PTOK
 ; /P1=re,im or /P2=re,im : complex (math) corner coords as decimals
 PPOS:   CALL    ADV             ; past 'P'
-        CALL    PEEK            ; '1'/'2' (P1/P2) or 'O' (PORT)
-        CP      'O'
-        JP      Z,PPORT
-        CP      'o'
-        JP      Z,PPORT
+        CALL    PEEK            ; '1' or '2'  (P1 / P2)
         LD      (PSEL),A
         CALL    ADV
         CALL    PEEK
@@ -951,16 +952,6 @@ PPI2:   CPYF    CY2,FRES
         OR      2
         LD      (HAVEP),A
         JP      PTOK
-; /INIT : program the 8251 on the Tek channel before plotting
-PINIT:  LD      A,1
-        LD      (DOINIT),A
-PISK:   CALL    PEEK            ; consume the rest of the token
-        OR      A
-        JP      Z,PTOK
-        CP      ' '
-        JP      Z,PTOK
-        CALL    ADV
-        JR      PISK
 ; /AUX : route Tek output through the console via the VT132 AUX redirect
 ; (this is the DEFAULT; the switch is kept so it can be stated explicitly)
 PAUX:   LD      A,1
@@ -972,10 +963,9 @@ PASK:   CALL    PEEK            ; consume the rest of the token
         JP      Z,PTOK
         CALL    ADV
         JR      PASK
-; /SIO : opt out of AUX - drive a dedicated Tek SIO channel (default 04/05,
-; override with /PORT=NN). Keeps full GIN/zoom; use for real hardware with
-; a dedicated Tek wire, or on cpmemu for click-to-zoom before the AUX
-; return path lands.
+; /SIO : opt out of AUX - drive the dedicated Tek SIO channel (SIOPORT
+; from MANDEL.INC). A real second channel; not present on the High
+; Nibble emulator / Z80PACK. Keeps full GIN/zoom.
 PSIO:   XOR     A
         LD      (AUXMOD),A
 PSSK:   CALL    PEEK            ; consume the rest of the token
@@ -985,49 +975,6 @@ PSSK:   CALL    PEEK            ; consume the rest of the token
         JP      Z,PTOK
         CALL    ADV
         JR      PSSK
-; /PORT=NN : Tek data port = NN (hex); status/control = NN+1
-PPORT:  CALL    PEEK            ; skip the rest of "PORT" up to '='
-        OR      A
-        JP      Z,PTOK
-        CP      '='
-        JR      Z,PPOEQ
-        CALL    ADV
-        JR      PPORT
-PPOEQ:  CALL    ADV             ; past '='
-        CALL    PHEX            ; A = parsed hex byte
-        LD      (TKDATV),A
-        INC     A
-        LD      (TKSTAV),A
-        LD      A,1
-        LD      (PORTSET),A     ; explicit /PORT suppresses the AUX default
-        JP      PTOK
-; parse hex digits from the tail -> A (8-bit); stops at first non-hex
-PHEX:   LD      E,0
-PHXL:   CALL    PEEK
-        CP      '0'
-        JR      C,PHXR
-        CP      '9'+1
-        JR      NC,PHXAF
-        SUB     '0'             ; 0..9
-        JR      PHXA
-PHXAF:  AND     0DFH            ; fold a-f -> A-F
-        CP      'A'
-        JR      C,PHXR
-        CP      'F'+1
-        JR      NC,PHXR
-        SUB     'A'-10          ; 10..15
-PHXA:   LD      D,A             ; E = E*16 + digit
-        LD      A,E
-        ADD     A,A
-        ADD     A,A
-        ADD     A,A
-        ADD     A,A
-        ADD     A,D
-        LD      E,A
-        CALL    ADV
-        JR      PHXL
-PHXR:   LD      A,E
-        RET
 PEND:   CALL    SETRES          ; CELLSHV -> NXV/NYV/CELLV/CELLM
         RET
 
@@ -1401,12 +1348,10 @@ SGN:    DS      1               ; parse: negative flag
 FDIGN:  DS      1               ; parse: fractional-digit count
 DCNT6:  DS      1               ; PR6 digit counter
 PSEL:   DS      1               ; /P1 vs /P2 selector
-DOINIT: DS      1               ; /INIT : program the 8251 at startup
-TKDATV: DS      1               ; runtime Tek data port (default TKDAT)
-TKSTAV: DS      1               ; runtime Tek status/control port (= data+1)
-AUXMOD: DS      1               ; /AUX : 1 = route Tek out the console AUX port
+TKDATV: DS      1               ; runtime Tek data port (AUXPORT or SIOPORT)
+TKSTAV: DS      1               ; runtime Tek status/control port (data+STAOFF)
+AUXMOD: DS      1               ; 1 = /AUX (route Tek out the console AUX port)
 AUXON:  DS      1               ; /AUX state: 1 = console currently redirecting
-PORTSET: DS     1               ; 1 = /PORT given (suppresses the AUX default)
         DS      64
 STKTOP:
 

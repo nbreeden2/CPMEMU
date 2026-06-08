@@ -24,16 +24,25 @@ left dark.
 
 | File | Purpose |
 |---|---|
-| `MANDEL.MAC` | Z80 source (Microsoft M80 `.Z80` / L80). The whole demo. |
+| `MANDEL.MAC` | Z80 source (Microsoft M80 `.Z80` / L80). The whole demo, machine-independent. |
+| `MANDEL.INC` | **Hardware config** — `INCLUDE`d by `MANDEL.MAC`. Picks the serial card / UART (`ISIO2` / `A2SIO`), the AUX & SIO port bases, and `SIOINIT`. Edit this, not the `.MAC`. |
+| `OTHERS.TXT` | How to configure other S-100 serial cards (CP/M text). |
+| `MANDEL.SUB` | `SUBMIT MANDEL` → assemble + link in one step. |
+| `README.TXT` | On-disk user guide for `MANDEL.COM` (CP/M text). |
 | `mandel.cnf` | cpmemu profile: APU on; console chA + `CON_AUX` = Tek (AUX default), chB = dedicated `/SIO` wire. Deployed to `D:\CPMEMU\profiles\`. |
 | `MANDEL.BAT` | One-shot scenario launcher (fdcserver + tek-display + cpmemu). Deployed to `D:\CPMEMU\`. |
 
 ## Build (on CP/M, with M80/L80)
 
 ```
-M80 =MANDEL              ; assemble  MANDEL.MAC -> MANDEL.REL
-L80 MANDEL,MANDEL/N/E    ; link      MANDEL.REL -> MANDEL.COM
+SUBMIT MANDEL            ; runs MANDEL.SUB:
+M80 =MANDEL              ;   assemble  MANDEL.MAC + MANDEL.INC -> MANDEL.REL
+L80 MANDEL,MANDEL/N/E    ;   link                              -> MANDEL.COM
 ```
+
+The serial card is a **build-time** choice in `MANDEL.INC` (default = IMSAI
+SIO-2 / 8251). To target an Altair 88-2SIO (6850) or another card, edit
+`MANDEL.INC` and reassemble — see `OTHERS.TXT`. `MANDEL.MAC` never changes.
 
 Source files for M80 must be CP/M text (CR/LF + Ctrl-Z EOF); use
 `CPMFMT.PY` on the repo host before copying onto a disk image.
@@ -87,37 +96,29 @@ Command-line switches (parsed from the CP/M command tail):
   zoom** — copy the two reported corners verbatim. Corner order / direction
   don't matter; without them you get the full Mandelbrot.
 - **`/AUX`** *(default)* — drive the Tek through the **console's VT132 AUX
-  port**, exactly like `PLOT.COM`. This is how the demo runs on the High
-  Nibble emulator and any VT100+Tek-on-AUX rig, so it's the **default** —
-  `/AUX` only states it explicitly. The Tek bytes ride the console wire
-  bracketed by `ESC[?38h` … `ESC<ETX>`; the terminal (or cpmemu's `CON_AUX`
-  relay) splits them off to the Tek while normal text still shows on the
-  console. The port defaults to the **console channel** (`02`/`03`);
-  `/PORT=NN` overrides for a real machine whose console UART is elsewhere,
-  and the 8251 is **not** reprogrammed (CP/M owns the console).
+  port**. This is how the demo runs on the High Nibble emulator and any
+  VT100+Tek-on-AUX rig, so it's the **default** — `/AUX` only states it
+  explicitly. The Tek bytes ride the console wire bracketed by `ESC[?38h` …
+  `ESC<ETX>`; the terminal (or cpmemu's `CON_AUX` relay) splits them off to
+  the Tek while normal text still shows on the console. The port is the
+  console UART (`AUXPORT` in `MANDEL.INC`, default `02`/`03`), and the UART
+  is **not** reprogrammed (CP/M owns the console).
   - **Emulated:** `mandel.cnf` carries `CON_AUX = tcp-listen:13771`; connect
     the Tek with `tek-display --connect 13771 --TEK1024`. **Click-to-zoom
     works:** the relay's return path merges the Tek's GIN report into
     console input, where `TKIN` reads it off the console channel.
   - **Real IMSAI:** the Tek hangs off the real VT100's AUX port (the AUX
-    connector is bidirectional, so GIN comes back the same way);
-    `/PORT=NN` is the console UART data port if it isn't `02`.
-- **`/SIO`** — opt out of AUX and drive a **dedicated Tek SIO channel**
-  (default `04`/`05`, the chB wire `mandel.cnf` exposes on `tcp-listen:13770`).
-  Use it on real hardware with a dedicated Tek wire, or when you'd rather
-  keep the Tek off the console channel. Full click-to-zoom either way.
-- **`/PORT=NN`** — Tek port, `NN` in **hex**; status/control is `NN+1`.
-  Overrides the mode default (console `02` for AUX, `04` for `/SIO`). For a
-  real machine on a different channel use e.g. `/PORT=22` (card 2 chA →
-  22/23). Z80 `OUT (C)`/`IN (C)` form, so the port is runtime.
-- **`/INIT`** — program the 8251 USART on the Tek channel before plotting
-  (`00 00 00 40 4E 37` → reset, mode 8N1 ×16, TxEN|RxEN|DTR|RTS). Needed on
-  **real hardware** in `/SIO` mode if CP/M didn't initialize that channel;
-  baud is strapped on the card. No-op against cpmemu, and ignored in AUX
-  mode (CP/M already owns the console UART).
+    connector is bidirectional, so GIN comes back the same way).
+- **`/SIO`** — opt out of AUX and drive the **dedicated Tek SIO channel**
+  (`SIOPORT` in `MANDEL.INC`, default `04`/`05` — the chB wire `mandel.cnf`
+  exposes on `tcp-listen:13770`). A real second channel, not present on the
+  High Nibble / Z80PACK. Use it on hardware with a dedicated Tek wire. Full
+  click-to-zoom either way.
 
-So a dedicated-wire run on a card-2 port might be:
-`MANDEL /SIO /1024 /PORT=22 /INIT`; the default AUX run is just `MANDEL /1024`.
+The two ports and the UART type are set at **build time** in `MANDEL.INC`
+(there's no `/PORT` or `/INIT` switch — that's a hardware property of the
+build now). For a card at a non-standard address, edit `AUXPORT`/`SIOPORT`
+and reassemble; `OTHERS.TXT` has the details.
 
 The Tek fills in the set, then the demo enters the interactive zoom loop
 (below) and runs until you press `X` — in both AUX and `/SIO` modes. In

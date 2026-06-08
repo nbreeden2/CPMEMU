@@ -1,11 +1,11 @@
 ================================================================
- MANDEL.COM - Mandelbrot set on a Tektronix 4010, drawn by the
+ MANDEL.COM - Mandelbrot set on a Tek 40xx, drawn by the
               Am9511 APU
 ================================================================
 
 MANDEL computes the Mandelbrot set  z = z^2 + c  entirely on the
 Am9511A arithmetic processor (the S-100 hardware floating-point
-chip) and plots it on a Tektronix 4010 storage-tube terminal.
+chip) and plots it on a Tektronix 40xx storage-tube terminal.
 The Z80 never does floating point itself - it only shuttles
 4-byte operands to and from the chip and issues its opcodes.
 
@@ -18,17 +18,37 @@ WHAT YOU NEED
 -------------
   * An Am9511 APU on the bus (ports A2 = data, A3 = command /
     status).  Without it, MANDEL hangs in the APU busy-wait.
-  * A Tektronix 4010 (or the tek-display program) on the Tek
-    wire.  By default that wire is the console's VT132 AUX
-    port - see WIRE MODES below.
+  * A Tek 40xx display reachable over a serial channel.  MANDEL
+    is generic about how it connects - see OUTPUT below.
+
+
+OUTPUT - HOW MANDEL REACHES THE Tek 40xx
+----------------------------------------
+MANDEL.COM is generic in operation.  It can output to a Tek 40xx
+connected to the AUX port of a VTxxx terminal - the default, and
+how the High Nibble IMSAI 8080 emulated system is set up.  It can
+also output to a plain RS-232 serial port.  The receiving end can
+be a COM port on a Windows PC running a Tek 40xx emulator, a real
+Tek 40xx terminal, or any hardware or software that emulates a
+Tek 40xx over a serial line.
+
+  Example: I run MANDEL.COM on my physical IMSAI 8080.  It outputs
+  to a physical SIO-2 S-100 card (8251 UARTs); a USB-to-RS232
+  adapter connects that to the PC.
+
+Which serial card and ports MANDEL uses is set when you assemble
+it - see BUILDING and OTHERS.TXT.  Two run-time choices remain:
+  /AUX  the Tek 40xx rides the console terminal's AUX port (deflt)
+  /SIO  the Tek 40xx has its own serial channel
+Both are described under WIRE MODES.
 
 
 QUICK START
 -----------
   A>B:
   B>MANDEL              full set, 256x256, over the AUX port
-  B>MANDEL /1024        full set at 1024x1024
-  B>MANDEL /SIO         use a dedicated Tek channel instead
+  B>MANDEL /512         full set at 512x512
+  B>MANDEL /SIO         use a dedicated serial channel instead
 
 The set fills in, then MANDEL enters the interactive zoom loop
 and runs until you press  X .
@@ -40,7 +60,11 @@ Switches are read from the CP/M command tail, in any order.
 
   /128  /256  /512  /1024
         Render resolution.  Default /256.  256 is responsive;
-        1024 is crisp but the solid interior is slow to fill.
+        higher is crisper but the solid interior is slow to fill.
+        /1024 needs a display that can show 1024 rows: the High
+        Nibble emulated Tek 40xx and the RTR Tek 40xx emulator
+        can; a physical Tek 4010 tops out near 760 rows, so use
+        /512 there.
 
   /P1=re,im   /P2=re,im
         Two corners given as complex (math) coordinates - the
@@ -48,58 +72,51 @@ Switches are read from the CP/M command tail, in any order.
         report prints (e.g. -0.743640,0.131825).  Give both and
         MANDEL jumps straight to that box instead of the full
         view, so you can find a region at 256 and re-render it
-        at 1024.  The coordinates are absolute, so they reproduce
+        higher.  The coordinates are absolute, so they reproduce
         a region found at any depth of zoom.  Corner order and
         direction do not matter.
 
   /AUX                              (this is the DEFAULT)
-        Drive the Tek through the console's VT132 AUX port, the
-        way PLOT.COM does.  The Tek bytes ride the console wire
-        bracketed by  ESC [ ? 3 8 h  (AUX on) and  ESC <ETX>
-        (AUX off); the terminal relays the bracketed run out its
-        AUX port to the Tek, while ordinary text still shows on
-        the screen.  The Tek port defaults to the console channel
-        (02/03) and the 8251 is left alone (CP/M owns it).
+        Drive the Tek 40xx through the console terminal's VT132
+        AUX port.  The Tek bytes ride the console wire bracketed
+        by  ESC [ ? 3 8 h  (AUX on) and  ESC <ETX>  (AUX off); the
+        terminal relays the bracketed run out its AUX port to the
+        Tek 40xx, while ordinary text still shows on the screen.
+        Uses the console UART; the UART is left alone (CP/M owns
+        it).
 
   /SIO
-        Opt out of AUX and drive a dedicated Tek serial channel
-        (default 04/05).  Use this with a real, separate Tek
-        wire, or to keep the Tek off the console channel.  Full
+        Drive a serial channel connected to a Tek 40xx terminal -
+        a real second channel, separate from the console.  Use
+        this on hardware with a dedicated Tek wire.  Full
         click-to-zoom either way.
 
-  /PORT=NN
-        Tek data port = NN (hex); status / control = NN+1.
-        Overrides the mode default (02 for AUX, 04 for /SIO).
-        Example for a card-2 channel:  /PORT=22 .
-
-  /INIT
-        Program the 8251 USART on the Tek channel before plotting
-        (reset; mode 8N1, x16; TxEN RxEN DTR RTS).  Needed on
-        real hardware in /SIO mode if CP/M did not set up that
-        channel.  Ignored in AUX mode (CP/M owns the console
-        UART) and a no-op against cpmemu.
+The serial card, the ports, and whether to initialise the /SIO
+channel are all set when MANDEL is assembled (MANDEL.INC).  There
+is no /PORT or /INIT switch - that is a build-time property now.
+See BUILDING.
 
 Examples:
-  MANDEL /1024
-  MANDEL /512 /P1=-0.745,0.113 /P2=-0.735,0.123
-  MANDEL /SIO /1024 /PORT=22 /INIT
+  MANDEL /512
+  MANDEL /256 /P1=-0.745,0.113 /P2=-0.735,0.123
+  MANDEL /SIO /512
 
 
 WIRE MODES
 ----------
-MANDEL talks to the Tek over one serial channel.  There are two
-ways to wire it:
+MANDEL talks to the Tek 40xx over one serial channel, chosen at
+run time:
 
-  AUX (default) - the Tek hangs off the console terminal's AUX
-      port, so its bytes share the single console wire.  This is
-      how a real VT100+Tek rig and the High Nibble emulator are
-      built.  On cpmemu, the profile's CON_AUX relay splits the
-      bracketed run off to tek-display.
+  AUX (default) - the Tek 40xx hangs off the console terminal's
+      AUX port, sharing the single console wire.  This is how a
+      real VTxxx+Tek rig and the High Nibble emulator are built.
+      On cpmemu the CON_AUX relay splits the bracketed run off to
+      the Tek display.
 
-  /SIO - the Tek has its own dedicated serial channel (04/05 by
-      default), separate from the console.  Use on real hardware
-      with a second UART, or whenever you do not want the Tek on
-      the console wire.
+  /SIO - the Tek 40xx is on its own serial channel, separate from
+      the console.  Not present on the High Nibble / Z80PACK
+      (which has only the one console UART), so it is for real
+      hardware or a fuller emulator.
 
 
 INTERACTIVE ZOOM (GIN)
@@ -116,9 +133,9 @@ crosshair follows the mouse.
   * Press  X     exits back to CP/M.
 
 The click comes back over the same wire MANDEL plots to.  In AUX
-mode the Tek's report rides the AUX return path into console
+mode the Tek 40xx report rides the AUX return path into console
 input, and MANDEL's TKIN reads it off the console status / data
-ports - exactly how a real VT100 returns its AUX port's input.
+ports - exactly how a real VTxxx returns its AUX port's input.
 
 
 HOW IT WORKS
@@ -159,10 +176,16 @@ Precision     the Am9511 is single precision (24-bit mantissa,
               then flat.
 
 
-BUILD (on CP/M, with Microsoft M80 / L80)
------------------------------------------
-  M80 =MANDEL              assemble MANDEL.MAC -> MANDEL.REL
-  L80 MANDEL,MANDEL/N/E    link             -> MANDEL.COM
+BUILDING (on CP/M, with Microsoft M80 / L80)
+--------------------------------------------
+  SUBMIT MANDEL            runs MANDEL.SUB:
+    M80 =MANDEL            assemble MANDEL.MAC + MANDEL.INC
+    L80 MANDEL,MANDEL/N/E  link              -> MANDEL.COM
+
+The serial card is a build-time choice in MANDEL.INC (default =
+IMSAI SIO-2 / 8251).  To target an Altair 88-2SIO (6850) or
+another card, edit MANDEL.INC and reassemble.  MANDEL.MAC never
+changes.  OTHERS.TXT has the card table and the details.
 
 If MACRO / ENDM will not assemble, your M80.COM is the corrupt
 20224-byte MACRO-80 3.44 build - use the 20096-byte build.

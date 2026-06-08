@@ -1,0 +1,94 @@
+================================================================
+ MANDEL - configuring for other serial cards
+================================================================
+
+MANDEL talks to the Tek 40xx over one serial channel.  Which card
+and which ports it uses are set at ASSEMBLY time, in MANDEL.INC;
+you reassemble to change them.  MANDEL.MAC never needs editing.
+
+This is the idea MEMON80 uses: tailor the binary to your machine.
+Most S-100 serial cards reduce to one of a few UART chips. MANDEL
+drives two of them today - the Intel 8251 and the Motorola 6850 -
+which between them cover the IMSAI and Altair families and more.
+
+
+WHAT MANDEL.INC CONTROLS
+------------------------
+  ISIO2 / A2SIO   The card flag - picks the UART type (exactly one
+                  TRUE).  This sets the status-port offset, the
+                  TxRDY/RxRDY status bits, and the init sequence.
+  AUXPORT         The console UART's DATA port.  /AUX rides this.
+  SIOPORT         A dedicated UART's DATA port.  /SIO uses this.
+  SIOINIT         TRUE to program the dedicated UART in /SIO mode
+                  (when CP/M never set it up).
+
+The status/control port is derived: data+1 for the 8251,
+data-1 for the 6850.
+
+
+SWITCHING TO THE ALTAIR 88-2SIO (6850)
+--------------------------------------
+Edit MANDEL.INC - this one change is all it takes:
+
+    ISIO2   EQU     FALSE
+    A2SIO   EQU     TRUE
+
+That pulls in the 6850 driver and the 88-2SIO ports (AUXPORT 11H,
+SIOPORT 13H).  Then reassemble:
+
+    M80 =MANDEL
+    L80 MANDEL,MANDEL/N/E
+
+(or just  SUBMIT MANDEL  to run MANDEL.SUB).
+
+
+A CARD AT A NON-STANDARD ADDRESS
+--------------------------------
+If your card lives somewhere other than the defaults, edit
+AUXPORT / SIOPORT in MANDEL.INC to the DATA port(s) of your
+channel(s), set SIOINIT as needed, and reassemble.  (This is why
+there is no /PORT or /INIT switch any more - it is a build-time
+choice now, like the rest of the hardware.)
+
+
+OTHER S-100 SERIAL CARDS
+------------------------
+MEMON80.ASM (the ROM source) carries the authoritative list - about
+40 cards with their port ranges (its Section 6) and the UART each
+is built around (its per-card "if" blocks).  To use one with MANDEL:
+
+  1. Find the card in MEMON80; note its UART chip and the port base
+     of the channel you will use.
+  2. If that chip is the 8251 or the 6850, set MANDEL.INC:
+       - card flag  ISIO2 (8251)  or  A2SIO (6850)
+       - AUXPORT / SIOPORT = the DATA port(s) of your channel(s):
+             8251:  data = base,     status = base + 1
+             6850:  data = base + 1, status = base   (= data - 1)
+       - SIOINIT as needed
+     and reassemble.
+  3. If it uses another UART, see the last section.
+
+Quick reference for the two common families:
+
+    IMSAI SIO-2 (8251)     chan A  data 02H / stat 03H
+                           chan B  data 04H / stat 05H
+    Altair 88-2SIO (6850)  port 1  data 11H / stat 10H
+                           port 2  data 13H / stat 12H
+                           (8800b Turnkey and 88-UIO are the same)
+
+Port bases vary - many cards are jumper-addressable - so confirm
+against your board.
+
+
+A CHIP MANDEL DOESN'T DRIVE YET
+-------------------------------
+If your card uses a UART other than the 8251 or 6850 (the TMS5501
+on the Cromemco TU-ART, the INS8250, a Signetics 2651, ...), add a
+driver block to MANDEL.MAC: a new  IF <flag>  case that sets STAOFF,
+TXMASK, RXMASK, the init table and INITLEN, plus a matching flag in
+MANDEL.INC.  The body (TKOUT / TKIN / SERINIT) then works unchanged.
+This is exactly how MEMON80 adds a UART type.
+
+
+Neil Breeden & Claude, 2026.
+
