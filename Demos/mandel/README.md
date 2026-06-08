@@ -25,7 +25,7 @@ left dark.
 | File | Purpose |
 |---|---|
 | `MANDEL.MAC` | Z80 source (Microsoft M80 `.Z80` / L80). The whole demo. |
-| `mandel.cnf` | cpmemu profile: APU on + SIO-2 chB wired to the Tek. Deployed to `D:\CPMEMU\profiles\`. |
+| `mandel.cnf` | cpmemu profile: APU on; console chA + `CON_AUX` = Tek (AUX default), chB = dedicated `/SIO` wire. Deployed to `D:\CPMEMU\profiles\`. |
 | `MANDEL.BAT` | One-shot scenario launcher (fdcserver + tek-display + cpmemu). Deployed to `D:\CPMEMU\`. |
 
 ## Build (on CP/M, with M80/L80)
@@ -133,9 +133,9 @@ start cpmemu --profile mandel
 ```
 
 The demo requires the **APU** (it spins in the APU busy-wait if there's
-no chip) and a **connected Tek** (it spins in the chB TxRDY wait until
-`tek-display` dials in). `CPU_SPEED = 0` (unlimited) in `mandel.cnf`
-keeps the 128x128 run snappy.
+no chip) and a **connected Tek** (it spins in the Tek-channel TxRDY wait —
+console chA in AUX mode, chB in `/SIO` — until `tek-display` dials in).
+`CPU_SPEED = 0` (unlimited) in `mandel.cnf` keeps the 128x128 run snappy.
 
 ## Interactive zoom (GIN)
 
