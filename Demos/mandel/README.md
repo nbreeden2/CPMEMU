@@ -101,7 +101,7 @@ Command-line switches (parsed from the CP/M command tail):
   explicitly. The Tek bytes ride the console wire bracketed by `ESC[?38h` …
   `ESC<ETX>`; the terminal (or cpmemu's `CON_AUX` relay) splits them off to
   the Tek while normal text still shows on the console. The port is the
-  console UART (`AUXPORT` in `MANDEL.INC`, default `02`/`03`), and the UART
+  console UART (`UART1` in `MANDEL.INC`, default `02`/`03`), and the UART
   is **not** reprogrammed (CP/M owns the console).
   - **Emulated:** `mandel.cnf` carries `CON_AUX = tcp-listen:13771`; connect
     the Tek with `tek-display --connect 13771 --TEK1024`. **Click-to-zoom
@@ -110,14 +110,14 @@ Command-line switches (parsed from the CP/M command tail):
   - **Real IMSAI:** the Tek hangs off the real VT100's AUX port (the AUX
     connector is bidirectional, so GIN comes back the same way).
 - **`/SIO`** — opt out of AUX and drive the **dedicated Tek SIO channel**
-  (`SIOPORT` in `MANDEL.INC`, default `04`/`05` — the chB wire `mandel.cnf`
+  (`UART2` in `MANDEL.INC`, default `04`/`05` — the chB wire `mandel.cnf`
   exposes on `tcp-listen:13770`). A real second channel, not present on the
   High Nibble / Z80PACK. Use it on hardware with a dedicated Tek wire. Full
   click-to-zoom either way.
 
 The two ports and the UART type are set at **build time** in `MANDEL.INC`
 (there's no `/PORT` or `/INIT` switch — that's a hardware property of the
-build now). For a card at a non-standard address, edit `AUXPORT`/`SIOPORT`
+build now). For a card at a non-standard address, edit `UART1`/`UART2`
 and reassemble; `OTHERS.TXT` has the details.
 
 The Tek fills in the set, then the demo enters the interactive zoom loop

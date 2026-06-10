@@ -44,8 +44,8 @@ SSIGN   EQU     40H             ; status: TOS negative (bit 6)
 
 ; ---- Serial card / UART configuration ------------------------------
 ; The card + ports live in MANDEL.INC (edit it for your machine; see
-; OTHERS.TXT).  It exports the card flag (ISIO2 / A2SIO), AUXPORT (the
-; /AUX console UART data port), SIOPORT (the /SIO dedicated UART data
+; OTHERS.TXT).  It exports the card flag (ISIO2 / A2SIO), UART1 (the
+; /AUX console UART data port), UART2 (the /SIO dedicated UART data
 ; port) and SIOINIT.  The UART electrical details derive from the flag:
         INCLUDE MANDEL.INC
         IF ISIO2                ; Intel 8251 (IMSAI SIO-2 and many more)
@@ -166,14 +166,14 @@ START:  LD      SP,STKTOP
         MKINT   TEN,10          ; 10.0 - RDFLT needs it during PARSE
         CALL    PARSE           ; command line -> resolution + optional P1/P2
         ; --- pick the Tek wire from the runtime mode (/AUX or /SIO) ---
-        ;   /AUX (default): console UART (AUXPORT); never re-inited.
-        ;   /SIO          : dedicated UART (SIOPORT); inited if SIOINIT.
+        ;   /AUX (default): console UART (UART1); never re-inited.
+        ;   /SIO          : dedicated UART (UART2); inited if SIOINIT.
         LD      A,(AUXMOD)
         OR      A
         JR      Z,SETSIO        ; AUXMOD=0 -> /SIO
-        LD      A,AUXPORT       ; /AUX: Tek data port = console UART
+        LD      A,UART1       ; /AUX: Tek data port = console UART
         JR      SETPRT
-SETSIO: LD      A,SIOPORT       ; /SIO: Tek data port = dedicated UART
+SETSIO: LD      A,UART2       ; /SIO: Tek data port = dedicated UART
 SETPRT: LD      (TKDATV),A
         ADD     A,STAOFF        ; status = data + STAOFF (8251 +1 / 6850 -1)
         LD      (TKSTAV),A
@@ -963,7 +963,7 @@ PASK:   CALL    PEEK            ; consume the rest of the token
         JP      Z,PTOK
         CALL    ADV
         JR      PASK
-; /SIO : opt out of AUX - drive the dedicated Tek SIO channel (SIOPORT
+; /SIO : opt out of AUX - drive the dedicated Tek SIO channel (UART2
 ; from MANDEL.INC). A real second channel; not present on the High
 ; Nibble emulator / Z80PACK. Keeps full GIN/zoom.
 PSIO:   XOR     A
@@ -1348,7 +1348,7 @@ SGN:    DS      1               ; parse: negative flag
 FDIGN:  DS      1               ; parse: fractional-digit count
 DCNT6:  DS      1               ; PR6 digit counter
 PSEL:   DS      1               ; /P1 vs /P2 selector
-TKDATV: DS      1               ; runtime Tek data port (AUXPORT or SIOPORT)
+TKDATV: DS      1               ; runtime Tek data port (UART1 or UART2)
 TKSTAV: DS      1               ; runtime Tek status/control port (data+STAOFF)
 AUXMOD: DS      1               ; 1 = /AUX (route Tek out the console AUX port)
 AUXON:  DS      1               ; /AUX state: 1 = console currently redirecting

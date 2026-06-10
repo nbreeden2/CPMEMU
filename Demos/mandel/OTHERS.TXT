@@ -17,8 +17,8 @@ WHAT MANDEL.INC CONTROLS
   ISIO2 / A2SIO   The card flag - picks the UART type (exactly one
                   TRUE).  This sets the status-port offset, the
                   TxRDY/RxRDY status bits, and the init sequence.
-  AUXPORT         The console UART's DATA port.  /AUX rides this.
-  SIOPORT         A dedicated UART's DATA port.  /SIO uses this.
+  UART1           The console channel's DATA port; /AUX rides it.
+  UART2           A dedicated channel's DATA port; /SIO uses it.
   SIOINIT         TRUE to program the dedicated UART in /SIO mode
                   (when CP/M never set it up).
 
@@ -33,8 +33,8 @@ Edit MANDEL.INC - this one change is all it takes:
     ISIO2   EQU     FALSE
     A2SIO   EQU     TRUE
 
-That pulls in the 6850 driver and the 88-2SIO ports (AUXPORT 11H,
-SIOPORT 13H).  Then reassemble:
+That pulls in the 6850 driver and the 88-2SIO ports (UART1 11H,
+UART2 13H).  Then reassemble:
 
     M80 =MANDEL
     L80 MANDEL,MANDEL/N/E
@@ -45,7 +45,7 @@ SIOPORT 13H).  Then reassemble:
 A CARD AT A NON-STANDARD ADDRESS
 --------------------------------
 If your card lives somewhere other than the defaults, edit
-AUXPORT / SIOPORT in MANDEL.INC to the DATA port(s) of your
+UART1 / UART2 in MANDEL.INC to the DATA port(s) of your
 channel(s), set SIOINIT as needed, and reassemble.  (This is why
 there is no /PORT or /INIT switch any more - it is a build-time
 choice now, like the rest of the hardware.)
@@ -61,7 +61,7 @@ is built around (its per-card "if" blocks).  To use one with MANDEL:
      of the channel you will use.
   2. If that chip is the 8251 or the 6850, set MANDEL.INC:
        - card flag  ISIO2 (8251)  or  A2SIO (6850)
-       - AUXPORT / SIOPORT = the DATA port(s) of your channel(s):
+       - UART1 / UART2 = the DATA port(s) of your channel(s):
              8251:  data = base,     status = base + 1
              6850:  data = base + 1, status = base   (= data - 1)
        - SIOINIT as needed
