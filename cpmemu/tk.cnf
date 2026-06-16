@@ -1,0 +1,34 @@
+# tk.cnf - CPMEMUTK turnkey config: boot CP/M from local .unpacked disks
+# with the in-process FIF core (FIF=local), NO fdcServer process.
+# Installed to build-local\CPMEMU.CNF by build-local.bat.
+
+VERBOSE = 1
+
+# IMSAI boot ROM (MEMON/80 at F800). AUTOSTART releases the CPU straight
+# into it at power-on; at the MEMON/80 prompt, "BO" boots from FIF drive A.
+ROM = ..\..\rom\memon80.hex
+AUTOSTART = F800
+
+# In-process disk core: serve the drives in this diskmap.json directly,
+# no socket, no fdcServer. Paths inside the map resolve relative to it.
+FIF = on
+FIF_LOCAL = ..\..\CPMEMUTK\diskmap.json
+
+# Minimal card set for a CP/M boot.
+DCDD = off
+MMU  = off
+RTC  = off
+APU  = off
+DAZZLER = off
+SOUND   = off
+
+CPU_SPEED = 4
+
+# Console on the cpmemu window (stdin/stdout). The qpm22d01 BIOS expects the
+# SIO-2 cards: CHA = TTY console, CHB = keyboard; card 2 = AUX/USR.
+[SIO2]
+CHA = cmd
+CHB = cmd
+[SIO2B]
+CHA = cmd
+[]

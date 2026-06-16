@@ -27,6 +27,13 @@ static volatile int stop_requested = 0;
 static volatile int monitor_requested = 0;
 static tty_idle_hook_t idle_hook = NULL;
 
+/* Optional console-output tap. When set (e.g. by the headless turnkey driver
+ * main_tk), every byte CP/M writes to the console is also handed here, for
+ * capture/logging/prompt-detection. NULL by default — the interactive build
+ * never sets it, so behaviour is unchanged. */
+static void (*tx_tap)(uint8_t) = NULL;
+void tty_set_tx_tap(void (*cb)(uint8_t)) { tx_tap = cb; }
+
 /* The front-panel "break" key. When seen in the raw input stream it is not
  * forwarded to CP/M — it flips monitor_requested so the main loop can drop
  * into the monitor at the next batch boundary. Ctrl-\ (0x1C) is the Unix
@@ -214,6 +221,7 @@ void tty_invoke_idle_hook(void) {
 }
 
 void tty_tx(uint8_t ch) {
+    if (tx_tap) tx_tap(ch);
     DWORD written = 0;
     WriteFile(h_out, &ch, 1, &written, NULL);
 }

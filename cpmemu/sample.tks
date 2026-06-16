@@ -1,0 +1,24 @@
+# sample.tks - CPMEMUTK turnkey demo (RAW MODE).
+# Bare lines are typed at the CP/M prompt verbatim; .verbs control the runner.
+# Boots qpm22d01 CP/M 2.2 (drive A:) from local .unpacked. Run:
+#   build-tk\cpmemutk.exe --script sample.tks --log run.log
+# Returns 0 if every .CHECK passes, non-zero on the first failure.
+
+.PRINT === CPMEMUTK sample: exercising qpm22d01 ===
+
+DIR
+.CHECK PIP
+.CHECK STAT
+
+TYPE HELLO.TXT
+.CHECK Hello
+
+# A real build looks like just typing CP/M, with .CHECK asserting the output:
+#   I:
+#   M80 =PGM1
+#   .CHECK No Fatal error          ; M80 prints this on success (NOT "error" alone!)
+#   L80 PGM1,PGM1/N/E
+#   .CHECKNOT ?                    ; L80 flags errors with '?'
+
+.PRINT === all checks passed ===
+.EXIT 0

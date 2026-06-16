@@ -164,6 +164,7 @@ void config_free(void) {
     free(g_config.d7a_host);
     free(g_config.ptr300_backend_spec);
     free(g_config.disks_root);
+    free(g_config.fif_local_diskmap);
     for (int i = 0; i < 4; i++) free(g_config.dcdd_drive_path[i]);
     free(g_config.dcdd_path_prefix);
     free(g_config.dcdd_state_file);
@@ -211,6 +212,7 @@ int config_load(const char *path) {
      * before. CNF can flip any of these to off to free the card's
      * ports for something else (or just keep MON> CARDS tidy). */
     g_config.fif_enabled     = 1;
+    g_config.fif_local_diskmap = NULL;   /* TCP transport unless FIF_LOCAL= set */
     g_config.mmu_enabled     = 1;
     g_config.rtc_enabled     = 1;
     g_config.dcdd_enabled    = 1;
@@ -615,6 +617,11 @@ static int parse_one(const char *path, int depth) {
         } else if (ieq(key, "DISKS_ROOT")) {
             free(g_config.disks_root);
             g_config.disks_root = resolve_path(path, val);
+        } else if (ieq(key, "FIF_LOCAL")) {
+            /* Path to a diskmap.json served in-process (FIF=local). Resolved
+             * against the CNF dir. Only activated in a -DFIF_LOCAL build. */
+            free(g_config.fif_local_diskmap);
+            g_config.fif_local_diskmap = resolve_path(path, val);
         } else if (ieq(key, "SOUND_PORT")) {
             uint16_t p;
             if (!parse_hex16(val, &p) || p > 0xFF) {

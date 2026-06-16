@@ -42,6 +42,11 @@ int  tty_stop_requested(void);
 typedef void (*tty_idle_hook_t)(void);
 void tty_set_idle_hook(tty_idle_hook_t hook);
 
+/* Optional console-output tap: every byte CP/M writes to the console is also
+ * passed to `cb` (for the headless turnkey driver's capture/log/prompt
+ * detection). NULL (default) = no tap; the interactive build is unchanged. */
+void tty_set_tx_tap(void (*cb)(uint8_t));
+
 /* Invoke the registered idle hook once (no-op if none set). Used by
  * non-tty blocking rx paths (e.g. serial_tcp's rx()) so card ticks
  * and the control protocol stay alive while the CPU is parked on

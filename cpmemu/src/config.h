@@ -206,6 +206,11 @@ typedef struct {
      * on/off/yes/no/true/false/1/0. SIO and PTR-300 stay gated
      * on their existing spec keys; nothing changed there. */
     int       fif_enabled;
+    /* FIF=local (Path A): when set, the in-process C disk core serves the
+     * drives listed in this diskmap.json instead of talking to fdcServer over
+     * TCP. Parsed always (so a tk.cnf is portable); only *activated* in a
+     * build compiled with -DFIF_LOCAL. NULL = use the TCP transport. */
+    char     *fif_local_diskmap;
     int       mmu_enabled;
     int       rtc_enabled;
     int       dcdd_enabled;

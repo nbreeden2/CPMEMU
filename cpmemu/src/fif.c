@@ -10,6 +10,22 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 
+/* ---- FIF=local (Path A) -------------------------------------------------
+ * Optional in-process disk backend: instead of base64/CRC-framing each DD
+ * over TCP to fdcServer, run it through the C disk core (the local-use-only
+ * `fifc` module). Entirely gated by FIF_LOCAL so the default distributable
+ * build is unchanged and never links fifc. A local build adds `/I ..\fifc`,
+ * the fifc/*.c sources, and -DFIF_LOCAL. */
+#ifdef FIF_LOCAL
+#include "fif_local_glue.h"
+/* Host-memory hooks the glue calls; forward to memory.h's inlines. */
+uint8_t fif_host_mem_read(uint16_t a)             { return mem_read(a); }
+void    fif_host_mem_write(uint16_t a, uint8_t v) { mem_write(a, v); }
+/* Mount the diskmap and activate FIF=local. Call once at startup when the
+ * CNF selects FIF=local. Returns drives mounted (>=0) or -1 (no map). */
+int fif_local_enable(const char *diskmap_path) { return fif_local_init(diskmap_path); }
+#endif
+
 /* ====================================================================== */
 /* Wire protocol constants (from fdcServer's fdc/transport/protocol.py)    */
 /* ====================================================================== */
@@ -245,6 +261,10 @@ static int ensure_connected(void) {
 /* Writes DDRES and (for READ) the sector bytes back to emulated RAM.      */
 /* ====================================================================== */
 static void execute_dd(void) {
+#ifdef FIF_LOCAL
+    /* FIF=local: serve the DD in-process; never touch the socket. */
+    if (fif_local_active()) { fif_local_execute_dd(dd_addr); return; }
+#endif
     if (ensure_connected() != 0) {
         mem_write((uint16_t)(dd_addr + DD_RES), FIF_NOT_READY);
         return;

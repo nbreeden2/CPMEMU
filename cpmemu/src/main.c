@@ -294,6 +294,17 @@ int main(int argc, char **argv) {
      * FIF module will lazily retry on the next disk access. */
     (void)fif_init(fdc_host, fdc_port);
 
+#ifdef FIF_LOCAL
+    /* FIF=local (Path A): if the CNF named a diskmap, serve disks in-process
+     * from the C disk core — no fdcServer, no socket. Once active, port FDh
+     * bypasses the TCP transport entirely. */
+    if (g_config.fif_local_diskmap) {
+        int nm = fif_local_enable(g_config.fif_local_diskmap);
+        log_status("fif: LOCAL mode - %d drive(s) from %s\n",
+                   nm, g_config.fif_local_diskmap);
+    }
+#endif
+
     /* Apply CPU personality from config — drives the disassembler,
      * register display, and 8080-mode opcode trap. Runtime-overridable
      * via the monitor's MODE command (and the override survives RESET / GO). */
