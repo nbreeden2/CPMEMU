@@ -1,0 +1,619 @@
+# CPMEMU User Guide
+
+CPMEMU is an emulator for the classic **S-100 bus** microcomputers — the
+**IMSAI 8080**, the **MITS Altair 8800**, and **Cromemco** machines — running
+**CP/M 2.2** and **CP/M 3 (CP/M Plus)**. It is the software companion to the
+**IMSAI Reproduction Project**: where that project rebuilds the original S-100
+boards in hardware, CPMEMU lets you run the same software, exercise the same
+cards, and develop for these machines without a rack of vintage iron on the
+bench.
+
+It is more than a CPU emulator. CPMEMU reproduces a whole machine's worth of
+period S-100 cards — serial boards, a floppy and hard-disk controller, an
+Am9511 math coprocessor, a Cromemco Dazzler, a Tektronix storage-tube terminal,
+a Cromemco D+7A analog/digital I/O card, a sound card, a modem, a real-time
+clock, and the IMSAI front panel — each configurable the way you would jumper
+and cable a real one.
+
+This guide is the front door. It explains how the pieces fit, how to launch and
+configure everything, and where to find the in-depth document for each card.
+
+---
+
+## 1. The big picture: a machine made of cooperating programs
+
+A real S-100 computer is a backplane full of cards, plus the peripherals cabled
+to them — a terminal, a disk drive, a plotter, a speaker. CPMEMU mirrors that
+shape in software: the **core emulator** is the backplane and CPU, and the
+**peripherals that have a screen or make sound run as separate companion
+programs** that the core talks to over local TCP (loopback, `127.0.0.1`).
+
+```
+                         +------------------------------------+
+                         |            cpmemu.exe              |
+   keyboard/screen  <--> |  8080/Z80 CPU + S-100 card cage    |
+                         |  serial, MMU, RTC, front panel,    |
+                         |  APU, FIF/disk, Dazzler, D+7A,     |
+                         |  sound, Tek-via-serial ...         |
+                         +--+----------+----------+-----------+
+                            |          |          |        ... loopback TCP
+            disk I/O (FIF)  |          | graphics |  audio / analog / vectors
+                            v          v          v
+                     +-----------+ +----------+ +-----------+ +---------------+
+                     | fdcServer | | dazzler- | |  sound-   | |  d7a-player   |
+                     | (disks)   | | display  | |  player   | |  tek-display  |
+                     +-----------+ +----------+ +-----------+ +---------------+
+```
+
+**Why split it up?** Each companion can be its own native window, audio device,
+or even a link to *real* hardware, without complicating the core's timing loop.
+You launch only the companions you need; the core connects to them when the
+corresponding card is enabled. If a companion isn't running, the card simply
+goes quiet — the emulator keeps running.
+
+The one companion almost everyone needs is **fdcServer**, the disk server (see
+[§6](#6-disks-fdcserver-diskmapjson-dsk-vs-unpacked)). The graphics/audio
+companions are optional and per-task.
+
+### TCP port map
+
+Every link is loopback-only. Default ports:
+
+| Port | Used by | Direction |
+|-----:|---------|-----------|
+| 13740 | **fdcServer** disk protocol (FIF) | cpmemu → fdcServer |
+| 8000  | **fdcServer** web/HTTP control UI | browser/tools → fdcServer |
+| 13750 | **dazzler-display** | cpmemu → display |
+| 13751 | **sound-player** | cpmemu → player |
+| 13753 | **d7a-player** | cpmemu → player |
+| 13760 | **control port** (JSON-RPC, used by the MCP bridge) | tools → cpmemu |
+| 13770 | **tek-display** (and other serial-over-TCP wires) | cpmemu ↔ display |
+
+All ports are configurable; these are the defaults the docs and example configs
+assume.
+
+---
+
+## 2. Getting started
+
+### Build
+
+CPMEMU is built with the Microsoft Visual C++ toolchain on Windows. Each
+component has a `build.bat` that locates Visual Studio automatically:
+
+```
+cd cpmemu
+build.bat
+```
+
+This produces `cpmemu\build\cpmemu.exe`. The companion programs build the same
+way from their own folders (`dazzler-display\`, `tek-display\`, `sound-player\`,
+`d7a-player\`). The graphics/audio companions use **SDL3**; their `build.bat`
+files find a bundled SDL3 dev package automatically.
+
+### First boot
+
+The simplest way to start is the bundled launcher, which makes sure the disk
+server is up and then starts the emulator:
+
+```
+cd cpmemu
+start.bat
+```
+
+`start.bat` checks whether `fdcServer` is already running, starts it in the
+background if not, and then launches `build\cpmemu.exe`. With the default
+configuration you'll land at the CP/M `A>` prompt.
+
+To stop: close the window or use the monitor's quit command. `fdcServer` keeps
+running in the background so you can relaunch cpmemu without restarting it; stop
+it manually with `taskkill /F /IM fdcServer.exe` when you're done.
+
+### The two builds
+
+| Build | Output | Disks | Use |
+|-------|--------|-------|-----|
+| **cpmemu** (standard) | `build\cpmemu.exe` | talks to **fdcServer** over TCP | normal interactive use |
+| **cpmemutk** (turnkey) | `build-tk\cpmemutk.exe` | **in-process** disk core, *no* fdcServer | headless scripted builds / CI |
+
+The turnkey variant is documented separately in
+[cpmemu/CPMEMUTK.md](cpmemu/CPMEMUTK.md); the rest of this guide is about the
+standard build.
+
+---
+
+## 3. Running cpmemu: command-line arguments
+
+`cpmemu.exe` takes only a handful of options; almost all configuration lives in
+the config file (§4–§5). All flags are optional.
+
+| Flag | Argument | Meaning | Default |
+|------|----------|---------|---------|
+| `--rom` | HEX file | Load a ROM image (Intel HEX); overrides `ROM=` in the config | none (64K RAM) |
+| `--profile` | name | Load `profiles\<name>.cnf` instead of `CPMEMU.CNF` | `CPMEMU.CNF` |
+| `--no-config` | — | Ignore the config file entirely; 64K RAM, no autostart | config loaded |
+| `--host` | host | fdcServer host address | `127.0.0.1` |
+| `--port` | N | fdcServer TCP port | `13740` |
+| `--catchup-ms` | N | Cap how far the CPU "sprints" to catch real time after a host stall (overrides `CATCHUP_MS`) | `100` |
+| `--trace` | file | Write an opcode + disk trace to a file (debugging) | off |
+| `--help`, `-h` | — | Print usage and exit | — |
+
+**Exit codes:** `0` normal · `1` bad argument · `2` config/ROM error · `3` console
+init failure · `4` trace-file error.
+
+**Profiles** are complete alternate configurations (not overlays). The repo ships
+example launchers like `COMMs.bat` and `GameNight.bat` that simply do
+`cpmemu --profile <name>`. Use them to keep distinct machine setups side by
+side — a comms terminal, a games machine, a Cromemco — each in its own `.cnf`.
+
+---
+
+## 4. Configuration files
+
+When it starts, cpmemu looks for **`CPMEMU.CNF`** in the same directory as the
+executable (or `profiles\<name>.cnf` with `--profile`). The file is a simple
+list of `KEY = value` lines:
+
+- Comments start with `#` or `;`.
+- Keys are **case-insensitive**; boolean values accept `on/off`, `yes/no`,
+  `true/false`, `1/0`.
+- `[SECTION]` headers prepend `SECTION_` to the bare keys beneath them — so
+  `[SIO2]` followed by `CHA = cmd` means `SIO2_CHA = cmd`. Close a section with
+  an empty `[]` to return to global scope.
+- `INCLUDE <path>` pulls in another config file (nestable up to 8 deep).
+- Relative paths (for `ROM`, disk directories, etc.) resolve against the config
+  file's own directory, **not** the current working directory.
+
+### The card-enable pattern
+
+Almost every emulated card follows the same convention: a bare on/off key named
+after the card turns the whole card on or off, and additional keys configure it.
+For example:
+
+```ini
+APU      = on            ; enable the Am9511 math coprocessor
+SOUND    = on            ; enable the sound card
+D7A      = on            ; enable the Cromemco D+7A (off by default — opt-in)
+DAZZLER  = on            ; enable the Dazzler card
+```
+
+Most cards default to **on**; the notable opt-in is **`D7A = off`** by default.
+Turning a card off unregisters its I/O ports entirely, as if you'd pulled the
+board from the cage.
+
+The full key reference is in [Appendix A](#appendix-a-cpmemucnf-key-reference).
+
+---
+
+## 5. Built-in cards (no companion program)
+
+These cards live entirely inside `cpmemu.exe` — configure them in the config
+file; nothing else to launch.
+
+### CPU, clock, memory
+
+| Key | Values | Default | Notes |
+|-----|--------|---------|-------|
+| `CPU` | `Z80`, `8080`, `8080-NOP`, `8080-TRAP` | `Z80` | `8080` turns the 12 Z80-only opcodes into NOPs; `8080-TRAP` halts to the monitor if one is executed. Changeable at runtime with the monitor's `MODE` command. |
+| `CPU_SPEED` | 0–1000 (MHz) | 0 | `0` = run as fast as the host allows. `2` ≈ a period IMSAI 8080; `4` ≈ a later Z80 system. Runtime-changeable with `CLOCK`. |
+| `CATCHUP_MS` | 0–60000 | per build | Caps post-stall catch-up so you don't see fast-forward bursts after an audio glitch or scheduler hiccup. |
+| `ROM` | HEX file | none | Loads at the HEX file's addresses; the rest is RAM. With no ROM you get 64K RAM. |
+| `AUTOSTART` | hex address | none | Release the CPU here at power-on instead of dropping to the monitor. |
+
+### MMU, RTC, front panel
+
+| Key | Default | What it is |
+|-----|---------|------------|
+| `MMU` | on | Z80pack-style bank-select MMU (ports 0x40/0xF3) — required for CP/M 3. See the cpm3 docs. |
+| `RTC` | on | Z80pack-style real-time clock (ports 0x41/0x42). |
+| `CPA` | on | IMSAI CP-A front panel: data switches (read at port 0xFF) and programmed-output LEDs (write 0xFF). |
+
+### Serial cards and backends
+
+This is the most flexible part of the machine. CPMEMU emulates several period
+serial boards, and each channel can be wired to one of a handful of **backends**
+— where its bytes actually go.
+
+**The serial boards:**
+
+| Key family | Card | Chip | Ports |
+|------------|------|------|-------|
+| `SIO2_CHA` / `SIO2_CHB` | IMSAI/Cromemco SIO-2 | 2× Intel 8251 | 0x02–0x05 |
+| `SIO2B_CHA` / `SIO2B_CHB` | Second SIO-2 | 2× 8251 | 0x22–0x25 |
+| `SIO88_CHA` / `SIO88_CHB` | MITS/Altair 88-2SIO | 2× Motorola 6850 | 0x10–0x13 |
+| `SIO88B_CHA` / `SIO88B_CHB` | Second 88-2SIO | 2× 6850 | 0x14–0x17 |
+| `TUART0A` / `TUART1A` / `TUART1B` | Cromemco TU-ART | UART + timers/parallel | 0x00.., 0x20.., 0x50.. |
+
+Each card also has a bare enable key (`SIO2 = on`, `SIO88 = off`, …) and the
+SIO-2 / 88-2SIO channels support a `*_BAUD` TX throttle (e.g.
+`SIO2_CHB_BAUD = 1200` to pace a slow Tek plot). TU-ART `*_BAUD` is currently
+informational only.
+
+**The backends** (the value you assign to a channel):
+
+| Backend | Syntax | What it does |
+|---------|--------|--------------|
+| Console | `cmd` | The cpmemu window's own keyboard/screen (the default). |
+| TCP listen | `tcp-listen:PORT` | cpmemu listens on `127.0.0.1:PORT`; attach a terminal (PuTTY raw, etc.) or a companion. |
+| TCP connect | `tcp:HOST:PORT` | cpmemu dials out to a listener (IPv4 only). |
+| Serial | `com:COMn[:baud[,DPS]]` | A real Windows COM port (USB-serial dongle or onboard). Default 9600,8N1; `DPS` like `8N1`, `7E1`. |
+| Modem | `modem:[opt=val,...]` | Hayes-compatible modem with telnet "phone line": `phonebook=`, `listen=PORT`, `connect-rate=`. |
+| File | `file:PATH` | Append all transmitted bytes to a host file (capture a spool). Receive side is empty. |
+| Off | `off` | Disable the channel. |
+
+There is also a special relay:
+
+- **`CON_AUX = <backend>`** — the VT100/VT132 **AUX-port relay**. Console output
+  bracketed by the VT's "media copy" escapes is diverted to this backend
+  instead of the screen. This is how a Tektronix terminal can share the console
+  port. `CON_AUX` must be in **global** scope (not inside an open `[SECTION]`).
+
+### Printer (IMSAI PTR-300)
+
+| Key | Default | Notes |
+|-----|---------|-------|
+| `PTR300_BACKEND` | none | Same backend syntax as a serial channel — `file:` to spool to disk, `tcp:` to a JetDirect-style network printer, `com:` to a serial printer. |
+| `PTR300_PORT` | 0xF6 | Port the card answers on (matches the cpm2260k BIOS `LST:`). |
+| `PTR300_IDLE_MS` | 0 | Auto form-feed after this many idle ms (flushes a network printer page). `0` = off. |
+
+### Am9511 APU (math coprocessor)
+
+`APU = on` (default) enables the Am9511 floating-point coprocessor at ports
+0xA2/0xA3. Note CPMEMU's APU is **zero-latency** (results are instantaneous), so
+it's great for getting correct numbers but is not a cycle-accurate timing model.
+Deep dive: [APU_CARD.md](APU_CARD.md).
+
+---
+
+## 6. Disks: fdcServer, diskmap.json, .DSK vs .unpacked
+
+CP/M needs drives, and this is the one area where the standard build relies on a
+companion: **fdcServer**, David McNaughton's disk server (part of "The High
+Nibble" tooling). The emulated **FIF** disk controller (port 0xFD) forwards
+every read and write over TCP (port 13740) to fdcServer, which owns the actual
+disk-image files on your PC and also offers a web UI at `http://localhost:8000`.
+
+> **fdcServer is required for disk access in the standard build.** Without it the
+> CPU still runs — monitor commands, RAM programs, memory inspection all work —
+> but the moment CP/M touches a drive the FIF controller reports the drives
+> offline. `start.bat` launches it for you.
+
+**In-process alternative.** The turnkey build ([CPMEMUTK.md](cpmemu/CPMEMUTK.md))
+links a C port of the disk core directly into the emulator (`FIF=local`), so it
+serves disks itself with no separate process — ideal for headless/CI builds.
+
+### diskmap.json
+
+fdcServer (and the in-process core) read a **`diskmap.json`** that maps CP/M
+drive letters to host paths:
+
+```json
+{
+  "A": "qpm22d01.unpacked",
+  "B": "dazzler_graphics.unpacked",
+  "C": "RTRTET.unpacked",
+  "D": "ALTAIR.unpacked",
+  "I": "hd-sutil.unpacked"
+}
+```
+
+Keys are single drive letters (`A`–`P`; `I` is the conventional hard disk).
+Values are paths — either a **directory** (treated as `.unpacked`) or a **file**
+(`.dsk`/`.hdd`, a raw image) — resolved relative to the `diskmap.json`.
+
+### .DSK images vs .unpacked trees
+
+CPMEMU serves disks two complementary ways:
+
+| | **.DSK / .HDD** (binary image) | **.unpacked** (directory tree) |
+|--|-------------------------------|--------------------------------|
+| What it is | One file holding the raw CP/M sectors | A host folder where each CP/M file is a real host file |
+| Directory | Stored in the image | **Synthesized on the fly** from the host files |
+| Editing | Needs sector tools | **Drop a file in the folder** and it appears in CP/M on reload |
+| Best for | Bootable system disks, archival fidelity, distribution | Development, file exchange, dynamic content |
+
+A **`.unpacked`** folder looks like this:
+
+```
+qpm22d01.unpacked/
+  $ATTR          (CP/M attribute metadata, see below)
+  $BOOT          (boot-track image, see below)
+  0/             user area 0  ← the default A> files
+    PIP.COM
+    STAT.COM
+    ...
+  1/             user area 1
+  ...
+  15/            user area 15
+```
+
+- **User areas are explicit:** subdirectories `0/`–`15/` correspond **one-to-one**
+  to CP/M USER numbers 0–15. `0/` is the default area you see at `A>`; `USER 3`
+  shows the contents of `3/`. (Yes — `0/` = USER 0; this trips people up, so it's
+  worth stating outright.)
+- **`$ATTR`** records the CP/M file attributes. CP/M 2.2 defines: **R/O**
+  (read-only, T1′), **SYS** (system / hidden from `DIR`, T2′), **Archive** (T3′),
+  the four user flags **F1′–F4′**, and reserved bits **F5′–F8′** (unused). The
+  **Read-Only** bit is taken from the *host* file's read-only flag; the remaining
+  CP/M-specific bits live in `$ATTR`, since the host filesystem has nowhere to put
+  them. (The `SATTR` utility in the SDIR tool set views and sets all of these
+  from inside CP/M.)
+- **`$BOOT`** holds the disk's boot track. When a bootable `.DSK` is converted to
+  `.unpacked` (with the `FDC-UNPACK` tool), its boot sectors are captured 1:1
+  into `$BOOT`; fdcServer then substitutes that data back whenever the boot
+  sectors are read, so the synthesized-directory model still boots faithfully.
+
+### Putting your own file on a drive
+
+For an **.unpacked** drive (the usual development case):
+
+1. Copy your file into the right user-area folder — e.g.
+   `qpm22d01.unpacked/0/MYPROG.COM` for `A>` (user 0).
+2. For **text** files, convert to CP/M conventions first (`CPMFMT.PY` handles
+   line endings and the EOF marker).
+3. Reload the drive so CP/M re-reads the directory (fdcServer `POST /reload` or
+   its web UI; in the turnkey tool, `.RELOAD`).
+4. `DIR A:` — your file is there.
+
+> **Disk-change caution ([B1] halt):** reloading or changing a drive that CP/M
+> has **already logged into** changes the directory under its feet and trips
+> CP/M's disk-change protection. Rule of thumb: mount/reload/add files to a drive
+> letter *before* CP/M has used it.
+
+Other routes: **XMODEM** over a serial/modem channel (`PCGET`/`PCPUT`) works for
+any disk type; the turnkey tool's `.PUT`/`.GET` copy host↔drive and auto-reload.
+Full details and the host-side layout are in the fdcServer documentation.
+
+### Altair 88-DCDD floppy controller
+
+Separate from the FIF path, CPMEMU emulates the **MITS Altair 88-DCDD** streaming
+floppy controller (ports 0x08/0x09/0x0A) for Altair-flavored CP/M. It works on
+raw `.dsk` images, configured directly in the config file:
+
+```ini
+DCDD          = on
+DCDD_PATH     = altair-disks         ; prefix dir for bare filenames
+DCDD_DRIVE_A  = cpm48k.dsk
+DCDD_DRIVE_B  = blank.dsk
+DCDD_READONLY = A                    ; comma-separated read-only drives
+```
+
+It coexists with FIF (disjoint ports). Note: **8 MB "HDD" images are read-only**.
+That capacity is a **Mike Douglas FDC+** extension (FDC+ format); Z80pack's raw
+8 MB HDD format is a different thing and isn't used here, and we don't ship a
+CP/M built with 8 MB disk-control tables — so 8 MB serves for reading, not
+writing. Deep dive: [ALTAIR_FDC.md](ALTAIR_FDC.md).
+
+*(CPMEMU also includes a Cromemco 4FDC/16FDC controller — `CFDC`,
+`CFDC_DISKS_DIR`, `CFDC_DRIVE_A..D` — for Cromemco CDOS/Cromix disks, with its
+boot ROM loaded via the normal `ROM=` key.)*
+
+---
+
+## 7. Display and player companions
+
+Launch these alongside cpmemu when you enable the matching card. Each connects
+over loopback TCP.
+
+### Dazzler (graphics)
+
+The Cromemco **Dazzler** raster graphics card. Enable the card and point it at
+the display:
+
+```ini
+DAZZLER         = on
+DAZZLER_DISPLAY = 127.0.0.1:13750
+```
+
+Launch the window with `dazzler-display.exe` (optional port argument; default
+13750). Deep dive: [dazzler-display/README.md](dazzler-display/README.md).
+
+### Tektronix 4010/4014 (storage-tube vector terminal)
+
+`tek-display.exe` renders the Tek vector stream. cpmemu feeds it through a serial
+channel set to `tcp-listen`, either a dedicated SIO-2 channel or the console AUX
+relay:
+
+```ini
+SIO2_CHB = tcp-listen:13770      ; dedicated Tek wire
+# or share the console:
+CON_AUX  = tcp-listen:13770
+```
+
+```
+tek-display.exe --connect 13770
+```
+
+Notable flags: `--connect [HOST:]PORT` (TCP), `--serial COMx[:BAUD]` (drive a
+**real** IMSAI/Z80 over RS-232), `--input FILE` (replay a `.plt` capture),
+`--TEK1024`/`--square` (full 1024×1024 canvas), `--fast`. Deep dive:
+[TEK_DISPLAY.md](TEK_DISPLAY.md) and [tek-display/README.md](tek-display/README.md).
+
+### Sound card
+
+```ini
+SOUND          = on
+SOUND_PORT     = B0              ; S-100 bus port for the card
+SOUND_HOST     = 127.0.0.1
+SOUND_PORT_TCP = 13751
+```
+
+The player is a Python program driven by a "cartridge" folder of music slots:
+
+```
+python sound_player.py --cart <cart-dir> [--soundfont FILE.sf2] [--port 13751]
+```
+
+Deep dive: [SOUND_CARD.md](SOUND_CARD.md) and
+[sound-player/README.md](sound-player/README.md).
+
+### Cromemco D+7A I/O (analog + digital, audio, live input)
+
+The **D+7A** card has seven analog channels and an 8-bit digital port. It is
+**off by default** — opt in:
+
+```ini
+D7A           = on
+D7A_PORT_BASE = 0x18             ; card occupies 0x18–0x1F
+D7A_HOST      = 127.0.0.1
+D7A_PORT_TCP  = 13753
+```
+
+`d7a-player.exe` renders the card's analog outputs as **live audio**, shows the
+digital port as LEDs/buttons, and provides analog-input sliders. It has its own
+config file, `d7a-player.cnf` (audio mix channels, sample rate, filter, and the
+serial-input mapping). Flags: `--beep`, `--verbose`, `--tone`, `--serial
+COMx[:BAUD]`, and an optional listen port (default 13753). Deep dive:
+[D7A_CARD.md](D7A_CARD.md) and [d7a-player/README.md](d7a-player/README.md).
+
+---
+
+## 8. External hardware
+
+Two companions can bridge to **real** equipment:
+
+- **USB analog input → emulated D+7A.** A cheap STM32-based 10-channel USB ADC
+  board (the `adc10-f103-firmware` project) streams live voltages; running
+  `d7a-player --serial COMx` maps those onto the D+7A's analog inputs, so a real
+  potentiometer or joystick drives an emulated CP/M program. The board reads
+  0–3.3 V and is mapped to the D+7A's signed ±2.54 V range (a joystick swept end
+  to end reads centered = 0 V). Bench tools to view the raw stream live are in
+  [cpmemu/test/](cpmemu/test/).
+
+- **Tek over real serial.** `tek-display --serial COMx` drives (and reads GIN
+  from) a *physical* IMSAI/Z80 over an RS-232 port instead of cpmemu — the same
+  renderer, pointed at real hardware.
+
+---
+
+## 9. Control and automation
+
+- **Monitor (MON>).** A built-in machine monitor for examining memory, setting
+  the CPU mode and clock, mounting disks, and saving/restoring state. See
+  [MONITOR.md](MONITOR.md).
+- **Save / restore.** Snapshot and restore full machine state (CPU, RAM, MMU
+  banks, cards). See [SNAPSHOT.md](SNAPSHOT.md).
+- **MCP bridge.** A Python bridge (`mcp-bridge/`) exposes cpmemu's control port
+  (JSON-RPC on 13760, set with `CONTROL_PORT`) as tools for an AI assistant —
+  CPU control, memory access, console scripting, build helpers, screenshots.
+- **Headless builds (CPMEMUTK).** The turnkey build runs a `.tks` script to
+  assemble/compile/link CP/M programs and returns an exit code — for build
+  pipelines and CI. See [CPMEMUTK.md](cpmemu/CPMEMUTK.md).
+
+---
+
+## 10. Where to read more (component index)
+
+| Topic | Document |
+|-------|----------|
+| Adding a new emulated card | [ADDING_A_CARD.md](ADDING_A_CARD.md) |
+| Am9511 APU | [APU_CARD.md](APU_CARD.md) |
+| Altair 88-DCDD floppy controller | [ALTAIR_FDC.md](ALTAIR_FDC.md) |
+| Cromemco D+7A I/O | [D7A_CARD.md](D7A_CARD.md) · [d7a-player/README.md](d7a-player/README.md) |
+| Dazzler graphics | [dazzler-display/README.md](dazzler-display/README.md) |
+| Tektronix 4010/4014 | [TEK_DISPLAY.md](TEK_DISPLAY.md) · [tek-display/README.md](tek-display/README.md) |
+| Sound card | [SOUND_CARD.md](SOUND_CARD.md) · [sound-player/README.md](sound-player/README.md) |
+| Modem card | [MODEM_CARD.md](MODEM_CARD.md) |
+| Machine monitor (MON>) | [MONITOR.md](MONITOR.md) |
+| Save / restore state | [SNAPSHOT.md](SNAPSHOT.md) |
+| Headless / turnkey builds | [cpmemu/CPMEMUTK.md](cpmemu/CPMEMUTK.md) |
+| Roadmap / design principles | [PLAN.md](PLAN.md) |
+| Benchmarks | [BENCHMARKS.md](BENCHMARKS.md) |
+
+---
+
+## Appendix A: CPMEMU.CNF key reference
+
+Grouped by subsystem. Boolean keys accept `on/off`, `yes/no`, `true/false`,
+`1/0`. Hex values may be written `0x18` or `18`.
+
+### System / boot
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `ROM` | HEX file path | none | ROM image; remainder is RAM. Overridden by `--rom`. |
+| `AUTOSTART` | hex address | none | Release CPU here at power-on (else drop to monitor). |
+| `VERBOSE` | 0–2 | 1 | Startup message verbosity. |
+| `INCLUDE` | path | — | Include another config file (8 levels deep). |
+| `CONTROL_PORT` | 0–65535 | 13760 | JSON-RPC control port (0 = off). Loopback only. |
+
+### CPU
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `CPU` | `Z80`/`8080`/`8080-NOP`/`8080-TRAP` | `Z80` | CPU personality. |
+| `CPU_SPEED` | 0–1000 MHz | 0 | Emulated clock; 0 = unlimited. |
+| `CATCHUP_MS` | 0–60000 | per build | Catch-up cap after a host stall. |
+
+### Memory / system cards
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `MMU` | on | Bank-select MMU (0x40/0xF3), needed for CP/M 3. |
+| `RTC` | on | Real-time clock (0x41/0x42). |
+| `CPA` | on | IMSAI front panel (port 0xFF). |
+
+### Serial cards
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `SIO2` / `SIO2B` | on | Enable SIO-2 card 1 / 2 (8251). |
+| `SIO2_CHA` / `_CHB` / `SIO2B_CHA` / `_CHB` | none | Per-channel backend (ports 0x02–0x05 / 0x22–0x25). |
+| `SIO88` / `SIO88B` | on | Enable 88-2SIO card 1 / 2 (6850). |
+| `SIO88_CHA` / `_CHB` / `SIO88B_CHA` / `_CHB` | none | Per-channel backend (0x10–0x13 / 0x14–0x17). |
+| `TUART0A` / `TUART1A` / `TUART1B` | none | Cromemco TU-ART channel backends. |
+| `*_BAUD` (SIO2/SIO88 channels) | 0 | TX throttle in baud (0 = unthrottled). |
+| `SIO_BACKEND` | `cmd`* | Legacy single-USART placeholder; suppressed if any real serial card key is set. |
+| `CON_AUX` | none | VT100 AUX-port relay backend (global scope only). |
+
+Backends: `cmd` · `tcp-listen:PORT` · `tcp:HOST:PORT` · `com:COMn[:baud[,DPS]]` ·
+`modem:[opts]` · `file:PATH` · `off`.
+
+### Printer
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `PTR300_BACKEND` | none | PTR-300 line-printer backend (same syntax as serial). |
+| `PTR300_PORT` | 0xF6 | Port the card answers on. |
+| `PTR300_IDLE_MS` | 0 | Idle auto-form-feed timeout (0 = off). |
+
+### Graphics / I/O cards
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `DAZZLER` | on | Dazzler card (ports 0x0E/0x0F). |
+| `DAZZLER_DISPLAY` | none | `host:port` of dazzler-display (IPv4; e.g. 127.0.0.1:13750). |
+| `D7A` | **off** | Cromemco D+7A card (opt-in). |
+| `D7A_PORT_BASE` | 0x18 | First of the 8 ports the card claims. |
+| `D7A_HOST` / `D7A_PORT_TCP` | 127.0.0.1 / 13753 | d7a-player address. |
+| `D7A_DIG_IN_DEFAULT` | 0x00 | Digital-in value when the player is offline. |
+| `SOUND` | on | Sound card. |
+| `SOUND_PORT` | 0xB0 | S-100 bus port for the card. |
+| `SOUND_HOST` / `SOUND_PORT_TCP` | 127.0.0.1 / 13751 | sound-player address. |
+| `APU` | on | Am9511 math coprocessor (0xA2/0xA3). |
+
+### Disk
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `FIF` | on | FIF disk controller (port 0xFD) → fdcServer. |
+| `FIF_LOCAL` | none | (in-process builds) path to a `diskmap.json` served locally. |
+| `DISKS_ROOT` | `<exe>/disks` | Root of the `.unpacked` tree (exposed to the control port). |
+| `DCDD` | on | Altair 88-DCDD floppy controller (0x08–0x0A). |
+| `DCDD_PATH` | none | Prefix dir for bare `DCDD_DRIVE_*` filenames. |
+| `DCDD_DRIVE_A..D` | none | `.dsk` image per drive. |
+| `DCDD_READONLY` | none | Comma-separated read-only drive letters. |
+| `CFDC` | on | Cromemco 4FDC/16FDC controller. |
+| `CFDC_DISKS_DIR` | none | Directory of `.dsk` images for the CFDC. |
+| `CFDC_DRIVE_A..D` | none | `.dsk` image per drive (format auto-detected by size). |
+
+\* `SIO_BACKEND` defaults to `cmd` only when no other serial card key is present.
+
+---
+
+## Appendix B: default TCP ports
+
+| Port | Service |
+|-----:|---------|
+| 13740 | fdcServer disk protocol |
+| 8000  | fdcServer web/HTTP UI |
+| 13750 | dazzler-display |
+| 13751 | sound-player |
+| 13753 | d7a-player |
+| 13760 | cpmemu control port (JSON-RPC) |
+| 13770 | tek-display / serial-over-TCP wire |
+
+All loopback (`127.0.0.1`) by default and individually configurable.

@@ -5,18 +5,24 @@ A C port of the disk-serving core of **David McNaughton's `fifDirSrv`**
 `.dsk` / `.hdd` image to the IMSAI FIF controller — in-process inside cpmemu
 (`FIF=local`, Path A) and, later, as a standalone socket/HTTP server (Path B/F9).
 
-## Provenance & licensing — LOCAL USE ONLY
+## Provenance & licensing
 
-The reference source is **proprietary** (`LicenseRef-Proprietary`, © David
-McNaughton). This C port exists **with David's explicit permission for Neil's
-local use only**. It **must not be shipped inside any distribution** — not
-bundled with cpmemu/CPMEMUTK releases, not redistributed. The default
-distributable cpmemu build excludes this module entirely (it talks to David's
-Python `fifDirSrv` over TCP, `FIF=tcp`). Only a local build compiles `fifc` in.
+This is a C port of the disk-serving core of **David McNaughton's `fifDirSrv`**.
+David ("The High Nibble") has **released fdcServer and its tools to the public
+domain**, so this port is freely distributable — it may be bundled in cpmemu /
+CPMEMUTK releases and redistributed. (The original `fifDirSrv` source was
+formerly proprietary and this port was, for a time, cleared for local use only;
+that restriction no longer applies.)
 
-Pinned to the **fifDirSrv 0.2.0** reference (`D:\FIF\_wheel`). David's stack
-(FDC controller, SHD hardware, fifDirSrv) is under active development, so the
-differential test harness (F2) doubles as a drift detector against new versions.
+One thing stays local: the **differential test harness (F2)** imports David's
+Python `fifDirSrv` wheel directly as a golden oracle, so that *test* tooling
+(`f2_golden.py` and the wheel under `D:\FIF`) is not part of any distribution —
+but the `fifc` C core itself is.
+
+Pinned to the **fifDirSrv 0.2.0** reference. David's stack (FDC controller, SHD
+hardware, fifDirSrv) is under active development and David keeps us in the loop
+on breaking changes; the F2 harness doubles as a drift detector against new
+versions.
 
 ## Layout (build order F0..F9 — see project memory)
 

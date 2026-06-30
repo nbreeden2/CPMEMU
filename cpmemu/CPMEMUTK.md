@@ -3,8 +3,9 @@
 A headless build-tool variant of cpmemu: boots CP/M from local `.unpacked`
 disks (FIF=local — **no fdcServer**), runs a build script over the emulated
 console, and returns an exit code. One line in a `.BAT` runs a whole CP/M
-assemble/compile/validate cycle. **LOCAL USE ONLY** — links the local-use-only
-`fifc` disk core; not for redistribution.
+assemble/compile/validate cycle. It links the `fifc` disk core (a C port of
+David McNaughton's fdcServer core); David has released fdcServer and its tools
+to the public domain, so CPMEMUTK is freely distributable.
 
 ## Build
 
