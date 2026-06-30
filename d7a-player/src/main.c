@@ -93,6 +93,32 @@ static int cfg_dac_bipolar      = 1;
 static int cfg_audio_format = AUDIO_FORMAT_AVG;
 
 /* ======================================================================
+ * Serial analog-input bridge (live ADC board -> ANALOG_IN).
+ *
+ * Reads the adc10-f103-firmware binary stream (23-byte "A5 5A" frames,
+ * 10x uint16 LE codes 0..4095 + checksum; see
+ * D:\VisualStudio\adc10-f103-firmware\PROTOCOL.md and the reference
+ * decoder cpmemu/test/adcmon-d7a.ps1) from a host COM port and drives
+ * the seven D+7A analog inputs with it - the live-input counterpart of
+ * the manual ADC sliders.
+ *
+ * Enabled with --serial COMx[:BAUD]. When active, the serial stream
+ * fully owns the sliders (drag disabled, thumbs follow live input).
+ *
+ *   serial_map  : which ADC channel (0..9) feeds each D+7A input A1..A7.
+ *                 Default 1:1 (A1<-CH0, A2<-CH1, ... A7<-CH6).
+ *   serial_mode : bipolar (two's complement, ~1.65V = 0x00 center, the
+ *                 JS-1 joystick model) or unipolar (one-sided 0..+2.54V).
+ * ====================================================================== */
+static int    ser_mode          = 0;       /* 1 once --serial given */
+static HANDLE ser_handle        = INVALID_HANDLE_VALUE;
+static char   ser_name[64]      = "";      /* "COM8" - for messages */
+static char   ser_path[80]      = "";      /* "\\.\COM8" - for CreateFile */
+static DWORD  ser_baud          = 115200;
+static int    cfg_serial_bipolar = 1;      /* 1 = two's complement (JS-1) */
+static int    cfg_serial_map[7]  = {0,1,2,3,4,5,6};  /* A1..A7 <- ADC ch */
+
+/* ======================================================================
  * Globals
  *
  * g_last_dac[] and g_last_digital are written by the main thread
@@ -124,11 +150,12 @@ static volatile uint8_t g_last_digital = 0;
  * a bit toggles. */
 static uint8_t g_digital_in_buttons = 0;
 
-/* User-driven ADC values. Edited by mouse drag on the slider
- * widgets; sent to cpmemu via ANALOG_IN(channel, byte) frames on
- * every change. Initial 0x80 = bipolar mid-voltage (silence for
- * audio sources, no offset for sensor reads). */
-static uint8_t g_adc_sliders[7] = {0x80,0x80,0x80,0x80,0x80,0x80,0x80};
+/* User-driven ADC values (also written by the serial bridge when
+ * --serial is active). Sent to cpmemu via ANALOG_IN(channel, byte)
+ * frames on every change. These bytes are TWO'S COMPLEMENT - what the
+ * CPU reads on IN: 0x00 = 0V (centered), 0x7F = +2.54V, 0x80 = -2.56V,
+ * 20mV/step (see the d7aio skill). Initial 0x00 = centered. */
+static uint8_t g_adc_sliders[7] = {0x00,0x00,0x00,0x00,0x00,0x00,0x00};
 
 /* Which slider (0..6) the user is currently dragging, or -1 if not
  * dragging. Set in MOUSE_BUTTON_DOWN, updated in MOUSE_MOTION,
@@ -285,6 +312,28 @@ static int load_config(const char *path) {
             if      (strcmp(val, "avg")   == 0) cfg_audio_format = AUDIO_FORMAT_AVG;
             else if (strcmp(val, "hi_lo") == 0) cfg_audio_format = AUDIO_FORMAT_HI_LO;
             else fprintf(stderr, "config: bad audio_format '%s' (want avg/hi_lo)\n", val);
+        } else if (strcmp(key, "serial_mode") == 0) {
+            if      (strcmp(val, "bipolar")  == 0) cfg_serial_bipolar = 1;
+            else if (strcmp(val, "unipolar") == 0) cfg_serial_bipolar = 0;
+            else fprintf(stderr, "config: bad serial_mode '%s' (want bipolar/unipolar)\n", val);
+        } else if (strcmp(key, "serial_map") == 0) {
+            /* 7 comma-separated ADC channel numbers (0..9) feeding A1..A7. */
+            int tmp[7], n = 0, ok = 1;
+            const char *pp = val;
+            while (*pp && n < 7) {
+                while (*pp == ' ' || *pp == '\t' || *pp == ',') pp++;
+                if (!*pp) break;
+                char *end;
+                long v = strtol(pp, &end, 10);
+                if (end == pp || v < 0 || v > 9) {
+                    fprintf(stderr, "config: bad serial_map entry '%s' (want 0-9)\n", pp);
+                    ok = 0; break;
+                }
+                tmp[n++] = (int)v;
+                pp = end;
+            }
+            if (ok && n == 7) memcpy(cfg_serial_map, tmp, sizeof tmp);
+            else if (ok)      fprintf(stderr, "config: serial_map needs 7 entries (A1..A7)\n");
         } else {
             fprintf(stderr, "config: line %d: unknown key '%s'\n", lineno, key);
         }
@@ -317,6 +366,10 @@ static void print_config_summary(void) {
     printf("  dac_mode        = %s\n", cfg_dac_bipolar ? "bipolar" : "unipolar");
     printf("  audio_format    = %s\n",
            cfg_audio_format == AUDIO_FORMAT_HI_LO ? "hi_lo (16-bit from 2 DACs)" : "avg");
+    printf("  serial_mode     = %s\n", cfg_serial_bipolar ? "bipolar" : "unipolar");
+    printf("  serial_map      = A1..A7 <-");
+    for (int i = 0; i < 7; i++) printf(" CH%d", cfg_serial_map[i]);
+    printf("\n");
     fflush(stdout);
 }
 
@@ -636,16 +689,23 @@ static int ui_hit_test_slider(float lx, float ly) {
     return row;
 }
 
-/* Map an x coordinate (already inside the track horizontally) to
- * a 0..255 DAC value. Clamps at the edges. */
+/* Map an x coordinate (already inside the track horizontally) to a
+ * two's-complement D+7A byte. Track left = -128 (0x80, -2.56V), middle
+ * = 0 (0x00, 0V centered), right = +127 (0x7F, +2.54V). Clamps. */
 static uint8_t slider_value_from_x(float lx) {
     float frac = (lx - (float)SLIDER_TRACK_X) / (float)SLIDER_TRACK_W;
     if (frac < 0.0f) frac = 0.0f;
     if (frac > 1.0f) frac = 1.0f;
-    int v = (int)(frac * 255.0f + 0.5f);
-    if (v < 0)   v = 0;
-    if (v > 255) v = 255;
-    return (uint8_t)v;
+    int s = (int)(frac * 255.0f + 0.5f) - 128;   /* -128..+127 */
+    if (s < -128) s = -128;
+    if (s >  127) s =  127;
+    return (uint8_t)(s & 0xFF);
+}
+
+/* Two's-complement byte -> track fill fraction 0..1 (for rendering the
+ * thumb/fill). Inverse of slider_value_from_x. */
+static float slider_frac_from_value(uint8_t v) {
+    return (float)((int)(int8_t)v + 128) / 255.0f;
 }
 
 static int ui_init(void) {
@@ -743,11 +803,12 @@ static void ui_render(void) {
     /* ADC slider section. */
     SDL_SetRenderDrawColor(g_renderer, 200, 200, 200, 255);
     SDL_RenderDebugText(g_renderer, CELL_X0, SLIDER_HEADER_Y,
-                        "ADC (drag to set)");
+                        ser_mode ? "ADC (live serial)" : "ADC (drag to set)");
 
     for (int ch = 0; ch < 7; ch++) {
         SDL_FRect track = slider_track_rect(ch);
         uint8_t v = g_adc_sliders[ch];
+        float frac = slider_frac_from_value(v);   /* 0..1, two's complement */
 
         /* Track background. */
         SDL_SetRenderDrawColor(g_renderer, 40, 40, 48, 255);
@@ -756,13 +817,19 @@ static void ui_render(void) {
         /* Filled bar from left edge to thumb. Cyan-ish so it visibly
          * differs from the OUT (red) and IN (green) sections. */
         SDL_FRect fill = track;
-        fill.w = (float)v * (float)SLIDER_TRACK_W / 255.0f;
+        fill.w = frac * (float)SLIDER_TRACK_W;
         SDL_SetRenderDrawColor(g_renderer, 60, 130, 180, 255);
         SDL_RenderFillRect(g_renderer, &fill);
 
+        /* Center tick (0V / 0x00) so the bipolar midpoint is obvious. */
+        SDL_SetRenderDrawColor(g_renderer, 90, 90, 100, 255);
+        SDL_FRect ctick = { track.x + (float)SLIDER_TRACK_W / 2.0f - 0.5f,
+                            track.y - 2.0f, 1.0f, (float)SLIDER_TRACK_H + 4.0f };
+        SDL_RenderFillRect(g_renderer, &ctick);
+
         /* Thumb - a vertical bar slightly taller than the track. */
         SDL_FRect thumb = {
-            track.x + (float)v * (float)SLIDER_TRACK_W / 255.0f - SLIDER_THUMB_W / 2.0f,
+            track.x + frac * (float)SLIDER_TRACK_W - SLIDER_THUMB_W / 2.0f,
             track.y - 2.0f,
             (float)SLIDER_THUMB_W,
             (float)SLIDER_TRACK_H + 4.0f,
@@ -780,9 +847,9 @@ static void ui_render(void) {
         SDL_SetRenderDrawColor(g_renderer, 200, 200, 200, 255);
         SDL_RenderDebugText(g_renderer, SLIDER_LABEL_X, track.y + 3.0f, lbl);
 
-        /* Value text right of track: "80 (+0)" style. */
+        /* Value text right of track: two's complement "00 (+0)" style. */
         char val[16];
-        snprintf(val, sizeof val, "%02X (%+4d)", (unsigned)v, (int)v - 128);
+        snprintf(val, sizeof val, "%02X (%+4d)", (unsigned)v, (int)(int8_t)v);
         SDL_RenderDebugText(g_renderer, SLIDER_VALUE_X, track.y + 3.0f, val);
     }
 
@@ -853,11 +920,14 @@ static int ui_pump(void) {
                 fflush(stdout);
                 break;
             }
-            /* Then sliders (ANALOG_IN). Click-to-jump + start drag. */
-            int slider = ui_hit_test_slider(lx, ly);
-            if (slider >= 0) {
-                g_drag_slider = slider;
-                slider_set(slider, slider_value_from_x(lx));
+            /* Then sliders (ANALOG_IN). Click-to-jump + start drag.
+             * Suppressed when --serial owns the sliders. */
+            if (!ser_mode) {
+                int slider = ui_hit_test_slider(lx, ly);
+                if (slider >= 0) {
+                    g_drag_slider = slider;
+                    slider_set(slider, slider_value_from_x(lx));
+                }
             }
             break;
         }
@@ -865,7 +935,7 @@ static int ui_pump(void) {
             if (e.button.button == SDL_BUTTON_LEFT) g_drag_slider = -1;
             break;
         case SDL_EVENT_MOUSE_MOTION:
-            if (g_drag_slider >= 0 && (e.motion.state & SDL_BUTTON_LMASK)) {
+            if (!ser_mode && g_drag_slider >= 0 && (e.motion.state & SDL_BUTTON_LMASK)) {
                 float lx, ly;
                 SDL_RenderCoordinatesFromWindow(g_renderer,
                                                 e.motion.x, e.motion.y,
@@ -927,6 +997,148 @@ static void send_analog_in_frame(uint8_t channel, uint8_t byte) {
     if (g_active_client == INVALID_SOCKET) return;
     uint8_t frame[5] = { 0x00, 0x03, FRAME_ANALOG_IN, channel, byte };
     send(g_active_client, (const char *)frame, sizeof frame, 0);
+}
+
+/* ======================================================================
+ * Serial analog-input bridge. Polled from the main loop (non-blocking),
+ * so all socket writes stay on one thread - no locks. The COM port runs
+ * at ~140 Hz; the loop ticks at ~250 Hz, so one ReadFile per tick keeps
+ * up with room to spare.
+ * ====================================================================== */
+
+/* Map a 12-bit ADC code (0..4095, midpoint 2048 = ~1.65V = 0V) to the
+ * D+7A analog-input byte the CPU reads on IN. TWO'S COMPLEMENT:
+ *   bipolar  : (code-2048)>>4 -> 0x00 centered, 0x7F=+2.54V, 0x80=-2.56V
+ *              (the JS-1 joystick model; matches cpmemu/test/adcmon-d7a).
+ *   unipolar : code>>5        -> 0x00..0x7F  (0..+2.54V, one-sided).
+ * 20mV/step either way (see the d7aio skill). */
+static uint8_t adc_code_to_d7a(int code, int bipolar) {
+    if (code < 0)    code = 0;
+    if (code > 4095) code = 4095;
+    if (bipolar) {
+        int s = (code - 2048) >> 4;     /* arithmetic shift: -128..+127 */
+        if (s < -128) s = -128;
+        if (s >  127) s =  127;
+        return (uint8_t)(s & 0xFF);
+    } else {
+        int s = code >> 5;              /* 0..127 */
+        if (s > 127) s = 127;
+        return (uint8_t)s;
+    }
+}
+
+static uint8_t  ser_buf[8192];
+static size_t   ser_len = 0;
+static uint16_t g_serial_code[10] = {0};
+static int      g_serial_have   = 0;   /* 1 after first valid frame */
+static int      g_serial_frames = 0;   /* good frames, for 2s summary */
+static int      g_serial_bad    = 0;   /* checksum failures, for summary */
+
+static void ser_close(void) {
+    if (ser_handle != INVALID_HANDLE_VALUE) {
+        CloseHandle(ser_handle);
+        ser_handle = INVALID_HANDLE_VALUE;
+    }
+}
+
+/* Open the COM port 8N1 at ser_baud with non-blocking reads. Returns 0
+ * on success, -1 on failure (caller decides whether to exit/retry). */
+static int ser_open(void) {
+    ser_handle = CreateFileA(ser_path, GENERIC_READ | GENERIC_WRITE,
+                             0, NULL, OPEN_EXISTING, 0, NULL);
+    if (ser_handle == INVALID_HANDLE_VALUE) {
+        fprintf(stderr, "d7a-player: cannot open %s (GLE %lu)\n",
+                ser_name, (unsigned long)GetLastError());
+        return -1;
+    }
+    DCB dcb;
+    memset(&dcb, 0, sizeof dcb);
+    dcb.DCBlength = sizeof dcb;
+    GetCommState(ser_handle, &dcb);
+    dcb.BaudRate        = ser_baud;
+    dcb.ByteSize        = 8;
+    dcb.Parity          = NOPARITY;
+    dcb.StopBits        = ONESTOPBIT;
+    dcb.fBinary         = TRUE;
+    dcb.fParity         = FALSE;
+    dcb.fOutxCtsFlow    = FALSE;        /* no hardware/software handshake */
+    dcb.fOutxDsrFlow    = FALSE;
+    dcb.fDsrSensitivity = FALSE;
+    dcb.fDtrControl     = DTR_CONTROL_ENABLE;
+    dcb.fRtsControl     = RTS_CONTROL_ENABLE;
+    dcb.fInX            = FALSE;
+    dcb.fOutX           = FALSE;
+    if (!SetCommState(ser_handle, &dcb)) {
+        fprintf(stderr, "d7a-player: SetCommState(%s) failed %lu\n",
+                ser_name, (unsigned long)GetLastError());
+        ser_close();
+        return -1;
+    }
+    COMMTIMEOUTS to;
+    memset(&to, 0, sizeof to);
+    to.ReadIntervalTimeout        = MAXDWORD;   /* return at once with    */
+    to.ReadTotalTimeoutMultiplier = 0;          /* whatever is buffered   */
+    to.ReadTotalTimeoutConstant   = 0;
+    SetCommTimeouts(ser_handle, &to);
+    PurgeComm(ser_handle, PURGE_RXCLEAR | PURGE_TXCLEAR);
+    printf("d7a-player: opened %s @ %lu baud 8N1 (live ADC -> ANALOG_IN, %s)\n",
+           ser_name, (unsigned long)ser_baud,
+           cfg_serial_bipolar ? "bipolar" : "unipolar");
+    fflush(stdout);
+    return 0;
+}
+
+/* Read buffered bytes, extract A5 5A frames, and push each mapped
+ * channel through slider_set() (which dedups, sends ANALOG_IN, and
+ * moves the on-screen thumb). Non-blocking; closes the port on error. */
+static void ser_poll(void) {
+    if (ser_handle == INVALID_HANDLE_VALUE) return;
+
+    if (ser_len < sizeof ser_buf) {
+        DWORD n = 0;
+        if (!ReadFile(ser_handle, ser_buf + ser_len,
+                      (DWORD)(sizeof ser_buf - ser_len), &n, NULL)) {
+            fprintf(stderr, "d7a-player: serial read error %lu, closing %s\n",
+                    (unsigned long)GetLastError(), ser_name);
+            ser_close();
+            return;
+        }
+        ser_len += n;
+    } else {
+        /* Buffer full without a valid frame: drop the oldest half to
+         * recover sync rather than wedge. */
+        size_t half = sizeof ser_buf / 2;
+        memmove(ser_buf, ser_buf + half, sizeof ser_buf - half);
+        ser_len = sizeof ser_buf - half;
+    }
+
+    /* Extract complete 23-byte frames; keep only the latest codes. */
+    size_t i = 0;
+    int updated = 0;
+    while (ser_len - i >= 23) {
+        if (ser_buf[i] != 0xA5 || ser_buf[i + 1] != 0x5A) { i++; continue; }
+        unsigned sum = 0;
+        for (int k = 2; k <= 21; k++) sum += ser_buf[i + k];
+        if ((sum & 0xFF) != ser_buf[i + 22]) { g_serial_bad++; i++; continue; }
+        for (int ch = 0; ch < 10; ch++) {
+            g_serial_code[ch] = (uint16_t)(ser_buf[i + 2 + 2 * ch] |
+                                           (ser_buf[i + 2 + 2 * ch + 1] << 8));
+        }
+        g_serial_have = 1;
+        g_serial_frames++;
+        updated = 1;
+        i += 23;
+    }
+    if (i > 0) { memmove(ser_buf, ser_buf + i, ser_len - i); ser_len -= i; }
+
+    if (updated) {
+        for (int ch = 0; ch < 7; ch++) {
+            int adc = cfg_serial_map[ch];
+            if (adc < 0 || adc > 9) continue;
+            slider_set(ch, adc_code_to_d7a((int)g_serial_code[adc],
+                                           cfg_serial_bipolar));
+        }
+    }
 }
 
 static void apply_frame(client_state_t *c, uint8_t type,
@@ -1082,17 +1294,35 @@ int main(int argc, char **argv) {
             g_verbose = 1;
         } else if (strcmp(a, "--tone") == 0) {
             g_tone_mode = 1;
+        } else if (strcmp(a, "--serial") == 0 && i + 1 < argc) {
+            /* "COMx" or "COMx:BAUD". The serial stream drives the
+             * analog inputs and takes over the sliders. */
+            char tmp[80];
+            strncpy(tmp, argv[++i], sizeof tmp - 1);
+            tmp[sizeof tmp - 1] = 0;
+            char *colon = strchr(tmp, ':');
+            if (colon) {
+                *colon = 0;
+                int b = atoi(colon + 1);
+                if (b > 0) ser_baud = (DWORD)b;
+            }
+            strncpy(ser_name, tmp, sizeof ser_name - 1);
+            ser_name[sizeof ser_name - 1] = 0;
+            snprintf(ser_path, sizeof ser_path, "\\\\.\\%s", ser_name);
+            ser_mode = 1;
         } else if (a[0] != '-') {
             int p = atoi(a);
             if (p <= 0 || p > 65535) {
-                fprintf(stderr, "usage: %s [--beep] [--verbose] [port]   (default %d)\n",
+                fprintf(stderr, "usage: %s [--beep] [--verbose] [--tone] "
+                        "[--serial COMx[:BAUD]] [port]   (default %d)\n",
                         argv[0], DEFAULT_PORT);
                 return 1;
             }
             port = p;
         } else {
             fprintf(stderr, "unknown option '%s'\n", a);
-            fprintf(stderr, "usage: %s [--beep] [--verbose] [port]   (default %d)\n",
+            fprintf(stderr, "usage: %s [--beep] [--verbose] [--tone] "
+                    "[--serial COMx[:BAUD]] [port]   (default %d)\n",
                     argv[0], DEFAULT_PORT);
             return 1;
         }
@@ -1114,6 +1344,14 @@ int main(int argc, char **argv) {
     if (audio_init() != 0) return 1;
     if (g_beep_on_start) audio_play_startup_beep();
     if (ui_init() != 0) return 1;
+
+    /* Open the live-input serial bridge if --serial was given. Fail hard
+     * so a typo'd port or a board still in the bootloader is obvious. */
+    if (ser_mode && ser_open() != 0) {
+        ui_shutdown();
+        audio_shutdown();
+        return 1;
+    }
 
     /* Register Ctrl-C handler AFTER SDL_Init so our handler is invoked
      * first (Windows console-control handlers fire in reverse
@@ -1193,6 +1431,9 @@ int main(int argc, char **argv) {
             break;
         }
 
+        /* Pull live analog input from the serial board, if enabled. */
+        if (ser_mode) ser_poll();
+
         /* Accept a new client if we don't have one. */
         if (c.sock == INVALID_SOCKET) {
             struct sockaddr_in caddr;
@@ -1258,6 +1499,14 @@ int main(int argc, char **argv) {
                        cfg_sample_rate);
                 fflush(stdout);
             }
+            if (ser_mode && (g_serial_frames > 0 || g_serial_bad > 0)) {
+                printf("[serial: %d frames (%.0f Hz), %d bad-checksum]\n",
+                       g_serial_frames, (double)g_serial_frames / secs,
+                       g_serial_bad);
+                fflush(stdout);
+            }
+            g_serial_frames = 0;
+            g_serial_bad    = 0;
             g_analog_msg_count = 0;
             last_summary_ms = now;
         }
@@ -1271,6 +1520,7 @@ int main(int argc, char **argv) {
     if (c.sock != INVALID_SOCKET) closesocket(c.sock);
     closesocket(g_listener);
     WSACleanup();
+    ser_close();
     ui_shutdown();
     audio_shutdown();
     printf("d7a-player: bye\n");

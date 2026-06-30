@@ -64,3 +64,29 @@ dac_mode = bipolar
 # Default hi_lo because that's what the canonical period audio
 # programs need.
 audio_format = hi_lo
+
+# ---------------------------------------------------------------------
+# Live analog input from the adc10-f103-firmware ADC board.
+#
+# Enable on the command line with:  d7a-player --serial COMx[:BAUD]
+# (default 115200). When --serial is given, the live serial stream
+# drives the seven D+7A analog inputs and takes over the sliders
+# (drag disabled, thumbs follow the input). The two keys below tune
+# how the stream maps onto the card; they have no effect without
+# --serial. Wire format: D:\VisualStudio\adc10-f103-firmware\PROTOCOL.md
+# (reference decoder: ../../cpmemu/test/adcmon-d7a.ps1).
+
+# How each 0-3.3V / 12-bit ADC reading becomes a D+7A analog-input
+# byte (two's complement, what the CPU reads on IN, 20mV/step):
+#   bipolar  - (code-2048)>>4: ~1.65V = 0x00 centered, 0V = 0x80
+#              (-2.56V), 3.3V = 0x7F (+2.54V). The JS-1 joystick
+#              model - a stick that sweeps 0..3.3V reads centered = 0.
+#   unipolar - code>>5: 0V = 0x00 .. 3.3V = 0x7F (+2.54V), one-sided.
+# Default bipolar.
+serial_mode = bipolar
+
+# Which ADC channel (0-9) feeds each D+7A input A1..A7. Seven
+# comma-separated values. Default is 1:1 (A1<-CH0 ... A7<-CH6); the
+# board's CH7-CH9 are unused unless you remap. Example to put the
+# board's CH8/CH9 (PB0/PB1) on A1/A2:  serial_map = 8, 9, 2, 3, 4, 5, 6
+serial_map = 0, 1, 2, 3, 4, 5, 6
