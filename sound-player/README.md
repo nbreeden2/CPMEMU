@@ -164,6 +164,34 @@ CLI:
 --verbose, -v     debug logging
 ```
 
+## Standalone .exe (no Python needed)
+
+For distribution to end users, the whole player can be frozen into a
+single `sound-player.exe` with **no Python, no venv, and no per-user
+native setup** — FluidSynth, a default SoundFont, and `sidplayfp.exe`
+are all bundled inside.
+
+```
+install.bat        (once — creates .venv, and reminds you to drop in
+                    .fluidsynth\ + .sidplayfp\ + a .sf2 per the setup above)
+build-exe.bat      (installs PyInstaller if needed, runs the spec)
+```
+
+Output: `dist\sound-player.exe` (~32 MB, onefile). Smoke-test it with
+`dist\sound-player.exe --list-drivers`. The frozen exe takes the same CLI
+flags as the script; `--soundfont` and `--sidplayer` default to the
+bundled copies, so `sound-player.exe --cart carts\tetris` just works.
+
+The build is driven by [`sound_player.spec`](sound_player.spec), which
+bundles the FluidSynth DLLs under `.fluidsynth/bin/`, the first `.sf2`
+found in `.fluidsynth/` as the default SoundFont, and `.sidplayfp/
+sidplayfp.exe`. Path resolution for both the script and the frozen exe
+goes through [`respath.py`](respath.py) (`sys._MEIPASS` when frozen).
+
+> **License note for redistribution:** whatever SoundFont you bundle
+> carries its own license — e.g. `TimGM6mb.sf2` is GPL-2. Ship the
+> matching license text in the distribution's `LICENSES/` folder.
+
 ## Track-name pre-processor
 
 The Game Boy Korobeiniki MIDI we test against carries six tracks

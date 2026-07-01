@@ -33,7 +33,9 @@ from pathlib import Path
 
 # ---- pyfluidsynth load workaround -------------------------------------
 
-_HERE = Path(__file__).resolve().parent
+from respath import resource_base            # noqa: E402
+
+_HERE = resource_base()
 _LOCAL_FS_DIR = _HERE / ".fluidsynth" / "bin"
 
 if sys.platform == "win32":

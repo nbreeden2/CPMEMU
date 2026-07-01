@@ -4,6 +4,10 @@ __pycache__/
 venv/
 *.egg-info/
 
+# PyInstaller build outputs (rebuild with build-exe.bat / sound_player.spec).
+build/
+dist/
+
 # Per-user cart directories (song files are per-developer collections,
 # not project artefacts). README documents how to populate from
 # cpmemu/sound/songs/.

@@ -333,6 +333,22 @@ def serve_one(client: socket.socket, addr: tuple[str, int],
 
 # ---- Entry point ------------------------------------------------------
 
+from respath import resource_base
+
+
+def _default_soundfont() -> Path | None:
+    """First `.sf2` bundled next to the program (or under `.fluidsynth/`),
+    used as the `--soundfont` default so a standalone build plays MIDI with
+    no flag. Returns None if none is present (dev checkout without one)."""
+    base = resource_base()
+    for d in (base / ".fluidsynth", base):
+        if d.is_dir():
+            fonts = sorted(d.glob("*.sf2"))
+            if fonts:
+                return fonts[0]
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -344,10 +360,11 @@ def main(argv: list[str] | None = None) -> int:
                         help="probe FluidSynth audio drivers on this host, "
                              "print which ones work, and exit. Useful for "
                              "picking --audio-driver.")
-    parser.add_argument("--soundfont", type=Path, default=None,
-                        help="SF2 SoundFont for MIDI playback. Without "
-                             "this, .mid slots reply NOW_STOPPED. Get one "
-                             "from any GM SoundFont source — see README.")
+    parser.add_argument("--soundfont", type=Path, default=_default_soundfont(),
+                        help="SF2 SoundFont for MIDI playback. Defaults to a "
+                             "bundled .sf2 if present (standalone builds ship "
+                             "one); otherwise MIDI slots reply NOW_STOPPED "
+                             "until you pass one — see README.")
     parser.add_argument("--audio-driver", default="dsound",
                         help="FluidSynth audio driver (default: dsound). "
                              "Try wasapi, sdl3, portaudio, waveout if dsound "
@@ -357,8 +374,7 @@ def main(argv: list[str] | None = None) -> int:
                              "default 2.0). Lower if you hear clipping, "
                              "higher if it's too quiet.")
     parser.add_argument("--sidplayer", type=Path,
-                        default=Path(__file__).resolve().parent
-                                / ".sidplayfp" / "sidplayfp.exe",
+                        default=resource_base() / ".sidplayfp" / "sidplayfp.exe",
                         help="Path to sidplayfp.exe for SID playback. "
                              "Default looks in .sidplayfp/sidplayfp.exe; "
                              "missing file ⇒ .sid slots reply NOW_STOPPED.")
