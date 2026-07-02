@@ -7,6 +7,7 @@
 #include "serial_com.h"
 #include "serial_file.h"
 #include "serial_modem.h"
+#include "serial_midi.h"
 #include "sio2.h"
 #include "sio88.h"
 #include "cromemco_tuart_card.h"
@@ -424,6 +425,17 @@ serial_backend_t *io_pick_backend(const char *spec) {
         return b;
     }
 
+    if (_strnicmp(spec, "midi:", 5) == 0) {
+        /* midi:[index] — treat the channel as a period MIDI port and
+         * forward its byte stream to a host MIDI output device (winmm).
+         * Empty = the Windows default synth (MIDI_MAPPER); a number
+         * picks a device index (listed at startup). See serial_midi.h. */
+        const char *opts = spec + 5;
+        serial_backend_t *b = serial_midi_new(opts);
+        if (!b) fprintf(stderr, "SIO_BACKEND: serial_midi_new failed for '%s'\n", spec);
+        return b;
+    }
+
     if (_strnicmp(spec, "modem:", 6) == 0) {
         /* modem:[opt=val[,opt=val]...] — Hayes-compatible modem
          * with telnet-as-phone-line. Options parsed by the backend
@@ -485,7 +497,7 @@ serial_backend_t *io_pick_backend(const char *spec) {
 
     fprintf(stderr, "SIO_BACKEND: unknown form '%s' "
                     "(use cmd, tcp:HOST:PORT, tcp-listen:PORT, com:COMn:baud,DPS, "
-                    "file:PATH, or modem:[opts])\n",
+                    "file:PATH, midi:[index], or modem:[opts])\n",
             spec);
     return NULL;
 }
