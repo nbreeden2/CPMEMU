@@ -1,4 +1,5 @@
 #include "serial_midi.h"
+#include "midi_parse.h"
 
 #include <windows.h>
 #include <mmsystem.h>
@@ -10,57 +11,37 @@
 /* MIDI-output serial backend — see serial_midi.h.
  *
  * The CP/M program pokes a raw MIDI byte stream at the serial data
- * register; tx() parses that stream into messages and hands them to
- * winmm:
- *   - Channel-voice / system-common messages -> midiOutShortMsg
- *   - System Real-Time bytes (0xF8..0xFF)     -> midiOutShortMsg (passthrough)
- *   - System Exclusive (0xF0..0xF7)           -> midiOutLongMsg
- * Running status is honoured (a data byte with no preceding status
- * reuses the last channel-voice status), matching real MIDI hardware. */
-
-#define SYSEX_MAX 1024
+ * register; tx() runs it through the transport-agnostic parser in
+ * midi_parse.c, and the sink below hands the results to winmm:
+ *   - short messages -> midiOutShortMsg
+ *   - SysEx buffers   -> midiOutLongMsg
+ * The parser owns all the MIDI-stream subtlety (running status, message
+ * shapes, System Real-Time interleave, SysEx); this file is just the
+ * device glue. */
 
 typedef struct {
     serial_backend_t base;
     char             name_buf[64];      /* "midi:<device name>" */
     HMIDIOUT         hmo;
-
-    /* Short-message assembly. `status` is the current (possibly running)
-     * status byte; 0 = none active. */
-    uint8_t  status;
-    int      data_needed;
-    int      data_have;
-    uint8_t  data0, data1;
-
-    /* SysEx assembly. */
-    int      in_sysex;
-    int      sysex_len;
-    uint8_t  sysex[SYSEX_MAX];
+    midi_parser_t    parser;
+    midi_sink_t      sink;
 } midi_backend_t;
 
-/* Data-byte count for a MIDI status byte (0 for messages that carry
- * none, e.g. Tune Request). */
-static int midi_data_bytes(uint8_t status) {
-    switch (status & 0xF0) {
-    case 0x80: case 0x90: case 0xA0: case 0xB0: case 0xE0: return 2;
-    case 0xC0: case 0xD0: return 1;
-    case 0xF0:
-        switch (status) {
-        case 0xF2: return 2;   /* Song Position */
-        case 0xF1: case 0xF3: return 1;   /* MTC Quarter Frame / Song Select */
-        default:   return 0;   /* F4 F5 F6 (and F0/F7 handled elsewhere) */
-        }
-    }
-    return 0;
+/* ---- winmm sink ------------------------------------------------------ */
+
+static void sink_short(void *ctx, uint32_t msg) {
+    midi_backend_t *m = (midi_backend_t *)ctx;
+    if (m->hmo) midiOutShortMsg(m->hmo, (DWORD)msg);
 }
 
-static void midi_send_sysex(midi_backend_t *m) {
-    if (!m->hmo || m->sysex_len <= 0) return;
+static void sink_sysex(void *ctx, const uint8_t *data, int len) {
+    midi_backend_t *m = (midi_backend_t *)ctx;
+    if (!m->hmo || len <= 0) return;
     MIDIHDR hdr;
     memset(&hdr, 0, sizeof hdr);
-    hdr.lpData         = (LPSTR)m->sysex;
-    hdr.dwBufferLength = (DWORD)m->sysex_len;
-    hdr.dwBytesRecorded = (DWORD)m->sysex_len;
+    hdr.lpData          = (LPSTR)data;
+    hdr.dwBufferLength  = (DWORD)len;
+    hdr.dwBytesRecorded = (DWORD)len;
     if (midiOutPrepareHeader(m->hmo, &hdr, sizeof hdr) != MMSYSERR_NOERROR)
         return;
     if (midiOutLongMsg(m->hmo, &hdr, sizeof hdr) == MMSYSERR_NOERROR) {
@@ -74,6 +55,8 @@ static void midi_send_sysex(midi_backend_t *m) {
     midiOutUnprepareHeader(m->hmo, &hdr, sizeof hdr);
 }
 
+/* ---- backend vtable -------------------------------------------------- */
+
 static int midi_rx_ready(serial_backend_t *b) { (void)b; return 0; }
 
 static uint8_t midi_rx(serial_backend_t *b) { (void)b; return 0; }  /* TX-only */
@@ -81,77 +64,12 @@ static uint8_t midi_rx(serial_backend_t *b) { (void)b; return 0; }  /* TX-only *
 static void midi_tx(serial_backend_t *b, uint8_t v) {
     midi_backend_t *m = (midi_backend_t *)b;
     if (!m->hmo) return;
-
-    /* System Real-Time (0xF8..0xFF): one byte, may interleave anywhere,
-     * and does NOT disturb running status or an in-progress SysEx. */
-    if (v >= 0xF8) {
-        midiOutShortMsg(m->hmo, (DWORD)v);
-        return;
-    }
-
-    /* SysEx body. */
-    if (m->in_sysex) {
-        if (v < 0x80) {                         /* data byte */
-            if (m->sysex_len < SYSEX_MAX) m->sysex[m->sysex_len++] = v;
-            return;
-        }
-        if (v == 0xF7) {                        /* EOX: terminate + send */
-            if (m->sysex_len < SYSEX_MAX) m->sysex[m->sysex_len++] = 0xF7;
-            midi_send_sysex(m);
-            m->in_sysex = 0;
-            m->sysex_len = 0;
-            return;
-        }
-        /* Any other status byte aborts the (malformed) SysEx; fall
-         * through and re-handle v as a fresh status byte. */
-        m->in_sysex = 0;
-        m->sysex_len = 0;
-    }
-
-    if (v & 0x80) {                             /* status byte 0x80..0xF7 */
-        if (v == 0xF0) {                        /* SysEx start */
-            m->in_sysex = 1;
-            m->sysex_len = 0;
-            m->sysex[m->sysex_len++] = 0xF0;
-            m->status = 0;                      /* cancels running status */
-            return;
-        }
-        if (v == 0xF7) {                        /* stray EOX — ignore */
-            m->status = 0;
-            return;
-        }
-        m->status      = v;
-        m->data_have   = 0;
-        m->data_needed = midi_data_bytes(v);
-        if (m->data_needed == 0) {              /* e.g. F6 Tune Request */
-            midiOutShortMsg(m->hmo, (DWORD)v);
-            m->status = 0;                      /* system common: no running status */
-        }
-        return;
-    }
-
-    /* Data byte 0x00..0x7F. */
-    if (m->status == 0) return;                 /* no active status (stream start / post-common) */
-    if (m->data_have == 0) m->data0 = v; else m->data1 = v;
-    m->data_have++;
-    if (m->data_have >= m->data_needed) {
-        DWORD msg = (DWORD)m->status | ((DWORD)m->data0 << 8);
-        if (m->data_needed >= 2) msg |= ((DWORD)m->data1 << 16);
-        midiOutShortMsg(m->hmo, msg);
-        m->data_have = 0;
-        /* Channel-voice status stays set so running status works; a
-         * system-common status (0xF0 group) does not run. */
-        if ((m->status & 0xF0) == 0xF0) m->status = 0;
-    }
+    midi_parser_byte(&m->parser, v, &m->sink);
 }
 
 static void midi_reset(serial_backend_t *b) {
     midi_backend_t *m = (midi_backend_t *)b;
-    m->status = 0;
-    m->data_have = 0;
-    m->data_needed = 0;
-    m->in_sysex = 0;
-    m->sysex_len = 0;
+    midi_parser_reset(&m->parser);
     /* Silence every note on every channel so a system RESET never
      * leaves a note hanging on the synth. */
     if (m->hmo) midiOutReset(m->hmo);
@@ -210,6 +128,11 @@ serial_backend_t *serial_midi_new(const char *opts) {
         && caps.szPname[0])
         devname = caps.szPname;
     snprintf(m->name_buf, sizeof m->name_buf, "midi:%s", devname);
+
+    midi_parser_reset(&m->parser);
+    m->sink.ctx       = m;
+    m->sink.short_msg = sink_short;
+    m->sink.sysex     = sink_sysex;
 
     m->base.name     = m->name_buf;
     m->base.rx_ready = midi_rx_ready;
