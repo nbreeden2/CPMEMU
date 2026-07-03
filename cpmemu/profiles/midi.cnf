@@ -1,0 +1,17 @@
+# MIDI demo profile.
+#
+# The normal machine, plus SIO-2 card 2 channel B wired to a MIDI-out
+# backend (the Windows default synth). At A> run MIDIPLAY to hear a
+# C-major scale come out the emulated machine's MIDI port.
+#
+#   cpmemu --profile midi        (or: start.bat --profile midi)
+#
+# The channel is SIO2B chB: data port 24h, status 25h. See
+# Demos/midi/README.md and Demos/midi/MIDIPLAY.ASM.
+
+INCLUDE ..\CPMEMU.CNF
+
+# Wire card-2 channel B to MIDI out. Empty = the Windows default device
+# (MIDI_MAPPER); use midi:<index> to target a specific synth or a
+# USB-MIDI interface to real hardware.
+SIO2B_CHB = midi:
