@@ -1,0 +1,21 @@
+# MIDI demo profile - the sound card's ON-BOARD 6850 MIDI UART.
+#
+# Unlike the "midi" profile (which borrows an SIO-2 channel), this
+# "stuffs" the sound board's built-in MIDI section: a 6850 ACIA at
+# B2 (control/status) + B3 (data), forwarded to the Windows default
+# synth. At A> run MIDIPLAY2 to hear a C-major scale.
+#
+#   cpmemu --profile midi2       (or: start.bat --profile midi2)
+#
+# See Demos/midi/README.md and Demos/midi/MIDIPLAY2.ASM.
+
+INCLUDE ..\CPMEMU.CNF
+
+# The sound board must be present, and its MIDI UART "stuffed".
+SOUND      = on
+SOUND_MIDI = on
+
+# Defaults (shown for reference): port B2/B3, midi: backend, 31250 baud.
+# SOUND_MIDI_PORT    = B2
+# SOUND_MIDI_BACKEND = midi:
+# SOUND_MIDI_BAUD    = 31250

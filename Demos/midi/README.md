@@ -7,18 +7,27 @@ real hardware over USB-MIDI). MIDI is just a UART at 31250 baud, so a
 plain serial channel *is* a MIDI port — no software synthesis, no
 SoundFont, nothing to license.
 
+There are two ways to get a MIDI port on the machine, and a demo for
+each:
+
+| Profile | MIDI port | Program |
+|---------|-----------|---------|
+| `midi`  | an SIO-2 channel wired to `midi:` (data `24h`, status `25h`, 8251) | `MIDIPLAY` |
+| `midi2` | the sound card's **on-board 6850 MIDI UART** (`SOUND_MIDI`, B2/B3) | `MIDIPLAY2` |
+
+The second is the period-correct "sound card with a built-in MIDI UART"
+(like the AdLib/MPU-401 lineage) - optionally "stuffed" via
+`SOUND_MIDI = on`.
+
 ## Run it
 
 From `cpmemu\` (start.bat launches fdcServer too, so the disk is served):
 ```
-start.bat --profile midi
+start.bat --profile midi        (SIO-2 channel)    then  A> MIDIPLAY
+start.bat --profile midi2       (on-board 6850)    then  A> MIDIPLAY2
 ```
-Then at the CP/M prompt:
-```
-A> MIDIPLAY
-```
-You'll hear a C-major scale (C D E F G A B C) in a square-lead voice,
-played through your default MIDI synth.
+Either plays a C-major scale (C D E F G A B C) in a square-lead voice
+through your default MIDI synth.
 
 `MIDIPLAY.COM` ships on the `A:` disk. If `A> DIR MIDIPLAY` doesn't find
 it (e.g. fdcServer was already running with the disk cached), copy it

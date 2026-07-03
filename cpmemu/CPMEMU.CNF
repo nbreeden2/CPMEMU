@@ -157,6 +157,32 @@ ROM = rom\memon80.hex
 # SOUND_HOST = 127.0.0.1
 # SOUND_PORT_TCP = 13751
 
+# SOUND_MIDI = on|off
+#   On-board MIDI port of the sound card: a Motorola 6850 ACIA (the
+#   classic MIDI UART). Off by default - like a period board built with
+#   the MIDI section unstuffed to save cost. Only installed when SOUND
+#   is on. The CP/M program writes raw MIDI bytes to the UART and they
+#   are forwarded to a host MIDI synth (see SOUND_MIDI_BACKEND) - the
+#   emulated machine "speaking MIDI" to an external module, license-free
+#   (no SoundFont, no software synth). MIDI is just a 31250-baud UART.
+# SOUND_MIDI = off
+#
+# SOUND_MIDI_PORT = nn
+#   Hex base port; claims that port + the next one. Default B2
+#   (B2 = control/status, B3 = data), adjacent to the sound card at B0.
+# SOUND_MIDI_PORT = B2
+#
+# SOUND_MIDI_BACKEND = form
+#   Where the MIDI byte stream goes. Same spec syntax as SIO_BACKEND;
+#   default (unset) = "midi:" (the Windows default synth). Use
+#   midi:<index> for a specific device, or com:COMn:31250 for real
+#   hardware via a serial-MIDI adapter.
+# SOUND_MIDI_BACKEND = midi:
+#
+# SOUND_MIDI_BAUD = n
+#   Transmit throttle in baud; MIDI is 31250. 0 = unthrottled.
+# SOUND_MIDI_BAUD = 31250
+
 # SIO_BACKEND = form
 #   Selects what the placeholder SIO card's data ports are wired to.
 #   Default (key absent) is cmd - the CPMEMU window itself.

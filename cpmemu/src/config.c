@@ -162,6 +162,7 @@ void config_free(void) {
     free(g_config.cfdc_disks_dir);
     for (int i = 0; i < 4; i++) free(g_config.cfdc_drive_path[i]);
     free(g_config.d7a_host);
+    free(g_config.sound_midi_backend_spec);
     free(g_config.ptr300_backend_spec);
     free(g_config.disks_root);
     free(g_config.fif_local_diskmap);
@@ -218,6 +219,9 @@ int config_load(const char *path) {
     g_config.dcdd_enabled    = 1;
     g_config.dazzler_enabled = 1;
     g_config.sound_enabled   = 1;
+    g_config.sound_midi_enabled = 0;      /* opt-in: MIDI section unstuffed */
+    g_config.sound_midi_port    = 0xB2;   /* B2 = ctrl/status, B3 = data */
+    g_config.sound_midi_baud    = 31250;  /* MIDI rate; 0 = unthrottled */
     g_config.cpa_enabled     = 1;
     g_config.apu_enabled     = 1;
     g_config.sio2_enabled    = 1;
@@ -645,6 +649,29 @@ static int parse_one(const char *path, int depth) {
                 had_error = 1; continue;
             }
             g_config.sound_port_tcp = (uint16_t)n;
+        } else if (ieq(key, "SOUND_MIDI_PORT")) {
+            uint16_t p;
+            if (!parse_hex16(val, &p) || p > 0xFE) {
+                fprintf(stderr, "%s line %d: bad SOUND_MIDI_PORT '%s' "
+                                "(want 00-FE hex; claims that port + next)\n",
+                        fname, lineno, val);
+                had_error = 1; continue;
+            }
+            g_config.sound_midi_port = (uint8_t)p;
+        } else if (ieq(key, "SOUND_MIDI_BACKEND")) {
+            free(g_config.sound_midi_backend_spec);
+            g_config.sound_midi_backend_spec = dup_str(val);
+        } else if (ieq(key, "SOUND_MIDI_BAUD")) {
+            char *end;
+            long n = strtol(val, &end, 10);
+            while (*end == ' ' || *end == '\t') end++;
+            if (*end != 0 || n < 0 || n > 1000000) {
+                fprintf(stderr, "%s line %d: bad SOUND_MIDI_BAUD '%s' "
+                                "(want 0..1000000; 0 = unthrottled)\n",
+                        fname, lineno, val);
+                had_error = 1; continue;
+            }
+            g_config.sound_midi_baud = (int)n;
         } else if (ieq(key, "DCDD_PATH")) {
             /* Directory prefix for bare DRIVE_X filenames. Resolved
              * relative to this CNF file's location once, stored as
@@ -706,6 +733,7 @@ static int parse_one(const char *path, int depth) {
         } else if (ieq(key, "FIF")     || ieq(key, "MMU")   ||
                    ieq(key, "RTC")     || ieq(key, "DCDD")  ||
                    ieq(key, "DAZZLER") || ieq(key, "SOUND") ||
+                   ieq(key, "SOUND_MIDI") ||
                    ieq(key, "CPA")     || ieq(key, "APU")   ||
                    ieq(key, "SIO2")    || ieq(key, "SIO2B") ||
                    ieq(key, "SIO88")   || ieq(key, "SIO88B")||
@@ -722,6 +750,7 @@ static int parse_one(const char *path, int depth) {
             else if (ieq(key, "RTC"))     g_config.rtc_enabled     = v;
             else if (ieq(key, "DCDD"))    g_config.dcdd_enabled    = v;
             else if (ieq(key, "DAZZLER")) g_config.dazzler_enabled = v;
+            else if (ieq(key, "SOUND_MIDI")) g_config.sound_midi_enabled = v;
             else if (ieq(key, "SOUND"))   g_config.sound_enabled   = v;
             else if (ieq(key, "CPA"))     g_config.cpa_enabled     = v;
             else if (ieq(key, "APU"))     g_config.apu_enabled     = v;

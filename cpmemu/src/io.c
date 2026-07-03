@@ -15,6 +15,7 @@
 #include "cromemco_d7a_card.h"
 #include "ptr300.h"
 #include "sound.h"
+#include "sound_midi.h"
 #include "config.h"
 #include "memory.h"
 #include "rtc.h"
@@ -695,5 +696,19 @@ void io_init(void) {
         sound_init(g_config.sound_port,
                    g_config.sound_host,        /* NULL ⇒ default 127.0.0.1 */
                    g_config.sound_port_tcp);   /* 0    ⇒ default 13751     */
+
+        /* Optional on-board MIDI UART (6850). Part of the sound board, so
+         * only installed when the board is present AND the MIDI section is
+         * "stuffed" (SOUND_MIDI = on). Default backend is the midi: sink. */
+        if (g_config.sound_midi_enabled) {
+            const char *spec = g_config.sound_midi_backend_spec
+                             ? g_config.sound_midi_backend_spec : "midi:";
+            serial_backend_t *mb = spec_is_off(spec) ? NULL : io_pick_backend(spec);
+            if (mb) sound_midi_init(g_config.sound_midi_port, mb,
+                                    g_config.sound_midi_baud);
+            else fprintf(stderr,
+                    "sound-midi: backend spec '%s' failed; MIDI UART not installed\n",
+                    spec);
+        }
     } else log_status("sound: disabled by config\n");
 }

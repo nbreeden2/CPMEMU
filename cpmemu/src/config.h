@@ -177,6 +177,15 @@ typedef struct {
      * DAZZLER display's 13750.) */
     char     *sound_host;       /* NULL ⇒ use default 127.0.0.1 */
     uint16_t  sound_port_tcp;   /* 0    ⇒ use default 13751     */
+    /* On-board MIDI UART sub-device of the sound card (a single 6850
+     * ACIA). Opt-in and off by default - period sound boards often left
+     * the MIDI section unstuffed to save cost. Installed only when SOUND
+     * is on AND SOUND_MIDI is on. Defaults: port 0xB2 (B2=control/status,
+     * B3=data), backend "midi:" (the Windows default synth), 31250 baud. */
+    int       sound_midi_enabled;      /* SOUND_MIDI, default off (0) */
+    uint8_t   sound_midi_port;         /* SOUND_MIDI_PORT, default 0xB2 */
+    char     *sound_midi_backend_spec; /* SOUND_MIDI_BACKEND, NULL ⇒ "midi:" */
+    int       sound_midi_baud;         /* SOUND_MIDI_BAUD, default 31250; 0=off */
     /* DCDD card (Altair 88-DCDD / FDC+ floppy controller).
      * Per-drive image paths, drive letters A-D. NULL ⇒ no disk on
      * that slot. The card auto-registers regardless (ports 08/09/0A
