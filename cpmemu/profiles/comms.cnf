@@ -13,7 +13,7 @@
 #                 ATA              (answer an inbound call)
 # To inbound-call from the host: telnet 127.0.0.1 2323
 
-ROM       = ..\..\..\rom\memon80.hex
+ROM       = ..\rom\memon80.hex
 CPU_SPEED = 4
 
 [SIO2]

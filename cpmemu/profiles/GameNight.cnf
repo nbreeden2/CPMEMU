@@ -24,7 +24,7 @@
 #   3. tek-display\build\tek-display.exe --connect 13770
 #   4. cpmemu --profile GameNight
 
-ROM       = ..\..\..\rom\memon80.hex
+ROM       = ..\rom\memon80.hex
 CPU_SPEED = 4
 
 # S-100 Cards

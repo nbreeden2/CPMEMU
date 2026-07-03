@@ -21,6 +21,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <mmsystem.h>   /* timeBeginPeriod for ms-precision Sleep */
+#include <stdarg.h>
 
 static const char *rom_path_cli   = NULL;   /* --rom overrides CNF ROM= */
 static const char *trace_path_cli = NULL;   /* --trace FILE from the CLI */
@@ -138,6 +139,22 @@ static void usage(const char *argv0) {
         argv0);
 }
 
+/* Loud, asterisk-bannered stderr message so a fatal error or an important
+ * warning stands out from the wall of startup text. */
+static void banner_msg(const char *fmt, ...) {
+    static const char bar[] =
+        "****************************************************\n";
+    va_list ap;
+    fputc('\n', stderr);
+    fputs(bar, stderr);
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    fputs(bar, stderr);
+    fputc('\n', stderr);
+    fflush(stderr);
+}
+
 static int parse_args(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--rom") == 0 && i + 1 < argc) {
@@ -234,17 +251,25 @@ int main(int argc, char **argv) {
     if (rom_path) {
         hex_result_t r;
         if (hex_load(rom_path, HEX_MODE_ROM, NULL, &r) != 0) {
-            fprintf(stderr, "ROM load failed: %s\n", rom_path);
+            banner_msg("ROM load FAILED - cannot load '%s'.\n"
+                       "The system boots CP/M through this ROM and will not run\n"
+                       "without it. Check the ROM = path in your .cnf (it is\n"
+                       "resolved relative to that .cnf file's own folder).\n",
+                       rom_path);
             return 2;
         }
         if (!r.any_loaded) {
-            fprintf(stderr, "ROM load: no data in %s\n", rom_path);
+            banner_msg("ROM load FAILED - no data in '%s'.\n", rom_path);
             return 2;
         }
         log_status("ROM: %s  %04X-%04X (%u bytes)\n",
                 rom_path, r.first_addr, r.last_addr, (unsigned)r.bytes_loaded);
     } else {
-        log_status("ROM: (none) - 64K RAM\n");
+        banner_msg("WARNING: no ROM loaded (64K RAM).\n"
+                   "This machine boots CP/M via a boot ROM (e.g. MEMON/80 at\n"
+                   "F800). With no ROM, \"GO F800\" just executes RAM/NOPs and\n"
+                   "appears to hang. Set \"ROM =\" in your .cnf (or pass --rom)\n"
+                   "if you meant to boot CP/M.\n");
     }
 
     if (trace_path_cli) {

@@ -22,7 +22,7 @@
 #     MON> DCDD UNMOUNT B                    unmount B
 # Both rewrite DCDD.disks.cnf so the change survives a restart.
 
-ROM = ..\..\..\rom\FDCBOOT-F800.HEX
+ROM = ..\rom\FDCBOOT-F800.HEX
 
 [SIO88]
 CHA      = cmd

@@ -19,7 +19,7 @@
 #     MON> GO FF00       runs CDBL, boots CP/M from drive A
 #     A>                 CP/M 2.2 (63K) prompt
 
-ROM = ..\..\..\rom\FDCBOOT-FF00.hex
+ROM = ..\rom\FDCBOOT-FF00.hex
 
 [SIO88]
 CHA      = cmd

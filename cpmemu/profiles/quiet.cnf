@@ -7,7 +7,7 @@
 #
 # Launch with:    cpmemu --profile quiet
 
-ROM       = ..\..\..\rom\memon80.hex
+ROM       = ..\rom\memon80.hex
 CPU_SPEED = 4
 
 [SIO2]

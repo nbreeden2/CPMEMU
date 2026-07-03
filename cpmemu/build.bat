@@ -97,6 +97,15 @@ if %RC% equ 0 (
             if not exist build\%%P copy /Y %%P build\%%P >NUL
         )
     )
+    rem Copy the boot ROMs into build\rom\ so the CNFs' ROM = rom\*.hex
+    rem paths are build-local: the build\ folder stays self-contained and
+    rem portable (copy it elsewhere and the ROMs travel with it).
+    if exist ..\rom (
+        if not exist build\rom mkdir build\rom
+        for %%R in (..\rom\*.hex) do (
+            if not exist build\rom\%%~nxR copy /Y %%R build\rom\%%~nxR >NUL
+        )
+    )
 )
 
 popd

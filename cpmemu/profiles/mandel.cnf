@@ -21,7 +21,7 @@ RTC  = off
 APU  = on
 D7A  = off
 
-ROM       = ..\..\..\rom\memon80.hex
+ROM       = ..\rom\memon80.hex
 # Unlimited clock - keeps the 128x128 APU run snappy
 CPU_SPEED = 0
 

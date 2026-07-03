@@ -11,7 +11,7 @@
 #   2. sound-player\build\sound-player.exe   (optional, for audio)
 #   3. cpmemu --profile dazzler
 
-ROM       = ..\..\..\rom\memon80.hex
+ROM       = ..\rom\memon80.hex
 CPU_SPEED = 4
 
 DAZZLER_DISPLAY = 127.0.0.1:13750

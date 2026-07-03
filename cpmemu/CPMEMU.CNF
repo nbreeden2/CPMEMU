@@ -34,10 +34,12 @@
 #   resolved against this CNF file's directory.
 #
 #   --rom on the command line overrides this entry.
-#   No ROM loads by default - the system powers up in the monitor and
-#   boots CP/M from disk. Uncomment to auto-load a monitor/boot ROM
-#   (path is relative to the install dir cpmemu\build\).
-# ROM = ..\..\rom\memon80.hex
+#
+#   MEMON/80 is the boot ROM: at the MON> prompt you type "GO F800" to
+#   run its loader and boot CP/M, so the ROM loads by default. build.bat
+#   copies rom\*.hex into build\rom\, so this path is build-local - it
+#   stays valid even if you copy the build\ folder to another install.
+ROM = rom\memon80.hex
 
 # AUTOSTART = xxxx
 #   If present, the CPU is released at this hex address at power-on (no
