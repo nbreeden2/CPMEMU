@@ -1,4 +1,4 @@
-; MIDIPLAY2.ASM - play a C-major scale out the sound card's ON-BOARD
+; MIDPLAY2.ASM - play a C-major scale out the sound card's ON-BOARD
 ; MIDI port (the 6850 MIDI UART, SOUND_MIDI at B2/B3).
 ;
 ; Same tune as MIDIPLAY.ASM, but targets the sound board's built-in
@@ -7,7 +7,7 @@
 ;   * status is at the EVEN port (B2), data at the ODD port (B3)
 ;   * transmit-ready is TDRE = bit 1 (02h), not TxRDY = bit 0
 ;
-; Run:   cpmemu --profile midi2   then at A>   MIDIPLAY2
+; Run:   cpmemu --profile midi2   then at A>   MIDPLAY2
 ; (the midi2 profile sets SOUND_MIDI = on, wiring B2/B3 to midi:).
 ;
 MDATA   EQU     0B3H        ; 6850 transmit/receive data register

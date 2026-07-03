@@ -3,11 +3,11 @@
 # Unlike the "midi" profile (which borrows an SIO-2 channel), this
 # "stuffs" the sound board's built-in MIDI section: a 6850 ACIA at
 # B2 (control/status) + B3 (data), forwarded to the Windows default
-# synth. At A> run MIDIPLAY2 to hear a C-major scale.
+# synth. At A> run MIDPLAY2 to hear a C-major scale.
 #
 #   cpmemu --profile midi2       (or: start.bat --profile midi2)
 #
-# See Demos/midi/README.md and Demos/midi/MIDIPLAY2.ASM.
+# See Demos/midi/README.md and Demos/midi/MIDPLAY2.ASM.
 
 INCLUDE ..\CPMEMU.CNF
 

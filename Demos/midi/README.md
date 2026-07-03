@@ -13,18 +13,22 @@ each:
 | Profile | MIDI port | Program |
 |---------|-----------|---------|
 | `midi`  | an SIO-2 channel wired to `midi:` (data `24h`, status `25h`, 8251) | `MIDIPLAY` |
-| `midi2` | the sound card's **on-board 6850 MIDI UART** (`SOUND_MIDI`, B2/B3) | `MIDIPLAY2` |
+| `midi2` | the sound card's **on-board 6850 MIDI UART** (`SOUND_MIDI`, B2/B3) | `MIDPLAY2` |
 
 The second is the period-correct "sound card with a built-in MIDI UART"
 (like the AdLib/MPU-401 lineage) - optionally "stuffed" via
 `SOUND_MIDI = on`.
+
+> The program is `MIDPLAY2` (8 chars), not `MIDIPLAY2` (9): CP/M
+> filenames are 8.3, so a 9-char name gets truncated - and here it
+> collided with `MIDIPLAY`, silently running the wrong demo.
 
 ## Run it
 
 From `cpmemu\` (start.bat launches fdcServer too, so the disk is served):
 ```
 start.bat --profile midi        (SIO-2 channel)    then  A> MIDIPLAY
-start.bat --profile midi2       (on-board 6850)    then  A> MIDIPLAY2
+start.bat --profile midi2       (on-board 6850)    then  A> MIDPLAY2
 ```
 Either plays a C-major scale (C D E F G A B C) in a square-lead voice
 through your default MIDI synth.
