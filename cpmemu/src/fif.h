@@ -19,11 +19,10 @@ void fif_shutdown(void);
 void    fif_port_out(uint8_t value);
 uint8_t fif_port_in (void);
 
-#ifdef FIF_LOCAL
-/* Activate FIF=local: serve the drives in diskmap_path in-process (no
- * fdcServer / no socket). Returns drives mounted (>=0) or -1 (no map).
- * Defined in fif.c; the disk core lives in the local-use-only fifc module. */
+/* Activate the internal FIF backend: serve the drives in diskmap_path
+ * in-process (no fdcServer / no socket). Returns drives mounted (>=0) or
+ * -1 (no map). Defined in fif.c under -DFIF_LOCAL; the disk core lives in
+ * the fifc module, which the standard build now links unconditionally. */
 int fif_local_enable(const char *diskmap_path);
-#endif
 
 #endif

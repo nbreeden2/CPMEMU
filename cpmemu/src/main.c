@@ -27,6 +27,8 @@ static const char *rom_path_cli   = NULL;   /* --rom overrides CNF ROM= */
 static const char *trace_path_cli = NULL;   /* --trace FILE from the CLI */
 static const char *fdc_host       = "127.0.0.1";
 static int         fdc_port     = 13740;
+static int         host_from_cli  = 0;      /* --host given: overrides CNF FIF_HOST */
+static int         port_from_cli  = 0;      /* --port given: overrides CNF FIF_PORT */
 static int         no_config    = 0;
 static const char *profile_cli  = NULL;     /* --profile NAME loads profiles/NAME.cnf */
 static int         catchup_cap_cli = -1;    /* --catchup-ms; -1 = not set */
@@ -166,9 +168,9 @@ static int parse_args(int argc, char **argv) {
         } else if (strcmp(argv[i], "--trace") == 0 && i + 1 < argc) {
             trace_path_cli = argv[++i];
         } else if (strcmp(argv[i], "--host") == 0 && i + 1 < argc) {
-            fdc_host = argv[++i];
+            fdc_host = argv[++i]; host_from_cli = 1;
         } else if (strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
-            fdc_port = atoi(argv[++i]);
+            fdc_port = atoi(argv[++i]); port_from_cli = 1;
         } else if (strcmp(argv[i], "--catchup-ms") == 0 && i + 1 < argc) {
             int v = atoi(argv[++i]);
             if (v < 0 || v > 60000) {
@@ -315,20 +317,36 @@ int main(int argc, char **argv) {
      * bridge, test scripts). Disabled if CONTROL_PORT = 0. */
     (void)control_init(g_config.control_port);
 
-    /* fdcServer may not be up yet — connect attempt is best-effort; the
-     * FIF module will lazily retry on the next disk access. */
-    (void)fif_init(fdc_host, fdc_port);
-
-#ifdef FIF_LOCAL
-    /* FIF=local (Path A): if the CNF named a diskmap, serve disks in-process
-     * from the C disk core — no fdcServer, no socket. Once active, port FDh
-     * bypasses the TCP transport entirely. */
-    if (g_config.fif_local_diskmap) {
-        int nm = fif_local_enable(g_config.fif_local_diskmap);
-        log_status("fif: LOCAL mode - %d drive(s) from %s\n",
-                   nm, g_config.fif_local_diskmap);
+    /* FIF disk controller. One exe links both backends; the CNF's FIF= key
+     * picks one at runtime (default = internal, so no server is needed):
+     *   internal  - the built-in in-process C disk core, served from a
+     *               diskmap.json (FIF_DISKMAP=). No fdcServer, no socket.
+     *   fdcserver - David McNaughton's fdcServer over TCP (FIF_HOST/_PORT,
+     *               or --host/--port). Best-effort connect; the FIF module
+     *               lazily retries on the next disk access. */
+    if (g_config.fif_enabled) {
+        if (g_config.fif_backend == FIF_BACKEND_FDCSERVER) {
+            const char *h = fdc_host;
+            int         p = fdc_port;
+            if (!host_from_cli && g_config.fif_host) h = g_config.fif_host;
+            if (!port_from_cli && g_config.fif_port) p = g_config.fif_port;
+            fdc_host = h; fdc_port = p;   /* reflected in the boot banner */
+            (void)fif_init(h, p);
+            log_status("FIF: fdcserver backend - %s:%d\n", h, p);
+        } else {
+            const char *dm = g_config.fif_local_diskmap
+                             ? g_config.fif_local_diskmap : "diskmap.json";
+            int nm = fif_local_enable(dm);
+            if (nm < 0) {
+                banner_msg("FIF (internal) FAILED: cannot load diskmap\n"
+                           "  %s\n"
+                           "Set FIF_DISKMAP in CPMEMU.CNF, or use FIF = fdcserver.",
+                           dm);
+                return 2;
+            }
+            log_status("FIF: internal disk core - %d drive(s) from %s\n", nm, dm);
+        }
     }
-#endif
 
     /* Apply CPU personality from config — drives the disassembler,
      * register display, and 8080-mode opcode trap. Runtime-overridable

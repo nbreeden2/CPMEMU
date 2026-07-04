@@ -166,6 +166,7 @@ void config_free(void) {
     free(g_config.ptr300_backend_spec);
     free(g_config.disks_root);
     free(g_config.fif_local_diskmap);
+    free(g_config.fif_host);
     for (int i = 0; i < 4; i++) free(g_config.dcdd_drive_path[i]);
     free(g_config.dcdd_path_prefix);
     free(g_config.dcdd_state_file);
@@ -213,7 +214,10 @@ int config_load(const char *path) {
      * before. CNF can flip any of these to off to free the card's
      * ports for something else (or just keep MON> CARDS tidy). */
     g_config.fif_enabled     = 1;
-    g_config.fif_local_diskmap = NULL;   /* TCP transport unless FIF_LOCAL= set */
+    g_config.fif_backend     = FIF_BACKEND_INTERNAL; /* built-in disks, no server */
+    g_config.fif_local_diskmap = NULL;   /* default resolved at init if unset */
+    g_config.fif_host        = NULL;     /* NULL = 127.0.0.1 */
+    g_config.fif_port        = 0;        /* 0 = 13740 */
     g_config.mmu_enabled     = 1;
     g_config.rtc_enabled     = 1;
     g_config.dcdd_enabled    = 1;
@@ -621,11 +625,27 @@ static int parse_one(const char *path, int depth) {
         } else if (ieq(key, "DISKS_ROOT")) {
             free(g_config.disks_root);
             g_config.disks_root = resolve_path(path, val);
-        } else if (ieq(key, "FIF_LOCAL")) {
-            /* Path to a diskmap.json served in-process (FIF=local). Resolved
-             * against the CNF dir. Only activated in a -DFIF_LOCAL build. */
+        } else if (ieq(key, "FIF_DISKMAP") || ieq(key, "FIF_LOCAL")) {
+            /* Path to the diskmap.json served in-process by the internal FIF
+             * backend. Resolved against the CNF dir. FIF_LOCAL is the legacy
+             * alias. */
             free(g_config.fif_local_diskmap);
             g_config.fif_local_diskmap = resolve_path(path, val);
+        } else if (ieq(key, "FIF_HOST")) {
+            /* fdcserver backend: host of David McNaughton's fdcServer. */
+            free(g_config.fif_host);
+            g_config.fif_host = strdup(val);
+        } else if (ieq(key, "FIF_PORT")) {
+            /* fdcserver backend: TCP port of fdcServer. */
+            char *end;
+            long n = strtol(val, &end, 10);
+            while (*end == ' ' || *end == '\t') end++;
+            if (*end != 0 || n < 1 || n > 65535) {
+                fprintf(stderr, "%s line %d: bad FIF_PORT '%s' (1-65535)\n",
+                        fname, lineno, val);
+                had_error = 1; continue;
+            }
+            g_config.fif_port = (int)n;
         } else if (ieq(key, "SOUND_PORT")) {
             uint16_t p;
             if (!parse_hex16(val, &p) || p > 0xFF) {
@@ -730,7 +750,30 @@ static int parse_one(const char *path, int depth) {
                 if (c >= 'A' && c <= 'D') mask |= (uint8_t)(1u << (c - 'A'));
             }
             g_config.dcdd_readonly_mask = mask;
-        } else if (ieq(key, "FIF")     || ieq(key, "MMU")   ||
+        } else if (ieq(key, "FIF")) {
+            /* Disk-controller backend selector:
+             *   off                        -> no FIF card
+             *   internal | on | local | yes/true/1 -> built-in disk core (default)
+             *   fdcserver | tcp | external -> fdcServer over TCP
+             */
+            if (ieq(val, "off") || ieq(val, "no") ||
+                ieq(val, "false") || ieq(val, "0")) {
+                g_config.fif_enabled = 0;
+            } else if (ieq(val, "internal") || ieq(val, "local") ||
+                       ieq(val, "on") || ieq(val, "yes") ||
+                       ieq(val, "true") || ieq(val, "1")) {
+                g_config.fif_enabled = 1;
+                g_config.fif_backend = FIF_BACKEND_INTERNAL;
+            } else if (ieq(val, "fdcserver") || ieq(val, "tcp") ||
+                       ieq(val, "external")) {
+                g_config.fif_enabled = 1;
+                g_config.fif_backend = FIF_BACKEND_FDCSERVER;
+            } else {
+                fprintf(stderr, "%s line %d: bad FIF '%s' "
+                        "(use internal/fdcserver/off)\n", fname, lineno, val);
+                had_error = 1; continue;
+            }
+        } else if (ieq(key, "MMU")   ||
                    ieq(key, "RTC")     || ieq(key, "DCDD")  ||
                    ieq(key, "DAZZLER") || ieq(key, "SOUND") ||
                    ieq(key, "SOUND_MIDI") ||
@@ -745,8 +788,7 @@ static int parse_one(const char *path, int depth) {
                         fname, lineno, key, val);
                 had_error = 1; continue;
             }
-            if      (ieq(key, "FIF"))     g_config.fif_enabled     = v;
-            else if (ieq(key, "MMU"))     g_config.mmu_enabled     = v;
+            if      (ieq(key, "MMU"))     g_config.mmu_enabled     = v;
             else if (ieq(key, "RTC"))     g_config.rtc_enabled     = v;
             else if (ieq(key, "DCDD"))    g_config.dcdd_enabled    = v;
             else if (ieq(key, "DAZZLER")) g_config.dazzler_enabled = v;

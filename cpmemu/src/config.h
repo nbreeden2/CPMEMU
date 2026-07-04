@@ -15,6 +15,9 @@
  * VERBOSE hasn't been parsed yet at that point. */
 void log_status(const char *fmt, ...);
 
+/* FIF disk-controller backend, selected by the CNF's FIF= key. */
+enum { FIF_BACKEND_INTERNAL = 0, FIF_BACKEND_FDCSERVER = 1 };
+
 /* Parsed CPMEMU.CNF. Fields are populated by config_load; consumers read
  * them directly. rom_path is non-NULL iff the CNF supplied a ROM= entry.
  * rom_path is an absolute path when the CNF value was relative, resolved
@@ -215,11 +218,20 @@ typedef struct {
      * on/off/yes/no/true/false/1/0. SIO and PTR-300 stay gated
      * on their existing spec keys; nothing changed there. */
     int       fif_enabled;
-    /* FIF=local (Path A): when set, the in-process C disk core serves the
-     * drives listed in this diskmap.json instead of talking to fdcServer over
-     * TCP. Parsed always (so a tk.cnf is portable); only *activated* in a
-     * build compiled with -DFIF_LOCAL. NULL = use the TCP transport. */
+    /* FIF disk-controller backend (CNF key FIF=). The standard cpmemu.exe
+     * links the in-process disk core AND the TCP transport; this selects
+     * which one serves the drives at runtime. Default = internal so the
+     * system boots with no server process. */
+    int       fif_backend;          /* FIF_BACKEND_INTERNAL / _FDCSERVER */
+    /* internal backend: the diskmap.json served in-process by the C disk
+     * core (no fdcServer, no socket). Resolved against the CNF dir. CNF key
+     * FIF_DISKMAP (alias FIF_LOCAL). */
     char     *fif_local_diskmap;
+    /* fdcserver backend: TCP host/port of David McNaughton's fdcServer.
+     * NULL host / 0 port = built-in defaults (127.0.0.1 : 13740). A CLI
+     * --host/--port takes precedence over these. */
+    char     *fif_host;
+    int       fif_port;
     int       mmu_enabled;
     int       rtc_enabled;
     int       dcdd_enabled;

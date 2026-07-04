@@ -128,6 +128,32 @@ ROM = rom\memon80.hex
 #   127.0.0.1 only; never exposed externally. 0 = disabled. Default 13760.
 # CONTROL_PORT = 13760
 
+# FIF = internal | fdcserver | off
+#   Selects the FIF disk-controller backend (port FDh). One cpmemu.exe
+#   contains both; this picks which serves the drives at runtime.
+#     internal   built-in in-process disk core - NO server process needed.
+#                Reads the drive map named by FIF_DISKMAP. THIS IS THE
+#                DEFAULT, so the system boots out of the box.
+#     fdcserver  talk to David McNaughton's fdcServer over TCP. Use this
+#                for the developer /reload workflow (edit a host file, hit
+#                the fdcServer web UI, CP/M sees it live). Requires Python
+#                + fdcServer installed separately - a developer tool.
+#     off        no disk controller (port FDh reads bus pull-up FFh).
+#   Aliases: on/local -> internal ; tcp/external -> fdcserver.
+FIF = internal
+#
+# FIF_DISKMAP = path
+#   internal backend: the diskmap.json listing the mounted drives. Drive
+#   paths inside it resolve relative to the map's own folder. CNF-relative.
+FIF_DISKMAP = disks\diskmap.json
+#
+# FIF_HOST = host   (default 127.0.0.1)
+# FIF_PORT = n      (default 13740)
+#   fdcserver backend only: where fdcServer is listening. A CLI --host /
+#   --port overrides these.
+# FIF_HOST = 127.0.0.1
+# FIF_PORT = 13740
+
 # DISKS_ROOT = path
 #   Absolute or CNF-relative path to the .unpacked disk-image tree the
 #   running fdcServer is using. Surfaced over the control protocol as
@@ -357,8 +383,8 @@ ROM = rom\memon80.hex
 # conditional on their own backend keys, so they're not in this list.
 #
 # Accepted values: on/off, yes/no, true/false, 1/0. Each key is independent.
+# (FIF is NOT here - it takes internal/fdcserver/off; see the FIF section above.)
 #
-# FIF     = on    # port FD       - fdcServer disk bridge (IMSAI flow)
 # MMU     = on    # ports 40, F3  - Z80pack-style bank-select (CP/M 3)
 # RTC     = on    # ports 41, 42  - Z80pack-style real-time clock
 # DCDD    = on    # ports 08-0A   - Altair 88-DCDD floppy controller

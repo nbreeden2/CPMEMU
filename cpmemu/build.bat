@@ -73,10 +73,11 @@ rem of the shared shim names. Keep them separate - the FDC needs
 rem stdbool in sim.h and an O_BINARY override in unistd.h that the
 rem TUART doesn't, and trying to share would mean one set of shims
 rem catering to the union of both cards' needs.
-cl /nologo /W3 /O2 /D_CRT_SECURE_NO_WARNINGS ^
-   /I src\cromemco_fdc /I src\cromemco_tuart ^
+cl /nologo /W3 /O2 /D_CRT_SECURE_NO_WARNINGS /DFIF_LOCAL ^
+   /I src\cromemco_fdc /I src\cromemco_tuart /I ..\fifc ^
    /Fe:build\cpmemu.exe /Fo:build\\ ^
    src\main.c src\cpu.c src\memory.c src\io.c src\tty.c src\hex.c src\fif.c src\trace.c src\monitor.c src\config.c src\bp.c src\bpio.c src\disasm.c src\s100.c src\dazzler.c src\control.c src\serial_cmd.c src\serial_tcp.c src\serial_com.c src\serial_file.c src\serial_modem.c src\serial_midi.c src\midi_parse.c src\sio2.c src\sio88.c src\ptr300.c src\sound.c src\sound_midi.c src\rtc.c src\dcdd.c src\am9511_card.c src\snapshot.c src\am9511\am9511.c src\am9511\floatcnv.c src\am9511\ova.c src\cromemco_tuart_card.c src\cromemco_tuart\cromemco-tu-art.c src\cromemco_tuart\cromemco-hal.c src\cromemco_fdc_card.c src\cromemco_fdc\cromemco-fdc.c src\cromemco_fdc\cromemco-fdc-stubs.c src\cromemco_d7a_card.c ^
+   ..\fifc\fif_geom.c ..\fifc\fif_disk.c ..\fifc\fif_image.c ..\fifc\fif_directory.c ..\fifc\fif_dirfs.c ..\fifc\fif_diskmap.c ..\fifc\fif_local_glue.c ^
    /link kernel32.lib user32.lib ws2_32.lib winmm.lib
 
 set RC=%ERRORLEVEL%
