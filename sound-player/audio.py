@@ -1,142 +1,58 @@
 """Audio rendering for sound-player.
 
-Step 2b: a MIDI rendering path via FluidSynth + a SoundFont. Wraps
-pyfluidsynth's Synth + MidiPlayer with a small track-name → GM
-program-change pre-processor so the GB-style MIDIs (tracks named
-`Square 1`, `Square 2`, `Wave`, `Noise`) render as their intended
-voicings on any GM SoundFont, without touching the source MIDI.
+MIDI cart slots are rendered by sequencing the file out to a HOST MIDI
+synth (the Windows default GM synth, or a chosen device) via the OS
+multimedia API (winmm) - no in-process software synthesis, no SoundFont.
+That keeps the player license-free: mido (MIT) parses the file and winmm
+(an OS API) plays it. A small track-name -> GM program pre-processor maps
+the GB-style MIDIs (tracks named `Square 1`, `Wave`, `Noise`) onto stock
+GM voices first.
 
-Two import-time concerns we handle here so callers don't have to:
-
-  1. pyfluidsynth has a hardcoded `os.add_dll_directory(
-     'C:\\tools\\fluidsynth\\bin')` at module top. If that path
-     doesn't exist on the host, the import raises. We monkey-patch
-     `os.add_dll_directory` to silently swallow FileNotFoundError
-     for the duration of the import.
-
-  2. We add `<sound-player>/.fluidsynth/bin/` to the Windows DLL
-     search path so libfluidsynth-3.dll can be loaded without
-     installing FluidSynth system-wide. README documents how to
-     populate that folder.
+SID cart slots are handled by SidRenderer (shelling out to sidplayfp.exe).
 """
 
 from __future__ import annotations
 
-import contextlib
+import ctypes
 import logging
-import os
 import subprocess
 import sys
-import tempfile
 import threading
+from ctypes import wintypes
 from pathlib import Path
 
-# ---- pyfluidsynth load workaround -------------------------------------
+import mido
 
-from respath import resource_base            # noqa: E402
+# ---- winmm MIDI output (ctypes) ---------------------------------------
 
-_HERE = resource_base()
-_LOCAL_FS_DIR = _HERE / ".fluidsynth" / "bin"
-
-if sys.platform == "win32":
-    if _LOCAL_FS_DIR.is_dir():
-        os.add_dll_directory(str(_LOCAL_FS_DIR))
-        os.environ["PATH"] = str(_LOCAL_FS_DIR) + os.pathsep + os.environ.get("PATH", "")
-
-    # pyfluidsynth (1.3.4) does add_dll_directory('C:\tools\fluidsynth\bin')
-    # at import time and explodes if that path doesn't exist. Wrap the
-    # call in a swallow that returns a no-op cookie object so the import
-    # path completes regardless of the host's directory layout.
-    _orig_add_dll_directory = os.add_dll_directory
-
-    class _NoopCookie:
-        def close(self):
-            pass
-
-    def _safe_add_dll_directory(path):
-        try:
-            return _orig_add_dll_directory(path)
-        except (FileNotFoundError, OSError):
-            return _NoopCookie()
-
-    os.add_dll_directory = _safe_add_dll_directory  # type: ignore[assignment]
-
-import fluidsynth                                    # noqa: E402
-import mido                                          # noqa: E402
+_MIDI_MAPPER = 0xFFFFFFFF   # (UINT)-1 = the Windows default MIDI device
 
 if sys.platform == "win32":
-    os.add_dll_directory = _orig_add_dll_directory   # restore
-
-# pyfluidsynth 1.3.4 doesn't expose fluid_player_set_loop in its
-# Synth wrapper, so we bind it directly off the loaded CDLL. The
-# symbol is in libfluidsynth-3.dll. Argument is the loop count
-# (-1 = forever, 1 = play once, etc.).
-import ctypes  # noqa: E402
-_fl_set_loop = fluidsynth._fl.fluid_player_set_loop
-_fl_set_loop.argtypes = [ctypes.c_void_p, ctypes.c_int]
-_fl_set_loop.restype = ctypes.c_int
-
-_LOG_CB_TYPE = ctypes.CFUNCTYPE(None, ctypes.c_int, ctypes.c_char_p, ctypes.c_void_p)
-_fl_set_log = fluidsynth._fl.fluid_set_log_function
-_fl_set_log.argtypes = [ctypes.c_int, _LOG_CB_TYPE, ctypes.c_void_p]
-_fl_set_log.restype = _LOG_CB_TYPE
-_NULL_LOG_CB = _LOG_CB_TYPE(lambda level, msg, data: None)
+    _winmm = ctypes.WinDLL("winmm")
+    # midiOutOpen(LPHMIDIOUT, UINT device, DWORD_PTR cb, DWORD_PTR inst, DWORD flags)
+    _winmm.midiOutOpen.argtypes = [ctypes.POINTER(wintypes.HANDLE), wintypes.UINT,
+                                   ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD]
+    _winmm.midiOutOpen.restype = wintypes.UINT
+    _winmm.midiOutShortMsg.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    _winmm.midiOutShortMsg.restype = wintypes.UINT
+    _winmm.midiOutReset.argtypes = [wintypes.HANDLE]
+    _winmm.midiOutClose.argtypes = [wintypes.HANDLE]
+    _winmm.midiOutGetNumDevs.restype = wintypes.UINT
+else:
+    _winmm = None
 
 
-@contextlib.contextmanager
-def _silenced_libfluidsynth():
-    saved = [_fl_set_log(level, _NULL_LOG_CB, None) for level in range(5)]
-    try:
-        yield
-    finally:
-        for level, cb in enumerate(saved):
-            _fl_set_log(level, cb, None)
+def _pack_short(msg: "mido.Message") -> int:
+    """Pack a mido channel/short message into the winmm midiOutShortMsg
+    layout: status | data0<<8 | data1<<16."""
+    b = msg.bytes()
+    dw = b[0]
+    if len(b) > 1:
+        dw |= b[1] << 8
+    if len(b) > 2:
+        dw |= b[2] << 16
+    return dw
 
-
-def probe_audio_drivers() -> list[tuple[str, str]]:
-    """Try each known FluidSynth audio driver in turn. Returns a list
-    of (driver_name, status_string) — status is "OK" if the driver
-    starts and yields the device, otherwise a short error string.
-    Useful as a --list-drivers helper so users can see what's actually
-    compiled into the bundled libfluidsynth-3.dll on this host."""
-    candidates = [
-        # Windows
-        "dsound", "wasapi", "waveout",
-        # cross-platform
-        "sdl3", "sdl2", "portaudio", "jack",
-        # Unix-y (mostly here for completeness; bundled lib is Windows-only)
-        "alsa", "pulseaudio", "pipewire", "coreaudio",
-    ]
-
-    # Silence libfluidsynth's chatty "Couldn't find audio driver X" /
-    # "MIDI in devices not found" error stream during probing — we're
-    # asking precisely those questions and don't need each individual
-    # answer printed.
-    results: list[tuple[str, str]] = []
-    with _silenced_libfluidsynth():
-        for drv in candidates:
-            try:
-                fs = fluidsynth.Synth(samplerate=44100, gain=0.0)
-            except Exception as e:
-                results.append((drv, f"Synth() failed: {e}"))
-                continue
-            try:
-                fs.start(driver=drv)
-                # pyfluidsynth doesn't raise on bad driver names — it
-                # stores a NULL audio_driver handle. Check explicitly.
-                if not fs.audio_driver:
-                    results.append((drv, "not in this build"))
-                else:
-                    results.append((drv, "OK"))
-            except Exception as e:
-                msg = str(e)
-                if len(msg) > 80:
-                    msg = msg[:77] + "..."
-                results.append((drv, f"failed: {msg}"))
-            finally:
-                try: fs.delete()
-                except Exception: pass
-    return results
 
 # ---- Track-name → GM program mapping ----------------------------------
 
@@ -149,8 +65,8 @@ GM_SAW_LEAD    = 81   # "Lead 2 (sawtooth)"
 GM_BIRD_TWEET  = 122  # decent fallback for a wave/noise oddity
 
 # Map a MIDI track name to a GM program override. Returning None means
-# "leave the channel alone" (the SoundFont's default for whatever the
-# MIDI specifies, or program 0 if it doesn't).
+# "leave the channel alone" (the synth's default for whatever the MIDI
+# specifies, or program 0 if it doesn't).
 def map_track_name_to_program(name: str) -> int | None:
     n = (name or "").strip().lower()
     if n.startswith("square 1") or n.startswith("square 2"):
@@ -172,7 +88,7 @@ def preprocess_midi_for_gb(in_path: Path) -> mido.MidiFile:
     channel with the right GM program.
 
     The GB Korobeiniki MIDI we test against keeps every track on
-    channel 0 (one mixed monophonic stream). FluidSynth needs distinct
+    channel 0 (one mixed monophonic stream). The synth needs distinct
     channels to render distinct voices, so we walk the tracks, rebind
     their channel-bearing events to a per-track channel, and inject a
     program_change at the start so each voice picks up its target
@@ -241,173 +157,100 @@ def preprocess_midi_for_gb(in_path: Path) -> mido.MidiFile:
 # ---- MidiRenderer -----------------------------------------------------
 
 class MidiRenderer:
-    """Wraps a FluidSynth Synth + MidiPlayer for one playback at a time.
+    """Sequences a MIDI file out to a host MIDI device via winmm.
 
-    play(path) loops the file forever via FluidSynth's player loop count.
-    stop() halts. play(another) swaps the loaded MIDI cleanly.
-    shutdown() releases everything.
+    play(path) starts a worker thread that pre-processes the file and
+    plays its events in real time (mido paces them, tempo-aware). With
+    loop=True the song repeats until stop() or the next play(). With
+    loop=False it plays once and fires on_end() at the natural end.
+    stop() silences immediately; shutdown() closes the device.
 
-    Audio output goes through FluidSynth's built-in driver (DirectSound
-    on Windows by default). No PCM thread we have to feed ourselves.
+    Rendering happens on whatever synth the host MIDI device points at
+    (the built-in Microsoft GS Wavetable Synth by default). We only emit
+    MIDI - no samples, no SoundFont.
     """
 
-    def __init__(self, soundfont_path: Path,
-                 audio_driver: str = "dsound",
-                 sample_rate: int = 44100,
-                 gain: float = 2.0):
+    def __init__(self, device: int | None = None):
+        if _winmm is None:
+            raise RuntimeError("winmm MIDI output is only available on Windows")
         self._lock = threading.Lock()
-        self._sf_path = soundfont_path
-        # Silence libfluidsynth's startup chatter - it logs "not enough
-        # MIDI in devices" (we don't want a MIDI keyboard) and a probe
-        # for a DirectSound device named "default" that always misses
-        # before falling through to the real default. Both are benign.
-        with _silenced_libfluidsynth():
-            self._synth = fluidsynth.Synth(samplerate=sample_rate, gain=gain)
-            try:
-                self._synth.start(driver=audio_driver)
-            except Exception:
-                self._synth.delete()
-                raise
-        self._sfid = self._synth.sfload(str(soundfont_path))
-        # Default program 0 on every channel (FluidSynth picks the
-        # SoundFont's bank-0 program-0 as a baseline; track-name
-        # overrides will replace this where they apply).
-        for ch in range(16):
-            self._synth.program_select(ch, self._sfid, 0, 0)
-        # FluidSynth player handle (opaque pointer from
-        # new_fluid_player). None when no song is loaded.
-        self._player_ptr = None
-        # Path to the pre-processed MIDI for the current playback.
-        # We write to a temp file because FluidSynth's player loads
-        # by path, and we don't want to overwrite the cart's source.
-        self._tmp_path: Path | None = None
-        # Watcher thread (once-mode only). Daemon — we don't join it.
-        self._watcher: threading.Thread | None = None
-        logging.info("audio: FluidSynth synth started with %s on '%s'",
-                     soundfont_path.name, audio_driver)
+        self._thread: threading.Thread | None = None
+        self._stop = threading.Event()
+        self._hmo: wintypes.HANDLE | None = None
 
-    def _release_temp(self) -> None:
-        if self._tmp_path is not None:
-            try:
-                self._tmp_path.unlink()
-            except OSError:
-                pass
-            self._tmp_path = None
+        dev = _MIDI_MAPPER if device is None else (wintypes.UINT(int(device)).value)
+        h = wintypes.HANDLE()
+        rc = _winmm.midiOutOpen(ctypes.byref(h), dev, None, None, 0)
+        if rc != 0:
+            raise RuntimeError(f"midiOutOpen failed (device={device}, err={rc})")
+        self._hmo = h
+        logging.info("audio: MIDI out opened (%s) → host synth; %u device(s) present",
+                     "default device" if device is None else f"device {device}",
+                     _winmm.midiOutGetNumDevs())
 
-    def _release_player(self) -> None:
-        """Stop and free the current FluidSynth player, if any. Caller
-        must hold _lock."""
-        if self._player_ptr is None:
-            return
-        fluidsynth.fluid_player_stop(self._player_ptr)
-        # fluid_player_join blocks until the player thread exits — keeps
-        # us from deleting under it. Localhost playback is instantaneous
-        # to stop, so this returns quickly.
+    # ---- internals (worker thread) ----
+    def _send(self, msg) -> None:
+        if self._hmo is not None:
+            _winmm.midiOutShortMsg(self._hmo, _pack_short(msg))
+
+    def _silence(self) -> None:
+        """Turn off all notes on all channels (midiOutReset)."""
+        if self._hmo is not None:
+            _winmm.midiOutReset(self._hmo)
+
+    def _worker(self, midi_path: Path, loop: bool, on_end) -> None:
         try:
-            fluidsynth.fluid_player_join(self._player_ptr)
-        except Exception:
-            pass
-        fluidsynth.delete_fluid_player(self._player_ptr)
-        self._player_ptr = None
-        for ch in range(16):
-            self._synth.all_notes_off(ch)
-
-    def play(self, midi_path: Path, loop: bool = True,
-             on_end=None) -> None:
-        """Load and start playback of midi_path. Replaces any currently-
-        playing song. Caller is expected to send NOW_PLAYING to cpmemu
-        after this returns.
-
-        loop=True  : FluidSynth's player loops the file forever.
-        loop=False : Plays through once. When the song reaches its end
-                     a watcher thread fires `on_end()` so the caller
-                     can emit NOW_STOPPED to cpmemu.
-
-        on_end is ignored when loop=True. on_end runs on the watcher
-        thread, *not* the caller's thread; it must be safe to call
-        without holding the renderer's lock.
-        """
-        with self._lock:
-            self._release_player()
-            self._release_temp()
-
-            # Reset every channel to the SoundFont's program 0 before
-            # the new song's overrides apply.
-            for ch in range(16):
-                self._synth.program_select(ch, self._sfid, 0, 0)
-
-            # Pre-process: rebind tracks to per-track channels, inject
-            # program-change events. Save to a temp file FluidSynth's
-            # player can consume.
             mf = preprocess_midi_for_gb(midi_path)
-            fd, tmp_str = tempfile.mkstemp(prefix="sndply-", suffix=".mid")
-            os.close(fd)
-            tmp = Path(tmp_str)
-            mf.save(str(tmp))
-            self._tmp_path = tmp
-
-            ptr = fluidsynth.new_fluid_player(self._synth.synth)
-            if not ptr:
-                self._release_temp()
-                raise RuntimeError("new_fluid_player returned NULL")
-            try:
-                if fluidsynth.fluid_player_add(ptr, str(tmp).encode("utf-8")) != 0:
-                    raise RuntimeError(f"fluid_player_add failed for {tmp}")
-                # FluidSynth loop count: -1 = forever, 1 = play once.
-                _fl_set_loop(ptr, -1 if loop else 1)
-                if fluidsynth.fluid_player_play(ptr) != 0:
-                    raise RuntimeError("fluid_player_play failed")
-            except Exception:
-                fluidsynth.delete_fluid_player(ptr)
-                self._release_temp()
-                raise
-
-            self._player_ptr = ptr
-            # Once-mode: kick off a watcher that fires on_end when the
-            # song ends naturally. Loop-mode never ends naturally so no
-            # watcher is needed.
-            if not loop and on_end is not None:
-                self._watcher = threading.Thread(
-                    target=self._watch_end, args=(ptr, on_end), daemon=True)
-                self._watcher.start()
-            else:
-                self._watcher = None
-
-    def _watch_end(self, ptr, on_end) -> None:
-        """Worker thread (once-mode only). Block until the FluidSynth
-        player thread exits — that happens when the song reaches its
-        end OR when fluid_player_stop is called from _release_player.
-        Distinguish the two by checking, under the renderer lock,
-        whether self._player_ptr is still our ptr: if a concurrent
-        stop()/play() ran it'd have nulled or replaced the slot.
-        Only the natural-end case calls on_end."""
-        try:
-            fluidsynth.fluid_player_join(ptr)
         except Exception as e:
-            logging.warning("MidiRenderer watcher join raised: %s", e)
+            logging.error("audio: MIDI parse failed for %s: %s", midi_path, e)
             return
-        with self._lock:
-            natural_end = (self._player_ptr == ptr)
-        if natural_end:
+        while not self._stop.is_set():
+            for msg in mf.play():          # real-time, tempo-aware; skips meta
+                if self._stop.is_set():
+                    break
+                if msg.is_meta or msg.type == "sysex":
+                    continue               # (cart MIDIs don't use SysEx)
+                self._send(msg)
+            if not loop:
+                break
+            self._silence()                # clean note-off between loops
+        self._silence()
+        if not loop and not self._stop.is_set() and on_end is not None:
             logging.debug("audio: MIDI song ended naturally; firing on_end")
             try:
                 on_end()
             except Exception as e:
                 logging.warning("MidiRenderer on_end raised: %s", e)
 
+    def _stop_worker(self) -> None:
+        """Caller holds _lock."""
+        t = self._thread
+        self._thread = None
+        if t is not None:
+            self._stop.set()
+            self._silence()                # immediate quiet
+            t.join(timeout=2.0)
+
+    # ---- public API ----
+    def play(self, midi_path: Path, loop: bool = True, on_end=None) -> None:
+        with self._lock:
+            self._stop_worker()
+            self._stop = threading.Event()
+            self._thread = threading.Thread(
+                target=self._worker, args=(midi_path, loop, on_end), daemon=True)
+            self._thread.start()
+
     def stop(self) -> None:
         with self._lock:
-            self._release_player()
-            self._release_temp()
+            self._stop_worker()
 
     def shutdown(self) -> None:
         with self._lock:
-            self._release_player()
-            self._release_temp()
-            try:
-                self._synth.delete()
-            except Exception:
-                pass
+            self._stop_worker()
+            if self._hmo is not None:
+                _winmm.midiOutReset(self._hmo)
+                _winmm.midiOutClose(self._hmo)
+                self._hmo = None
 
 
 # ---- SidRenderer ------------------------------------------------------
@@ -430,8 +273,8 @@ class SidRenderer:
         — the spec says songs loop until stopped, no other control).
 
     Audio output goes through whatever default device sidplayfp picks
-    on Windows (typically WASAPI). FluidSynth's audio session can
-    coexist (DirectSound) — they're separate clients of the device.
+    on Windows (typically WASAPI). The MIDI path's winmm output can
+    coexist — they're separate clients of the audio device.
     """
 
     def __init__(self, sidplayer_path: Path):

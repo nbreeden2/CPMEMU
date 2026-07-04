@@ -251,8 +251,8 @@ sound-player/carts/tetris/
 ```
 
 Files are named `<slot>.<ext>` where `<slot>` is `0`–`15` and
-`<ext>` tells the player which decoder to use (`.sid` → libsidplayfp,
-`.mid` → FluidSynth, `.wav` → straight PCM playback). Missing slots
+`<ext>` tells the player which decoder to use (`.sid` → sidplayfp,
+`.mid` → host MIDI synth via winmm, `.wav` → stub). Missing slots
 are simply absent files; the player treats them as empty.
 
 The audio player is launched with `--cart <dir>` pointing at the
@@ -345,19 +345,19 @@ Stack:
   `15.<ext>` and pre-loads what's there into per-slot decoder
   state. Missing slots silently absent.
 - Per-format decoders:
-  - `.sid` → `pylibsidplayfp` or shell out to `sidplayfp`
-  - `.mid` → `pyfluidsynth` with a bundled chiptune SoundFont
-    (so files like the GB Korobeiniki render with their authored
-    square/wave/noise voicings, not General-MIDI piano)
-  - `.wav` → straight PCM playback
-- One PCM output thread (`sounddevice` or `pyaudio`), one TCP
-  receive thread, a small ring buffer between them.
+  - `.sid` → shell out to `sidplayfp.exe`
+  - `.mid` → parse with `mido`, then sequence out to the **host MIDI
+    synth via winmm** (a track-name pre-processor maps the GB
+    Korobeiniki's square/wave/noise tracks onto GM voices). No software
+    synthesis, no SoundFont — nothing to license. (This replaced the
+    original FluidSynth + SoundFont path.)
+  - `.wav` → stub-acked (not yet playing)
 - On `PLAY n` for a missing/un-decodable slot: send `NOW_STOPPED`
   and emit no audio.
 
 CLI sketch:
 ```
-sound-player --cart carts/tetris --port 13751 --soundfont chiptune.sf2
+sound-player --cart carts/tetris --port 13751
 ```
 
 Single-client, localhost-only. Same posture as the rest of the
@@ -426,11 +426,10 @@ top). The emulator preserves these invariants.
    `korobeiniki-tetris-theme.mid`, slot 1+ = the HVSC SID variants.
    Trivial to populate from `cpmemu/sound/songs/`. No code work
    needed beyond a copy + rename.
-2. **Default chiptune SoundFont for MIDI playback.** Need to pick
-   a small (<2 MB), permissively licensed chiptune SF2 to ship in
-   `sound-player/soundfonts/`. Search results pending; if nothing
-   suitable surfaces, we synthesize one from a few square / saw /
-   triangle / noise patches by hand, which is a half-day's work.
+2. ~~Default chiptune SoundFont for MIDI playback.~~ **Resolved
+   differently:** MIDI no longer uses a software synth + SoundFont at
+   all. `.mid` slots are sequenced out to the host's MIDI synth via
+   winmm (FluidSynth retired) - nothing to bundle or license.
 3. **Player implementation language.** Python for v1 (matches
    `dazzler-display` precedent and we've already wired up that
    shape). C with SDL_audio is an option later if anyone cares
@@ -442,8 +441,9 @@ top). The emulator preserves these invariants.
 
 - Standard MIDI File specification (SMF 1.0):
   <https://midi.org/standard-midi-files-specification>
-- FluidSynth: <https://www.fluidsynth.org/>
-- pyfluidsynth: <https://github.com/nwhitehead/pyfluidsynth>
+- mido (MIDI file parser): <https://mido.readthedocs.io/>
+- Windows MIDI output (winmm midiOut):
+  <https://learn.microsoft.com/windows/win32/multimedia/midi-reference>
 - High Voltage SID Collection: <https://www.hvsc.c64.org/>
 - libsidplayfp: <https://github.com/libsidplayfp/libsidplayfp>
 - DeepSID online player: <https://deepsid.chordian.net/>

@@ -1,10 +1,7 @@
-# MIDI playback (Step 2b).
-pyfluidsynth>=1.3.4    # ctypes binding to libfluidsynth
-mido>=1.3.0            # SMF parser, used to extract track names
+# MIDI cart playback: parse the .mid file with mido, then sequence it out
+# to a host MIDI synth via winmm (a Windows OS API - no third-party synth,
+# nothing to license). mido is the only Python dependency.
+mido>=1.3.0            # Standard MIDI File parser
 
-# pyfluidsynth needs the native FluidSynth library (libfluidsynth-3.dll
-# on Windows). README documents how to drop a copy into .fluidsynth/
-# without installing FluidSynth system-wide.
-
-# Step 4 will add:
-#   pylibsidplayfp     # SID playback
+# SID cart playback shells out to sidplayfp.exe (see README) - no Python
+# dependency. WAV slots are stub-acked.

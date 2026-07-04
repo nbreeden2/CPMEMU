@@ -464,10 +464,11 @@ SOUND_HOST     = 127.0.0.1
 SOUND_PORT_TCP = 13751
 ```
 
-The player is a Python program driven by a "cartridge" folder of music slots:
+The player is a Python program driven by a "cartridge" folder of music slots
+(`.mid` slots render on the host MIDI synth via winmm; `.sid` via sidplayfp):
 
 ```
-python sound_player.py --cart <cart-dir> [--soundfont FILE.sf2] [--port 13751]
+python sound_player.py --cart <cart-dir> [--port 13751]
 ```
 
 The card can also carry an optional **on-board MIDI UART** (`SOUND_MIDI = on`,

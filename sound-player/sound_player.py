@@ -2,10 +2,10 @@
 
 Listens on a TCP socket for the cpmemu sound card to connect.
 Decodes the wire protocol from SOUND_CARD.md §6.1, dispatches to a
-cart directory loaded at startup, and acks every command. **No audio
-is rendered yet** — every PLAY logs the slot mapping and replies
-NOW_PLAYING; STOP logs and replies NOW_STOPPED. Audio decoders
-(FluidSynth for MIDI, libsidplayfp for SID) come in Step 2b / Step 4.
+cart directory loaded at startup, and acks every command. Audio
+decoders: `.mid` slots are sequenced out to the host MIDI synth via
+winmm (see audio.py MidiRenderer); `.sid` slots shell out to
+sidplayfp.exe (SidRenderer); `.wav` is stub-acked.
 
 Usage:
     python sound_player.py --cart carts/tetris
@@ -196,8 +196,8 @@ def handle_play(sock, slots, payload, state, midi, sid) -> None:
         # and they were already quieted at the top of this block.
         if ext == ".mid":
             if midi is None:
-                logging.info("PLAY slot=%d → %s (MIDI: no renderer; --soundfont "
-                             "not supplied; replying NOW_STOPPED)", slot, file.name)
+                logging.info("PLAY slot=%d → %s (MIDI: no renderer / MIDI out "
+                             "unavailable; replying NOW_STOPPED)", slot, file.name)
                 send_frame(sock, FRAME_NOW_STOPPED)
                 return
             try:
@@ -336,43 +336,15 @@ def serve_one(client: socket.socket, addr: tuple[str, int],
 from respath import resource_base
 
 
-def _default_soundfont() -> Path | None:
-    """First `.sf2` bundled next to the program (or under `.fluidsynth/`),
-    used as the `--soundfont` default so a standalone build plays MIDI with
-    no flag. Returns None if none is present (dev checkout without one)."""
-    base = resource_base()
-    for d in (base / ".fluidsynth", base):
-        if d.is_dir():
-            fonts = sorted(d.glob("*.sf2"))
-            if fonts:
-                return fonts[0]
-    return None
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--cart", type=Path,
-                        help="cart directory (scanned for 0.<ext>..15.<ext>). "
-                             "Required unless --list-drivers is used.")
-    parser.add_argument("--list-drivers", action="store_true",
-                        help="probe FluidSynth audio drivers on this host, "
-                             "print which ones work, and exit. Useful for "
-                             "picking --audio-driver.")
-    parser.add_argument("--soundfont", type=Path, default=_default_soundfont(),
-                        help="SF2 SoundFont for MIDI playback. Defaults to a "
-                             "bundled .sf2 if present (standalone builds ship "
-                             "one); otherwise MIDI slots reply NOW_STOPPED "
-                             "until you pass one — see README.")
-    parser.add_argument("--audio-driver", default="dsound",
-                        help="FluidSynth audio driver (default: dsound). "
-                             "Try wasapi, sdl3, portaudio, waveout if dsound "
-                             "fails.")
-    parser.add_argument("--gain", default=2.0, type=float,
-                        help="FluidSynth master gain (0.0..10.0; "
-                             "default 2.0). Lower if you hear clipping, "
-                             "higher if it's too quiet.")
+    parser.add_argument("--cart", type=Path, required=True,
+                        help="cart directory (scanned for 0.<ext>..15.<ext>).")
+    parser.add_argument("--midi-device", type=int, default=None,
+                        help="host MIDI output device index for .mid slots "
+                             "(default: the Windows default synth / MIDI_MAPPER).")
     parser.add_argument("--sidplayer", type=Path,
                         default=resource_base() / ".sidplayfp" / "sidplayfp.exe",
                         help="Path to sidplayfp.exe for SID playback. "
@@ -393,37 +365,18 @@ def main(argv: list[str] | None = None) -> int:
         datefmt="%H:%M:%S",
     )
 
-    if args.list_drivers:
-        from audio import probe_audio_drivers
-        results = probe_audio_drivers()
-        print("FluidSynth audio drivers (working ones can be passed to --audio-driver):")
-        for name, status in results:
-            mark = "[ok]" if status == "OK" else "    "
-            print(f"  {mark} {name:12} {status}")
-        return 0
-
-    if args.cart is None:
-        parser.error("--cart is required (unless --list-drivers is used)")
-
     slots = load_cart(args.cart)
     logging.info("cart %s loaded: %d slot(s) populated", args.cart, len(slots))
     for slot in sorted(slots):
         logging.info("  slot %2d = %s", slot, slots[slot].name)
 
     midi_renderer = None
-    if args.soundfont is not None:
-        if not args.soundfont.is_file():
-            raise SystemExit(f"soundfont not found: {args.soundfont}")
-        try:
-            from audio import MidiRenderer
-            midi_renderer = MidiRenderer(args.soundfont,
-                                         audio_driver=args.audio_driver,
-                                         gain=args.gain)
-        except Exception as e:
-            logging.error("MIDI renderer init failed: %s", e)
-            logging.error("MIDI slots will reply NOW_STOPPED; SID/WAV unaffected.")
-    else:
-        logging.info("no --soundfont supplied: MIDI slots will reply NOW_STOPPED")
+    try:
+        from audio import MidiRenderer
+        midi_renderer = MidiRenderer(device=args.midi_device)
+    except Exception as e:
+        logging.error("MIDI renderer init failed: %s", e)
+        logging.error("MIDI slots will reply NOW_STOPPED; SID/WAV unaffected.")
 
     sid_renderer = None
     if args.sidplayer.is_file():

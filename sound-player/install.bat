@@ -4,9 +4,10 @@ setlocal enableextensions enabledelayedexpansion
 rem ----------------------------------------------------------------------
 rem sound-player one-shot installer.
 rem
-rem Sets up the Python venv, installs pip requirements, and reports on
-rem the native bits the user has to drop into place by hand
-rem (libfluidsynth-3.dll, a .sf2 SoundFont, sidplayfp.exe).
+rem Sets up the Python venv, installs pip requirements (mido), and checks
+rem for the one optional native bit the user drops in by hand: sidplayfp.exe
+rem for SID cart playback. MIDI plays on the host synth via winmm - no
+rem SoundFont or FluidSynth needed.
 rem
 rem Idempotent - re-run any time. Pure status checks for steps that
 rem are already complete.
@@ -62,49 +63,17 @@ echo [....] Installing Python packages from requirements.txt ...
 .venv\Scripts\python -m pip install -r requirements.txt
 if errorlevel 1 (
     echo ERROR: pip install failed.
-    echo        Common cause: a stale 'fluidsynth' package squatting the
-    echo        import name. requirements.txt pins pyfluidsynth, which
-    echo        is the one we actually want.
     exit /b 1
 )
 echo [ OK ] Python packages installed.
 
-rem ---- 4. libfluidsynth-3.dll -----------------------------------------
-if exist ".fluidsynth\bin\libfluidsynth-3.dll" (
-    echo [ OK ] libfluidsynth-3.dll present at .fluidsynth\bin\
-) else (
-    echo [WARN] libfluidsynth-3.dll missing - MIDI playback will not work.
-    echo        Download the Windows release from:
-    echo            https://github.com/FluidSynth/fluidsynth/releases
-    echo        Extract so this layout exists:
-    echo            %CD%\.fluidsynth\bin\libfluidsynth-3.dll
-    echo            %CD%\.fluidsynth\bin\SDL3.dll       ^(and friends^)
-)
-
-rem ---- 5. SoundFont ----------------------------------------------------
-set FOUNDFONT=
-if exist ".fluidsynth\" (
-    for /f "delims=" %%f in ('dir /b /s ".fluidsynth\*.sf2" 2^>nul') do (
-        if not defined FOUNDFONT set FOUNDFONT=%%f
-    )
-)
-if defined FOUNDFONT (
-    echo [ OK ] SoundFont found: !FOUNDFONT!
-) else (
-    echo [WARN] No .sf2 SoundFont found under .fluidsynth\
-    echo        MIDI playback needs one. Recommended:
-    echo            GeneralUser GS:  https://schristiancollins.com/generaluser.php
-    echo            TimGM6mb ^(GPL^):  bundled with MuseScore distributions
-    echo        Drop the .sf2 anywhere under .fluidsynth\ and pass it
-    echo        with --soundfont at runtime.
-)
-
-rem ---- 6. sidplayfp.exe ------------------------------------------------
+rem ---- 4. sidplayfp.exe (SID cart playback; optional) -----------------
+rem MIDI needs nothing here - it plays on the host synth via winmm.
 if exist ".sidplayfp\sidplayfp.exe" (
     echo [ OK ] sidplayfp.exe present at .sidplayfp\
 ) else (
-    echo [WARN] sidplayfp.exe missing - SID playback will not work.
-    echo        Download the mingw64 build from:
+    echo [WARN] sidplayfp.exe missing - .sid cart slots will be silent
+    echo        ^(MIDI and WAV are unaffected^). Download the mingw64 build:
     echo            https://github.com/libsidplayfp/sidplayfp/releases
     echo        Extract so this exists:
     echo            %CD%\.sidplayfp\sidplayfp.exe
@@ -113,11 +82,7 @@ if exist ".sidplayfp\sidplayfp.exe" (
 echo.
 echo === Done ===
 echo.
-if defined FOUNDFONT (
-    echo Launch with:
-    echo     .venv\Scripts\python sound_player.py --cart carts\tetris --soundfont "!FOUNDFONT!"
-) else (
-    echo Launch ^(once you have a SoundFont^):
-    echo     .venv\Scripts\python sound_player.py --cart carts\tetris --soundfont .fluidsynth\yourfont.sf2
-)
+echo MIDI cart slots play on the host's default MIDI synth via winmm -
+echo no SoundFont or FluidSynth needed. Launch with:
+echo     .venv\Scripts\python sound_player.py --cart carts\tetris
 exit /b 0
