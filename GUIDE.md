@@ -102,8 +102,12 @@ start.bat
 ```
 
 `start.bat` checks whether `fdcServer` is already running, starts it in the
-background if not, and then launches `build\cpmemu.exe`. With the default
-configuration you'll land at the CP/M `A>` prompt.
+background if not, and then launches `build\cpmemu.exe`. The machine powers up at
+the **`MON>` monitor prompt** (like a real S-100 box). Boot CP/M by running its
+boot ROM — MEMON/80, loaded at F800 by default:
+
+    MON> GO F800     (run the MEMON/80 monitor)
+    >BO              (boot CP/M — you land at A>)
 
 To stop: close the window or use the monitor's quit command. `fdcServer` keeps
 running in the background so you can relaunch cpmemu without restarting it; stop
@@ -239,6 +243,7 @@ informational only.
 | Serial | `com:COMn[:baud[,DPS]]` | A real Windows COM port (USB-serial dongle or onboard). Default 9600,8N1; `DPS` like `8N1`, `7E1`. |
 | Modem | `modem:[opt=val,...]` | Hayes-compatible modem with telnet "phone line": `phonebook=`, `listen=PORT`, `connect-rate=`. |
 | File | `file:PATH` | Append all transmitted bytes to a host file (capture a spool). Receive side is empty. |
+| MIDI | `midi:[index]` | Treat the channel as a **MIDI port**: its byte stream is forwarded to a host MIDI synth (the Windows default GM synth, or `midi:<index>` for a specific device / real gear). MIDI is just a 31250-baud UART, so any channel can drive a synth — license-free. See [§ MIDI](#midi-the-machine-speaks-to-a-synth). |
 | Off | `off` | Disable the channel. |
 
 There is also a special relay:
@@ -247,6 +252,27 @@ There is also a special relay:
   bracketed by the VT's "media copy" escapes is diverted to this backend
   instead of the screen. This is how a Tektronix terminal can share the console
   port. `CON_AUX` must be in **global** scope (not inside an open `[SECTION]`).
+
+### MIDI: the machine speaks to a synth
+
+MIDI is just a serial UART running at 31250 baud, so cpmemu gives you a MIDI
+port two ways — both forward the byte stream to a host MIDI synth (the Windows
+default GM synth by default), so there's **no software synthesis and nothing to
+license**:
+
+- **Any serial channel** set to the `midi:` backend, e.g. `SIO2_CHB = midi:`.
+  Use `midi:<index>` to target a specific device (real gear over USB-MIDI, or a
+  chosen software synth); cpmemu lists the available devices at startup.
+- **The sound card's optional on-board MIDI UART** — a Motorola 6850 ACIA, the
+  classic MIDI chip. Off by default (period boards often left it unstuffed);
+  turn it on with `SOUND_MIDI = on` and it appears at ports `B2`
+  (control/status) and `B3` (data). Only installed when `SOUND = on`.
+
+A CP/M program writes raw MIDI bytes (note-on/off, program change, SysEx) to the
+port and the synth plays them — the period-correct way an 8-bit machine drove an
+external sound module. Two ready demos: `--profile midi` → `MIDIPLAY` (via an
+SIO-2 channel) and `--profile midi2` → `MIDPLAY2` (via the on-board 6850). See
+[Demos/midi/README.md](Demos/midi/README.md).
 
 ### Printer (IMSAI PTR-300)
 
@@ -444,6 +470,10 @@ The player is a Python program driven by a "cartridge" folder of music slots:
 python sound_player.py --cart <cart-dir> [--soundfont FILE.sf2] [--port 13751]
 ```
 
+The card can also carry an optional **on-board MIDI UART** (`SOUND_MIDI = on`,
+ports B2/B3) — see [§ MIDI](#midi-the-machine-speaks-to-a-synth). That's a
+separate output path (a real MIDI synth) from the cartridge audio above.
+
 Deep dive: [SOUND_CARD.md](SOUND_CARD.md) and
 [sound-player/README.md](sound-player/README.md).
 
@@ -513,6 +543,7 @@ Two companions can bridge to **real** equipment:
 | Dazzler graphics | [dazzler-display/README.md](dazzler-display/README.md) |
 | Tektronix 4010/4014 | [TEK_DISPLAY.md](TEK_DISPLAY.md) · [tek-display/README.md](tek-display/README.md) |
 | Sound card | [SOUND_CARD.md](SOUND_CARD.md) · [sound-player/README.md](sound-player/README.md) |
+| MIDI (serial `midi:` + on-board 6850 UART) | [Demos/midi/README.md](Demos/midi/README.md) |
 | Modem card | [MODEM_CARD.md](MODEM_CARD.md) |
 | Machine monitor (MON>) | [MONITOR.md](MONITOR.md) |
 | Save / restore state | [SNAPSHOT.md](SNAPSHOT.md) |
@@ -530,8 +561,8 @@ Grouped by subsystem. Boolean keys accept `on/off`, `yes/no`, `true/false`,
 ### System / boot
 | Key | Values | Default | Meaning |
 |-----|--------|---------|---------|
-| `ROM` | HEX file path | none | ROM image; remainder is RAM. Overridden by `--rom`. |
-| `AUTOSTART` | hex address | none | Release CPU here at power-on (else drop to monitor). |
+| `ROM` | HEX file path | none | ROM image; remainder is RAM. The shipped config loads `rom\memon80.hex` (MEMON/80 boot ROM at F800) — ROMs are build-local in `build\rom\`, so the `build\` folder stays portable. A configured-but-missing ROM errors and exits. Overridden by `--rom`. |
+| `AUTOSTART` | hex address | none | Release CPU here at power-on (else drop to the `MON>` monitor; type `GO F800` then `BO` to boot CP/M). |
 | `VERBOSE` | 0–2 | 1 | Startup message verbosity. |
 | `INCLUDE` | path | — | Include another config file (8 levels deep). |
 | `CONTROL_PORT` | 0–65535 | 13760 | JSON-RPC control port (0 = off). Loopback only. |
@@ -563,7 +594,7 @@ Grouped by subsystem. Boolean keys accept `on/off`, `yes/no`, `true/false`,
 | `CON_AUX` | none | VT100 AUX-port relay backend (global scope only). |
 
 Backends: `cmd` · `tcp-listen:PORT` · `tcp:HOST:PORT` · `com:COMn[:baud[,DPS]]` ·
-`modem:[opts]` · `file:PATH` · `off`.
+`modem:[opts]` · `file:PATH` · `midi:[index]` · `off`.
 
 ### Printer
 | Key | Default | Meaning |
@@ -584,6 +615,10 @@ Backends: `cmd` · `tcp-listen:PORT` · `tcp:HOST:PORT` · `com:COMn[:baud[,DPS]
 | `SOUND` | on | Sound card. |
 | `SOUND_PORT` | 0xB0 | S-100 bus port for the card. |
 | `SOUND_HOST` / `SOUND_PORT_TCP` | 127.0.0.1 / 13751 | sound-player address. |
+| `SOUND_MIDI` | **off** | On-board 6850 MIDI UART (opt-in; needs `SOUND = on`). |
+| `SOUND_MIDI_PORT` | 0xB2 | UART base (B2 = control/status, B3 = data). |
+| `SOUND_MIDI_BACKEND` | `midi:` | Where its bytes go (any serial backend). |
+| `SOUND_MIDI_BAUD` | 31250 | TX throttle; 0 = unthrottled. |
 | `APU` | on | Am9511 math coprocessor (0xA2/0xA3). |
 
 ### Disk
