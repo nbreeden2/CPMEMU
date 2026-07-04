@@ -51,8 +51,11 @@ You launch only the companions you need; the core connects to them when the
 corresponding card is enabled. If a companion isn't running, the card simply
 goes quiet — the emulator keeps running.
 
-The one companion almost everyone needs is **fdcServer**, the disk server (see
-[§6](#6-disks-fdcserver-diskmapjson-dsk-vs-unpacked)). The graphics/audio
+Disks are served **in-process by default** — the standard `cpmemu.exe` contains
+a built-in disk core, so nothing extra is needed to boot CP/M (see
+[§6](#6-disks-fdcserver-diskmapjson-dsk-vs-unpacked)). **fdcServer**, the
+external disk server, is optional and only used if you switch the FIF backend to
+`fdcserver` (its live-`/reload` developer workflow). The graphics/audio
 companions are optional and per-task.
 
 ### TCP port map
@@ -93,31 +96,31 @@ files find a bundled SDL3 dev package automatically.
 
 ### First boot
 
-The simplest way to start is the bundled launcher, which makes sure the disk
-server is up and then starts the emulator:
+The simplest way to start is the bundled launcher:
 
 ```
 cd cpmemu
 start.bat
 ```
 
-`start.bat` checks whether `fdcServer` is already running, starts it in the
-background if not, and then launches `build\cpmemu.exe`. The machine powers up at
-the **`MON>` monitor prompt** (like a real S-100 box). Boot CP/M by running its
-boot ROM — MEMON/80, loaded at F800 by default:
+`start.bat` launches `build\cpmemu.exe`. It only starts `fdcServer` first if the
+config's `FIF` backend is set to `fdcserver`; with the default `internal`
+backend the disks are served in-process, so no server is started. The machine
+powers up at the **`MON>` monitor prompt** (like a real S-100 box). Boot CP/M by
+running its boot ROM — MEMON/80, loaded at F800 by default:
 
     MON> GO F800     (run the MEMON/80 monitor)
     >BO              (boot CP/M — you land at A>)
 
-To stop: close the window or use the monitor's quit command. `fdcServer` keeps
-running in the background so you can relaunch cpmemu without restarting it; stop
-it manually with `taskkill /F /IM fdcServer.exe` when you're done.
+To stop: close the window or use the monitor's quit command. If you did switch
+to the `fdcserver` backend, that server keeps running in the background; stop it
+with `taskkill /F /IM fdcServer.exe` when you're done.
 
 ### The two builds
 
 | Build | Output | Disks | Use |
 |-------|--------|-------|-----|
-| **cpmemu** (standard) | `build\cpmemu.exe` | talks to **fdcServer** over TCP | normal interactive use |
+| **cpmemu** (standard) | `build\cpmemu.exe` | **in-process** disk core by default (`FIF=internal`); optional **fdcServer** over TCP (`FIF=fdcserver`) | normal interactive use |
 | **cpmemutk** (turnkey) | `build-tk\cpmemutk.exe` | **in-process** disk core, *no* fdcServer | headless scripted builds / CI |
 
 The turnkey variant is documented separately in
@@ -136,8 +139,8 @@ the config file (§4–§5). All flags are optional.
 | `--rom` | HEX file | Load a ROM image (Intel HEX); overrides `ROM=` in the config | none (64K RAM) |
 | `--profile` | name | Load `profiles\<name>.cnf` instead of `CPMEMU.CNF` | `CPMEMU.CNF` |
 | `--no-config` | — | Ignore the config file entirely; 64K RAM, no autostart | config loaded |
-| `--host` | host | fdcServer host address | `127.0.0.1` |
-| `--port` | N | fdcServer TCP port | `13740` |
+| `--host` | host | fdcServer host address (`FIF=fdcserver` only; overrides `FIF_HOST`) | `127.0.0.1` |
+| `--port` | N | fdcServer TCP port (`FIF=fdcserver` only; overrides `FIF_PORT`) | `13740` |
 | `--catchup-ms` | N | Cap how far the CPU "sprints" to catch real time after a host stall (overrides `CATCHUP_MS`) | `100` |
 | `--trace` | file | Write an opcode + disk trace to a file (debugging) | off |
 | `--help`, `-h` | — | Print usage and exit | — |
@@ -291,27 +294,33 @@ Deep dive: [APU_CARD.md](APU_CARD.md).
 
 ---
 
-## 6. Disks: fdcServer, diskmap.json, .DSK vs .unpacked
+## 6. Disks: FIF backend, diskmap.json, .DSK vs .unpacked
 
-CP/M needs drives, and this is the one area where the standard build relies on a
-companion: **fdcServer**, David McNaughton's disk server (part of "The High
-Nibble" tooling). The emulated **FIF** disk controller (port 0xFD) forwards
-every read and write over TCP (port 13740) to fdcServer, which owns the actual
-disk-image files on your PC and also offers a web UI at `http://localhost:8000`.
+CP/M needs drives. The emulated **FIF** disk controller (port 0xFD) reads and
+writes disk images through one of two interchangeable backends, selected at
+runtime by the `FIF` key in the config (§5):
 
-> **fdcServer is required for disk access in the standard build.** Without it the
-> CPU still runs — monitor commands, RAM programs, memory inspection all work —
-> but the moment CP/M touches a drive the FIF controller reports the drives
-> offline. `start.bat` launches it for you.
+| `FIF =` | Backend | Needs a server? |
+|---------|---------|-----------------|
+| `internal` *(default)* | Built-in disk core, linked into `cpmemu.exe`; serves disks in-process. | **No** — boots out of the box. |
+| `fdcserver` | **fdcServer** (David McNaughton's disk server, part of "The High Nibble" tooling) over TCP port 13740, with a web UI at `http://localhost:8000`. | Yes — a separate program (`start.bat` launches it when this backend is selected). |
+| `off` | No disk controller at all. | — |
 
-**In-process alternative.** The turnkey build ([CPMEMUTK.md](cpmemu/CPMEMUTK.md))
-links a C port of the disk core directly into the emulator (`FIF=local`), so it
-serves disks itself with no separate process — ideal for headless/CI builds.
+Both backends read the same `diskmap.json` and the same disk-image files, so you
+can switch freely. **`internal`** is the zero-dependency default — nothing extra
+to run. **`fdcserver`** is the developer path: fdcServer watches the host files
+and offers a `/reload` so you can drop a file into a disk folder and have CP/M
+see it live (see [Putting your own file on a drive](#putting-your-own-file-on-a-drive) below). The turnkey
+build ([CPMEMUTK.md](cpmemu/CPMEMUTK.md)) always uses the in-process core.
+
+> Aliases: `on`/`local` → `internal`; `tcp`/`external` → `fdcserver`.
+> The internal backend's drive map is named by `FIF_DISKMAP` (default
+> `disks\diskmap.json`); the fdcserver target is `FIF_HOST`/`FIF_PORT`.
 
 ### diskmap.json
 
-fdcServer (and the in-process core) read a **`diskmap.json`** that maps CP/M
-drive letters to host paths:
+Both backends read a **`diskmap.json`** that maps CP/M drive letters to host
+paths:
 
 ```json
 {
@@ -366,8 +375,9 @@ qpm22d01.unpacked/
   from inside CP/M.)
 - **`$BOOT`** holds the disk's boot track. When a bootable `.DSK` is converted to
   `.unpacked` (with the `FDC-UNPACK` tool), its boot sectors are captured 1:1
-  into `$BOOT`; fdcServer then substitutes that data back whenever the boot
-  sectors are read, so the synthesized-directory model still boots faithfully.
+  into `$BOOT`; the disk core (either backend) substitutes that data back
+  whenever the boot sectors are read, so the synthesized-directory model still
+  boots faithfully.
 
 ### Putting your own file on a drive
 
@@ -377,8 +387,10 @@ For an **.unpacked** drive (the usual development case):
    `qpm22d01.unpacked/0/MYPROG.COM` for `A>` (user 0).
 2. For **text** files, convert to CP/M conventions first (`CPMFMT.PY` handles
    line endings and the EOF marker).
-3. Reload the drive so CP/M re-reads the directory (fdcServer `POST /reload` or
-   its web UI; in the turnkey tool, `.RELOAD`).
+3. Reload the drive so CP/M re-reads the directory. With `FIF=fdcserver`:
+   fdcServer `POST /reload` or its web UI (no restart). With `FIF=internal`
+   there's no live reload — restart cpmemu to pick up the change. In the
+   turnkey tool, `.RELOAD`.
 4. `DIR A:` — your file is there.
 
 > **Disk-change caution ([B1] halt):** reloading or changing a drive that CP/M
@@ -388,7 +400,8 @@ For an **.unpacked** drive (the usual development case):
 
 Other routes: **XMODEM** over a serial/modem channel (`PCGET`/`PCPUT`) works for
 any disk type; the turnkey tool's `.PUT`/`.GET` copy host↔drive and auto-reload.
-Full details and the host-side layout are in the fdcServer documentation.
+Full details and the host-side layout are in the fdcServer documentation (the
+`.unpacked` format is identical for both backends).
 
 ### Altair 88-DCDD floppy controller
 
@@ -625,8 +638,10 @@ Backends: `cmd` · `tcp-listen:PORT` · `tcp:HOST:PORT` · `com:COMn[:baud[,DPS]
 ### Disk
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `FIF` | on | FIF disk controller (port 0xFD) → fdcServer. |
-| `FIF_LOCAL` | none | (in-process builds) path to a `diskmap.json` served locally. |
+| `FIF` | `internal` | FIF disk controller (port 0xFD) backend: `internal` (built-in disk core, no server), `fdcserver` (fdcServer over TCP), or `off`. |
+| `FIF_DISKMAP` | `disks\diskmap.json` | `internal` backend: path to the `diskmap.json` served in-process (alias `FIF_LOCAL`). |
+| `FIF_HOST` | `127.0.0.1` | `fdcserver` backend: fdcServer host (CLI `--host` overrides). |
+| `FIF_PORT` | `13740` | `fdcserver` backend: fdcServer TCP port (CLI `--port` overrides). |
 | `DISKS_ROOT` | `<exe>/disks` | Root of the `.unpacked` tree (exposed to the control port). |
 | `DCDD` | on | Altair 88-DCDD floppy controller (0x08–0x0A). |
 | `DCDD_PATH` | none | Prefix dir for bare `DCDD_DRIVE_*` filenames. |
