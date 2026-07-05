@@ -13,7 +13,7 @@ and setting, trace-to-file.
 ## Contents
 
 1. [Starting the emulator](#1-starting-the-emulator)
-2. [The fdcServer disk service](#2-the-fdcserver-disk-service)
+2. [Disks: the FIF backend](#2-disks-the-fif-backend)
 3. [Entering the monitor](#3-entering-the-monitor)
 4. [The prompt and the banner](#4-the-prompt-and-the-banner)
 5. [Concepts: three cursors, two bitmaps](#5-concepts)
@@ -34,16 +34,17 @@ and setting, trace-to-file.
 
 ## 1. Starting the emulator
 
-`cpmemu.exe` is launched directly, or via the provided `start.bat` which
-also brings up `fdcServer` for disk access.
+`cpmemu.exe` is launched directly, or via the provided `start.bat`. With the
+default `internal` disk backend, disks are served in-process, so nothing else
+needs to run (see [§2](#2-disks-the-fif-backend)).
 
 ```
 cpmemu.exe [options]
   --rom PATH     Intel HEX file to load as ROM (overrides CNF ROM=)
   --no-config    ignore CPMEMU.CNF; start with 64K RAM, no autostart
   --trace FILE   write framework-event trace to FILE
-  --host H       fdcServer host (default 127.0.0.1)
-  --port N       fdcServer port (default 13740)
+  --host H       fdcServer host (FIF=fdcserver only; default 127.0.0.1)
+  --port N       fdcServer port (FIF=fdcserver only; default 13740)
   --help         show this
 ```
 
@@ -74,40 +75,54 @@ MON>
 
 ---
 
-## 2. The fdcServer disk service
+## 2. Disks: the FIF backend
 
-CPMEMU's disk I/O is handled by a separate, tightly coupled program
-called **fdcServer**, developed and distributed by
-[The High Nibble](https://thehighnibble.com/). The emulator talks to
-fdcServer over a TCP socket; every disk read and write the emulated
-CP/M BIOS issues is forwarded there, and fdcServer manages the backing
-disk-image files (`.DSK` floppies, `.HDD` hard disks).
+The emulated **FIF** disk controller (port `FDh`) reads and writes disk images
+through one of two interchangeable backends, chosen at runtime by the `FIF`
+key in `CPMEMU.CNF`:
 
-**The emulator is tightly coupled to fdcServer and requires it for any
-disk access.** If the service isn't running, the CPU still executes —
-monitor commands, memory examination, and programs that live entirely
-in RAM work normally — but the moment CP/M touches a drive, the FIF
-interface will return errors as if the drives were offline.
+| `FIF =` | Backend | Needs a server? |
+|---------|---------|-----------------|
+| `internal` *(default)* | Built-in disk core, linked into `cpmemu.exe`; serves disks in-process. | **No** — boots out of the box. |
+| `fdcserver` | **fdcServer** (The High Nibble's disk server) over TCP port 13740. | Yes — a separate program. |
+| `off` | No disk controller. | — |
 
-### Getting fdcServer
+Both backends read the same `diskmap.json` and the same disk-image files, so
+you can switch freely. `internal` is the zero-dependency default; `fdcserver`
+is the developer path (its web UI can hot-swap disks while CP/M runs). Either
+way, if disks are unavailable the CPU still executes — monitor commands, memory
+examination, and RAM-only programs work — but CP/M reports the drives offline
+the moment it touches one.
 
-fdcServer is being released by The High Nibble. See their site for the
-current distribution, documentation, and licensing:
+Full disk-format detail (`diskmap.json`, `.DSK` vs `.unpacked`, user areas,
+putting your own files on a drive) is in **GUIDE.md §6**; this section covers
+just what the monitor user needs.
 
-- https://thehighnibble.com/
+### Internal backend (default)
 
-### Launching
+Set (or leave) `FIF = internal` in `CPMEMU.CNF` and point `FIF_DISKMAP` at a
+`diskmap.json`:
 
-The supplied `start.bat` is the easiest path. It checks whether
-fdcServer is already running, starts it in the background if not, then
-launches the emulator:
+```
+FIF         = internal
+FIF_DISKMAP = disks\diskmap.json
+```
+
+`diskmap.json` maps CP/M drive letters to host paths (a directory is an
+`.unpacked` image; a file is a raw `.DSK`/`.HDD`), resolved relative to the map:
+
+```json
+{ "A": "qpm22d01.unpacked", "B": "dazzler_graphics.unpacked", "I": "hd-sutil.unpacked" }
+```
+
+`start.bat` just launches the emulator — no server is started:
 
 ```
 > start.bat
-Starting fdcServer in background...
+FIF backend: internal (in-process) - no disk server needed.
 Starting cpmemu...
-config: loaded D:\VisualStudio\CPMEMU\cpmemu\build\CPMEMU.CNF
-ROM: ..\..\rom\memon80.hex  F800-FEDB (1756 bytes)
+config: loaded ...\CPMEMU.CNF
+ROM: rom\memon80.hex  F800-FEDB (1756 bytes)
 
 *** MONITOR ***
 Z80 STOPPED at PC=0000
@@ -115,50 +130,40 @@ Z80 STOPPED at PC=0000
 MON>
 ```
 
-fdcServer persists across emulator restarts, so you can quit and
-re-launch `cpmemu.exe` repeatedly without cycling the disk service.
-To shut fdcServer down manually when you're done:
+### fdcserver backend (optional)
+
+`fdcServer` is developed and distributed by
+[The High Nibble](https://thehighnibble.com/) — see their site for the
+current build, documentation, and licensing. It is **not** part of the CPMEMU
+package; install it separately only if you want this backend.
+
+Set `FIF = fdcserver`. `start.bat` then starts fdcServer in the background (if
+it isn't already running) before launching the emulator, and reads the drive
+map from `FIF_HOST`/`FIF_PORT` (defaults `127.0.0.1:13740`):
 
 ```
-> taskkill /F /IM fdcServer.exe
+FIF      = fdcserver
+FIF_HOST = 127.0.0.1
+FIF_PORT = 13740
 ```
 
-You can also run fdcServer in its own window — useful if you want to
-watch its log output as CP/M reads and writes sectors.
-
-### How the emulator connects
-
-`cpmemu` connects to fdcServer at `127.0.0.1:13740` by default. The
-connection attempt at startup is **best-effort**: if fdcServer isn't
-reachable, the emulator continues anyway and retries on the first
-disk access. You'll see this on stderr when that happens:
+The startup connect is **best-effort** — if fdcServer isn't reachable the
+emulator continues and retries on the first disk access:
 
 ```
 fif: cannot reach fdcServer at 127.0.0.1:13740 (will retry on first disk access)
 ```
 
-Use `--host` / `--port` to point at a non-default address — e.g.
-running fdcServer on another machine, or on a different port to avoid
-colliding with a second copy:
+`--host` / `--port` on the command line override `FIF_HOST`/`FIF_PORT` — e.g.
+running fdcServer on another machine or a non-default port:
 
 ```
 cpmemu.exe --host 192.168.1.10 --port 13741
 ```
 
-### Disk configuration
-
-Disk images are mounted on fdcServer's side, not the emulator's. The
-emulator neither knows nor cares which image is where — it just
-forwards FIF requests. A typical setup maps:
-
-- **A:** to a bootable CP/M 2.2 floppy (`cpm22d01.dsk`)
-- **B:** to a data floppy or a utility disk
-- **C:** to a hard-disk image (`hd-sutil.hdd`)
-
-fdcServer provides a web UI at `http://localhost:8000` for switching
-disk images while the emulator is running — the software equivalent
-of swapping a floppy in the drive. See the fdcServer documentation
-for the full configuration model.
+fdcServer persists across emulator restarts, and provides a web UI at
+`http://localhost:8000` for hot-swapping disk images while CP/M runs. Stop it
+with `taskkill /F /IM fdcServer.exe`.
 
 ---
 
