@@ -1,0 +1,26 @@
+sidplayfp - bundled inside sound-player.exe
+===========================================
+
+sound-player.exe plays Commodore 64 .sid tunes (for .sid cartridge slots) by
+invoking sidplayfp, the libsidplayfp command-line player, which is bundled
+inside the frozen sound-player.exe.
+
+sidplayfp is licensed under the GNU General Public License, version 2 (GPL-2).
+CPMEMU does not create a derivative work of sidplayfp: sound-player runs it as
+a separate program via its command line and consumes its audio output. It is
+redistributed here unmodified.
+
+  sidplayfp / libsidplayfp
+  Copyright (C) the libsidplayfp authors
+  Licensed under the GNU General Public License v2 or later.
+
+  This program is distributed in the hope that it will be useful, but WITHOUT
+  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+  FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+Full license text: https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt
+Source code:       https://github.com/libsidplayfp/libsidplayfp
+
+NOTE TO PACKAGER: for full GPL-2 compliance, ship the verbatim GPL-2.0 license
+text (gpl-2.0.txt from the URL above) alongside this notice, and either include
+the sidplayfp source or a written offer to provide it.

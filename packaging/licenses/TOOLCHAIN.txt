@@ -1,0 +1,27 @@
+Development tools on the bundled disks
+======================================
+
+Some disk images include period Microsoft and third-party CP/M development
+tools. Their status as understood by this project:
+
+MBASIC (Microsoft BASIC-80)
+  Microsoft has released the source for early BASIC interpreters, and MBASIC
+  binaries are present on countless CP/M disk images across the web. Treated
+  as effectively public domain for the purposes of this non-commercial
+  package.
+
+MACRO-80 (M80) and LINK-80 (L80)
+  Microsoft's CP/M assembler and linker. Not formally released to the public
+  domain, but long unsupported, no longer sold, and freely available
+  everywhere. Treated here as abandonware, bundled for historical/educational
+  use in this non-commercial package.
+
+fdcServer and its tools (the "High Nibble" disk tooling), and the fifc C port
+  of its disk core
+  Released to the PUBLIC DOMAIN by David McNaughton. The CPMEMU distribution
+  ships the in-process fifc disk core by default (no fdcServer needed);
+  fdcServer itself is an optional developer tool and is NOT part of this
+  package.
+
+If you are a rights holder for any bundled tool and wish it removed, contact
+RetroTechReboot@gmail.com.

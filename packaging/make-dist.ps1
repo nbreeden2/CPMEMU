@@ -1,0 +1,313 @@
+<#
+.SYNOPSIS
+    Build the CPMEMU runtime (end-user) package from the dev repo.
+
+.DESCRIPTION
+    Stages the allow-listed artifacts named in manifest.psd1 into
+    dist\cpmemu-<version>-win64\, generates the launchers / LICENSES /
+    VERSION / CHANGELOG, and (by default) zips the result.
+
+    The packager STAGES pre-built artifacts. It does not build them - if
+    something listed in the manifest is missing, it aborts and tells you which
+    build.bat to run. Nothing is picked up implicitly, so the package can't
+    drift from the manifest.
+
+.PARAMETER Version
+    Package version string, e.g. 1.0. Default: read from packaging\VERSION, or
+    '0.0-dev' if that file is absent.
+
+.PARAMETER NoZip
+    Stage only; skip creating the .zip.
+
+.PARAMETER KeepStaging
+    Keep the staging folder (default: kept anyway; the zip is built from it).
+
+.EXAMPLE
+    powershell -ExecutionPolicy Bypass -File packaging\make-dist.ps1 -Version 1.0
+#>
+[CmdletBinding()]
+param(
+    [string] $Version,
+    [switch] $NoZip
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+# --- Locate repo root (this script lives in <repo>\packaging\) -------------
+$PackagingDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$RepoRoot     = Split-Path -Parent $PackagingDir
+
+if (-not $Version) {
+    $vfile = Join-Path $PackagingDir 'VERSION'
+    if (Test-Path $vfile) { $Version = (Get-Content $vfile -Raw).Trim() }
+    else                  { $Version = '0.0-dev' }
+}
+
+# --- Load manifest ---------------------------------------------------------
+$ManifestPath = Join-Path $PackagingDir 'manifest.psd1'
+if (-not (Test-Path $ManifestPath)) { throw "manifest not found: $ManifestPath" }
+$Man = Import-PowerShellDataFile -Path $ManifestPath
+
+$PkgName = "$($Man.Product)-$Version-$($Man.Arch)"
+$DistDir = Join-Path $RepoRoot 'dist'
+$Stage   = Join-Path $DistDir  $PkgName
+
+Write-Host "CPMEMU packager" -ForegroundColor Cyan
+Write-Host "  repo    : $RepoRoot"
+Write-Host "  package : $PkgName"
+Write-Host ""
+
+# --- Helpers ---------------------------------------------------------------
+function Src([string]$rel) { Join-Path $RepoRoot ($rel -replace '/', '\') }
+function Dst([string]$rel) { Join-Path $Stage    ($rel -replace '/', '\') }
+
+function Ensure-Dir([string]$path) {
+    $d = Split-Path -Parent $path
+    if ($d -and -not (Test-Path $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
+}
+
+# --- Pre-flight: verify every required source exists ------------------------
+$missing = New-Object System.Collections.Generic.List[string]
+
+foreach ($f in $Man.Files) {
+    if (-not (Test-Path (Src $f.Src))) { $missing.Add($f.Src) }
+}
+foreach ($n in $Man.Roms.Names) {
+    if (-not (Test-Path (Src "$($Man.Roms.From)/$n"))) { $missing.Add("$($Man.Roms.From)/$n") }
+}
+foreach ($n in $Man.Profiles.Names) {
+    if (-not (Test-Path (Src "$($Man.Profiles.From)/$n"))) { $missing.Add("$($Man.Profiles.From)/$n") }
+}
+foreach ($n in $Man.Disks.Names) {
+    if (-not (Test-Path (Src "$($Man.Disks.From)/$n"))) { $missing.Add("$($Man.Disks.From)/$n") }
+}
+foreach ($n in $Man.Carts.Names) {
+    if (-not (Test-Path (Src "$($Man.Carts.From)/$n"))) { $missing.Add("$($Man.Carts.From)/$n") }
+}
+foreach ($n in $Man.Docs.Names) {
+    if (-not (Test-Path (Src "$($Man.Docs.From)/$n"))) { $missing.Add("$($Man.Docs.From)/$n") }
+}
+$Sys32 = Join-Path $env:WINDIR 'System32'
+foreach ($n in $Man.VcRuntime) {
+    if (-not (Test-Path (Join-Path $Sys32 $n))) { $missing.Add("System32\$n") }
+}
+
+if ($missing.Count -gt 0) {
+    Write-Host "ABORT - missing sources (build them first):" -ForegroundColor Red
+    $missing | ForEach-Object { Write-Host "  - $_" -ForegroundColor Red }
+    Write-Host ""
+    Write-Host "Build hints:" -ForegroundColor Yellow
+    Write-Host "  cpmemu.exe .......... cpmemu\build.bat"
+    Write-Host "  *-display / splash .. each dir's build.bat"
+    Write-Host "  sound-player.exe .... sound-player\build-exe.bat"
+    throw "packaging aborted: $($missing.Count) missing source(s)."
+}
+
+# --- Clean + create staging ------------------------------------------------
+if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
+New-Item -ItemType Directory -Force -Path $Stage | Out-Null
+
+$copied = 0
+function Copy-One($src, $dst) {
+    Ensure-Dir $dst
+    Copy-Item -LiteralPath $src -Destination $dst -Force
+    $script:copied++
+}
+
+# --- Verbatim files --------------------------------------------------------
+Write-Host "Staging files..."
+foreach ($f in $Man.Files) { Copy-One (Src $f.Src) (Dst $f.Dst) }
+
+# --- VC++ runtime DLLs (from System32) -------------------------------------
+foreach ($n in $Man.VcRuntime) { Copy-One (Join-Path $Sys32 $n) (Dst $n) }
+
+# --- ROMs ------------------------------------------------------------------
+foreach ($n in $Man.Roms.Names) { Copy-One (Src "$($Man.Roms.From)/$n") (Dst "rom/$n") }
+
+# --- Profiles (inject FIF_DISKMAP where needed) ----------------------------
+Write-Host "Staging profiles..."
+foreach ($n in $Man.Profiles.Names) {
+    $text = Get-Content -LiteralPath (Src "$($Man.Profiles.From)/$n") -Raw
+    $hasDiskmap = $text -match '(?im)^\s*FIF_DISKMAP\b'
+    $hasInclude = $text -match '(?im)^\s*INCLUDE\b'
+    if (-not $hasDiskmap -and -not $hasInclude) {
+        # "[]" returns to global scope in case the profile ends inside a
+        # [SECTION] (else the key would be namespaced, e.g. SIO2_FIF_DISKMAP).
+        $text = $text.TrimEnd() + "`r`n`r`n" +
+                "[]`r`n" +
+                "# added by packager: internal FIF backend needs a diskmap`r`n" +
+                "FIF_DISKMAP = ..\disks\diskmap.json`r`n"
+    }
+    $out = Dst "profiles/$n"
+    Ensure-Dir $out
+    Set-Content -LiteralPath $out -Value $text -Encoding Ascii -NoNewline
+    $copied++
+}
+
+# --- Disks (recursive dirs) + generated diskmap.json -----------------------
+Write-Host "Staging disks..."
+foreach ($n in $Man.Disks.Names) {
+    $s = Src "$($Man.Disks.From)/$n"
+    $d = Dst "disks/$n"
+    Ensure-Dir $d
+    Copy-Item -LiteralPath $s -Destination $d -Recurse -Force
+    $copied++
+}
+$pairs = $Man.Disks.Diskmap | ForEach-Object { '"{0}": "{1}"' -f $_.Drive, $_.Image }
+$diskmapJson = '{' + ($pairs -join ', ') + '}'
+Set-Content -LiteralPath (Dst 'disks/diskmap.json') -Value $diskmapJson -Encoding Ascii
+
+# --- Carts -----------------------------------------------------------------
+foreach ($n in $Man.Carts.Names) {
+    Copy-Item -LiteralPath (Src "$($Man.Carts.From)/$n") -Destination (Dst "carts/$n") -Recurse -Force
+    $copied++
+}
+
+# --- Docs ------------------------------------------------------------------
+Write-Host "Staging docs..."
+foreach ($n in $Man.Docs.Names) { Copy-One (Src "$($Man.Docs.From)/$n") (Dst "docs/$n") }
+
+# --- LICENSES --------------------------------------------------------------
+foreach ($lic in Get-ChildItem -File (Src $Man.LicensesFrom)) {
+    Copy-One $lic.FullName (Dst "LICENSES/$($lic.Name)")
+}
+
+# --- Generated launchers ---------------------------------------------------
+Write-Host "Generating launchers + metadata..."
+
+$startBat = @'
+@echo off
+rem CPMEMU launcher. The default FIF backend (internal) serves disks in-process,
+rem so nothing else needs to run. See docs\GUIDE.md for full details.
+pushd "%~dp0"
+
+if exist splash.exe if exist emu.bmp start "" /B splash.exe emu.bmp 3
+
+rem fdcServer is NOT part of this package. Only the developer "fdcserver"
+rem backend uses it; warn if the config selects that but keep going.
+set "FIFMODE=internal"
+if exist CPMEMU.CNF (
+    for /f "tokens=1,2 delims== " %%A in ('findstr /R /I "^FIF" CPMEMU.CNF') do (
+        if /I "%%A"=="FIF" set "FIFMODE=%%B"
+    )
+)
+if /I not "%FIFMODE%"=="internal" if /I not "%FIFMODE%"=="off" (
+    echo NOTE: CPMEMU.CNF selects FIF=%FIFMODE%, which needs fdcServer installed
+    echo       separately. The default "internal" backend needs no server.
+)
+
+echo Starting cpmemu...
+cpmemu.exe %*
+popd
+'@
+Set-Content -LiteralPath (Dst 'start.bat') -Value $startBat -Encoding Ascii
+
+$stopBat = @'
+@echo off
+rem Stop CPMEMU and its companion windows.
+for %%P in (cpmemu.exe dazzler-display.exe tek-display.exe d7a-player.exe sound-player.exe splash.exe) do (
+    taskkill /F /IM %%P >NUL 2>&1
+)
+echo Stopped.
+'@
+Set-Content -LiteralPath (Dst 'stop.bat') -Value $stopBat -Encoding Ascii
+
+$gameNight = @'
+@echo off
+rem Game Night showcase: sound + Dazzler + Tek 4010 + modem, all at once.
+rem Companions are launched first, then cpmemu with the GameNight profile.
+pushd "%~dp0"
+start "" /B splash.exe emu.bmp 5
+start "sound-player" /MIN sound-player.exe --cart carts\tetris
+start "dazzler"      dazzler-display.exe
+start "tek"          tek-display.exe --connect 13770
+cpmemu.exe --profile GameNight
+popd
+'@
+Set-Content -LiteralPath (Dst 'GameNight.bat') -Value $gameNight -Encoding Ascii
+
+# --- README (operator quickstart) ------------------------------------------
+$readme = @"
+CPMEMU $Version ($($Man.Arch))
+==========================================
+
+An IMSAI 8080 / S-100 / CP/M emulator. Unzip and run - nothing to install.
+
+QUICK START
+  1. Double-click start.bat (or run it from a command prompt).
+  2. At the MON> prompt, boot CP/M:
+         MON> GO F800
+         >BO
+     You land at the CP/M A> prompt.
+  3. Try: DIR, then run a program (e.g. SEDIT, MBASIC on other drives).
+  4. stop.bat closes everything.
+
+DEMOS
+  GameNight.bat - launches the graphics + sound + plotter showcase
+                  (Dazzler, Tek 4010, sound-player) with the GameNight profile.
+
+WHAT'S HERE
+  cpmemu.exe .............. the emulator
+  dazzler-display.exe ..... Cromemco Dazzler graphics window
+  tek-display.exe ......... Tektronix 4010 vector display
+  d7a-player.exe .......... Cromemco D+7A analog/audio
+  sound-player.exe ........ chiptune / SID / MIDI cartridge player
+  splash.exe .............. startup splash
+  CPMEMU.CNF .............. main configuration (see docs\GUIDE.md section 5)
+  profiles\ ............... alternate configs: run  cpmemu.exe --profile NAME
+  disks\ .................. CP/M disk images + diskmap.json (drive letters)
+  rom\ .................... boot ROM / monitor images
+  docs\ .................. full manual (start with GUIDE.md) + card references
+  LICENSES\ .............. licenses and credits for bundled components
+
+DISKS
+  Drives are served in-process by the built-in disk core (FIF=internal in
+  CPMEMU.CNF) - no separate disk server needed. Advanced users can switch to
+  the developer fdcServer backend; see docs\GUIDE.md section 6.
+
+CPMEMU is free of charge for non-commercial use. See LICENSES\.
+"@
+Set-Content -LiteralPath (Dst 'README.txt') -Value $readme -Encoding Ascii
+
+# --- VERSION + CHANGELOG ---------------------------------------------------
+Set-Content -LiteralPath (Dst 'VERSION') -Value $Version -Encoding Ascii
+
+$changelog = @"
+CPMEMU changelog
+================
+
+$Version
+  - First runtime (unzip-and-run) package.
+  - Disks served in-process by the built-in FIF core (no server, no Python).
+  - VC++ runtime DLLs bundled; nothing to install.
+"@
+Set-Content -LiteralPath (Dst 'CHANGELOG.md') -Value $changelog -Encoding Ascii
+
+# --- Normalize pre-1980 timestamps -----------------------------------------
+# The ZIP format can't represent dates before 1980; some disk-image files carry
+# CP/M-era (or epoch) timestamps that make Compress-Archive throw. Clamp them.
+$zipEpoch = Get-Date '1980-01-01 00:00:00'
+Get-ChildItem -Recurse -Force $Stage | ForEach-Object {
+    try { if ($_.LastWriteTime -lt $zipEpoch) { $_.LastWriteTime = $zipEpoch } } catch {}
+}
+
+# --- Zip -------------------------------------------------------------------
+$stageItems = Get-ChildItem -Recurse -File $Stage
+$totalBytes = ($stageItems | Measure-Object -Property Length -Sum).Sum
+$mb = [math]::Round($totalBytes / 1MB, 1)
+
+Write-Host ""
+Write-Host "Staged $($stageItems.Count) files, $mb MB -> $Stage" -ForegroundColor Green
+
+if (-not $NoZip) {
+    $zip = Join-Path $DistDir "$PkgName.zip"
+    if (Test-Path $zip) { Remove-Item -Force $zip }
+    Write-Host "Zipping -> $zip ..."
+    Compress-Archive -Path (Join-Path $Stage '*') -DestinationPath $zip -Force
+    $zmb = [math]::Round((Get-Item $zip).Length / 1MB, 1)
+    Write-Host "Wrote $zip ($zmb MB)" -ForegroundColor Green
+}
+
+Write-Host ""
+Write-Host "Done." -ForegroundColor Cyan

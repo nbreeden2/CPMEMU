@@ -1,0 +1,19 @@
+CPMEMU - first-party code and assets
+====================================
+
+The CPMEMU emulator (cpmemu.exe) and its companion programs authored for this
+project - dazzler-display, tek-display, d7a-player, splash, the sound-player
+Python program, the fifc disk core, the ROM/monitor images built here, the
+configuration files, and the demo .COM programs authored for CPMEMU - are
+released by the author to the PUBLIC DOMAIN.
+
+You may use, copy, modify, and redistribute them for any purpose without
+restriction and without attribution, though attribution is appreciated.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+
+CPMEMU is free of charge and is not a commercial application.
+
+Contact: RetroTechReboot@gmail.com

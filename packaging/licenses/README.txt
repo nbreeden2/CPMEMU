@@ -1,0 +1,16 @@
+CPMEMU - Licenses & Credits
+===========================
+
+CPMEMU is distributed free of charge for non-commercial use. This folder
+records the license/attribution for every third-party component bundled in
+the package. Files in this folder:
+
+  CPMEMU.txt      - the emulator and all first-party code/assets (public domain)
+  SDL3.txt        - SDL3.dll (zlib license)
+  sidplayfp.txt   - the SID player bundled inside sound-player.exe (GPL-2)
+  CPM.txt         - CP/M itself and the bundled CP/M disk images (DRI/Caldera)
+  TOOLCHAIN.txt   - MBASIC, MACRO-80/LINK-80, and fdcServer tooling
+  VCRUNTIME.txt   - the Microsoft Visual C++ runtime DLLs
+
+Nothing in this package requires a separate download or install. The Visual
+C++ runtime DLLs are bundled alongside the executables.

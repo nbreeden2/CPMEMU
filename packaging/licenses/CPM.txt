@@ -1,0 +1,16 @@
+CP/M and the bundled CP/M disk images
+=====================================
+
+The disk images under disks/ contain CP/M (Digital Research, Inc.) and CP/M
+application software of the era.
+
+CP/M is redistributed under the terms established by Caldera, Inc. / DRI (the
+"Tim Olmstead Memorial CP/M Collection" release), which permit free
+redistribution of the original CP/M binaries and source with attribution.
+
+  CP/M (c) Digital Research, Inc.
+  Redistributed with attribution under the Caldera/DRI license terms.
+
+The bundled CP/M application programs are period software distributed for
+historical and educational use as part of this non-commercial package. See
+TOOLCHAIN.txt for the development tools (MBASIC, MACRO-80/LINK-80).

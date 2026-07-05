@@ -32,3 +32,6 @@ Thumbs.db
 # Upstream source mirror for reference while porting (TEK_DISPLAY.md
 # work). Local-only; not part of the project's tree.
 _tek_upstream/
+
+# Runtime package staging + zips (produced by packaging\make-dist.ps1)
+/dist/

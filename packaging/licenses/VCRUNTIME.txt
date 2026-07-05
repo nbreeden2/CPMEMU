@@ -1,0 +1,17 @@
+Microsoft Visual C++ Runtime - vcruntime140.dll, msvcp140.dll
+============================================================
+
+The native executables are built with the Microsoft Visual C++ compiler and
+depend on the Visual C++ runtime. To keep the package "unzip and run" with
+nothing to install, the two required runtime DLLs are bundled alongside the
+executables:
+
+  vcruntime140.dll
+  msvcp140.dll
+
+These DLLs are redistributable components of the Microsoft Visual C++
+Redistributable, provided under the Microsoft Visual C++ Redistributable
+redistribution terms. They remain the property of Microsoft Corporation.
+
+  (c) Microsoft Corporation. Redistributed under the Microsoft VC++
+  Redistributable terms.
