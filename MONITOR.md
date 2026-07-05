@@ -467,6 +467,8 @@ Runtime mount management for the Altair 88-DCDD card (see
 [ALTAIR_FDC.md](ALTAIR_FDC.md) for the card design). The card
 claims ports 08-0A unconditionally when enabled; this command
 manages which disk image each of the four drive slots holds.
+`DCDD` only appears in `HELP` and is accepted when the DCDD card
+is enabled (`DCDD = on`); otherwise typing it returns `?`.
 
 The bare `DCDD` form lists every slot and the configured `PATH=`
 prefix from the `[DCDD]` section of the active CNF / state file.
@@ -501,6 +503,56 @@ MON> DCDD MOUNT B wordstar.dsk
 MON> DCDD UNMOUNT B
   drive B: <unmounted>
   (warm-boot CP/M with Ctrl-C at A> to refresh)
+```
+
+#### `FIF` — internal FIF disk core
+
+```
+FIF                        list all drives (A B C D I)
+FIF x                      show one drive (x = A B C D or I)
+FIF MOUNT x <file>         mount <file>/<dir> as drive x
+FIF UNMOUNT x              unmount drive x
+```
+
+Runtime mount management for the built-in in-process FIF disk core
+(see [GUIDE.md §6](GUIDE.md) for the backend model). This command
+**only appears in `HELP` and is accepted when the internal backend
+is active** — i.e. `FIF = internal` in the CNF; in `fdcserver` or
+`off` mode it is hidden and typing it returns `?`. (With the
+`fdcserver` backend the drive map lives on the server, so it is
+managed there, not from the monitor.)
+
+The bare `FIF` form lists the five fixed drive letters with each
+drive's kind and resolved image path: `DIR` for an `.unpacked`
+directory, `IMG` for a raw `.DSK`/`.HDD` file, or `(unmounted)`.
+
+`FIF MOUNT` accepts a bare name (resolved relative to the
+`diskmap.json`'s own directory, like a map entry) or an absolute
+path (used as-is). A directory mounts as `DIR`, a regular file as
+`IMG`. After a successful MOUNT or UNMOUNT the `diskmap.json` named
+by `FIF_DISKMAP` is rewritten automatically, so the change survives
+a restart. Images that live under the diskmap's directory are
+written back **relative** (keeping the map portable); out-of-tree
+images are written absolute.
+
+Same disk-change caveat as DCDD: mounting or unmounting a drive CP/M
+has already logged into can trip the disk-change (`[B1]`) halt —
+change a drive letter *before* CP/M has used it, or warm-boot after.
+
+```
+MON> FIF
+FIF internal disk core:
+  A:  DIR  ...\disks\qpm22d01.unpacked
+  B:  DIR  ...\disks\dazzler_graphics.unpacked
+  C:  DIR  ...\disks\RTRTET.unpacked
+  D:  DIR  ...\disks\ALTAIR.unpacked
+  I:  DIR  ...\disks\hd-sutil.unpacked
+
+MON> FIF UNMOUNT B
+B: unmounted
+
+MON> FIF MOUNT B dazzler_graphics.unpacked
+  B:  DIR  ...\disks\dazzler_graphics.unpacked
 ```
 
 #### `SAVE` / `RESTORE` — snapshot CPU + RAM to/from a folder
@@ -1477,7 +1529,8 @@ are ambiguous and need three (`RES` and `REG`; `CART` and `CARD`/
 | `CART` | `[CART]` | `CART` | Show the sound-player's cart contents |
 | `MODEM` | `[MODEM]` | `MODEM` | List modem backends and their state |
 | `APU` | `[APU]` | `APU` | Show Am9511 status byte (flags, error code) |
-| `DCDD` | `[DC]` | `DC`, `DC x`, `DC MOUNT x file`, `DC UNMOUNT x` | DCDD floppy mount / unmount / status |
+| `DCDD` | `[DC]` | `DC`, `DC x`, `DC MOUNT x file`, `DC UNMOUNT x` | DCDD floppy mount / unmount / status (shown only when the DCDD card is enabled) |
+| `FIF` | `[FIF]` | `FIF`, `FIF x`, `FIF MOUNT x file`, `FIF UNMOUNT x` | Internal FIF disk mount / unmount / status (shown only when `FIF = internal`) |
 | `SAVE` | `[SA]` | `SA folder` | Snapshot CPU + RAM to folder |
 | `RESTORE` | `[REST]` | `REST folder` | Restore CPU + RAM from folder |
 | `TRACE` | `[TR]` | `TR`, `TR file`, `TR -` | Trace on/off |
