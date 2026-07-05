@@ -38,6 +38,22 @@ static char *trim(char *s) {
     return s;
 }
 
+/* Strip a trailing inline comment from a value or path: the first '#' or ';'
+ * that follows whitespace begins a comment (matching the full-line comment
+ * chars), so "off   # note" -> "off". Only a whitespace-preceded marker counts,
+ * so a value that itself contains '#'/';' (e.g. "foo#bar") is left intact.
+ * Cuts at the marker and drops the whitespace before it. Modifies in place. */
+static void strip_inline_comment(char *s) {
+    for (char *p = s; *p; p++) {
+        if ((*p == '#' || *p == ';') &&
+            p != s && (p[-1] == ' ' || p[-1] == '\t')) {
+            while (p > s && (p[-1] == ' ' || p[-1] == '\t')) p--;
+            *p = 0;
+            return;
+        }
+    }
+}
+
 static int ieq(const char *a, const char *b) {
     while (*a && *b) {
         if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return 0;
@@ -301,6 +317,7 @@ static int parse_one(const char *path, int depth) {
          * active section unless they set their own. */
         if (starts_with_iword(s, "INCLUDE")) {
             char *arg = trim(s + 7);
+            strip_inline_comment(arg);   /* allow "INCLUDE base.cnf  # note" */
             if (*arg == 0) {
                 fprintf(stderr, "%s line %d: INCLUDE needs a path\n",
                         fname, lineno);
@@ -362,6 +379,7 @@ static int parse_one(const char *path, int depth) {
         *eq = 0;
         char *raw_key = trim(s);
         char *val     = trim(eq + 1);
+        strip_inline_comment(val);   /* allow "KEY = value  # comment" */
 
         /* Apply the section prefix to bare keys. A key that already
          * starts with the active prefix passes through unchanged so
