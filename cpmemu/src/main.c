@@ -228,6 +228,18 @@ int main(int argc, char **argv) {
                 return 2;
             }
         }
+
+        /* A disk backend must be chosen explicitly - there is no default.
+         * (--no-config skips this and runs RAM-only with FIF off.) */
+        if (!g_config.fif_specified) {
+            banner_msg("No FIF disk backend selected.\n"
+                       "Add exactly one of these to your .cnf:\n"
+                       "  FIF = internal    built-in disk core (no server)\n"
+                       "  FIF = fdcserver   external fdcServer over TCP\n"
+                       "  FIF = off         no disk controller\n"
+                       "Or start with --no-config for a RAM-only machine.");
+            return 2;
+        }
     }
 
     /* CLI --catchup-ms overrides any CATCHUP_MS in the CNF. */

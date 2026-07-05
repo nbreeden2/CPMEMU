@@ -7,12 +7,18 @@
 # covers the Tetris-with-music demo.
 #
 # Launch (in this order):
-#   1. dazzler-display\build\dazzler-display.exe
-#   2. sound-player\build\sound-player.exe   (optional, for audio)
-#   3. cpmemu --profile dazzler
+#   1. dazzler-display.exe
+#   2. sound-player.exe --cart carts\tetris   (optional, for audio)
+#   3. cpmemu.exe --profile dazzler
 
 ROM       = ..\rom\memon80.hex
 CPU_SPEED = 4
+
+# FIF disk backend (pick one): internal (built-in), fdcserver (external), off
+FIF = internal        # port FD       - internal disk bridge (IMSAI flow)
+# FIF = fdcserver     # port FD       - external disk bridge (IMSAI flow)
+# FIF = off           # FIF is disabled
+FIF_DISKMAP = ..\disks\diskmap.json
 
 DAZZLER_DISPLAY = 127.0.0.1:13750
 

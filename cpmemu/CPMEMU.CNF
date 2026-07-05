@@ -128,19 +128,18 @@ ROM = rom\memon80.hex
 #   127.0.0.1 only; never exposed externally. 0 = disabled. Default 13760.
 # CONTROL_PORT = 13760
 
-# FIF = internal | fdcserver | off
-#   Selects the FIF disk-controller backend (port FDh). One cpmemu.exe
-#   contains both; this picks which serves the drives at runtime.
+# FIF disk-controller backend (port FDh). You MUST pick exactly one - there is
+# no default; cpmemu exits with an error if none is set (use --no-config for a
+# RAM-only machine with no disks). One cpmemu.exe contains all three:
 #     internal   built-in in-process disk core - NO server process needed.
-#                Reads the drive map named by FIF_DISKMAP. THIS IS THE
-#                DEFAULT, so the system boots out of the box.
-#     fdcserver  talk to David McNaughton's fdcServer over TCP. Use this
-#                for the developer /reload workflow (edit a host file, hit
-#                the fdcServer web UI, CP/M sees it live). Requires Python
-#                + fdcServer installed separately - a developer tool.
+#                Reads the drive map named by FIF_DISKMAP.
+#     fdcserver  talk to David McNaughton's fdcServer over TCP. The developer
+#                /reload workflow (edit a host file, hit the fdcServer web UI,
+#                CP/M sees it live). Requires fdcServer installed separately.
 #     off        no disk controller (port FDh reads bus pull-up FFh).
-#   Aliases: on/local -> internal ; tcp/external -> fdcserver.
-FIF = internal
+FIF = internal        # port FD       - internal disk bridge (IMSAI flow)
+# FIF = fdcserver     # port FD       - external disk bridge (IMSAI flow)
+# FIF = off           # FIF is disabled
 #
 # FIF_DISKMAP = path
 #   internal backend: the diskmap.json listing the mounted drives. Drive
@@ -384,14 +383,16 @@ FIF_DISKMAP = disks\diskmap.json
 #
 # Accepted values: on/off, yes/no, true/false, 1/0. Each key is independent.
 # (FIF is NOT here - it takes internal/fdcserver/off; see the FIF section above.)
+# Listed explicitly as "on" for clarity; comment a line or set it off to drop
+# that card.
 #
-# MMU     = on    # ports 40, F3  - Z80pack-style bank-select (CP/M 3)
-# RTC     = on    # ports 41, 42  - Z80pack-style real-time clock
-# DCDD    = on    # ports 08-0A   - Altair 88-DCDD floppy controller
-# DAZZLER = on    # ports 0E, 0F  - graphics card
-# SOUND   = on    # port set by SOUND_PORT - chiptune sound card
-# CPA     = on    # port FF       - IMSAI CP-A front panel switches / LEDs
-# APU     = on    # ports A2, A3  - Am9511 floating-point coprocessor
+MMU     = on    # ports 40, F3  - Z80pack-style bank-select (CP/M 3)
+RTC     = on    # ports 41, 42  - Z80pack-style real-time clock
+DCDD    = on    # ports 08-0A   - Altair 88-DCDD floppy controller
+DAZZLER = on    # ports 0E, 0F  - graphics card
+SOUND   = on    # port set by SOUND_PORT - chiptune sound card
+CPA     = on    # port FF       - IMSAI CP-A front panel switches / LEDs
+APU     = on    # ports A2, A3  - Am9511 floating-point coprocessor
 #
 # Card-level disable for the multi-channel serial cards. Each card-level
 # OFF kills both channels of that card no matter what the per-channel

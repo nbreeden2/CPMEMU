@@ -38,8 +38,12 @@ SIO2   = off
 SIO2B  = off
 SIO88  = off
 SIO88B = off
-FIF    = off       # port FD       - IMSAI fdcServer bridge
 DCDD   = off       # ports 08-0A   - Altair 88-DCDD floppy
+# FIF disk backend (pick one). This profile boots via the Cromemco 16FDC
+# (CFDC, below), so the IMSAI FIF card is off.
+# FIF = internal   # port FD       - internal disk bridge (IMSAI flow)
+# FIF = fdcserver  # port FD       - external disk bridge (IMSAI flow)
+FIF = off          # FIF is disabled
 
 # Leave optional Cromemco-friendly cards on:
 # DAZZLER = on     # ports 0E-0F   - Cromemco graphics card

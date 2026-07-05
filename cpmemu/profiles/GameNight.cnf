@@ -19,22 +19,26 @@
 #
 # Launch (any order, but the helper programs need to be up before
 # their first byte goes through):
-#   1. dazzler-display\build\dazzler-display.exe
-#   2. python sound-player\sound_player.py --cart sound-player\carts\<cart>
-#   3. tek-display\build\tek-display.exe --connect 13770
-#   4. cpmemu --profile GameNight
+#   1. dazzler-display.exe
+#   2. sound-player.exe --cart carts\<cart>
+#   3. tek-display.exe --connect 13770
+#   4. cpmemu.exe --profile GameNight
+# (or just run GameNight.bat, which launches all of the above.)
 
 ROM       = ..\rom\memon80.hex
 CPU_SPEED = 4
 
-# S-100 Cards
-# FIF     = on    # port FD       - fdcServer disk bridge (IMSAI flow)
+# S-100 Cards - FIF disk backend (pick one):
+FIF       = internal  # port FD       - internal disk bridge (IMSAI flow)
+# FIF     = fdcserver # port FD       - external disk bridge (IMSAI flow)
+# FIF     = off       # FIF is disabled
+FIF_DISKMAP = ..\disks\diskmap.json
 MMU       = off   # ports 40, F3  - Z80pack-style bank-select (CP/M 3)
 RTC       = off   # ports 41, 42  - Z80pack-style real-time clock
 DCDD      = off   # ports 08-0A   - Altair 88-DCDD floppy controller
-# DAZZLER = on    # ports 0E, 0F  - graphics card
-# SOUND   = on    # port set by SOUND_PORT - chiptune sound card
-# CPA     = on    # port FF       - IMSAI CP-A front panel switches / LEDs
+DAZZLER   = on    # ports 0E, 0F  - graphics card
+SOUND     = on    # port set by SOUND_PORT - chiptune sound card
+CPA       = on    # port FF       - IMSAI CP-A front panel switches / LEDs
 APU       = off   # ports A2, A3  - Am9511 floating-point coprocessor
 
 DAZZLER_DISPLAY = 127.0.0.1:13750

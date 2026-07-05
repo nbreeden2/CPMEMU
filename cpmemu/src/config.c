@@ -229,8 +229,9 @@ int config_load(const char *path) {
     /* Per-card enables default on so an unchanged CNF behaves as
      * before. CNF can flip any of these to off to free the card's
      * ports for something else (or just keep MON> CARDS tidy). */
-    g_config.fif_enabled     = 1;
-    g_config.fif_backend     = FIF_BACKEND_INTERNAL; /* built-in disks, no server */
+    g_config.fif_enabled     = 0;        /* no default - a loaded config must pick */
+    g_config.fif_specified   = 0;
+    g_config.fif_backend     = FIF_BACKEND_INTERNAL; /* meaningful once specified */
     g_config.fif_local_diskmap = NULL;   /* default resolved at init if unset */
     g_config.fif_host        = NULL;     /* NULL = 127.0.0.1 */
     g_config.fif_port        = 0;        /* 0 = 13740 */
@@ -769,28 +770,25 @@ static int parse_one(const char *path, int depth) {
             }
             g_config.dcdd_readonly_mask = mask;
         } else if (ieq(key, "FIF")) {
-            /* Disk-controller backend selector:
-             *   off                        -> no FIF card
-             *   internal | on | local | yes/true/1 -> built-in disk core (default)
-             *   fdcserver | tcp | external -> fdcServer over TCP
-             */
-            if (ieq(val, "off") || ieq(val, "no") ||
-                ieq(val, "false") || ieq(val, "0")) {
-                g_config.fif_enabled = 0;
-            } else if (ieq(val, "internal") || ieq(val, "local") ||
-                       ieq(val, "on") || ieq(val, "yes") ||
-                       ieq(val, "true") || ieq(val, "1")) {
+            /* Disk-controller backend selector - exactly one of three values:
+             *   internal    built-in in-process disk core (no server)
+             *   fdcserver   David McNaughton's fdcServer over TCP
+             *   off         no FIF disk controller
+             * No aliases and no default: a loaded config must pick one. */
+            if (ieq(val, "internal")) {
                 g_config.fif_enabled = 1;
                 g_config.fif_backend = FIF_BACKEND_INTERNAL;
-            } else if (ieq(val, "fdcserver") || ieq(val, "tcp") ||
-                       ieq(val, "external")) {
+            } else if (ieq(val, "fdcserver")) {
                 g_config.fif_enabled = 1;
                 g_config.fif_backend = FIF_BACKEND_FDCSERVER;
+            } else if (ieq(val, "off")) {
+                g_config.fif_enabled = 0;
             } else {
                 fprintf(stderr, "%s line %d: bad FIF '%s' "
-                        "(use internal/fdcserver/off)\n", fname, lineno, val);
+                        "(use internal, fdcserver, or off)\n", fname, lineno, val);
                 had_error = 1; continue;
             }
+            g_config.fif_specified = 1;
         } else if (ieq(key, "MMU")   ||
                    ieq(key, "RTC")     || ieq(key, "DCDD")  ||
                    ieq(key, "DAZZLER") || ieq(key, "SOUND") ||

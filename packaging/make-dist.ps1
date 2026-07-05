@@ -125,24 +125,10 @@ foreach ($n in $Man.VcRuntime) { Copy-One (Join-Path $Sys32 $n) (Dst $n) }
 # --- ROMs ------------------------------------------------------------------
 foreach ($n in $Man.Roms.Names) { Copy-One (Src "$($Man.Roms.From)/$n") (Dst "rom/$n") }
 
-# --- Profiles (inject FIF_DISKMAP where needed) ----------------------------
+# --- Profiles (verbatim; each profile now declares FIF + FIF_DISKMAP itself) -
 Write-Host "Staging profiles..."
 foreach ($n in $Man.Profiles.Names) {
-    $text = Get-Content -LiteralPath (Src "$($Man.Profiles.From)/$n") -Raw
-    $hasDiskmap = $text -match '(?im)^\s*FIF_DISKMAP\b'
-    $hasInclude = $text -match '(?im)^\s*INCLUDE\b'
-    if (-not $hasDiskmap -and -not $hasInclude) {
-        # "[]" returns to global scope in case the profile ends inside a
-        # [SECTION] (else the key would be namespaced, e.g. SIO2_FIF_DISKMAP).
-        $text = $text.TrimEnd() + "`r`n`r`n" +
-                "[]`r`n" +
-                "# added by packager: internal FIF backend needs a diskmap`r`n" +
-                "FIF_DISKMAP = ..\disks\diskmap.json`r`n"
-    }
-    $out = Dst "profiles/$n"
-    Ensure-Dir $out
-    Set-Content -LiteralPath $out -Value $text -Encoding Ascii -NoNewline
-    $copied++
+    Copy-One (Src "$($Man.Profiles.From)/$n") (Dst "profiles/$n")
 }
 
 # --- Disks (recursive dirs) + generated diskmap.json -----------------------

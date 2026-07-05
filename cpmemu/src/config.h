@@ -218,6 +218,10 @@ typedef struct {
      * on/off/yes/no/true/false/1/0. SIO and PTR-300 stay gated
      * on their existing spec keys; nothing changed there. */
     int       fif_enabled;
+    /* Set once any FIF= key is parsed. A loaded config MUST select a backend
+     * (internal/fdcserver/off) - main.c errors and exits if this stays 0
+     * (unless --no-config, which runs RAM-only with FIF off). */
+    int       fif_specified;
     /* FIF disk-controller backend (CNF key FIF=). The standard cpmemu.exe
      * links the in-process disk core AND the TCP transport; this selects
      * which one serves the drives at runtime. Default = internal so the

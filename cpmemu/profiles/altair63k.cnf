@@ -21,6 +21,13 @@
 
 ROM = ..\rom\FDCBOOT-FF00.hex
 
+# FIF disk backend (pick one). This profile boots via the Altair 88-DCDD
+# controller (see DCDD.disks-63k.cnf), so the IMSAI FIF card is off.
+# FIF = internal      # port FD       - internal disk bridge (IMSAI flow)
+# FIF = fdcserver     # port FD       - external disk bridge (IMSAI flow)
+FIF = off             # FIF is disabled
+# FIF_DISKMAP = ..\disks\diskmap.json   # only used when FIF = internal
+
 [SIO88]
 CHA      = cmd
 CHA_BAUD = 9600

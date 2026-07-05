@@ -5,15 +5,18 @@
 # renders the storage-tube point plot. Run tek-display with --TEK1024.
 #
 # Launch (in order):
-#   1. cpmemu --profile mandel
+#   1. cpmemu.exe --profile mandel
 #   2. tek-display.exe --connect --TEK1024     (it dials in)
 #   3. at CP/M:   B:   then   MANDEL
 #
 # Source / README / launcher live in the Demos\mandel project.
 
 # Cards (FIF / DCDD / MMU / RTC / APU / D7A)
-# IMSAI FIF disk controller - needed for disk I/O
-FIF  = on
+# FIF disk backend (pick one): internal (built-in), fdcserver (external), off
+FIF  = internal   # port FD - internal disk bridge (IMSAI flow); needed for disk I/O
+# FIF = fdcserver # port FD - external disk bridge (IMSAI flow)
+# FIF = off       # FIF is disabled
+FIF_DISKMAP = ..\disks\diskmap.json
 DCDD = off
 MMU  = off
 RTC  = off

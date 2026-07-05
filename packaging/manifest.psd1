@@ -47,7 +47,8 @@
         From = 'cpmemu/build/rom'
         Names = @(
             'memon80.hex', 'basic4k.hex', 'basic8k.hex', 'basic8k-Edited.hex',
-            'xybasic.hex', 'mpu-a-rom.hex', 'viofm1.hex', 'FDCBOOT-FF00.hex'
+            'xybasic.hex', 'mpu-a-rom.hex', 'viofm1.hex',
+            'FDCBOOT-FF00.hex', 'FDCBOOT-F800.HEX'
         )
     }
 

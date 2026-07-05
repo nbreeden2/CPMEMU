@@ -11,10 +11,16 @@
 #
 # Launch (in this order):
 #   1. cpmemu --profile tek4010
-#   2. tek-display\build\tek-display.exe       (it'll connect in)
+#   2. tek-display.exe       (it'll connect in)
 
 ROM       = ..\rom\memon80.hex
 CPU_SPEED = 4
+
+# FIF disk backend (pick one): internal (built-in), fdcserver (external), off
+FIF = internal        # port FD       - internal disk bridge (IMSAI flow)
+# FIF = fdcserver     # port FD       - external disk bridge (IMSAI flow)
+# FIF = off           # FIF is disabled
+FIF_DISKMAP = ..\disks\diskmap.json
 
 [SIO2]
 CHA_BAUD = 9600

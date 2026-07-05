@@ -35,8 +35,8 @@ and setting, trace-to-file.
 ## 1. Starting the emulator
 
 `cpmemu.exe` is launched directly, or via the provided `start.bat`. With the
-default `internal` disk backend, disks are served in-process, so nothing else
-needs to run (see [§2](#2-disks-the-fif-backend)).
+`internal` disk backend (what the shipped configs use), disks are served
+in-process, so nothing else needs to run (see [§2](#2-disks-the-fif-backend)).
 
 ```
 cpmemu.exe [options]
@@ -78,18 +78,20 @@ MON>
 ## 2. Disks: the FIF backend
 
 The emulated **FIF** disk controller (port `FDh`) reads and writes disk images
-through one of two interchangeable backends, chosen at runtime by the `FIF`
-key in `CPMEMU.CNF`:
+through one of three backends, chosen by the `FIF` key in `CPMEMU.CNF`. **You
+must pick one — there is no default:** a config with no `FIF =` line makes
+cpmemu exit with an error (use `--no-config` for a RAM-only machine).
 
 | `FIF =` | Backend | Needs a server? |
 |---------|---------|-----------------|
-| `internal` *(default)* | Built-in disk core, linked into `cpmemu.exe`; serves disks in-process. | **No** — boots out of the box. |
+| `internal` | Built-in disk core, linked into `cpmemu.exe`; serves disks in-process. | **No** — boots out of the box. |
 | `fdcserver` | **fdcServer** (The High Nibble's disk server) over TCP port 13740. | Yes — a separate program. |
 | `off` | No disk controller. | — |
 
-Both backends read the same `diskmap.json` and the same disk-image files, so
-you can switch freely. `internal` is the zero-dependency default; `fdcserver`
-is the developer path (its web UI can hot-swap disks while CP/M runs). Either
+`internal` and `fdcserver` read the same `diskmap.json` and the same disk-image
+files, so you can switch freely. `internal` is the zero-dependency choice (what
+the shipped configs use); `fdcserver` is the developer path (its web UI can
+hot-swap disks while CP/M runs). Either
 way, if disks are unavailable the CPU still executes — monitor commands, memory
 examination, and RAM-only programs work — but CP/M reports the drives offline
 the moment it touches one.
@@ -98,7 +100,7 @@ Full disk-format detail (`diskmap.json`, `.DSK` vs `.unpacked`, user areas,
 putting your own files on a drive) is in **GUIDE.md §6**; this section covers
 just what the monitor user needs.
 
-### Internal backend (default)
+### Internal backend
 
 Set (or leave) `FIF = internal` in `CPMEMU.CNF` and point `FIF_DISKMAP` at a
 `diskmap.json`:
