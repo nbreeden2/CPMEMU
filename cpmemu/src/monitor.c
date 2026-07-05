@@ -14,6 +14,7 @@
 #include "sound.h"
 #include "serial_modem.h"
 #include "dcdd.h"
+#include "fif_local_glue.h"
 #include "am9511_card.h"
 #include "snapshot.h"
 
@@ -1840,6 +1841,96 @@ static void cmd_dcdd(const char *p) {
     mon_puts("?\r\n");
 }
 
+/* ---- FIF internal disk core (FIF=internal) mount management ------------- *
+ * Parallel to the DCDD command, but for the built-in in-process FIF backend.
+ * The five fixed CP/M drive letters map to the internal core's units. MOUNT /
+ * UNMOUNT edit the live drive map AND rewrite diskmap.json so the change
+ * persists across restarts. Only exposed/usable when FIF=internal is active
+ * (see avail_fif_internal). */
+
+static const char FIF_LETTERS[] = "ABCDI";
+
+/* One FIF drive slot as a single line. */
+static void fif_show_drive(char letter) {
+    int t = fif_local_drive_type(letter);   /* 2=DIR, 1=IMG, 0=unmounted, -1=bad */
+    if (t <= 0) { mon_printf("  %c:  (unmounted)\r\n", letter); return; }
+    char path[300];
+    fif_local_drive_path(letter, path, sizeof path);
+    mon_printf("  %c:  %-3s  %s\r\n", letter, t == 2 ? "DIR" : "IMG", path);
+}
+
+/* FIF card status and mount management (internal backend).
+ *   FIF                          list all drives (A B C D I)
+ *   FIF <letter>                 show one drive
+ *   FIF MOUNT <letter> <file>    mount file/dir, then persist diskmap.json
+ *   FIF UNMOUNT <letter>         unmount, then persist diskmap.json
+ * Mount paths resolve like diskmap entries: relative to diskmap.json's dir
+ * unless absolute. Caveat: mounting/unmounting a drive CP/M has already
+ * logged into can trip the disk-change ([B1]) halt - change drives CP/M
+ * hasn't used yet. */
+static void cmd_fif(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+
+    if (*p == 0) {
+        mon_puts("FIF internal disk core:\r\n");
+        for (const char *L = FIF_LETTERS; *L; L++) fif_show_drive(*L);
+        return;
+    }
+
+    char tok[16]; int n = 0;
+    while (p[n] && p[n] != ' ' && p[n] != '\t' && n + 1 < (int)sizeof tok) {
+        tok[n] = (char)toupper((unsigned char)p[n]); n++;
+    }
+    tok[n] = 0;
+    p += n;
+    while (*p == ' ' || *p == '\t') p++;
+
+    if (n == 1 && strchr(FIF_LETTERS, tok[0])) {
+        fif_show_drive(tok[0]);
+        return;
+    }
+
+    if (strcmp(tok, "MOUNT") == 0) {
+        if (!*p) { mon_puts("usage: FIF MOUNT <A|B|C|D|I> <file>\r\n"); return; }
+        char letter = (char)toupper((unsigned char)*p);
+        if (!strchr(FIF_LETTERS, letter)) {
+            mon_puts("? drive must be A B C D or I\r\n"); return;
+        }
+        p++;
+        while (*p == ' ' || *p == '\t') p++;
+        if (!*p) { mon_puts("usage: FIF MOUNT <A|B|C|D|I> <file>\r\n"); return; }
+        int r = fif_local_mount(letter, p, 0);
+        if (r == 0) {
+            if (fif_local_save() != 0)
+                mon_puts("? mounted, but diskmap.json save failed\r\n");
+            fif_show_drive(letter);
+        } else {
+            mon_printf("? mount failed (%s)\r\n",
+                       r == -1 ? "bad drive" :
+                       r == -2 ? "path not found" : "won't fit / can't scan");
+        }
+        return;
+    }
+
+    if (strcmp(tok, "UNMOUNT") == 0) {
+        if (!*p) { mon_puts("usage: FIF UNMOUNT <A|B|C|D|I>\r\n"); return; }
+        char letter = (char)toupper((unsigned char)*p);
+        if (!strchr(FIF_LETTERS, letter)) {
+            mon_puts("? drive must be A B C D or I\r\n"); return;
+        }
+        if (fif_local_unmount(letter) == 0) {
+            if (fif_local_save() != 0)
+                mon_puts("? unmounted, but diskmap.json save failed\r\n");
+            mon_printf("%c: unmounted\r\n", letter);
+        } else {
+            mon_puts("? bad drive\r\n");
+        }
+        return;
+    }
+
+    mon_puts("usage: FIF [letter | MOUNT x file | UNMOUNT x]\r\n");
+}
+
 /* Am9511 APU status. Shows the chip's status register decoded into
  * the flag set the datasheet documents (busy, sign of top of stack,
  * top is zero, carry/borrow from MSB) plus the error code field.
@@ -2031,7 +2122,17 @@ static int wrap_cards  (const char *p) { cmd_cards(p);      return MON_CONTINUE;
 static int wrap_cart   (const char *p) { cmd_cart(p);       return MON_CONTINUE; }
 static int wrap_modem  (const char *p) { cmd_modem(p);      return MON_CONTINUE; }
 static int wrap_dcdd   (const char *p) { cmd_dcdd(p);       return MON_CONTINUE; }
+static int wrap_fif    (const char *p) { cmd_fif(p);        return MON_CONTINUE; }
 static int wrap_apu    (const char *p) { cmd_apu(p);        return MON_CONTINUE; }
+
+/* Command availability predicates (cmd_entry_t.avail). A command whose avail()
+ * returns 0 is hidden from HELP and not dispatchable; NULL avail = always on. */
+static int avail_dcdd(void)         { return g_config.dcdd_enabled; }
+static int avail_fif_internal(void) {
+    return g_config.fif_enabled &&
+           g_config.fif_backend == FIF_BACKEND_INTERNAL &&
+           fif_local_active();
+}
 static int wrap_save   (const char *p) { cmd_save(p);       return MON_CONTINUE; }
 static int wrap_restore(const char *p) { cmd_restore(p);    return MON_CONTINUE; }
 static int wrap_irq    (const char *p) { cmd_irq(p);        return MON_CONTINUE; }
@@ -2066,6 +2167,7 @@ typedef struct {
     const char *usage;      /* "VERB [args]" — left column of HELP */
     const char *desc;       /* description — right column of HELP */
     int         group;      /* 0 = execution, 1 = memory, 2 = cpu, 3 = i/o, 4 = system */
+    int       (*avail)(void); /* NULL = always available; else shown/usable iff avail() */
 } cmd_entry_t;
 
 #define G_EXEC   0
@@ -2112,7 +2214,8 @@ static const cmd_entry_t CMDS[] = {
     { "CARDS",    4, wrap_cards,     "CARDS",                                  "list registered S-100 cards and their ports",  G_SYS  },
     { "CART",     4, wrap_cart,      "CART",                                   "ask the sound-player what's loaded in its cart", G_SYS },
     { "MODEM",    5, wrap_modem,     "MODEM",                                  "list modem backends and their state",          G_SYS  },
-    { "DCDD",     2, wrap_dcdd,      "DCDD [letter | MOUNT x file | UNMOUNT x]", "show / mount / unmount DCDD drives",        G_SYS  },
+    { "DCDD",     2, wrap_dcdd,      "DCDD [letter | MOUNT x file | UNMOUNT x]", "show / mount / unmount DCDD drives",        G_SYS, avail_dcdd },
+    { "FIF",      3, wrap_fif,       "FIF [letter | MOUNT x file | UNMOUNT x]",  "show / mount / unmount FIF drives",         G_SYS, avail_fif_internal },
     { "APU",      3, wrap_apu,       "APU",                                    "show Am9511 APU status (flags, error code)", G_SYS  },
     { "SAVE",     2, wrap_save,      "SAVE folder",                            "snapshot CPU + RAM to folder",                 G_SYS  },
     { "RESTORE",  4, wrap_restore,   "RESTORE folder",                         "restore CPU + RAM from folder",                G_SYS  },
@@ -2144,6 +2247,7 @@ static void cmd_help(void) {
         int max_w = 0;
         for (int i = 0; i < CMDS_N; i++) {
             if (CMDS[i].group != g) continue;
+            if (CMDS[i].avail && !CMDS[i].avail()) continue;
             int n = (int)strlen(CMDS[i].usage);
             if (n > max_w) max_w = n;
         }
@@ -2151,6 +2255,7 @@ static void cmd_help(void) {
         mon_printf("\r\n%s:\r\n", GROUP_NAMES[g]);
         for (int i = 0; i < CMDS_N; i++) {
             if (CMDS[i].group != g) continue;
+            if (CMDS[i].avail && !CMDS[i].avail()) continue;
             mon_printf("  %-*s  %s\r\n", max_w, CMDS[i].usage, CMDS[i].desc);
         }
     }
@@ -2272,6 +2377,7 @@ void monitor_enter(void) {
         const cmd_entry_t *match = NULL;
         for (int i = 0; i < CMDS_N; i++) {
             const cmd_entry_t *e = &CMDS[i];
+            if (e->avail && !e->avail()) continue;   /* hidden = not matchable */
             if (tn < e->min_chars) continue;
             int j = 0;
             while (j < tn && e->name[j] && tok[j] == e->name[j]) j++;

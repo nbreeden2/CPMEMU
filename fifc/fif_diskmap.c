@@ -129,17 +129,37 @@ int fif_drivemap_save(fif_drivemap_t *dm, const char *path) {
     FILE *f = fopen(path, "wb");
     if (!f) return -1;
 
+    /* Base dir of the diskmap, derived exactly as the loader does. An image
+     * that lives under it is written back RELATIVE (so the map stays portable
+     * - copy the folder elsewhere and the paths still resolve); out-of-tree
+     * images keep their absolute path. Separators are normalized to '/'. */
+    char base[512];
+    snprintf(base, sizeof base, "%s", path);
+    char *sep = strrchr(base, '/');
+    char *bsl = strrchr(base, '\\');
+    if (bsl && (!sep || bsl > sep)) sep = bsl;
+    if (sep) *sep = '\0'; else snprintf(base, sizeof base, ".");
+    size_t blen = strlen(base);
+
     fputc('{', f);
     int first = 1;
     for (int i = 0; i < FIF_NUM_DRIVES; i++) {
         fif_drive_t *d = &dm->drives[i];
         if (d->type == FIF_DT_LOCAL || d->path[0] == '\0') continue;
+
+        const char *outp = d->path;
+        if (blen > 0 && strncmp(d->path, base, blen) == 0 &&
+            (d->path[blen] == '/' || d->path[blen] == '\\')) {
+            outp = d->path + blen + 1;          /* strip "<base>/" */
+        }
+
         if (!first) fputc(',', f);
         first = 0;
         fprintf(f, " \"%c\": \"", d->drive);
-        for (const char *p = d->path; *p; p++) {     /* JSON-escape */
-            if (*p == '\\' || *p == '"') fputc('\\', f);
-            fputc(*p, f);
+        for (const char *p = outp; *p; p++) {   /* normalize '\' -> '/', JSON-escape '"' */
+            char c = (*p == '\\') ? '/' : *p;
+            if (c == '"') fputc('\\', f);
+            fputc(c, f);
         }
         fputc('"', f);
     }

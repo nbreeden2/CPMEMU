@@ -195,6 +195,18 @@ int fif_local_drive_type(char letter) {
     return (d->type == FIF_DT_DIR) ? 2 : (d->type == FIF_DT_IMG) ? 1 : 0;
 }
 
+int fif_local_drive_path(char letter, char *out, size_t outsz) {
+    if (outsz) out[0] = '\0';
+    if (!g_dm) return -1;
+    int unit = fif_drive_letter_unit(letter);
+    if (!unit) return -1;
+    fif_drive_t *d = fif_drivemap_unit(g_dm, unit);
+    if (!d) return -1;
+    if (d->type == FIF_DT_LOCAL) return -2;
+    snprintf(out, outsz, "%s", d->path);
+    return 0;
+}
+
 int fif_local_host_path(char letter, int user, const char *name,
                         char *out, size_t outsz) {
     if (!g_dm) return -1;

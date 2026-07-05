@@ -77,6 +77,10 @@ int fif_local_save(void);
  * 0 = LOCAL/unmounted, -1 = bad drive letter. */
 int fif_local_drive_type(char letter);
 
+/* Copy drive `letter`'s current backend path (IMG image file or DIR root) into
+ * `out`. 0 ok, -1 bad drive letter, -2 nothing mounted (out set to ""). */
+int fif_local_drive_path(char letter, char *out, size_t outsz);
+
 /* ---- artifact host paths (turnkey .GET/.PUT, DIR drives) -------------- *
  * Build the host path "<root>/<user>/<NAME>" for a file on a mounted DIR
  * drive (the .unpacked convention: CP/M files are host files under numbered
