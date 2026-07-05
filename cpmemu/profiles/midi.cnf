@@ -11,6 +11,13 @@
 
 INCLUDE ..\CPMEMU.CNF
 
+# FIF disk backend (pick one). Also set by the base CNF above; repeated here
+# (after the INCLUDE, so this line wins) to keep it visible in this profile.
+FIF = internal        # port FD       - internal disk bridge (IMSAI flow)
+# FIF = fdcserver     # port FD       - external disk bridge (IMSAI flow)
+# FIF = off           # FIF is disabled
+FIF_DISKMAP = ..\disks\diskmap.json
+
 # Wire card-2 channel B to MIDI out. Empty = the Windows default device
 # (MIDI_MAPPER); use midi:<index> to target a specific synth or a
 # USB-MIDI interface to real hardware.

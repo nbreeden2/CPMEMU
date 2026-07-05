@@ -11,6 +11,13 @@
 
 INCLUDE ..\CPMEMU.CNF
 
+# FIF disk backend (pick one). Also set by the base CNF above; repeated here
+# (after the INCLUDE, so this line wins) to keep it visible in this profile.
+FIF = internal        # port FD       - internal disk bridge (IMSAI flow)
+# FIF = fdcserver     # port FD       - external disk bridge (IMSAI flow)
+# FIF = off           # FIF is disabled
+FIF_DISKMAP = ..\disks\diskmap.json
+
 # The sound board must be present, and its MIDI UART "stuffed".
 SOUND      = on
 SOUND_MIDI = on
