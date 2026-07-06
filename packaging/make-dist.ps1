@@ -201,13 +201,14 @@ Set-Content -LiteralPath (Dst 'stop.bat') -Value $stopBat -Encoding Ascii
 
 $gameNight = @'
 @echo off
-rem Game Night showcase: sound + Dazzler + Tek 4010 + modem, all at once.
+rem Game Night showcase: sound + Dazzler + Tek 4010 + D+7A + modem, all at once.
 rem Companions are launched first, then cpmemu with the GameNight profile.
 pushd "%~dp0"
 start "" /B splash.exe emu.bmp 5
 start "sound-player" /MIN sound-player.exe --cart carts\tetris
 start "dazzler"      dazzler-display.exe
 start "tek"          tek-display.exe --connect 13770
+start "d7a-player"   d7a-player.exe
 cpmemu.exe --profile GameNight
 popd
 '@
