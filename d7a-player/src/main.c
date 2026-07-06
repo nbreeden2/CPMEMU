@@ -1492,18 +1492,21 @@ int main(int argc, char **argv) {
             double secs = (double)(now - last_summary_ms) / 1000.0;
             int audio_samples = g_audio_samples;
             g_audio_samples = 0;
-            if (g_analog_msg_count > 0 || audio_samples > 0) {
-                printf("[rx: %d msgs (%.0f Hz)  audio: %d samples (%.0f Hz, want %d)]\n",
-                       g_analog_msg_count, (double)g_analog_msg_count / secs,
-                       audio_samples,      (double)audio_samples / secs,
-                       cfg_sample_rate);
-                fflush(stdout);
-            }
-            if (ser_mode && (g_serial_frames > 0 || g_serial_bad > 0)) {
-                printf("[serial: %d frames (%.0f Hz), %d bad-checksum]\n",
-                       g_serial_frames, (double)g_serial_frames / secs,
-                       g_serial_bad);
-                fflush(stdout);
+            /* Diagnostic only - quiet by default; enable with --verbose. */
+            if (g_verbose) {
+                if (g_analog_msg_count > 0 || audio_samples > 0) {
+                    printf("[rx: %d msgs (%.0f Hz)  audio: %d samples (%.0f Hz, want %d)]\n",
+                           g_analog_msg_count, (double)g_analog_msg_count / secs,
+                           audio_samples,      (double)audio_samples / secs,
+                           cfg_sample_rate);
+                    fflush(stdout);
+                }
+                if (ser_mode && (g_serial_frames > 0 || g_serial_bad > 0)) {
+                    printf("[serial: %d frames (%.0f Hz), %d bad-checksum]\n",
+                           g_serial_frames, (double)g_serial_frames / secs,
+                           g_serial_bad);
+                    fflush(stdout);
+                }
             }
             g_serial_frames = 0;
             g_serial_bad    = 0;
