@@ -4,13 +4,13 @@ setlocal enableextensions
 rem ----------------------------------------------------------------------
 rem Build a standalone sound-player.exe (PyInstaller onefile).
 rem
-rem Produces dist\sound-player.exe with NO Python, NO venv, and NO
-rem per-user native setup - FluidSynth, a default SoundFont, and
-rem sidplayfp.exe are all bundled inside. See sound_player.spec.
+rem Produces dist\sound-player.exe with NO Python and NO venv. MIDI plays on
+rem the host synth via winmm (no software synth, no SoundFont); only
+rem sidplayfp.exe (for .sid cart playback) is bundled inside. See
+rem sound_player.spec.
 rem
-rem Prereq: run install.bat first so the .venv exists and .fluidsynth\ +
-rem .sidplayfp\ are populated (the spec fails clearly if an asset is
-rem missing).
+rem Prereq: run install.bat first so the .venv exists and .sidplayfp\ is
+rem populated (the spec fails clearly if the asset is missing).
 rem ----------------------------------------------------------------------
 
 cd /d "%~dp0"
@@ -36,5 +36,5 @@ if errorlevel 1 (
 
 echo.
 echo [ OK ] Built: %CD%\dist\sound-player.exe
-echo        Smoke test:  dist\sound-player.exe --list-drivers
+echo        Smoke test:  dist\sound-player.exe --cart carts\tetris
 exit /b 0
