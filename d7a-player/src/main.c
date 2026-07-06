@@ -1471,8 +1471,19 @@ int main(int argc, char **argv) {
                 c.sock = INVALID_SOCKET;
                 g_active_client = INVALID_SOCKET;
                 reset_audio_state();
-                printf("[disconnected - audio state reset to silence]\n");
-                fflush(stdout);
+                /* The connection dropping means cpmemu closed. Exit with it,
+                 * like the other companion apps - the player belongs to that
+                 * emulator session. EXCEPTION: in --serial mode we're a
+                 * standalone ADC monitor driven by the serial board, so keep
+                 * running and wait for a new client instead. */
+                if (ser_mode) {
+                    printf("[disconnected - audio state reset to silence]\n");
+                    fflush(stdout);
+                } else {
+                    printf("[cpmemu disconnected - exiting]\n");
+                    fflush(stdout);
+                    InterlockedExchange(&g_shutdown, 1);
+                }
             }
         }
 
