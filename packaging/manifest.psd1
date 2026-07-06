@@ -66,33 +66,15 @@
         )
     }
 
-    # --- Disk corpus (showcase set) -> disks/
-    #     CURATE HERE. Seeded 2026-07-04 with the bootable default + demo disks.
+    # --- Disk corpus -> disks/
+    #     CURATE HERE (the folder, not this manifest). The entire contents of
+    #     Disks.From are copied WHOLESALE into the package's disks\ folder -
+    #     every disk image AND the diskmap.json in that folder is used as-is
+    #     (no generated map). To change what ships, edit the folder.
+    #     NOTE: this path is under dist\ (the packager's own output area) and is
+    #     gitignored, so the corpus is a local, un-versioned asset set.
     Disks = @{
-        From = 'cpmemu/build/disks'
-        Names = @(
-            'qpm22d01.unpacked',        # A: CP/M 2.2 boot
-            'dazzler_graphics.unpacked',# B: Dazzler demos
-            'RTRTET.unpacked',          # C: Dazzler Tetris
-            'ALTAIR.unpacked',          # D: Altair disk
-            'hd-sutil.unpacked',        # I: hard-disk sys utils
-            'cpm3-1.unpacked',          # CP/M 3
-            'cpm3-2.unpacked',
-            'blox5.unpacked',           # game
-            'comms.unpacked',           # BBS / comms
-            'hd-tek-1.unpacked',        # Tek 4010 demos
-            'hd-tek-2.unpacked',
-            'plotv1.unpacked',          # HP plotter / plotting
-            'dazzler.unpacked'          # more Dazzler
-        )
-        # diskmap.json generated from this (order preserved)
-        Diskmap = @(
-            @{ Drive = 'A'; Image = 'qpm22d01.unpacked' }
-            @{ Drive = 'B'; Image = 'dazzler_graphics.unpacked' }
-            @{ Drive = 'C'; Image = 'RTRTET.unpacked' }
-            @{ Drive = 'D'; Image = 'ALTAIR.unpacked' }
-            @{ Drive = 'I'; Image = 'hd-sutil.unpacked' }
-        )
+        From = 'dist/Disks'
     }
 
     # --- sound-player cartridges -> carts/

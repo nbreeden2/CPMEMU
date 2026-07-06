@@ -79,8 +79,11 @@ foreach ($n in $Man.Roms.Names) {
 foreach ($n in $Man.Profiles.Names) {
     if (-not (Test-Path (Src "$($Man.Profiles.From)/$n"))) { $missing.Add("$($Man.Profiles.From)/$n") }
 }
-foreach ($n in $Man.Disks.Names) {
-    if (-not (Test-Path (Src "$($Man.Disks.From)/$n"))) { $missing.Add("$($Man.Disks.From)/$n") }
+$disksFrom = Src $Man.Disks.From
+if (-not (Test-Path $disksFrom)) {
+    $missing.Add("$($Man.Disks.From)\  (disk corpus folder)")
+} elseif (-not (Test-Path (Join-Path $disksFrom 'diskmap.json'))) {
+    $missing.Add("$($Man.Disks.From)\diskmap.json")
 }
 foreach ($n in $Man.Carts.Names) {
     if (-not (Test-Path (Src "$($Man.Carts.From)/$n"))) { $missing.Add("$($Man.Carts.From)/$n") }
@@ -131,18 +134,30 @@ foreach ($n in $Man.Profiles.Names) {
     Copy-One (Src "$($Man.Profiles.From)/$n") (Dst "profiles/$n")
 }
 
-# --- Disks (recursive dirs) + generated diskmap.json -----------------------
-Write-Host "Staging disks..."
-foreach ($n in $Man.Disks.Names) {
-    $s = Src "$($Man.Disks.From)/$n"
-    $d = Dst "disks/$n"
-    Ensure-Dir $d
-    Copy-Item -LiteralPath $s -Destination $d -Recurse -Force
-    $copied++
+# --- Disks: copy the curated corpus (Disks.From) WHOLESALE, including its own
+#     diskmap.json (used as-is, not generated). --------------------------------
+#     Uses robocopy: it tolerates long paths that Copy-Item can't, and lets us
+#     skip reserved Windows device-name files (a CP/M file named PRN/CON/AUX...
+#     can't exist as a host file - it breaks Copy-Item, the .zip writer, and the
+#     end user's unzip). Any such file is warned about and dropped.
+Write-Host "Staging disks from $($Man.Disks.From) ..."
+$disksFrom = Src $Man.Disks.From
+$disksDst  = Dst 'disks'
+New-Item -ItemType Directory -Force -Path $disksDst | Out-Null
+
+$reserved = @('CON','PRN','AUX','NUL') +
+            (1..9 | ForEach-Object { "COM$_" }) + (1..9 | ForEach-Object { "LPT$_" })
+$bad = Get-ChildItem -LiteralPath $disksFrom -Recurse -Force -ErrorAction SilentlyContinue |
+       Where-Object { -not $_.PSIsContainer -and $reserved -contains $_.BaseName.ToUpper() }
+if ($bad) {
+    Write-Host "  WARNING: dropping reserved-name file(s) (cannot ship on Windows):" -ForegroundColor Yellow
+    $bad | ForEach-Object { Write-Host "    $($_.FullName.Substring($disksFrom.Length + 1))" -ForegroundColor Yellow }
 }
-$pairs = $Man.Disks.Diskmap | ForEach-Object { '"{0}": "{1}"' -f $_.Drive, $_.Image }
-$diskmapJson = '{' + ($pairs -join ', ') + '}'
-Set-Content -LiteralPath (Dst 'disks/diskmap.json') -Value $diskmapJson -Encoding Ascii
+$xf = @(); foreach ($r in $reserved) { $xf += $r; $xf += "$r.*" }
+$null = robocopy $disksFrom $disksDst /E /XF $xf /NFL /NDL /NJH /NJS /NP /R:0 /W:0
+if ($LASTEXITCODE -ge 8) { throw "robocopy failed copying disks (exit $LASTEXITCODE)" }
+$global:LASTEXITCODE = 0   # robocopy's 0-7 = success; don't leak it as failure
+$copied += (Get-ChildItem -LiteralPath $disksFrom).Count
 
 # --- Carts -----------------------------------------------------------------
 foreach ($n in $Man.Carts.Names) {
