@@ -11,6 +11,11 @@
 
 INCLUDE ..\CPMEMU.CNF
 
+# MIDPLAY2 paces its notes with a CPU cycle-delay loop calibrated for 4 MHz.
+# The base leaves CPU speed unlimited, which collapses the delays into one
+# "pop" - pin it to 4 MHz here so the scale plays at the right cadence.
+CPU_SPEED = 4
+
 # FIF disk backend (pick one). Also set by the base CNF above; repeated here
 # (after the INCLUDE, so this line wins) to keep it visible in this profile.
 FIF = internal        # port FD       - internal disk bridge (IMSAI flow)
