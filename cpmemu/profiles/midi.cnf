@@ -18,6 +18,12 @@ FIF = internal        # port FD       - internal disk bridge (IMSAI flow)
 # FIF = off           # FIF is disabled
 FIF_DISKMAP = ..\disks\diskmap.json
 
+# Console on SIO-2 card 1 channel A. Configuring any SIO-2 card (card 2 for
+# MIDI, below) suppresses cpmemu's default console, so the console must be
+# named explicitly here or CP/M has nowhere to talk.
+SIO2_CHA      = cmd
+SIO2_CHA_BAUD = 9600
+
 # Wire card-2 channel B to MIDI out. Empty = the Windows default device
 # (MIDI_MAPPER); use midi:<index> to target a specific synth or a
 # USB-MIDI interface to real hardware.
