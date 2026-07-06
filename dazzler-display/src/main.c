@@ -377,7 +377,8 @@ int main(int argc, char **argv) {
                     closesocket(csock);
                     csock = INVALID_SOCKET;
                     SDL_SetWindowTitle(win, "DAZZLER - emulator closed");
-                    printf("emulator closed\n");
+                    printf("emulator closed - exiting\n");
+                    running = 0;   /* exit with cpmemu, like the other companions */
                     break;
                 } else {
                     int err = WSAGetLastError();
@@ -385,7 +386,8 @@ int main(int argc, char **argv) {
                     closesocket(csock);
                     csock = INVALID_SOCKET;
                     SDL_SetWindowTitle(win, "DAZZLER - error");
-                    fprintf(stderr, "recv error: %d\n", err);
+                    fprintf(stderr, "recv error: %d - exiting\n", err);
+                    running = 0;   /* connection error = cpmemu gone; exit too */
                     break;
                 }
                 if (msg_have == MSG_SIZE) break;
