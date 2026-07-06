@@ -82,13 +82,14 @@ ROM = rom\memon80.hex
 # CPU = 8080-TRAP
 
 # CPU_SPEED = n
-#   Emulated 8080/Z80 clock speed in MHz. 0 (default) lets the CPU run
-#   at host speed - fine for benchmarks, but makes graphical programs
-#   like Tetris animate unplayably fast. Set to 2 for a period-
-#   authentic IMSAI, 4 for later Z80 systems. Tetris in particular
-#   expects 2 MHz (use its /4 switch if you run at 4 MHz). Runtime-
-#   adjustable via the monitor's CLOCK command.
-# CPU_SPEED = 2
+#   Emulated 8080/Z80 clock speed in MHz. 0 lets the CPU run at host speed -
+#   fine for benchmarks, but makes graphical programs like Tetris animate
+#   unplayably fast, and collapses timing loops (e.g. MIDIPLAY plays a "pop"
+#   instead of a scale). Set to 2 for a period-authentic IMSAI, 4 for later
+#   Z80 systems. The shipped default is 4. Tetris in particular expects 2 MHz
+#   (use its /4 switch if you run at 4 MHz). Runtime-adjustable via the
+#   monitor's CLOCK command.
+CPU_SPEED = 4
 
 # CON_AUX = form
 #   VT100/VT132 AUX-port relay. An expanded VT100's AUX port is always
