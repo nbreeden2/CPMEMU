@@ -107,6 +107,22 @@ if ($missing.Count -gt 0) {
     throw "packaging aborted: $($missing.Count) missing source(s)."
 }
 
+# --- Staleness guard: the frozen sound-player.exe is NOT rebuilt here (we just
+#     stage it), so warn if it predates the player sources - a stale freeze
+#     would ship old behaviour (e.g. FluidSynth instead of winmm). ------------
+$spExe = Src 'sound-player/dist/sound-player.exe'
+if (Test-Path $spExe) {
+    $exeTime = (Get-Item $spExe).LastWriteTime
+    $spSrc = @(Get-ChildItem -Path (Src 'sound-player') -Filter *.py -File -ErrorAction SilentlyContinue)
+    $spSrc += @(Get-ChildItem -Path (Src 'sound-player') -Filter *.spec -File -ErrorAction SilentlyContinue)
+    $newer = $spSrc | Where-Object { $_.LastWriteTime -gt $exeTime }
+    if ($newer) {
+        Write-Host "  WARNING: sound-player.exe ($($exeTime.ToString('yyyy-MM-dd HH:mm'))) is OLDER than its sources -" -ForegroundColor Yellow
+        Write-Host "           likely a stale freeze. Rebuild: sound-player\build-exe.bat, then re-run this packager." -ForegroundColor Yellow
+        $newer | ForEach-Object { Write-Host "             newer source: $($_.Name) ($($_.LastWriteTime.ToString('yyyy-MM-dd HH:mm')))" -ForegroundColor Yellow }
+    }
+}
+
 # --- Clean + create staging ------------------------------------------------
 if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
 New-Item -ItemType Directory -Force -Path $Stage | Out-Null
@@ -223,7 +239,7 @@ start "" /B splash.exe emu.bmp 5
 start "sound-player" /MIN sound-player.exe --cart carts\tetris
 start "dazzler"      dazzler-display.exe
 start "tek"          tek-display.exe --connect 13770
-start "d7a-player"   d7a-player.exe
+start "d7a-player" /B d7a-player.exe
 cpmemu.exe --profile GameNight
 popd
 '@
