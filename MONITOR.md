@@ -460,6 +460,7 @@ MON> APU                          (after an overflowing operation)
 
 ```
 DCDD                       list all 4 drives + the PATH= prefix
+DCDD DIR                   list the mountable images in the PATH= folder
 DCDD x                     show one drive (x = A..D)
 DCDD MOUNT x <file>        mount <file> as drive x
 DCDD UNMOUNT x             unmount drive x
@@ -476,7 +477,8 @@ The bare `DCDD` form lists every slot and the configured `PATH=`
 prefix from the `[DCDD]` section of the active CNF / state file.
 Mounted drives show the image filename relative to PATH= (e.g.
 `cpm56k.dsk` rather than `D:\…\FDC+\Disks\cpm56k.dsk`); unmounted
-slots show `<unmounted>`.
+slots show `<unmounted>`. `DCDD DIR` lists the disk images available
+in that `PATH=` folder — the candidates for `DCDD MOUNT`.
 
 `DCDD MOUNT` accepts either a bare filename (joined with the
 configured PATH= prefix) or a path with separators (used as-is).
@@ -511,6 +513,7 @@ MON> DCDD UNMOUNT B
 
 ```
 FIF                        list all drives (A B C D I)
+FIF DIR                    list the mountable images in the diskmap folder
 FIF x                      show one drive (x = A B C D or I)
 FIF MOUNT x <file>         mount <file>/<dir> as drive x
 FIF UNMOUNT x              unmount drive x
@@ -527,6 +530,10 @@ managed there, not from the monitor.)
 The bare `FIF` form lists the five fixed drive letters with each
 drive's kind and resolved image path: `DIR` for an `.unpacked`
 directory, `IMG` for a raw `.DSK`/`.HDD` file, or `(unmounted)`.
+
+`FIF DIR` lists the mountable disk *images* sitting in the diskmap's
+own folder (`.unpacked` directories plus `.DSK`/`.HDD` files) — the
+candidates you can hand to `FIF MOUNT`.
 
 `FIF MOUNT` accepts a bare name (resolved relative to the
 `diskmap.json`'s own directory, like a map entry) or an absolute
@@ -1531,8 +1538,8 @@ are ambiguous and need three (`RES` and `REG`; `CART` and `CARD`/
 | `CART` | `[CART]` | `CART` | Show the sound-player's cart contents |
 | `MODEM` | `[MODEM]` | `MODEM` | List modem backends and their state |
 | `APU` | `[APU]` | `APU` | Show Am9511 status byte (flags, error code) |
-| `DCDD` | `[DC]` | `DC`, `DC x`, `DC MOUNT x file`, `DC UNMOUNT x` | DCDD floppy mount / unmount / status (shown only when the DCDD card is enabled) |
-| `FIF` | `[FIF]` | `FIF`, `FIF x`, `FIF MOUNT x file`, `FIF UNMOUNT x` | Internal FIF disk mount / unmount / status (shown only when `FIF = internal`) |
+| `DCDD` | `[DC]` | `DC`, `DC DIR`, `DC x`, `DC MOUNT x file`, `DC UNMOUNT x` | DCDD floppy list-images / mount / unmount / status (shown only when the DCDD card is enabled) |
+| `FIF` | `[FIF]` | `FIF`, `FIF DIR`, `FIF x`, `FIF MOUNT x file`, `FIF UNMOUNT x` | Internal FIF disk list-images / mount / unmount / status (shown only when `FIF = internal`) |
 | `SAVE` | `[SA]` | `SA folder` | Snapshot CPU + RAM to folder |
 | `RESTORE` | `[REST]` | `REST folder` | Restore CPU + RAM from folder |
 | `TRACE` | `[TR]` | `TR`, `TR file`, `TR -` | Trace on/off |

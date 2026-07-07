@@ -207,6 +207,13 @@ int fif_local_drive_path(char letter, char *out, size_t outsz) {
     return 0;
 }
 
+int fif_local_diskmap_dir(char *out, size_t outsz) {
+    if (outsz) out[0] = '\0';
+    if (!g_dm) return -1;
+    snprintf(out, outsz, "%s", g_diskmap_base);   /* "" = current dir */
+    return 0;
+}
+
 int fif_local_host_path(char letter, int user, const char *name,
                         char *out, size_t outsz) {
     if (!g_dm) return -1;

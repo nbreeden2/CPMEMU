@@ -81,6 +81,11 @@ int fif_local_drive_type(char letter);
  * `out`. 0 ok, -1 bad drive letter, -2 nothing mounted (out set to ""). */
 int fif_local_drive_path(char letter, char *out, size_t outsz);
 
+/* Copy the diskmap.json's own directory (where relative image paths resolve,
+ * i.e. the folder to list for available images) into `out`. 0 ok, -1 if the
+ * internal backend isn't active. Empty string means the current directory. */
+int fif_local_diskmap_dir(char *out, size_t outsz);
+
 /* ---- artifact host paths (turnkey .GET/.PUT, DIR drives) -------------- *
  * Build the host path "<root>/<user>/<NAME>" for a file on a mounted DIR
  * drive (the .unpacked convention: CP/M files are host files under numbered

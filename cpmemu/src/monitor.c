@@ -32,6 +32,7 @@ extern void speed_session_reset(void);
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <io.h>       /* _findfirst / _findnext for FIF DIR / DCDD DIR */
 
 /* Parse a decimal count (1..65535) starting at *p. Skips leading
  * whitespace internally. *after points past the digits on success.
@@ -1735,6 +1736,33 @@ static void cmd_cart(const char *p) {
     }
 }
 
+/* List the disk-image files/dirs on a host directory - the mountable images.
+ * Recognizes .unpacked directories and .dsk / .hdd image files. Used by
+ * FIF DIR and DCDD DIR. `label` names the drive path in the header. */
+static void list_disk_images(const char *dir, const char *label) {
+    const char *d = (dir && *dir) ? dir : ".";
+    mon_printf("%s disk images in %s:\r\n", label, d);
+    char pattern[600];
+    snprintf(pattern, sizeof pattern, "%s\\*", d);
+    struct _finddata_t fd;
+    intptr_t h = _findfirst(pattern, &fd);
+    if (h == -1) { mon_puts("  (cannot read directory)\r\n"); return; }
+    int count = 0;
+    do {
+        if (fd.name[0] == '.') continue;                 /* skip . .. and dotfiles */
+        int is_dir = (fd.attrib & _A_SUBDIR) != 0;
+        const char *ext = strrchr(fd.name, '.');
+        int show = 0;
+        if (is_dir) { if (ext && _stricmp(ext, ".unpacked") == 0) show = 1; }
+        else if (ext && (_stricmp(ext, ".dsk") == 0 ||
+                         _stricmp(ext, ".hdd") == 0)) show = 1;
+        if (show) { mon_printf("  %s%s\r\n", fd.name, is_dir ? "\\" : ""); count++; }
+    } while (_findnext(h, &fd) == 0);
+    _findclose(h);
+    if (count == 0) mon_puts("  (none found)\r\n");
+    else            mon_printf("  %d image(s)\r\n", count);
+}
+
 /* Show one DCDD drive slot's state as a single line. Used by both
  * "DCDD" (no args, all 4 drives) and "DCDD <letter>" (one drive). */
 static void dcdd_show_drive(int idx) {
@@ -1778,6 +1806,12 @@ static void cmd_dcdd(const char *p) {
     }
     tok[n] = 0;
     while (*p == ' ' || *p == '\t') p++;
+
+    /* DIR - list the mountable images in the PATH= folder. */
+    if (strcmp(tok, "DIR") == 0) {
+        list_disk_images(dcdd_get_path_prefix(), "DCDD");
+        return;
+    }
 
     /* Single drive letter - show that drive. */
     if (n == 1 && tok[0] >= 'A' && tok[0] <= ('A' + DCDD_NUM_DRIVES - 1)) {
@@ -1885,6 +1919,16 @@ static void cmd_fif(const char *p) {
     p += n;
     while (*p == ' ' || *p == '\t') p++;
 
+    /* DIR - list the mountable images in the diskmap's own folder. */
+    if (strcmp(tok, "DIR") == 0) {
+        char dir[600];
+        if (fif_local_diskmap_dir(dir, sizeof dir) != 0) {
+            mon_puts("? internal FIF backend not active\r\n"); return;
+        }
+        list_disk_images(dir, "FIF");
+        return;
+    }
+
     if (n == 1 && strchr(FIF_LETTERS, tok[0])) {
         fif_show_drive(tok[0]);
         return;
@@ -1928,7 +1972,7 @@ static void cmd_fif(const char *p) {
         return;
     }
 
-    mon_puts("usage: FIF [letter | MOUNT x file | UNMOUNT x]\r\n");
+    mon_puts("usage: FIF [DIR | letter | MOUNT x file | UNMOUNT x]\r\n");
 }
 
 /* Am9511 APU status. Shows the chip's status register decoded into
@@ -2214,8 +2258,8 @@ static const cmd_entry_t CMDS[] = {
     { "CARDS",    4, wrap_cards,     "CARDS",                                  "list registered S-100 cards and their ports",  G_SYS  },
     { "CART",     4, wrap_cart,      "CART",                                   "ask the sound-player what's loaded in its cart", G_SYS },
     { "MODEM",    5, wrap_modem,     "MODEM",                                  "list modem backends and their state",          G_SYS  },
-    { "DCDD",     2, wrap_dcdd,      "DCDD [letter | MOUNT x file | UNMOUNT x]", "show / mount / unmount DCDD drives",        G_SYS, avail_dcdd },
-    { "FIF",      3, wrap_fif,       "FIF [letter | MOUNT x file | UNMOUNT x]",  "show / mount / unmount FIF drives",         G_SYS, avail_fif_internal },
+    { "DCDD",     2, wrap_dcdd,      "DCDD [DIR | letter | MOUNT x file | UNMOUNT x]", "list images / show / mount / unmount DCDD drives", G_SYS, avail_dcdd },
+    { "FIF",      3, wrap_fif,       "FIF [DIR | letter | MOUNT x file | UNMOUNT x]",  "list images / show / mount / unmount FIF drives",  G_SYS, avail_fif_internal },
     { "APU",      3, wrap_apu,       "APU",                                    "show Am9511 APU status (flags, error code)", G_SYS  },
     { "SAVE",     2, wrap_save,      "SAVE folder",                            "snapshot CPU + RAM to folder",                 G_SYS  },
     { "RESTORE",  4, wrap_restore,   "RESTORE folder",                         "restore CPU + RAM from folder",                G_SYS  },
