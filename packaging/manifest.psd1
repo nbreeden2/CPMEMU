@@ -94,6 +94,15 @@
         )
     }
 
+    # --- CP/M program manuals (copied here from their own project repos) -> docs/
+    #     User manuals for the bundled disk utilities. SDIR-SATTR.txt also
+    #     documents SATTR (and SREN). Re-sync from the source projects when they
+    #     change (they are copies, not live references).
+    ProgramManuals = @{
+        From = 'program-manuals'
+        Names = @('SEDIT.md', 'SDIR-SATTR.txt', 'SCOPY.txt', 'HEDIT.md')
+    }
+
     # --- LICENSES/ (static text under packaging/licenses/) -> LICENSES/
     LicensesFrom = 'packaging/licenses'
 }

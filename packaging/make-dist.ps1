@@ -91,6 +91,9 @@ foreach ($n in $Man.Carts.Names) {
 foreach ($n in $Man.Docs.Names) {
     if (-not (Test-Path (Src "$($Man.Docs.From)/$n"))) { $missing.Add("$($Man.Docs.From)/$n") }
 }
+foreach ($n in $Man.ProgramManuals.Names) {
+    if (-not (Test-Path (Src "$($Man.ProgramManuals.From)/$n"))) { $missing.Add("$($Man.ProgramManuals.From)/$n") }
+}
 $Sys32 = Join-Path $env:WINDIR 'System32'
 foreach ($n in $Man.VcRuntime) {
     if (-not (Test-Path (Join-Path $Sys32 $n))) { $missing.Add("System32\$n") }
@@ -184,6 +187,7 @@ foreach ($n in $Man.Carts.Names) {
 # --- Docs ------------------------------------------------------------------
 Write-Host "Staging docs..."
 foreach ($n in $Man.Docs.Names) { Copy-One (Src "$($Man.Docs.From)/$n") (Dst "docs/$n") }
+foreach ($n in $Man.ProgramManuals.Names) { Copy-One (Src "$($Man.ProgramManuals.From)/$n") (Dst "docs/$n") }
 
 # --- LICENSES --------------------------------------------------------------
 foreach ($lic in Get-ChildItem -File (Src $Man.LicensesFrom)) {
