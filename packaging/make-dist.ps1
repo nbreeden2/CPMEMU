@@ -189,6 +189,19 @@ Write-Host "Staging docs..."
 foreach ($n in $Man.Docs.Names) { Copy-One (Src "$($Man.Docs.From)/$n") (Dst "docs/$n") }
 foreach ($n in $Man.ProgramManuals.Names) { Copy-One (Src "$($Man.ProgramManuals.From)/$n") (Dst "docs/$n") }
 
+# --- Extra drop-in docs (optional): copy everything in ExtraDocsFrom into
+#     docs\ wholesale. Absent/empty folder = nothing to do. --------------------
+if ($Man.ExtraDocsFrom) {
+    $extraFrom = Src $Man.ExtraDocsFrom
+    $extraFiles = @(Get-ChildItem -LiteralPath $extraFrom -Recurse -File -ErrorAction SilentlyContinue)
+    if ($extraFiles.Count -gt 0) {
+        Write-Host "Staging extra docs from $($Man.ExtraDocsFrom) ($($extraFiles.Count) file(s)) ..."
+        New-Item -ItemType Directory -Force -Path (Dst 'docs') | Out-Null
+        Copy-Item -Path (Join-Path $extraFrom '*') -Destination (Dst 'docs') -Recurse -Force
+        $copied += $extraFiles.Count
+    }
+}
+
 # --- LICENSES --------------------------------------------------------------
 foreach ($lic in Get-ChildItem -File (Src $Man.LicensesFrom)) {
     Copy-One $lic.FullName (Dst "LICENSES/$($lic.Name)")

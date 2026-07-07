@@ -103,6 +103,13 @@
         Names = @('SEDIT.md', 'SDIR-SATTR.txt', 'SCOPY.txt', 'HEDIT.md')
     }
 
+    # --- Extra drop-in docs -> docs/ (OPTIONAL). Every file in this folder is
+    #     copied into the package docs\ on each build. Like dist\Disks it lives
+    #     under dist\ (the packager's output area, gitignored) - a local drop-in
+    #     for PDFs / notes you want bundled without adding them to the repo.
+    #     Skipped silently if the folder is absent or empty.
+    ExtraDocsFrom = 'dist/Docs'
+
     # --- LICENSES/ (static text under packaging/licenses/) -> LICENSES/
     LicensesFrom = 'packaging/licenses'
 }
