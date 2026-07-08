@@ -7,6 +7,12 @@
 #
 # Launch with:    cpmemu --profile cromemco
 #
+# Then boot CP/M from the monitor:
+#     MON> GO C000       run RDOS (the 16FDC boot ROM's start address)
+# RDOS prints "Preparing to boot ... Standby" twice and pauses a few seconds
+# on the 16FDC handshake before "64K CP/M version 2.2" and the A> prompt - the
+# delay is normal, not a hang. (Press ESC during Standby to abort the boot.)
+#
 # Assets ship in the package: the RDOS boot ROM in rom\ and the Cromemco
 # disk images in disks\CFDC\ (Cromemco's 16FDC uses its own on-disk format,
 # separate from the FIF and DCDD corpora).
