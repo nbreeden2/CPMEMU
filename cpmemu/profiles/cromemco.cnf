@@ -7,16 +7,14 @@
 #
 # Launch with:    cpmemu --profile cromemco
 #
-# Asset prep (you only need to do this once):
-#   - Copy   D:\VisualStudio\CPMEMU\Cromemco\roms\rdos252.hex
-#     to     D:\CPMEMU\rom\RDOS252.HEX
-#   - Copy   D:\VisualStudio\CPMEMU\Cromemco\disks\cpm22.dsk
-#     to     D:\CPMEMU\disks\Cromemco\cpm22.dsk
-#   (or change the paths below to wherever you put them.)
+# Assets ship in the package: the RDOS boot ROM in rom\ and the Cromemco
+# disk images in disks\CFDC\ (Cromemco's 16FDC uses its own on-disk format,
+# separate from the FIF and DCDD corpora).
 
 # ----- Boot ROM ------------------------------------------------------
 # RDOS 2.52 loads at 0xC000 and is what the FDC's boot jumper kicks to.
-ROM = D:\CPMEMU\rom\RDOS252.HEX
+# (For a Z-1 chassis instead, point at ..\rom\z1mon-1.4.hex - loads at E000.)
+ROM = ..\rom\rdos252.hex
 
 # ----- Console -------------------------------------------------------
 # Cromemco's master TU-ART (ports 00-09). cmd = the cpmemu window.
@@ -24,7 +22,7 @@ TUART0A = cmd
 
 # ----- Disk controller -----------------------------------------------
 CFDC           = on
-CFDC_DISKS_DIR = D:\CPMEMU\disks\Cromemco
+CFDC_DISKS_DIR = ..\disks\CFDC
 CFDC_DRIVE_A   = cpm22.dsk
 # CFDC_DRIVE_B = dazzler_graphics.dsk
 # CFDC_DRIVE_C = cdos258_8.dsk

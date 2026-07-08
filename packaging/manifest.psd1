@@ -44,11 +44,15 @@
 
     # --- ROMs (all; small) -> rom/
     Roms = @{
-        From = 'cpmemu/build/rom'
+        From = 'rom'
         Names = @(
+            # IMSAI / Altair
             'memon80.hex', 'basic4k.hex', 'basic8k.hex', 'basic8k-Edited.hex',
             'xybasic.hex', 'mpu-a-rom.hex', 'viofm1.hex',
-            'FDCBOOT-FF00.hex', 'FDCBOOT-F800.HEX'
+            'FDCBOOT-FF00.hex', 'FDCBOOT-F800.HEX',
+            # Cromemco: RDOS boot ROMs (16FDC), MBC, Z-1 chassis monitors
+            'rdos252.hex', 'rdos0308.hex', 'rdos0312.hex', 'rdos1.hex',
+            'mbc.hex', 'z1mon-1.0.hex', 'z1mon-1.4.hex'
         )
     }
 
