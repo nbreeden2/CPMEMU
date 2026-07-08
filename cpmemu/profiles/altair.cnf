@@ -29,7 +29,7 @@ ROM = ..\rom\FDCBOOT-F800.HEX
 # FIF = internal      # port FD       - internal disk bridge (IMSAI flow)
 # FIF = fdcserver     # port FD       - external disk bridge (IMSAI flow)
 FIF = off             # FIF is disabled
-# FIF_DISKMAP = ..\disks\diskmap.json   # only used when FIF = internal
+# FIF_DISKMAP = ..\disks\FIF\diskmap.json   # only used when FIF = internal
 
 [SIO88]
 CHA      = cmd

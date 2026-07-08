@@ -82,8 +82,8 @@ foreach ($n in $Man.Profiles.Names) {
 $disksFrom = Src $Man.Disks.From
 if (-not (Test-Path $disksFrom)) {
     $missing.Add("$($Man.Disks.From)\  (disk corpus folder)")
-} elseif (-not (Test-Path (Join-Path $disksFrom 'diskmap.json'))) {
-    $missing.Add("$($Man.Disks.From)\diskmap.json")
+} elseif (-not (Test-Path (Join-Path $disksFrom 'FIF\diskmap.json'))) {
+    $missing.Add("$($Man.Disks.From)\FIF\diskmap.json")
 }
 foreach ($n in $Man.Carts.Names) {
     if (-not (Test-Path (Src "$($Man.Carts.From)/$n"))) { $missing.Add("$($Man.Carts.From)/$n") }

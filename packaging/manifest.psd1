@@ -67,12 +67,15 @@
     }
 
     # --- Disk corpus -> disks/
-    #     CURATE HERE (the folder, not this manifest). The entire contents of
-    #     Disks.From are copied WHOLESALE into the package's disks\ folder -
-    #     every disk image AND the diskmap.json in that folder is used as-is
-    #     (no generated map). To change what ships, edit the folder.
-    #     NOTE: this path is under dist\ (the packager's own output area) and is
-    #     gitignored, so the corpus is a local, un-versioned asset set.
+    #     CURATE HERE (the folder, not this manifest). Disks.From is copied
+    #     WHOLESALE into the package's disks\ folder, preserving its subfolders:
+    #       dist\Disks\FIF\   -> disks\FIF\   (.unpacked/.dsk/.hdd + diskmap.json,
+    #                                          IMSAI/Cromemco format; used as-is)
+    #       dist\Disks\DCDD\  -> disks\DCDD\  (Altair 88-DCDD .dsk - a DIFFERENT
+    #                                          on-disk format; do not cross them)
+    #     CPMEMU.CNF's FIF_DISKMAP points at disks\FIF\diskmap.json; the DCDD
+    #     profiles' PATH= points at disks\DCDD\. NOTE: dist\ is the packager's
+    #     output area (gitignored), so the corpus is a local, un-versioned set.
     Disks = @{
         From = 'dist/Disks'
     }

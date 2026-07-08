@@ -20,7 +20,7 @@ CPU_SPEED = 4
 FIF = internal        # port FD       - internal disk bridge (IMSAI flow)
 # FIF = fdcserver     # port FD       - external disk bridge (IMSAI flow)
 # FIF = off           # FIF is disabled
-FIF_DISKMAP = ..\disks\diskmap.json
+FIF_DISKMAP = ..\disks\FIF\diskmap.json
 
 [SIO2]
 CHA_BAUD = 9600

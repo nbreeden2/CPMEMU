@@ -145,7 +145,9 @@ FIF = internal        # port FD       - internal disk bridge (IMSAI flow)
 # FIF_DISKMAP = path
 #   internal backend: the diskmap.json listing the mounted drives. Drive
 #   paths inside it resolve relative to the map's own folder. CNF-relative.
-FIF_DISKMAP = disks\diskmap.json
+#   FIF images live in disks\FIF\ (separate from the Altair 88-DCDD .dsk in
+#   disks\DCDD\ - the two controllers use incompatible on-disk formats).
+FIF_DISKMAP = disks\FIF\diskmap.json
 #
 # FIF_HOST = host   (default 127.0.0.1)
 # FIF_PORT = n      (default 13740)

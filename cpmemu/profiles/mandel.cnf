@@ -16,7 +16,7 @@
 FIF  = internal   # port FD - internal disk bridge (IMSAI flow); needed for disk I/O
 # FIF = fdcserver # port FD - external disk bridge (IMSAI flow)
 # FIF = off       # FIF is disabled
-FIF_DISKMAP = ..\disks\diskmap.json
+FIF_DISKMAP = ..\disks\FIF\diskmap.json
 DCDD = off
 MMU  = off
 RTC  = off

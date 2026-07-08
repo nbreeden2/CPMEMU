@@ -21,7 +21,7 @@ CPU_SPEED = 4
 FIF = internal        # port FD       - internal disk bridge (IMSAI flow)
 # FIF = fdcserver     # port FD       - external disk bridge (IMSAI flow)
 # FIF = off           # FIF is disabled
-FIF_DISKMAP = ..\disks\diskmap.json
+FIF_DISKMAP = ..\disks\FIF\diskmap.json
 
 # Console on SIO-2 card 1 channel A. Configuring any SIO-2 card (card 2 for
 # MIDI, below) suppresses cpmemu's default console, so the console must be
