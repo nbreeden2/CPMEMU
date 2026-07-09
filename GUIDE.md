@@ -154,6 +154,34 @@ example launchers like `COMMs.bat` and `GameNight.bat` that simply do
 `cpmemu --profile <name>`. Use them to keep distinct machine setups side by
 side — a comms terminal, a games machine, a Cromemco — each in its own `.cnf`.
 
+### Machine profiles and how to boot each
+
+The shipped profiles cover three different machines across three disk
+controllers. Because these are real front panels, "booting" means run the
+boot code — at the `MON>` prompt, `GO <addr>` *is* the front-panel operation
+(set the Address switches, EXAMINE, RUN, consolidated into one command).
+
+| Profile | Machine / disk controller | Disks | Boot at `MON>` |
+|---|---|---|---|
+| *(default `CPMEMU.CNF`)* | IMSAI 8080 · **FIF** | `disks\FIF\` | `GO F800` then `BO` |
+| `dazzler` `tek4010` `mandel` `comms` `midi` `midi2` `GameNight` `quiet` | IMSAI 8080 · FIF (each adds a card/demo) | `disks\FIF\` | `GO F800` then `BO` |
+| `altair` | MITS Altair 8800 · **88-DCDD** | `disks\DCDD\` | `GO F800` (ALTMON) then `*BOOT` |
+| `altair63k` | Altair 8800, 63 K build · 88-DCDD | `disks\DCDD\` | `GO FF00` (CDBL direct) |
+| `cromemco` | Cromemco System Two/Three · **16FDC** | `disks\CFDC\` | `GO C000` (RDOS) |
+| `z1` | **Cromemco Z-1** · 16FDC | `disks\CFDC\` | `GO C000` boots CP/M · `GO E000` = the ZM1 chassis monitor |
+
+Notes:
+- The three disk controllers use **incompatible on-disk formats**, so their
+  images live in separate folders (`disks\FIF\`, `disks\DCDD\`, `disks\CFDC\`) —
+  don't cross them.
+- The **Cromemco Z-1** was Cromemco's first system: an IMSAI 8080 chassis with a
+  reworked front panel running Cromemco cards. Its ROM image (`z1-boot.hex`)
+  holds two entry points — RDOS at **C000** (`GO C000` → CP/M) and the z1mon
+  chassis monitor at **E000** (`GO E000` → `CROMEMCO ZM1.4`, a debug `:` prompt).
+- RDOS-based boots (`cromemco`, `z1`) print *"Preparing to boot … Standby"* and
+  pause a few seconds on the 16FDC handshake before `A>` — that delay is normal.
+- Each profile's `.cnf` header documents its own launch + boot steps.
+
 ---
 
 ## 4. Configuration files

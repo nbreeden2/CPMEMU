@@ -1377,6 +1377,21 @@ To auto-boot on start, add to CPMEMU.CNF:
 AUTOSTART = F800
 ```
 
+That's the IMSAI/FIF default (`GO F800` → `B`). The other shipped machine
+profiles boot from a different ROM address, since `GO <addr>` is just the
+front-panel "Address switches + EXAMINE + RUN":
+
+| Profile | Boot |
+|---|---|
+| default / IMSAI-FIF | `GO F800` then `B` |
+| `altair` | `GO F800` (ALTMON) then `*BOOT` — `altair63k`: `GO FF00` |
+| `cromemco` | `GO C000` (16FDC RDOS) |
+| `z1` (Cromemco Z-1) | `GO C000` boots CP/M · `GO E000` = the ZM1 chassis monitor |
+
+RDOS boots (`cromemco`, `z1`) pause a few seconds on "Preparing to boot …
+Standby" before `A>` — normal, not a hang. See **GUIDE.md §3** for the full
+per-machine table.
+
 ### 7.2 Deposit a tiny program and step it
 
 A CP/M TPA program that loads 0x42, increments it, writes to the LEDs,
