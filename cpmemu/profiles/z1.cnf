@@ -1,0 +1,48 @@
+# Profile: z1
+#
+# Cromemco Z-1 - Cromemco's first complete system (1976). Rather than build
+# their own enclosure, Cromemco shipped it in an IMSAI 8080 chassis with the
+# IMSAI front panel (lightly reworked), driven by a Cromemco ZPU (Z80) and
+# Cromemco's own S-100 cards. So the Z-1 is the IMSAI base we already emulate
+# (CP-A front panel at port FF) PLUS the Cromemco card set, booted from the
+# z1mon chassis-monitor ROM at E000 instead of MEMON/80 or RDOS.
+#
+# Launch with:    cpmemu --profile z1
+#
+# Then, from the monitor:
+#     MON> GO E000       enter the Cromemco Z-1 monitor (prints "CROMEMCO ZM1.4")
+# z1mon drives the console over the TU-ART (ports 00/01) and bank-switches via
+# port 40, so this profile enables the TU-ART console + the bank-select MMU.
+#
+# Assets ship in the package: z1mon in rom\, Cromemco floppies in disks\CFDC\.
+
+# ----- Boot ROM: Cromemco Z-1 chassis monitor (ZM 1.4) at E000 -------
+# (z1mon-1.0.hex is the earlier version; both load at E000.)
+ROM = ..\rom\z1mon-1.4.hex
+
+# ----- Front panel: the (reworked) IMSAI CP-A at port FF ------------
+CPA = on
+
+# ----- Bank-select memory (Cromemco 4KZ/16KZ, port 40) --------------
+# z1mon banks via OUT 40; cpmemu's z80pack-style MMU handles that port.
+MMU = on
+
+# ----- Console: Cromemco TU-ART 0a (ports 00-09). cmd = cpmemu window
+TUART0A = cmd
+
+# ----- Disk controller: Cromemco 16FDC (CFDC), 5.25"/8" floppies ----
+CFDC           = on
+CFDC_DISKS_DIR = ..\disks\CFDC
+CFDC_DRIVE_A   = cpm22.dsk
+# CFDC_DRIVE_B = cdos258_8.dsk
+# CFDC_DRIVE_C = cromix1127_8.dsk
+
+# ----- Disable the IMSAI/Altair cards that would collide ------------
+# The Z-1 boots via the Cromemco CFDC, not the IMSAI FIF or Altair DCDD, and
+# the TU-ART owns ports 00-09 (SIO-2 at 02-05 and DCDD at 08-0A would clash).
+FIF    = off
+DCDD   = off
+SIO2   = off
+SIO2B  = off
+SIO88  = off
+SIO88B = off
