@@ -9,16 +9,22 @@
 #
 # Launch with:    cpmemu --profile z1
 #
-# Then, from the monitor:
-#     MON> GO E000       enter the Cromemco Z-1 monitor (prints "CROMEMCO ZM1.4")
+# Then, from the monitor (MON> GO is the front-panel operation: set the
+# Address switches, EXAMINE, RUN - consolidated into one command):
+#     MON> GO C000       BOOT CP/M - the 16FDC RDOS loads it from drive A
+#     MON> GO E000       enter the Z-1 chassis monitor (prints "CROMEMCO ZM1.4",
+#                        a ":" prompt; debug commands C/D/E/F/G/H)
 # z1mon drives the console over the TU-ART (ports 00/01) and bank-switches via
 # port 40, so this profile enables the TU-ART console + the bank-select MMU.
 #
-# Assets ship in the package: z1mon in rom\, Cromemco floppies in disks\CFDC\.
+# Assets ship in the package: the boot ROM in rom\, Cromemco floppies in
+# disks\CFDC\.
 
-# ----- Boot ROM: Cromemco Z-1 chassis monitor (ZM 1.4) at E000 -------
-# (z1mon-1.0.hex is the earlier version; both load at E000.)
-ROM = ..\rom\z1mon-1.4.hex
+# ----- Boot ROM: z1mon chassis monitor (E000) + 16FDC RDOS 2.52 (C000)
+# One combined image so both are present, like a real 16FDC Z-1: z1-boot.hex =
+# rdos252.hex (C000-D00D) + z1mon-1.4.hex (E000-E3FF). GO C000 boots CP/M via
+# RDOS; GO E000 enters the ZM1 monitor.
+ROM = ..\rom\z1-boot.hex
 
 # ----- Front panel: the (reworked) IMSAI CP-A at port FF ------------
 CPA = on

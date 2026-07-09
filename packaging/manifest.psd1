@@ -52,7 +52,9 @@
             'FDCBOOT-FF00.hex', 'FDCBOOT-F800.HEX',
             # Cromemco: RDOS boot ROMs (16FDC), MBC, Z-1 chassis monitors
             'rdos252.hex', 'rdos0308.hex', 'rdos0312.hex', 'rdos1.hex',
-            'mbc.hex', 'z1mon-1.0.hex', 'z1mon-1.4.hex'
+            'mbc.hex', 'z1mon-1.0.hex', 'z1mon-1.4.hex',
+            # Z-1 combined boot image: RDOS (C000) + z1mon (E000)
+            'z1-boot.hex'
         )
     }
 
