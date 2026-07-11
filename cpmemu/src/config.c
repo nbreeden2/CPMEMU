@@ -569,11 +569,14 @@ static int parse_one(const char *path, int depth) {
             free(g_config.tuart1b_spec);
             g_config.tuart1b_spec = dup_str(val);
         } else if (ieq(key, "CFDC_DISKS_DIR")) {
+            /* Resolved against the CNF dir (like FIF_DISKMAP / DCDD_PATH)
+             * so a profile's "..\disks\CFDC" points into the package's own
+             * disks/ folder, not the CWD's parent. */
             free(g_config.cfdc_disks_dir);
-            g_config.cfdc_disks_dir = dup_str(val);
+            g_config.cfdc_disks_dir = resolve_path(path, val);
         } else if (ieq(key, "WDI_DISKS_DIR")) {
             free(g_config.wdi_disks_dir);
-            g_config.wdi_disks_dir = dup_str(val);
+            g_config.wdi_disks_dir = resolve_path(path, val);
         } else if (ieq(key, "CFDC_DRIVE_A") || ieq(key, "CFDC_DRIVE_B") ||
                    ieq(key, "CFDC_DRIVE_C") || ieq(key, "CFDC_DRIVE_D")) {
             int idx = (int)(toupper((unsigned char)key[11]) - 'A');
