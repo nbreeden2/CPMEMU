@@ -167,7 +167,8 @@ boot code — at the `MON>` prompt, `GO <addr>` *is* the front-panel operation
 | `dazzler` `tek4010` `mandel` `comms` `midi` `midi2` `GameNight` `quiet` | IMSAI 8080 · FIF (each adds a card/demo) | `disks\FIF\` | `GO F800` then `BO` |
 | `altair` | MITS Altair 8800 · **88-DCDD** | `disks\DCDD\` | `GO F800` (ALTMON) then `*BOOT` |
 | `altair63k` | Altair 8800, 63 K build · 88-DCDD | `disks\DCDD\` | `GO FF00` (CDBL direct) |
-| `cromemco` | Cromemco System Two/Three · **16FDC** | `disks\CFDC\` | `GO C000` (RDOS) |
+| `cromemco` | Cromemco System Two/Three · **16FDC** | `disks\CFDC\` | `GO C000` (RDOS → CP/M 2.2) |
+| `cdos` | Cromemco System Two/Three · 16FDC, **CDOS 2.58** | `disks\CFDC\` | auto-boots to the CDOS `A.` prompt |
 | `z1` | **Cromemco Z-1** · 16FDC | `disks\CFDC\` | `GO C000` boots CP/M · `GO E000` = the ZM1 chassis monitor |
 
 Notes:
@@ -180,6 +181,12 @@ Notes:
   chassis monitor at **E000** (`GO E000` → `CROMEMCO ZM1.4`, a debug `:` prompt).
 - RDOS-based boots (`cromemco`, `z1`) print *"Preparing to boot … Standby"* and
   pause a few seconds on the 16FDC handshake before `A>` — that delay is normal.
+- **CDOS** (`cdos` profile) is Cromemco's CP/M-compatible OS. It boots from the
+  larger **RDOS 3.08** ROM and bank-switches via port 40h, so its profile adds
+  `CROMEMCO_BANK = on` (one-hot port-40h banking + a C000 boot-ROM overlay that
+  drops on the first `OUT 40h`) and `SWITCHES = 10` (presets CP-A switch 4 =
+  fixed baud so RDOS doesn't wait for a RETURN). It lands at the CDOS `A.`
+  prompt. `CDOS` is required alongside CP/M 2.2 for full Cromemco coverage.
 - Each profile's `.cnf` header documents its own launch + boot steps.
 
 ---
