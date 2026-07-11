@@ -12,6 +12,7 @@
 #include "sio88.h"
 #include "cromemco_tuart_card.h"
 #include "cromemco_fdc_card.h"
+#include "cromemco_wdi_card.h"
 #include "cromemco_d7a_card.h"
 #include "ptr300.h"
 #include "sound.h"
@@ -649,6 +650,16 @@ void io_init(void) {
                                g_config.cfdc_drive_path[1],
                                g_config.cfdc_drive_path[2],
                                g_config.cfdc_drive_path[3]);
+    }
+
+    /* Cromemco WDI-II hard-disk controller (ports E0-EF). Off by
+     * default; opt-in via WDI=on. Shares the FDC's disks directory:
+     * WDI_DISKS_DIR overrides, else CFDC_DISKS_DIR. Must install after
+     * the FDC so a shared dsk_path() directory is already set. */
+    if (g_config.wdi_enabled) {
+        const char *wdir = g_config.wdi_disks_dir ? g_config.wdi_disks_dir
+                                                   : g_config.cfdc_disks_dir;
+        cromemco_wdi_card_init(wdir);
     }
 
     /* Cromemco D+7A I/O. Off by default; opt-in via D7A=on. Phase

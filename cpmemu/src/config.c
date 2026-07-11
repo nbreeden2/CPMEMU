@@ -177,6 +177,7 @@ void config_free(void) {
     free(g_config.tuart1b_spec);
     free(g_config.cfdc_disks_dir);
     for (int i = 0; i < 4; i++) free(g_config.cfdc_drive_path[i]);
+    free(g_config.wdi_disks_dir);
     free(g_config.d7a_host);
     free(g_config.sound_midi_backend_spec);
     free(g_config.ptr300_backend_spec);
@@ -250,6 +251,7 @@ int config_load(const char *path) {
     g_config.sio88_enabled   = 1;
     g_config.sio88b_enabled  = 1;
     g_config.cfdc_enabled    = 1;
+    g_config.wdi_enabled     = 0;        /* off by default; opt-in via WDI=on */
     g_config.d7a_enabled     = 0;        /* off by default; opt-in via CNF */
     g_config.d7a_port_base   = 0x18;     /* cromemcosim default wiring */
     g_config.d7a_host        = NULL;     /* card code falls back to 127.0.0.1 */
@@ -554,6 +556,9 @@ static int parse_one(const char *path, int depth) {
         } else if (ieq(key, "CFDC_DISKS_DIR")) {
             free(g_config.cfdc_disks_dir);
             g_config.cfdc_disks_dir = dup_str(val);
+        } else if (ieq(key, "WDI_DISKS_DIR")) {
+            free(g_config.wdi_disks_dir);
+            g_config.wdi_disks_dir = dup_str(val);
         } else if (ieq(key, "CFDC_DRIVE_A") || ieq(key, "CFDC_DRIVE_B") ||
                    ieq(key, "CFDC_DRIVE_C") || ieq(key, "CFDC_DRIVE_D")) {
             int idx = (int)(toupper((unsigned char)key[11]) - 'A');
@@ -796,7 +801,8 @@ static int parse_one(const char *path, int depth) {
                    ieq(key, "CPA")     || ieq(key, "APU")   ||
                    ieq(key, "SIO2")    || ieq(key, "SIO2B") ||
                    ieq(key, "SIO88")   || ieq(key, "SIO88B")||
-                   ieq(key, "CFDC")    || ieq(key, "D7A")) {
+                   ieq(key, "CFDC")    || ieq(key, "WDI")   ||
+                   ieq(key, "D7A")) {
             int v;
             if (parse_on_off(val, &v) != 0) {
                 fprintf(stderr, "%s line %d: bad %s '%s' "
@@ -817,6 +823,7 @@ static int parse_one(const char *path, int depth) {
             else if (ieq(key, "SIO88"))   g_config.sio88_enabled   = v;
             else if (ieq(key, "SIO88B"))  g_config.sio88b_enabled  = v;
             else if (ieq(key, "CFDC"))    g_config.cfdc_enabled    = v;
+            else if (ieq(key, "WDI"))     g_config.wdi_enabled     = v;
             else                          g_config.d7a_enabled     = v;
         } else {
             fprintf(stderr, "%s line %d: unknown key '%s'\n", fname, lineno, key);

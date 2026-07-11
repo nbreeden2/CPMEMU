@@ -137,6 +137,12 @@ typedef struct {
     int       cfdc_enabled;
     char     *cfdc_disks_dir;
     char     *cfdc_drive_path[4];
+    /* Cromemco WDI-II hard-disk controller (ports E0-EF). WDI=on
+     * installs it; the images are hd0.hdd..hd2.hdd inside WDI_DISKS_DIR,
+     * which defaults to the FDC's CFDC_DISKS_DIR when unset (a real
+     * Cromemco system keeps floppies and hard-disk images together). */
+    int       wdi_enabled;
+    char     *wdi_disks_dir;
     /* Cromemco D+7A I/O. Default off; flip to on to install at the
      * configured port base (default 0x18: 18 digital + 19-1F analog).
      * Talks to d7a-player via TCP (default 127.0.0.1:13753). See
