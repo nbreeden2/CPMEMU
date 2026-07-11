@@ -73,6 +73,9 @@ int  cpu_step(void);   /* returns T-states of this instruction */
  * cpu_irq each tick until the CPU services the device. */
 void cpu_irq(uint8_t data);
 
+/* 1 while a maskable IRQ is raised but not yet serviced by the CPU. */
+int  cpu_irq_pending(void);
+
 /* Raise a non-maskable interrupt — bypasses IFF1, vector to 0x0066,
  * preserves IFF2 (so RETN restores IFF1=IFF2 for nested-EI patterns).
  * Wakes the CPU from HALT. Used by debuggers for "pause from

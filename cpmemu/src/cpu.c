@@ -119,6 +119,14 @@ void cpu_irq(uint8_t data) {
     g_irq_data    = data;
 }
 
+/* 1 while an IRQ is raised but not yet taken by the CPU. Devices that
+ * multiplex several interrupt sources onto the single line (the Cromemco
+ * TU-ART) use this to hold off a new request until the last is serviced,
+ * mirroring z80pack's int_int gate. */
+int cpu_irq_pending(void) {
+    return g_irq_pending;
+}
+
 void cpu_nmi(void) {
     g_nmi_pending = 1;
 }

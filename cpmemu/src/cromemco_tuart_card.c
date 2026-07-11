@@ -6,8 +6,10 @@
 #include "cromemco_tuart/sim.h"
 #include "cromemco_tuart/cromemco-tu-art.h"
 #include "cromemco_tuart/cromemco-hal.h"
+#include "cpu.h"          /* cpu.cycles + cpu_irq / cpu_irq_pending */
 
 #include <stdio.h>
+#include <stdint.h>
 
 /* Thin s100 wrapper over the vendored TU-ART chip code. The chip
  * itself owns its state in file-scope globals (uart0a_*); this
@@ -41,13 +43,70 @@ static void card0a_port_out(uint8_t port, uint8_t val) {
     }
 }
 
+/* ---- TU-ART 0A hardware-timer + interrupt delivery -----------------
+ * The vendored chip lets the guest load 5 down-counter timers and an
+ * interrupt mask, but the actual counting + IRQ delivery lived in
+ * z80pack's 1ms background thread, which this port originally dropped
+ * (the HAL tick only re-armed TBE and polled RDA). A multitasking OS
+ * (Cromix) programs a timer for its scheduler tick and hangs forever
+ * without these interrupts; single-tasking CP/M-likes (CDOS) never arm
+ * the mask, so they are unaffected.
+ *
+ * We run the counters off the CPU cycle counter instead of a wall-clock
+ * thread: z80pack's timer unit is 64us = 256 T-states at the Cromemco
+ * 4MHz bus clock (the same 4MHz basis the WDI uses), so it stays correct
+ * regardless of the emulator's throttle. A timer hitting zero is marked
+ * -1 (expired); the highest-priority armed source then puts its RST
+ * vector on the bus via cpu_irq() (IM 0), gated so a new request waits
+ * until the CPU has taken the last one - z80pack's int_int gate. */
+
+extern int uart0a_int_mask, uart0a_int, uart0a_int_pending, uart0a_rst7;
+extern int uart0a_timer1, uart0a_timer2, uart0a_timer3, uart0a_timer4, uart0a_timer5;
+extern int uart0a_tbe, uart0a_rda;
+
+#define TUART_UNIT_CYCLES 256u    /* 64us @ 4MHz per timer step */
+
+static uint64_t g_tuart_timer_cycles;   /* cpu.cycles at the last timer step */
+
+static void tuart0a_timer_irq(void) {
+    /* Advance the down-counters by whole 64us units since the last call,
+     * carrying the sub-unit remainder in g_tuart_timer_cycles. */
+    uint64_t delta = cpu.cycles - g_tuart_timer_cycles;
+    unsigned units = (unsigned)(delta / TUART_UNIT_CYCLES);
+    if (units) {
+        g_tuart_timer_cycles += (uint64_t)units * TUART_UNIT_CYCLES;
+#define STEP(t) do { if ((t) > 0) { (t) -= (int)units; if ((t) <= 0) (t) = -1; } } while (0)
+        STEP(uart0a_timer1); STEP(uart0a_timer2); STEP(uart0a_timer3);
+        STEP(uart0a_timer4); STEP(uart0a_timer5);
+#undef STEP
+    }
+
+    /* Only one interrupt in flight until the CPU services it. */
+    if (cpu_irq_pending()) return;
+
+    /* Priority order per z80pack timing(): T1, T2, (disk EOJ - not routed
+     * here), T3, RDA, TBE, T4, T5. One-shot timers clear to 0 on fire
+     * (the guest's handler re-arms them). */
+#define FIRE(vec) do { uart0a_int = (vec); uart0a_int_pending = 1; cpu_irq((uint8_t)(vec)); } while (0)
+    if (uart0a_timer1 == -1 && (uart0a_int_mask & 1))   { uart0a_timer1 = 0; FIRE(0xC7); return; }
+    if (uart0a_timer2 == -1 && (uart0a_int_mask & 2))   { uart0a_timer2 = 0; FIRE(0xCF); return; }
+    if (uart0a_timer3 == -1 && (uart0a_int_mask & 8))   { uart0a_timer3 = 0; FIRE(0xDF); return; }
+    if (uart0a_rda            && (uart0a_int_mask & 16))  { FIRE(0xE7); return; }
+    if (uart0a_tbe == 2) { uart0a_tbe = 1; if (uart0a_int_mask & 32) { FIRE(0xEF); return; } }
+    if (uart0a_timer4 == -1 && (uart0a_int_mask & 64))  { uart0a_timer4 = 0; FIRE(0xF7); return; }
+    if (uart0a_timer5 == -1 && (uart0a_int_mask & 128) && !uart0a_rst7) { uart0a_timer5 = 0; FIRE(0xFF); return; }
+#undef FIRE
+}
+
 static void card0a_reset(void) {
     cromemco_tuart_reset();
     hal_reset();
+    g_tuart_timer_cycles = cpu.cycles;
 }
 
 static void card0a_tick(void) {
     cromemco_hal_tick();
+    tuart0a_timer_irq();
 }
 
 static s100_card_t tuart0a_card = {

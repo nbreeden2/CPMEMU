@@ -67,10 +67,14 @@ void cromemco_hal_tick(void) {
         if (be && be->tick) be->tick(be);
     }
 
-    /* Re-arm TBE for 0a. The chip clears it on data_out; the host
-     * tx is synchronous from our perspective, so it's safe to
-     * declare the buffer empty again on the next tick. */
-    if (!uart0a_tbe) uart0a_tbe = 1;
+    /* Re-arm TBE. The chip clears it on data_out; the host tx is
+     * synchronous from our perspective, so it's safe to declare the
+     * buffer empty again on the next tick. 0a uses the value 2 =
+     * "went empty, transmit-buffer-empty IRQ pending" (z80pack
+     * semantics) so the card wrapper's interrupt logic can fire a TBE
+     * interrupt if the guest armed one; it then drops it back to 1.
+     * The status read only tests for non-zero, so 2 still reads ready. */
+    if (!uart0a_tbe) uart0a_tbe = 2;
     if (!uart1a_tbe) uart1a_tbe = 1;
     if (!uart1b_tbe) uart1b_tbe = 1;
 
