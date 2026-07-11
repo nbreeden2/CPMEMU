@@ -1,0 +1,45 @@
+# Cromemco CDOS 2.58 turnkey boot.
+#
+# CDOS is Cromemco's CP/M-compatible OS. It boots from RDOS 3.08 (an 8K
+# boot ROM at C000) and immediately bank-switches via port 40h, so this
+# profile needs two Cromemco-specific pieces the CP/M 2.2 profile does
+# not:
+#
+#   CROMEMCO_BANK = on  - one-hot port-40h bank select PLUS a C000-DFFF
+#                         boot-ROM overlay that drops on the first OUT 40h
+#                         (the CDOS boot loader's very first instruction).
+#                         Replaces the binary MMU on port 40h.
+#   SWITCHES = 10       - preset CP-A DATA switch 4 = "fixed baud rate" so
+#                         RDOS does not sit waiting for you to hit RETURN
+#                         to auto-detect the terminal speed.
+#
+# AUTOSTART jumps straight to the RDOS boot ROM; you land at the CDOS "A."
+# prompt. (Or drop AUTOSTART and type GO C000 at the MON> prompt.)
+
+VERBOSE = 0
+AUTOSTART = C000
+
+# ----- Boot ROM: RDOS 3.08 (8K at C000-DFFF) ------------------------
+ROM = ..\rom\rdos0308.hex
+
+# ----- Cromemco memory banking + boot switches ----------------------
+CROMEMCO_BANK = on
+SWITCHES      = 10
+
+# ----- Console on the TU-ART -----------------------------------------
+TUART0A = cmd
+
+# ----- Cromemco 16FDC with the CDOS disk in drive A: -----------------
+CFDC           = on
+CFDC_DISKS_DIR = ..\disks\CFDC
+CFDC_DRIVE_A   = cdos258_8.dsk
+
+# ----- Everything else off (single-console turnkey) ------------------
+FIF    = off
+SIO2   = off
+SIO2B  = off
+SIO88  = off
+SIO88B = off
+DCDD   = off
+SOUND  = off
+DAZZLER = off

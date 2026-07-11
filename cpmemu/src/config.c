@@ -438,6 +438,15 @@ static int parse_one(const char *path, int depth) {
             }
             g_config.autostart = a;
             g_config.has_autostart = 1;
+        } else if (ieq(key, "SWITCHES")) {
+            uint16_t s;
+            if (!parse_hex16(val, &s) || s > 0xFF) {
+                fprintf(stderr, "%s line %d: bad SWITCHES value '%s' "
+                        "(want a 2-hex-digit byte 00-FF)\n", fname, lineno, val);
+                had_error = 1; continue;
+            }
+            g_config.startup_switches = (uint8_t)s;
+            g_config.has_startup_switches = 1;
         } else if (ieq(key, "CONTROL_PORT")) {
             char *end;
             long n = strtol(val, &end, 10);
@@ -802,6 +811,7 @@ static int parse_one(const char *path, int depth) {
                    ieq(key, "SIO2")    || ieq(key, "SIO2B") ||
                    ieq(key, "SIO88")   || ieq(key, "SIO88B")||
                    ieq(key, "CFDC")    || ieq(key, "WDI")   ||
+                   ieq(key, "CROMEMCO_BANK") ||
                    ieq(key, "D7A")) {
             int v;
             if (parse_on_off(val, &v) != 0) {
@@ -824,6 +834,7 @@ static int parse_one(const char *path, int depth) {
             else if (ieq(key, "SIO88B"))  g_config.sio88b_enabled  = v;
             else if (ieq(key, "CFDC"))    g_config.cfdc_enabled    = v;
             else if (ieq(key, "WDI"))     g_config.wdi_enabled     = v;
+            else if (ieq(key, "CROMEMCO_BANK")) g_config.cromemco_bank_enabled = v;
             else                          g_config.d7a_enabled     = v;
         } else {
             fprintf(stderr, "%s line %d: unknown key '%s'\n", fname, lineno, key);

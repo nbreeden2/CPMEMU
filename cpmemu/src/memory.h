@@ -99,6 +99,12 @@ static inline void mem_write16(uint16_t addr, uint16_t val) {
 /* Clear all ROM marks (whole 64K becomes RAM). */
 void mem_rom_clear(void);
 
+/* Clear ROM marks for [start, end) so that region becomes writable RAM.
+ * Used by the Cromemco bank card to drop the C000-DFFF boot-ROM overlay
+ * on the first OUT 40h. The bytes already in g_mem are left intact (the
+ * OS overwrites them). */
+void mem_rom_clear_range(uint16_t start, uint16_t end);
+
 /* Unconditional write to g_mem plus mark-as-ROM. Used by the HEX loader
  * in ROM mode; bypasses mem_write's protection because we are the loader. */
 void mem_rom_store(uint16_t addr, uint8_t val);

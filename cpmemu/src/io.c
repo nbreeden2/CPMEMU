@@ -236,6 +236,61 @@ static s100_card_t mmu_card = {
     .port_out = mmu_port_out,
 };
 
+/* ---- Cromemco RDOS-3 / CDOS bank select (port 0x40) -----------------
+ * One-hot bank select plus a boot-ROM overlay drop, matching z80pack
+ * cromemcosim's mmu_out. The RDOS 3.08 ROM is loaded at C000-DFFF via
+ * the standard ROM= key (marked read-only); the first OUT 40h - which
+ * the CDOS boot loader issues immediately (its boot sector opens with
+ * MVI A,1; OUT 40h) - clears those ROM marks so the region becomes the
+ * RAM the OS then runs in. One-hot value -> bank: 01->0, 02->1, 04->2,
+ * 08->3, 10->4, 20->5, 40->6; 80/81 = bank 0 + upper-32K-common (the
+ * common flag is approximated as bank 0 for this minimal spike).
+ *
+ * Mutually exclusive with the binary Z80pack MMU (both own port 40h). */
+static int cromemco_rom_dropped = 0;
+
+static void cromemco_bank_out(uint8_t port, uint8_t val) {
+    if (port != 0x40) return;
+    if (!cromemco_rom_dropped) {
+        mem_rom_clear_range(0xC000, 0xE000);   /* drop the RDOS boot ROM */
+        cromemco_rom_dropped = 1;
+        trace_printf("cromemco-bank: OUT 40h,%02X -> boot ROM dropped", val);
+    }
+    uint8_t sel;
+    switch (val) {
+        case 0x00: case 0x01: sel = 0; break;
+        case 0x02: sel = 1; break;
+        case 0x04: sel = 2; break;
+        case 0x08: sel = 3; break;
+        case 0x10: sel = 4; break;
+        case 0x20: sel = 5; break;
+        case 0x40: sel = 6; break;
+        case 0x80: case 0x81: sel = 0; break;  /* common mode -> bank 0 (spike) */
+        default:
+            trace_printf("cromemco-bank: unsupported OUT 40h,%02X", val);
+            return;
+    }
+    if (sel < MMU_MAXSEG) g_selbnk = sel;
+}
+
+static uint8_t cromemco_bank_in(uint8_t port) {
+    return (port == 0x40) ? g_selbnk : 0xFF;
+}
+
+static void cromemco_bank_reset(void) {
+    g_selbnk = 0;
+    cromemco_rom_dropped = 0;
+}
+
+static s100_card_t cromemco_bank_card = {
+    .name     = "Cromemco bank",
+    .reset    = cromemco_bank_reset,
+    .port_in  = cromemco_bank_in,
+    .port_out = cromemco_bank_out,
+};
+
+static const uint8_t cromemco_bank_ports[] = { 0x40 };
+
 /* ---- Per-port write log (MON> LOGIO) --------------------------------- */
 
 /* Per-port write log slots. Each opened via io_logio_open() from the
@@ -677,7 +732,14 @@ void io_init(void) {
         s100_register(&cpa_card, cpa_ports, sizeof cpa_ports, 0, 0);
     } else log_status("cpa: disabled by config\n");
 
-    if (g_config.mmu_enabled) {
+    if (g_config.cromemco_bank_enabled) {
+        /* Cromemco banking claims port 40h, so it replaces the binary MMU. */
+        s100_register(&cromemco_bank_card, cromemco_bank_ports,
+                      sizeof cromemco_bank_ports, 0, 0);
+        log_status("cromemco-bank: on (port 40h one-hot + C000-DFFF ROM overlay)\n");
+        /* Cromemco banking deliberately replaces the binary MMU on port 40h;
+         * MMU=on is the default, so this is normal, not worth a warning. */
+    } else if (g_config.mmu_enabled) {
         s100_register(&mmu_card, mmu_ports, sizeof mmu_ports, 0, 0);
     } else log_status("mmu: disabled by config\n");
 

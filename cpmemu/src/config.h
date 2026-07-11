@@ -27,6 +27,11 @@ typedef struct {
     char     *rom_path;
     int       has_autostart;
     uint16_t  autostart;
+    /* Preset CP-A DATA switches (port FF input) at startup. RDOS reads
+     * these as boot options (e.g. switch 4 = fixed baud). Without this
+     * the only way to set them is the interactive MON KEY command. */
+    int       has_startup_switches;
+    uint8_t   startup_switches;
     /* DAZZLER display program location. dazzler_host is non-NULL iff the
      * CNF had a DAZZLER_DISPLAY = host:port entry. The DAZZLER card is
      * registered unconditionally; this only controls whether the card
@@ -143,6 +148,11 @@ typedef struct {
      * Cromemco system keeps floppies and hard-disk images together). */
     int       wdi_enabled;
     char     *wdi_disks_dir;
+    /* Cromemco RDOS-3 / CDOS memory banking on port 0x40: ONE-HOT bank
+     * select + a C000-DFFF boot-ROM overlay that drops on the first
+     * OUT 40h. Distinct from (and mutually exclusive with) the binary
+     * Z80pack MMU. Off by default; opt-in via CROMEMCO_BANK=on. */
+    int       cromemco_bank_enabled;
     /* Cromemco D+7A I/O. Default off; flip to on to install at the
      * configured port base (default 0x18: 18 digital + 19-1F analog).
      * Talks to d7a-player via TCP (default 127.0.0.1:13753). See

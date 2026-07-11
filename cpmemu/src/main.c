@@ -308,6 +308,12 @@ int main(int argc, char **argv) {
     s100_init();
     io_init();
 
+    /* Preset the CP-A DATA switches if the CNF asked (RDOS boot options). */
+    if (g_config.has_startup_switches) {
+        io_set_switches(g_config.startup_switches);
+        log_status("switches: preset to %02X\n", g_config.startup_switches);
+    }
+
     /* Keep card ticks (DAZZLER reconnect, frame emit) and the control
      * protocol listener firing even when tty_rx is blocked waiting
      * for user input at the MON> prompt or for a CP/M console read.

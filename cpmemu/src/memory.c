@@ -16,6 +16,11 @@ void mem_rom_clear(void) {
     memset(g_rom_bits, 0, sizeof g_rom_bits);
 }
 
+void mem_rom_clear_range(uint16_t start, uint16_t end) {
+    for (uint32_t a = start; a < end; a++)
+        g_rom_bits[a >> 3] &= (uint8_t)~(1u << (a & 7));
+}
+
 void mem_rom_store(uint16_t addr, uint8_t val) {
     g_mem[addr] = val;
     g_rom_bits[addr >> 3] |= (uint8_t)(1u << (addr & 7));
