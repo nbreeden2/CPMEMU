@@ -65,11 +65,16 @@ extern int uart0a_timer1, uart0a_timer2, uart0a_timer3, uart0a_timer4, uart0a_ti
 extern int uart0a_tbe, uart0a_rda;
 
 #define TUART_UNIT_CYCLES 256u       /* 64us @ 4MHz per timer step */
-#define TUART_RTC_CYCLES  2040000u   /* 510ms @ 4MHz - the Cromemco "512ms RTC" */
+#define TUART_RTC_MS      510u        /* the Cromemco "512ms RTC", in real ms */
 
-static uint64_t g_tuart_timer_cycles;   /* cpu.cycles at the last timer step */
-static uint64_t g_tuart_rtc_cycles;     /* cpu.cycles at the last RTC tick   */
-static int      g_tuart_rtc_pending;    /* a 510ms RTC tick waiting to fire  */
+/* Host wall clock in milliseconds. GetTickCount forward-declared to avoid
+ * <windows.h>, whose BYTE/WORD typedefs collide with the vendored sim.h.
+ * kernel32 (already linked) resolves it. */
+unsigned long __stdcall GetTickCount(void);
+
+static uint64_t      g_tuart_timer_cycles;   /* cpu.cycles at the last timer step   */
+static unsigned long g_tuart_rtc_ms;         /* GetTickCount at the last RTC tick    */
+static int           g_tuart_rtc_pending;    /* COUNT of 510ms RTC ticks owed (capped) */
 
 static void tuart0a_timer_irq(void) {
     /* Advance the down-counters by whole 64us units since the last call,
@@ -86,11 +91,31 @@ static void tuart0a_timer_irq(void) {
 
     /* 510ms RTC tick (z80pack's "512ms RTC"). Cromix routes it to RST 38h
      * via RST-7 mode and uses it to advance its time-of-day clock (`time`,
-     * `shutdown` countdown, ...). Set once per period; it stays pending
-     * until it can fire (the guest may not have armed it yet). */
-    if (cpu.cycles - g_tuart_rtc_cycles >= TUART_RTC_CYCLES) {
-        g_tuart_rtc_cycles += TUART_RTC_CYCLES;
-        g_tuart_rtc_pending = 1;
+     * `shutdown` countdown, ...). Unlike the scheduler timers this is driven
+     * by the HOST wall clock, not emulated cycles, so the guest clock keeps
+     * real time regardless of the emulator's throttle/load (matching
+     * z80pack's real-time timing thread). Advance one period per call so a
+     * small backlog catches up across the frequent per-batch ticks; after a
+     * long stall (monitor break, host hiccup) resync to now instead of
+     * machine-gunning the missed ticks.
+     *
+     * The pending COUNT (not a flag) matters: while Cromix sits in a
+     * blocking console read the CPU can't take interrupts, so several RTC
+     * ticks accrue before it resumes - counting them lets the guest clock
+     * catch up to real time instead of losing the wait. Capped so a long
+     * pause can't fire hundreds of interrupts at once. */
+    {
+        unsigned long now = GetTickCount();
+        unsigned long gap = now - g_tuart_rtc_ms;
+        if (gap >= 64u * TUART_RTC_MS) {
+            g_tuart_rtc_ms = now;            /* long stall: drop the paused window */
+        } else {
+            while (gap >= TUART_RTC_MS) {
+                g_tuart_rtc_ms += TUART_RTC_MS;
+                gap -= TUART_RTC_MS;
+                if (g_tuart_rtc_pending < 64) g_tuart_rtc_pending++;
+            }
+        }
     }
 
     /* Only one interrupt in flight until the CPU services it. */
@@ -109,7 +134,7 @@ static void tuart0a_timer_irq(void) {
     if (uart0a_timer5 == -1 && (uart0a_int_mask & 128) && !uart0a_rst7) { uart0a_timer5 = 0; FIRE(0xFF); return; }
     /* Timer 5 and the RTC share vector 0xFF (RST 38h), selected by RST-7
      * mode: !rst7 -> timer 5 (above), rst7 -> the 510ms RTC (here). */
-    if (g_tuart_rtc_pending && uart0a_rst7 && (uart0a_int_mask & 128)) { g_tuart_rtc_pending = 0; FIRE(0xFF); return; }
+    if (g_tuart_rtc_pending > 0 && uart0a_rst7 && (uart0a_int_mask & 128)) { g_tuart_rtc_pending--; FIRE(0xFF); return; }
 #undef FIRE
 }
 
@@ -117,7 +142,7 @@ static void card0a_reset(void) {
     cromemco_tuart_reset();
     hal_reset();
     g_tuart_timer_cycles = cpu.cycles;
-    g_tuart_rtc_cycles   = cpu.cycles;
+    g_tuart_rtc_ms       = GetTickCount();
     g_tuart_rtc_pending  = 0;
 }
 
