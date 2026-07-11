@@ -5,24 +5,38 @@
 
 #define MEM_SIZE        0x10000
 
-/* MMU: Z80pack imsaisim-compatible bank-select at port 40h.
- * Bank 0 = the full 64K (g_mem + ROM/protect/watch bitmaps).
- * Banks 1..MMU_MAXSEG-1 = 48K each, mapping addresses 0..MMU_SEGSIZ-1.
- * Common region (MMU_SEGSIZ..0xFFFF) is always served from bank 0.
- * 8 matches the Z80pack imsaisim ceiling. CP/M 3 only needs bank 0
- * (system) + bank 1 (user TPA) to boot; banks 2+ get used when the
- * BIOS sets up per-drive directory hash buffers or sector caches for
- * additional drives (e.g. the I: hard-disk image). Under-allocating
- * makes those writes drop silently and corrupts whichever bank IS
- * selected at the time. */
+/* MMU: bank-select at port 40h. Two models share the bank storage:
+ *
+ *  1. Binary Z80pack imsaisim MMU (MMU=on): value N selects bank N.
+ *     Bank 0 = full 64K (g_mem). Banks 1+ map only 0..MMU_SEGSIZ-1 (48K);
+ *     MMU_SEGSIZ..0xFFFF is always common (bank 0). This is what CP/M 3
+ *     uses. Selected when g_cromemco_bank == 0.
+ *
+ *  2. Cromemco RDOS-3 / CDOS / Cromix banking (CROMEMCO_BANK=on): banks
+ *     are the FULL 64K, one-hot selected on port 40h, with a runtime
+ *     `common` flag - when set, the upper 32K (0x8000..0xFFFF) is shared
+ *     across all banks (writes mirror to every bank; reads take the
+ *     selected bank, which holds the mirrored copy). Multi-user Cromix
+ *     needs this. Selected when g_cromemco_bank == 1.
+ *
+ * Bank storage is 64K per bank so both models use the same array; the
+ * binary MMU simply never touches the top 16K of banks 1+. 8 banks
+ * matches the imsaisim ceiling and covers Cromemco's 7 (0..6). */
 #define MMU_MAXSEG      8
-#define MMU_SEGSIZ      0xC000
+#define MMU_SEGSIZ      0xC000      /* binary-MMU common boundary */
+#define MMU_BANKSZ      0x10000     /* per-bank storage (full 64K) */
 
 extern uint8_t g_selbnk;
-extern uint8_t g_banks[MMU_MAXSEG][MMU_SEGSIZ];
+extern uint8_t g_banks[MMU_MAXSEG][MMU_BANKSZ];
 
-/* Clear selbnk back to bank 0. Soft reset: alternate-bank contents
- * survive (matches Z80pack imsaisim). Called from cpu_reset. */
+/* Cromemco banking mode: 1 = 64K banks + common flag (model 2 above),
+ * 0 = binary imsaisim MMU (model 1). Set once at card install.
+ * g_cromemco_common tracks the current upper-32K-shared state. */
+extern int     g_cromemco_bank;
+extern uint8_t g_cromemco_common;
+
+/* Clear selbnk back to bank 0 (and Cromemco common off). Soft reset:
+ * alternate-bank contents survive (matches Z80pack). From cpu_reset. */
 void mmu_reset(void);
 
 /* The 64K address space plus three 1-bit-per-address masks:
@@ -57,6 +71,12 @@ static inline int mem_is_protected(uint16_t addr) {
 }
 
 static inline uint8_t mem_read(uint16_t addr) {
+    if (g_cromemco_bank) {
+        /* 64K banks. Reads always take the selected bank; the common
+         * upper-32K copy lives there too (writes mirror it). */
+        if (g_selbnk != 0) return g_banks[g_selbnk][addr];
+        return g_mem[addr];
+    }
     if (g_selbnk != 0 && addr < MMU_SEGSIZ) return g_banks[g_selbnk][addr];
     return g_mem[addr];
 }
@@ -73,7 +93,19 @@ static inline uint8_t mem_read(uint16_t addr) {
  * Banked writes (selbnk != 0, addr below the common boundary) land in
  * the selected bank without ROM/protect/watch checks. */
 static inline int mem_write(uint16_t addr, uint8_t val) {
-    if (g_selbnk != 0 && addr < MMU_SEGSIZ) {
+    if (g_cromemco_bank) {
+        /* Common upper-32K: mirror the write to every bank so any bank
+         * reads the same shared copy (z80pack's common model). */
+        if (g_cromemco_common && addr >= 0x8000) {
+            g_mem[addr] = val;
+            for (int i = 1; i < MMU_MAXSEG; i++) g_banks[i][addr] = val;
+            return 1;
+        }
+        if (g_selbnk != 0) { g_banks[g_selbnk][addr] = val; return 1; }
+        /* bank 0, non-common: fall through to the ROM/protect-checked
+         * write below (keeps the C000-DFFF boot-ROM overlay honored
+         * until CROMEMCO_BANK drops it on the first OUT 40h). */
+    } else if (g_selbnk != 0 && addr < MMU_SEGSIZ) {
         g_banks[g_selbnk][addr] = val;
         return 1;
     }

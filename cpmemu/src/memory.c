@@ -6,10 +6,14 @@ uint8_t g_rom_bits [MEM_SIZE / 8];
 uint8_t g_prot_bits[MEM_SIZE / 8];
 
 uint8_t g_selbnk = 0;
-uint8_t g_banks[MMU_MAXSEG][MMU_SEGSIZ];
+uint8_t g_banks[MMU_MAXSEG][MMU_BANKSZ];
+
+int     g_cromemco_bank   = 0;   /* set at CROMEMCO_BANK card install */
+uint8_t g_cromemco_common = 0;
 
 void mmu_reset(void) {
     g_selbnk = 0;
+    g_cromemco_common = 0;   /* g_cromemco_bank (the mode) persists */
 }
 
 void mem_rom_clear(void) {

@@ -256,7 +256,10 @@ static void cromemco_bank_out(uint8_t port, uint8_t val) {
         cromemco_rom_dropped = 1;
         trace_printf("cromemco-bank: OUT 40h,%02X -> boot ROM dropped", val);
     }
+    /* One-hot bank select + the `common` (upper-32K-shared) flag, per
+     * z80pack cromemcosim mmu_out. 80/81 = bank 0 WITH common set. */
     uint8_t sel;
+    uint8_t common = 0;
     switch (val) {
         case 0x00: case 0x01: sel = 0; break;
         case 0x02: sel = 1; break;
@@ -265,12 +268,13 @@ static void cromemco_bank_out(uint8_t port, uint8_t val) {
         case 0x10: sel = 4; break;
         case 0x20: sel = 5; break;
         case 0x40: sel = 6; break;
-        case 0x80: case 0x81: sel = 0; break;  /* common mode -> bank 0 (spike) */
+        case 0x80: case 0x81: sel = 0; common = 1; break;
         default:
             trace_printf("cromemco-bank: unsupported OUT 40h,%02X", val);
             return;
     }
     if (sel < MMU_MAXSEG) g_selbnk = sel;
+    g_cromemco_common = common;
 }
 
 static uint8_t cromemco_bank_in(uint8_t port) {
@@ -279,6 +283,7 @@ static uint8_t cromemco_bank_in(uint8_t port) {
 
 static void cromemco_bank_reset(void) {
     g_selbnk = 0;
+    g_cromemco_common = 0;
     cromemco_rom_dropped = 0;
 }
 
@@ -733,10 +738,12 @@ void io_init(void) {
     } else log_status("cpa: disabled by config\n");
 
     if (g_config.cromemco_bank_enabled) {
-        /* Cromemco banking claims port 40h, so it replaces the binary MMU. */
+        /* Cromemco banking claims port 40h, so it replaces the binary MMU.
+         * Switch the memory core into 64K-bank + common mode. */
+        g_cromemco_bank = 1;
         s100_register(&cromemco_bank_card, cromemco_bank_ports,
                       sizeof cromemco_bank_ports, 0, 0);
-        log_status("cromemco-bank: on (port 40h one-hot + C000-DFFF ROM overlay)\n");
+        log_status("cromemco-bank: on (64K banks, one-hot port 40h + common flag)\n");
         /* Cromemco banking deliberately replaces the binary MMU on port 40h;
          * MMU=on is the default, so this is normal, not worth a warning. */
     } else if (g_config.mmu_enabled) {
