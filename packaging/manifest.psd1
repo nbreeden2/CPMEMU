@@ -66,10 +66,11 @@
         From = 'cpmemu/profiles'
         Names = @(
             'quiet.cnf', 'dazzler.cnf', 'tek4010.cnf', 'mandel.cnf',
-            'cromemco.cnf', 'cdos.cnf', 'comms.cnf', 'midi.cnf', 'midi2.cnf',
+            'cromemco.cnf', 'cdos.cnf', 'cromix.cnf', 'comms.cnf',
+            'midi.cnf', 'midi2.cnf',
             'altair.cnf', 'altair63k.cnf', 'DCDD.disks.cnf',
             'DCDD.disks-63k.cnf', 'GameNight.cnf', 'z1.cnf',
-            'CFDC.disks.cnf', 'CFDC.disks-cdos.cnf'
+            'CFDC.disks.cnf', 'CFDC.disks-cdos.cnf', 'CFDC.disks-cromix.cnf'
         )
     }
 

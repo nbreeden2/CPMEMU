@@ -169,6 +169,7 @@ boot code — at the `MON>` prompt, `GO <addr>` *is* the front-panel operation
 | `altair63k` | Altair 8800, 63 K build · 88-DCDD | `disks\DCDD\` | `GO FF00` (CDBL direct) |
 | `cromemco` | Cromemco System Two/Three · **16FDC** | `disks\CFDC\` | `GO C000` (RDOS → CP/M 2.2) |
 | `cdos` | Cromemco System Two/Three · 16FDC, **CDOS 2.58** | `disks\CFDC\` | auto-boots to the CDOS `A.` prompt |
+| `cromix` | Cromemco · 16FDC **+ WDI-II hard disk**, **Cromix 11.27** | `disks\CFDC\` | auto-boots; answer device `2`/`0`, date/time, then `Login: system` |
 | `z1` | **Cromemco Z-1** · 16FDC | `disks\CFDC\` | `GO C000` boots CP/M · `GO E000` = the ZM1 chassis monitor |
 
 Notes:
@@ -187,6 +188,15 @@ Notes:
   drops on the first `OUT 40h`) and `SWITCHES = 10` (presets CP-A switch 4 =
   fixed baud so RDOS doesn't wait for a RETURN). It lands at the CDOS `A.`
   prompt. `CDOS` is required alongside CP/M 2.2 for full Cromemco coverage.
+- **Cromix** (`cromix` profile) is Cromemco's multi-user, multitasking
+  Unix-like OS. It boots its kernel from the 16FDC floppy, then mounts its
+  **root filesystem from the WDI-II hard disk** (`hd0.hdd`), so the profile
+  adds `WDI = on` on top of the CDOS set; its scheduler runs off the console
+  TU-ART's hardware timer interrupt (built in). Boot answers: root device `2`
+  (hard disk) then `0` (hd0), a date + time, then `Login: system` (no
+  password) → a `# ` shell (`ls`, `cat`, `who`, …). Early bring-up notes: the
+  year may display as 19xx, and its ~10 MB HDD image makes this the one
+  profile that ships a hard-disk file.
 - Each profile's `.cnf` header documents its own launch + boot steps.
 
 ---
@@ -463,11 +473,15 @@ writing. Deep dive: [ALTAIR_FDC.md](ALTAIR_FDC.md).
 
 ### Cromemco 16FDC floppy controller
 
-The **Cromemco 4FDC/16FDC** (`CFDC`) drives the Cromemco CP/M 2.2, CDOS, and
-Cromix machines (the `cromemco`, `cdos`, and `z1` profiles). Images live in
-`CFDC_DISKS_DIR`; each `CFDC_DRIVE_A..D` is a bare `.dsk`/`.hdd` filename whose
-format is auto-detected by size. The boot ROM (RDOS) loads via the normal
-`ROM=` key — RDOS 2.52 for CP/M 2.2, RDOS 3.08 (+ `CROMEMCO_BANK`) for CDOS.
+The **Cromemco 4FDC/16FDC** (`CFDC`) drives the Cromemco CP/M 2.2, CDOS,
+Cromix, and Z-1 machines (the `cromemco`, `cdos`, `cromix`, and `z1`
+profiles). Images live in `CFDC_DISKS_DIR`; each `CFDC_DRIVE_A..D` is a bare
+`.dsk`/`.hdd` filename whose format is auto-detected by size. The boot ROM
+(RDOS) loads via the normal `ROM=` key — RDOS 2.52 for CP/M 2.2, RDOS 3.08
+(+ `CROMEMCO_BANK`) for CDOS and Cromix. **Cromix** additionally uses the
+**WDI-II hard-disk controller** (`WDI = on`) for its root filesystem — the
+16FDC floppy just boots the kernel. The WDI shares the CFDC disks directory,
+so its `hd0.hdd` sits alongside the floppies.
 
 Swap disks at runtime from the monitor, exactly like FIF/DCDD:
 
@@ -709,8 +723,8 @@ Backends: `cmd` · `tcp-listen:PORT` · `tcp:HOST:PORT` · `com:COMn[:baud[,DPS]
 | `CFDC` | on | Cromemco 4FDC/16FDC controller. |
 | `CFDC_DISKS_DIR` | none | Directory of `.dsk` images for the CFDC. |
 | `CFDC_DRIVE_A..D` | none | `.dsk` image per drive (format auto-detected by size). Runtime `MON> CFDC` mounts persist to a dedicated `CFDC.disks.cnf`. |
-| `WDI` | **off** | Cromemco WDI-II hard-disk controller (ports E0–EF). Register/DMA path works, but no shipped profile boots from it yet (awaits Cromix). |
-| `WDI_DISKS_DIR` | `CFDC_DISKS_DIR` | Directory of `hd0.hdd`..`hd2.hdd` images (defaults to the CFDC disks dir). |
+| `WDI` | **off** | Cromemco WDI-II hard-disk controller (ports E0–EF). The `cromix` profile boots its root filesystem from it (`hd0.hdd`). |
+| `WDI_DISKS_DIR` | `CFDC_DISKS_DIR` | Directory of `hd0.hdd`..`hd2.hdd` images (defaults to the CFDC disks dir — the WDI and 16FDC share one disks directory). |
 
 \* `SIO_BACKEND` defaults to `cmd` only when no other serial card key is present.
 

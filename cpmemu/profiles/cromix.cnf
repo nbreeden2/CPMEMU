@@ -1,0 +1,54 @@
+# Cromemco Cromix 11.27 turnkey boot.
+#
+# Cromix is Cromemco's multi-user, multitasking Unix-like OS. It boots
+# from the RDOS 3.08 ROM, loads its kernel off the 16FDC floppy in drive
+# A, then mounts its ROOT filesystem from the WDI-II hard disk (hd0.hdd).
+# It needs the full Cromemco feature set:
+#
+#   CROMEMCO_BANK = on  - 64K bank-switched memory + the `common` flag
+#                         (multi-user Cromix uses the banks for processes).
+#   SWITCHES = 10       - CP-A switch 4 = fixed baud so RDOS doesn't wait
+#                         for a RETURN to auto-detect the terminal speed.
+#   WDI = on            - the WDI-II hard-disk controller; hd0.hdd is the
+#                         Cromix root filesystem (in the CFDC disks dir).
+#   TU-ART timer IRQ    - Cromix's scheduler runs off the console TU-ART's
+#                         hardware timer interrupt (built in, nothing to set).
+#
+# Boot steps at the console:
+#   "Enter major root device number:"  type  2  <Enter>   (hard disk)
+#   "Enter minor root device number:"  type  0  <Enter>   (hd0)
+#   "DATE (mm/dd/yy):"                 type a date <Enter> (e.g. 10/23/22)
+#   "TIME (hh:mm:ss):"                 type a time <Enter> (or just <Enter>)
+#   "Login:"                           type  system <Enter>  (no password)
+# You land at a "# " shell. Try `ls`, `cat /etc/motd`, `who`.
+# (This is an early bring-up - the year may display as 19xx.)
+
+VERBOSE = 0
+AUTOSTART = C000
+
+# ----- Boot ROM: RDOS 3.08 -------------------------------------------
+ROM = ..\rom\rdos0308.hex
+
+# ----- Cromemco memory banking + boot switches -----------------------
+CROMEMCO_BANK = on
+SWITCHES      = 10
+
+# ----- Console on the TU-ART -----------------------------------------
+TUART0A = cmd
+
+# ----- 16FDC boot floppy (drive A) -----------------------------------
+CFDC = on
+INCLUDE CFDC.disks-cromix.cnf
+
+# ----- WDI-II hard disk (Cromix root fs = hd0.hdd in the CFDC dir) ----
+WDI = on
+
+# ----- Everything else off (single-console turnkey) ------------------
+FIF    = off
+SIO2   = off
+SIO2B  = off
+SIO88  = off
+SIO88B = off
+DCDD   = off
+SOUND  = off
+DAZZLER = off
