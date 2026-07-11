@@ -24,4 +24,10 @@
 #undef  O_CREAT
 #define O_CREAT  _O_CREAT
 
+/* MSVC has no fsync(); _commit(fd) flushes a descriptor to disk. The FDC
+ * itself doesn't call fsync, but the Cromemco WDI card's <unistd.h> angle-
+ * include resolves to this shim (first on the /I path), so it's mapped here
+ * too. */
+#define fsync _commit
+
 #endif
