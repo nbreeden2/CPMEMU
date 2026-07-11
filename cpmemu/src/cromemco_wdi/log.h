@@ -1,13 +1,19 @@
-/* log.h shim. Upstream uses an ESP-IDF-style logging API
- * (LOGE/LOGW/LOGI/LOGD with a TAG argument). We don't have that
- * facility; the FDC uses LOGW for "unknown command", "disk image
- * has unknown format", etc. - all conditions a developer wants
- * to see at console-level, not buried. Route everything to
- * stderr with a one-line "[TAG] ..." prefix, same as the TUART
- * shim's LOGE. */
+/* log.h shim for the vendored Cromemco WDI. Upstream uses an ESP-IDF
+ * style logging API (LOGE/LOGW/LOGI/LOGD + TAG). We map it to stderr by
+ * severity:
+ *   LOGE - genuine faults (disk write error, illegal address, DMA
+ *          overflow). Keep visible.
+ *   LOGW - config/edge warnings (missing hd image, unknown geometry,
+ *          unexpected port read). Keep visible.
+ *   LOGI - per-operation tracing (every SEEK / READ / WRITE / COMMAND /
+ *          sector-pulse count). Invaluable during bring-up, but it
+ *          FLOODS the console once an OS is actually running (Cromix
+ *          does thousands of disk ops), so route it to no-op. Flip it to
+ *          LOGE if you need the trace back for debugging.
+ *   LOGD / LOG - already quiet. */
 
-#ifndef CPMEMU_CROMEMCO_FDC_LOG_H
-#define CPMEMU_CROMEMCO_FDC_LOG_H
+#ifndef CPMEMU_CROMEMCO_WDI_LOG_H
+#define CPMEMU_CROMEMCO_WDI_LOG_H
 
 #include <stdio.h>
 
@@ -18,11 +24,9 @@
 } while (0)
 
 #define LOGW(tag, ...) LOGE(tag, __VA_ARGS__)
-#define LOGI(tag, ...) LOGE(tag, __VA_ARGS__)
+#define LOGI(tag, ...) ((void)0)     /* per-op trace - quiet in production */
 #define LOGD(tag, ...) ((void)0)
-/* The WDI also uses a plain LOG(tag, ...) for its init map dump; route it
- * to LOGD (quiet) so C8.1 doesn't spam - promote to LOGI if useful later. */
-#define LOG(tag, ...)  LOGD(tag, __VA_ARGS__)
+#define LOG(tag, ...)  ((void)0)
 
 #ifndef LOG_LOCAL_LEVEL
 #define LOG_LOCAL_LEVEL
