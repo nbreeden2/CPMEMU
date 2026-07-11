@@ -1430,10 +1430,11 @@ front-panel "Address switches + EXAMINE + RUN":
 |---|---|
 | default / IMSAI-FIF | `GO F800` then `B` |
 | `altair` | `GO F800` (ALTMON) then `*BOOT` — `altair63k`: `GO FF00` |
-| `cromemco` | `GO C000` (16FDC RDOS) |
+| `cromemco` | `GO C000` (16FDC RDOS → CP/M 2.2) |
+| `cdos` | auto-boots to the CDOS `A.` prompt (RDOS 3.08 + `CROMEMCO_BANK`) |
 | `z1` (Cromemco Z-1) | `GO C000` boots CP/M · `GO E000` = the ZM1 chassis monitor |
 
-RDOS boots (`cromemco`, `z1`) pause a few seconds on "Preparing to boot …
+RDOS boots (`cromemco`, `cdos`, `z1`) pause a few seconds on "Preparing to boot …
 Standby" before `A>` — normal, not a hang. See **GUIDE.md §3** for the full
 per-machine table.
 

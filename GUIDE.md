@@ -461,9 +461,28 @@ That capacity is a **Mike Douglas FDC+** extension (FDC+ format); Z80pack's raw
 CP/M built with 8 MB disk-control tables — so 8 MB serves for reading, not
 writing. Deep dive: [ALTAIR_FDC.md](ALTAIR_FDC.md).
 
-*(CPMEMU also includes a Cromemco 4FDC/16FDC controller — `CFDC`,
-`CFDC_DISKS_DIR`, `CFDC_DRIVE_A..D` — for Cromemco CDOS/Cromix disks, with its
-boot ROM loaded via the normal `ROM=` key.)*
+### Cromemco 16FDC floppy controller
+
+The **Cromemco 4FDC/16FDC** (`CFDC`) drives the Cromemco CP/M 2.2, CDOS, and
+Cromix machines (the `cromemco`, `cdos`, and `z1` profiles). Images live in
+`CFDC_DISKS_DIR`; each `CFDC_DRIVE_A..D` is a bare `.dsk`/`.hdd` filename whose
+format is auto-detected by size. The boot ROM (RDOS) loads via the normal
+`ROM=` key — RDOS 2.52 for CP/M 2.2, RDOS 3.08 (+ `CROMEMCO_BANK`) for CDOS.
+
+Swap disks at runtime from the monitor, exactly like FIF/DCDD:
+
+```
+MON> CFDC                        list all 4 drives + the disks dir
+MON> CFDC DIR                    list mountable images in the folder
+MON> CFDC MOUNT B cdos236_8.dsk  mount an image on a drive
+MON> CFDC UNMOUNT B              unmount
+```
+
+Mounts **persist**: the profiles keep their drive list in a dedicated
+`CFDC.disks.cnf` (or `CFDC.disks-cdos.cnf`) that they `INCLUDE`, and each
+`MOUNT`/`UNMOUNT` rewrites it — so a swap survives a restart. Full command
+details in [MONITOR.md](MONITOR.md). Same disk-change caution as above: swap
+before the OS has logged into the drive, or warm-boot after.
 
 ---
 
@@ -615,6 +634,7 @@ Grouped by subsystem. Boolean keys accept `on/off`, `yes/no`, `true/false`,
 |-----|--------|---------|---------|
 | `ROM` | HEX file path | none | ROM image; remainder is RAM. The shipped config loads `rom\memon80.hex` (MEMON/80 boot ROM at F800) — ROMs are build-local in `build\rom\`, so the `build\` folder stays portable. A configured-but-missing ROM errors and exits. Overridden by `--rom`. |
 | `AUTOSTART` | hex address | none | Release CPU here at power-on (else drop to the `MON>` monitor; type `GO F800` then `BO` to boot CP/M). |
+| `SWITCHES` | hex byte 00–FF | none | Preset the CP-A DATA switches (port FF input) at startup. RDOS reads these as boot options (e.g. switch 4 = `10` for fixed baud, needed by the `cdos` profile). Otherwise settable live via `MON> KEY`. |
 | `VERBOSE` | 0–2 | 1 | Startup message verbosity. |
 | `INCLUDE` | path | — | Include another config file (8 levels deep). |
 | `CONTROL_PORT` | 0–65535 | 13760 | JSON-RPC control port (0 = off). Loopback only. |
@@ -629,7 +649,8 @@ Grouped by subsystem. Boolean keys accept `on/off`, `yes/no`, `true/false`,
 ### Memory / system cards
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `MMU` | on | Bank-select MMU (0x40/0xF3), needed for CP/M 3. |
+| `MMU` | on | Binary bank-select MMU (0x40/0xF3), needed for CP/M 3. (Cromemco CDOS uses `CROMEMCO_BANK` on the same port instead.) |
+| `CROMEMCO_BANK` | off | Cromemco RDOS-3 / CDOS memory banking on port 0x40: one-hot bank select + a C000–DFFF boot-ROM overlay that drops on the first `OUT 40h`. Replaces the binary `MMU` on port 0x40; the `cdos` profile turns it on. |
 | `RTC` | on | Real-time clock (0x41/0x42). |
 | `CPA` | on | IMSAI front panel (port 0xFF). |
 
@@ -687,7 +708,9 @@ Backends: `cmd` · `tcp-listen:PORT` · `tcp:HOST:PORT` · `com:COMn[:baud[,DPS]
 | `DCDD_READONLY` | none | Comma-separated read-only drive letters. |
 | `CFDC` | on | Cromemco 4FDC/16FDC controller. |
 | `CFDC_DISKS_DIR` | none | Directory of `.dsk` images for the CFDC. |
-| `CFDC_DRIVE_A..D` | none | `.dsk` image per drive (format auto-detected by size). |
+| `CFDC_DRIVE_A..D` | none | `.dsk` image per drive (format auto-detected by size). Runtime `MON> CFDC` mounts persist to a dedicated `CFDC.disks.cnf`. |
+| `WDI` | **off** | Cromemco WDI-II hard-disk controller (ports E0–EF). Register/DMA path works, but no shipped profile boots from it yet (awaits Cromix). |
+| `WDI_DISKS_DIR` | `CFDC_DISKS_DIR` | Directory of `hd0.hdd`..`hd2.hdd` images (defaults to the CFDC disks dir). |
 
 \* `SIO_BACKEND` defaults to `cmd` only when no other serial card key is present.
 
