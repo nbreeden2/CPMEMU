@@ -1,0 +1,16 @@
+# Bare-metal WDI-II sector-I/O self-test (Cromemco phase C8.3).
+# The ROM IS the test program (ORG 0100h); AUTOSTART jumps straight to it.
+# It DMA-writes known patterns to hd0.hdd sectors 0 and 1 via the WDI, then
+# HLTs. Verify the .hdd image afterwards (see README.md). Not shipped.
+#
+# Edit the two absolute paths below to your checkout, and drop a blank
+# type-0 H8-1 image named hd0.hdd into the WDI_DISKS_DIR folder first.
+VERBOSE = 1
+ROM = D:\VisualStudio\CPMEMU\cpmemu\build\wdi83\wditest.hex
+AUTOSTART = 0100
+CPU_SPEED = 4
+WDI = on
+WDI_DISKS_DIR = D:\VisualStudio\CPMEMU\cpmemu\build\wdi83
+FIF = off
+SOUND = off
+DAZZLER = off
