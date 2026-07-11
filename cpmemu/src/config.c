@@ -177,6 +177,7 @@ void config_free(void) {
     free(g_config.tuart1b_spec);
     free(g_config.cfdc_disks_dir);
     for (int i = 0; i < 4; i++) free(g_config.cfdc_drive_path[i]);
+    free(g_config.cfdc_state_file);
     free(g_config.wdi_disks_dir);
     free(g_config.d7a_host);
     free(g_config.sound_midi_backend_spec);
@@ -298,6 +299,7 @@ static int parse_one(const char *path, int depth) {
      * files count as DCDD-only - we still take the first one that
      * has any DCDD content. */
     int file_dcdd_keys = 0;
+    int file_cfdc_keys = 0;
     int file_other_keys = 0;
 
     /* Active INI section as a key prefix (e.g. "SIO2_"). Empty when
@@ -423,6 +425,10 @@ static int parse_one(const char *path, int depth) {
             ieq(key, "DCDD_DRIVE_B") || ieq(key, "DCDD_DRIVE_C") ||
             ieq(key, "DCDD_DRIVE_D") || ieq(key, "DCDD_READONLY")) {
             file_dcdd_keys++;
+        } else if (ieq(key, "CFDC_DISKS_DIR") || ieq(key, "CFDC_DRIVE_A") ||
+                   ieq(key, "CFDC_DRIVE_B") || ieq(key, "CFDC_DRIVE_C") ||
+                   ieq(key, "CFDC_DRIVE_D")) {
+            file_cfdc_keys++;
         } else {
             file_other_keys++;
         }
@@ -853,7 +859,7 @@ static int parse_one(const char *path, int depth) {
      * with [DCDD] + ROM= + [SIO88] together), persistence stays
      * disabled - we won't risk clobbering the other content on
      * a wholesale rewrite. Last DCDD-pure file wins. */
-    if (file_dcdd_keys > 0 && file_other_keys == 0) {
+    if (file_dcdd_keys > 0 && file_other_keys == 0 && file_cfdc_keys == 0) {
         free(g_config.dcdd_state_file);
         g_config.dcdd_state_file = dup_str(path);
     } else if (file_dcdd_keys > 0) {
@@ -862,6 +868,19 @@ static int parse_one(const char *path, int depth) {
                 "MON> DCDD persistence disabled for this file (move "
                 "[DCDD] entries into a dedicated DCDD.disks.cnf and "
                 "INCLUDE it from this file).\n", path);
+    }
+
+    /* Same rule for CFDC: only a file that is nothing but CFDC disk keys
+     * becomes the MON> CFDC persistence target. */
+    if (file_cfdc_keys > 0 && file_other_keys == 0 && file_dcdd_keys == 0) {
+        free(g_config.cfdc_state_file);
+        g_config.cfdc_state_file = dup_str(path);
+    } else if (file_cfdc_keys > 0) {
+        fprintf(stderr,
+                "config: '%s' mixes CFDC disk keys with other config; "
+                "MON> CFDC persistence disabled for this file (move "
+                "CFDC_DISKS_DIR / CFDC_DRIVE_* into a dedicated "
+                "CFDC.disks.cnf and INCLUDE it from this file).\n", path);
     }
 
     return had_error ? -1 : 0;

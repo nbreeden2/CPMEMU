@@ -581,9 +581,16 @@ otherwise it is hidden and typing it returns `?`.
 
 `MOUNT` takes a **bare filename** that lives in the card's disks
 directory (`CFDC_DISKS_DIR`) — the 16FDC re-opens images by name on
-every access, so a swap takes effect immediately. Unlike `DCDD`/`FIF`,
-CFDC mounts are **session-only** (not persisted): a restart reloads the
-`CFDC_DRIVE_*` images from the profile.
+every access, so a swap takes effect immediately.
+
+**Mounts persist** (like `DCDD`/`FIF`): the Cromemco profiles keep their
+drive mounts in a dedicated `CFDC.disks.cnf` (cromemco/z1) or
+`CFDC.disks-cdos.cnf` (cdos) that they `INCLUDE`, and every
+`MOUNT`/`UNMOUNT` rewrites that file, so the change survives a restart.
+If instead the `CFDC_DISKS_DIR` / `CFDC_DRIVE_*` keys are left mixed into
+a larger profile, cpmemu can't safely rewrite it — the mount then works
+in memory only and warns that it won't persist (move the keys into a
+dedicated `CFDC.disks.cnf` and `INCLUDE` it to fix).
 
 Same disk-change caveat: CDOS / CP/M caches the directory, so after a
 `MOUNT`/`UNMOUNT` on a drive the OS has already used, **warm-boot**
@@ -1593,7 +1600,7 @@ are ambiguous and need three (`RES` and `REG`; `CART` and `CARD`/
 | `APU` | `[APU]` | `APU` | Show Am9511 status byte (flags, error code) |
 | `DCDD` | `[DC]` | `DC`, `DC DIR`, `DC x`, `DC MOUNT x file`, `DC UNMOUNT x` | DCDD floppy list-images / mount / unmount / status (shown only when the DCDD card is enabled) |
 | `FIF` | `[FIF]` | `FIF`, `FIF DIR`, `FIF x`, `FIF MOUNT x file`, `FIF UNMOUNT x` | Internal FIF disk list-images / mount / unmount / status (shown only when `FIF = internal`) |
-| `CFDC` | `[CF]` | `CFDC`, `CFDC DIR`, `CFDC x`, `CFDC MOUNT x file`, `CFDC UNMOUNT x` | Cromemco 16FDC list-images / mount / unmount / status, session-only (shown only when `CFDC = on`) |
+| `CFDC` | `[CF]` | `CFDC`, `CFDC DIR`, `CFDC x`, `CFDC MOUNT x file`, `CFDC UNMOUNT x` | Cromemco 16FDC list-images / mount / unmount / status; persists to `CFDC.disks.cnf` (shown only when `CFDC = on`) |
 | `SAVE` | `[SA]` | `SA folder` | Snapshot CPU + RAM to folder |
 | `RESTORE` | `[REST]` | `REST folder` | Restore CPU + RAM from folder |
 | `TRACE` | `[TR]` | `TR`, `TR file`, `TR -` | Trace on/off |

@@ -30,9 +30,10 @@ SWITCHES      = 10
 TUART0A = cmd
 
 # ----- Cromemco 16FDC with the CDOS disk in drive A: -----------------
-CFDC           = on
-CFDC_DISKS_DIR = ..\disks\CFDC
-CFDC_DRIVE_A   = cdos258_8.dsk
+# Mounts live in CFDC.disks-cdos.cnf so MON> CFDC MOUNT/UNMOUNT persists
+# across restarts (same model as DCDD/FIF).
+CFDC = on
+INCLUDE CFDC.disks-cdos.cnf
 
 # ----- Everything else off (single-console turnkey) ------------------
 FIF    = off

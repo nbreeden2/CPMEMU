@@ -27,12 +27,11 @@ ROM = ..\rom\rdos252.hex
 TUART0A = cmd
 
 # ----- Disk controller -----------------------------------------------
-CFDC           = on
-CFDC_DISKS_DIR = ..\disks\CFDC
-CFDC_DRIVE_A   = cpm22.dsk
-# CFDC_DRIVE_B = dazzler_graphics.dsk
-# CFDC_DRIVE_C = cdos258_8.dsk
-# CFDC_DRIVE_D =
+# Drive mounts live in a separate CFDC.disks.cnf so MON> CFDC
+# MOUNT/UNMOUNT can rewrite them (survives a restart) without clobbering
+# this profile - same split as altair.cnf's DCDD.disks.cnf.
+CFDC = on
+INCLUDE CFDC.disks.cnf
 
 # ----- Disable the IMSAI / Altair cards ------------------------------
 # These would otherwise fight the Cromemco cards for ports or for the

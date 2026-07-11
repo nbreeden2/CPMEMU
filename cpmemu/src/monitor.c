@@ -1984,10 +1984,13 @@ static void cmd_fif(const char *p) {
  *   CFDC MOUNT <letter> <file> mount a bare filename on a drive
  *   CFDC UNMOUNT <letter>      unmount a drive
  *
- * Mounts are session-only (not persisted): a restart reloads the
- * CFDC_DRIVE_* images from the profile. The FDC re-opens by filename on
- * every access, so a mount takes effect immediately - but CDOS/CP-M
- * caches the directory, so warm-boot (Ctrl-C at A> / A.) after swapping. */
+ * Mounts persist: after MOUNT/UNMOUNT the dedicated CFDC.disks.cnf
+ * (config's cfdc_state_file) is rewritten, so they survive a restart -
+ * same model as DCDD/FIF. (In-memory only, with a warning, if the CFDC
+ * keys live mixed in a profile rather than a dedicated disks file.) The
+ * FDC re-opens by filename on every access, so a mount takes effect
+ * immediately - but CDOS/CP-M caches the directory, so warm-boot (Ctrl-C
+ * at A> / A.) after swapping. */
 static void cfdc_show_drive(int idx) {
     const char *fn = cromemco_fdc_card_drive(idx);
     if (fn) mon_printf("  drive %c: %s\r\n", 'A' + idx, fn);
@@ -2043,6 +2046,7 @@ static void cmd_cfdc(const char *p) {
         char err[300];
         if (cromemco_fdc_card_mount(letter - 'A', file, err, sizeof err) == 0) {
             cfdc_show_drive(letter - 'A');
+            cromemco_fdc_card_persist();
             mon_puts("  (warm-boot with Ctrl-C at the OS prompt to re-read)\r\n");
         } else {
             mon_printf("MOUNT failed: %s\r\n", err);
@@ -2063,6 +2067,7 @@ static void cmd_cfdc(const char *p) {
         char err[300];
         if (cromemco_fdc_card_unmount(letter - 'A', err, sizeof err) == 0) {
             mon_printf("  drive %c: <unmounted>\r\n", letter);
+            cromemco_fdc_card_persist();
             mon_puts("  (warm-boot with Ctrl-C at the OS prompt to re-read)\r\n");
         } else {
             mon_printf("UNMOUNT failed: %s\r\n", err);

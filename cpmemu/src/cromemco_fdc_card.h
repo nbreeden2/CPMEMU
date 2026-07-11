@@ -56,4 +56,10 @@ const char *cromemco_fdc_card_drive(int idx);
 int cromemco_fdc_card_mount(int idx, const char *file, char *err, size_t errsz);
 int cromemco_fdc_card_unmount(int idx, char *err, size_t errsz);
 
+/* Rewrite the dedicated CFDC.disks.cnf (config's cfdc_state_file) with the
+ * current drive state so mounts persist across restarts. Call after a
+ * successful MOUNT/UNMOUNT. No-op + one-time warning if no dedicated CFDC
+ * disks file was loaded. */
+void cromemco_fdc_card_persist(void);
+
 #endif

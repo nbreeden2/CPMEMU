@@ -37,11 +37,10 @@ MMU = on
 TUART0A = cmd
 
 # ----- Disk controller: Cromemco 16FDC (CFDC), 5.25"/8" floppies ----
-CFDC           = on
-CFDC_DISKS_DIR = ..\disks\CFDC
-CFDC_DRIVE_A   = cpm22.dsk
-# CFDC_DRIVE_B = cdos258_8.dsk
-# CFDC_DRIVE_C = cromix1127_8.dsk
+# Mounts live in CFDC.disks.cnf (shared with cromemco.cnf) so MON> CFDC
+# MOUNT/UNMOUNT persists across restarts. Edit that file, or use MON>.
+CFDC = on
+INCLUDE CFDC.disks.cnf
 
 # ----- Disable the IMSAI/Altair cards that would collide ------------
 # The Z-1 boots via the Cromemco CFDC, not the IMSAI FIF or Altair DCDD, and

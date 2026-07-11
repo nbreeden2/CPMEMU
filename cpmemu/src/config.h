@@ -227,6 +227,12 @@ typedef struct {
      * ever parsed - in that case MON> commands work in memory
      * only and warn that changes won't persist. */
     char     *dcdd_state_file;
+    /* Resolved host path of the CFDC-pure CNF file (only CFDC_DISKS_DIR /
+     * CFDC_DRIVE_* keys, no other config) - the persist target for
+     * MON> CFDC MOUNT/UNMOUNT. NULL if CFDC keys were only ever seen
+     * mixed into a larger profile (then CFDC mounts are in-memory only,
+     * with a warning). Mirrors dcdd_state_file. */
+    char     *cfdc_state_file;
     /* Per-card enable flags. 1 = card is installed (default for
      * backward compatibility), 0 = card is not registered and
      * its ports stay unmapped (bus pull-up 0xFF). CNF keys:
