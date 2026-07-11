@@ -14,6 +14,7 @@
 #include "sound.h"
 #include "serial_modem.h"
 #include "dcdd.h"
+#include "cromemco_fdc_card.h"
 #include "fif_local_glue.h"
 #include "am9511_card.h"
 #include "snapshot.h"
@@ -1975,6 +1976,103 @@ static void cmd_fif(const char *p) {
     mon_puts("usage: FIF [DIR | letter | MOUNT x file | UNMOUNT x]\r\n");
 }
 
+/* Cromemco 16FDC (CFDC) disk status and mount management - the Cromemco
+ * counterpart to DCDD/FIF above.
+ *   CFDC                       list all 4 drives + disks dir
+ *   CFDC DIR                   list mountable images in the disks dir
+ *   CFDC <letter>              show one drive
+ *   CFDC MOUNT <letter> <file> mount a bare filename on a drive
+ *   CFDC UNMOUNT <letter>      unmount a drive
+ *
+ * Mounts are session-only (not persisted): a restart reloads the
+ * CFDC_DRIVE_* images from the profile. The FDC re-opens by filename on
+ * every access, so a mount takes effect immediately - but CDOS/CP-M
+ * caches the directory, so warm-boot (Ctrl-C at A> / A.) after swapping. */
+static void cfdc_show_drive(int idx) {
+    const char *fn = cromemco_fdc_card_drive(idx);
+    if (fn) mon_printf("  drive %c: %s\r\n", 'A' + idx, fn);
+    else    mon_printf("  drive %c: <unmounted>\r\n", 'A' + idx);
+}
+
+static void cmd_cfdc(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+
+    if (*p == 0) {
+        const char *dir = cromemco_fdc_card_disks_dir();
+        if (dir) mon_printf("  disks dir=%s\r\n", dir);
+        for (int i = 0; i < CROMEMCO_FDC_NUM_DRIVES; i++) cfdc_show_drive(i);
+        return;
+    }
+
+    char tok[32];
+    int n = 0;
+    while (*p && *p != ' ' && *p != '\t' && n < (int)sizeof tok - 1)
+        tok[n++] = (char)toupper((unsigned char)*p++);
+    tok[n] = 0;
+    while (*p == ' ' || *p == '\t') p++;
+
+    if (strcmp(tok, "DIR") == 0) {
+        const char *dir = cromemco_fdc_card_disks_dir();
+        list_disk_images(dir, "CFDC");
+        return;
+    }
+
+    if (n == 1 && tok[0] >= 'A' && tok[0] <= ('A' + CROMEMCO_FDC_NUM_DRIVES - 1)) {
+        if (*p) { mon_puts("?\r\n"); return; }
+        cfdc_show_drive(tok[0] - 'A');
+        return;
+    }
+
+    if (strcmp(tok, "MOUNT") == 0) {
+        if (!*p) { mon_puts("usage: CFDC MOUNT <A|B|C|D> <file>\r\n"); return; }
+        char letter = (char)toupper((unsigned char)*p);
+        if (letter < 'A' || letter > ('A' + CROMEMCO_FDC_NUM_DRIVES - 1)) {
+            mon_puts("?\r\n"); return;
+        }
+        p++;
+        while (*p == ' ' || *p == '\t') p++;
+        if (!*p) { mon_puts("usage: CFDC MOUNT <A|B|C|D> <file>\r\n"); return; }
+
+        char file[512];
+        int flen = 0;
+        while (*p && flen < (int)sizeof file - 1) file[flen++] = *p++;
+        while (flen > 0 && (file[flen-1] == ' ' || file[flen-1] == '\t' ||
+                            file[flen-1] == '\r' || file[flen-1] == '\n')) flen--;
+        file[flen] = 0;
+
+        char err[300];
+        if (cromemco_fdc_card_mount(letter - 'A', file, err, sizeof err) == 0) {
+            cfdc_show_drive(letter - 'A');
+            mon_puts("  (warm-boot with Ctrl-C at the OS prompt to re-read)\r\n");
+        } else {
+            mon_printf("MOUNT failed: %s\r\n", err);
+        }
+        return;
+    }
+
+    if (strcmp(tok, "UNMOUNT") == 0) {
+        if (!*p) { mon_puts("usage: CFDC UNMOUNT <A|B|C|D>\r\n"); return; }
+        char letter = (char)toupper((unsigned char)*p);
+        if (letter < 'A' || letter > ('A' + CROMEMCO_FDC_NUM_DRIVES - 1)) {
+            mon_puts("?\r\n"); return;
+        }
+        p++;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p) { mon_puts("?\r\n"); return; }
+
+        char err[300];
+        if (cromemco_fdc_card_unmount(letter - 'A', err, sizeof err) == 0) {
+            mon_printf("  drive %c: <unmounted>\r\n", letter);
+            mon_puts("  (warm-boot with Ctrl-C at the OS prompt to re-read)\r\n");
+        } else {
+            mon_printf("UNMOUNT failed: %s\r\n", err);
+        }
+        return;
+    }
+
+    mon_puts("usage: CFDC [DIR | letter | MOUNT x file | UNMOUNT x]\r\n");
+}
+
 /* Am9511 APU status. Shows the chip's status register decoded into
  * the flag set the datasheet documents (busy, sign of top of stack,
  * top is zero, carry/borrow from MSB) plus the error code field.
@@ -2167,11 +2265,13 @@ static int wrap_cart   (const char *p) { cmd_cart(p);       return MON_CONTINUE;
 static int wrap_modem  (const char *p) { cmd_modem(p);      return MON_CONTINUE; }
 static int wrap_dcdd   (const char *p) { cmd_dcdd(p);       return MON_CONTINUE; }
 static int wrap_fif    (const char *p) { cmd_fif(p);        return MON_CONTINUE; }
+static int wrap_cfdc   (const char *p) { cmd_cfdc(p);       return MON_CONTINUE; }
 static int wrap_apu    (const char *p) { cmd_apu(p);        return MON_CONTINUE; }
 
 /* Command availability predicates (cmd_entry_t.avail). A command whose avail()
  * returns 0 is hidden from HELP and not dispatchable; NULL avail = always on. */
 static int avail_dcdd(void)         { return g_config.dcdd_enabled; }
+static int avail_cfdc(void)         { return g_config.cfdc_enabled; }
 static int avail_fif_internal(void) {
     return g_config.fif_enabled &&
            g_config.fif_backend == FIF_BACKEND_INTERNAL &&
@@ -2260,6 +2360,7 @@ static const cmd_entry_t CMDS[] = {
     { "MODEM",    5, wrap_modem,     "MODEM",                                  "list modem backends and their state",          G_SYS  },
     { "DCDD",     2, wrap_dcdd,      "DCDD [DIR | letter | MOUNT x file | UNMOUNT x]", "list images / show / mount / unmount DCDD drives", G_SYS, avail_dcdd },
     { "FIF",      3, wrap_fif,       "FIF [DIR | letter | MOUNT x file | UNMOUNT x]",  "list images / show / mount / unmount FIF drives",  G_SYS, avail_fif_internal },
+    { "CFDC",     2, wrap_cfdc,      "CFDC [DIR | letter | MOUNT x file | UNMOUNT x]", "list images / show / mount / unmount 16FDC drives", G_SYS, avail_cfdc },
     { "APU",      3, wrap_apu,       "APU",                                    "show Am9511 APU status (flags, error code)", G_SYS  },
     { "SAVE",     2, wrap_save,      "SAVE folder",                            "snapshot CPU + RAM to folder",                 G_SYS  },
     { "RESTORE",  4, wrap_restore,   "RESTORE folder",                         "restore CPU + RAM from folder",                G_SYS  },

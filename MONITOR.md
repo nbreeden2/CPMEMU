@@ -564,6 +564,44 @@ MON> FIF MOUNT B dazzler_graphics.unpacked
   B:  DIR  ...\disks\dazzler_graphics.unpacked
 ```
 
+#### `CFDC` — Cromemco 16FDC floppy controller
+
+```
+CFDC                       list all 4 drives (A B C D) + the disks dir
+CFDC DIR                   list the mountable images in the disks dir
+CFDC x                     show one drive (x = A B C D)
+CFDC MOUNT x <file>        mount <file> (a bare filename) on drive x
+CFDC UNMOUNT x             unmount drive x
+```
+
+Runtime mount management for the Cromemco 16FDC — the counterpart to
+`DCDD`/`FIF` for the CDOS / Cromemco CP/M machines. **Only appears in
+`HELP` and is accepted when the CFDC card is enabled** (`CFDC = on`);
+otherwise it is hidden and typing it returns `?`.
+
+`MOUNT` takes a **bare filename** that lives in the card's disks
+directory (`CFDC_DISKS_DIR`) — the 16FDC re-opens images by name on
+every access, so a swap takes effect immediately. Unlike `DCDD`/`FIF`,
+CFDC mounts are **session-only** (not persisted): a restart reloads the
+`CFDC_DRIVE_*` images from the profile.
+
+Same disk-change caveat: CDOS / CP/M caches the directory, so after a
+`MOUNT`/`UNMOUNT` on a drive the OS has already used, **warm-boot**
+(Ctrl-C at the `A.`/`A>` prompt) so it re-reads the new disk.
+
+```
+MON> CFDC
+  disks dir=...\disks\CFDC
+  drive A: cdos258_8.dsk
+  drive B: <unmounted>
+  drive C: <unmounted>
+  drive D: <unmounted>
+
+MON> CFDC MOUNT B cdos236_8.dsk
+  drive B: cdos236_8.dsk
+  (warm-boot with Ctrl-C at the OS prompt to re-read)
+```
+
 #### `SAVE` / `RESTORE` — snapshot CPU + RAM to/from a folder
 
 ```
@@ -1555,6 +1593,7 @@ are ambiguous and need three (`RES` and `REG`; `CART` and `CARD`/
 | `APU` | `[APU]` | `APU` | Show Am9511 status byte (flags, error code) |
 | `DCDD` | `[DC]` | `DC`, `DC DIR`, `DC x`, `DC MOUNT x file`, `DC UNMOUNT x` | DCDD floppy list-images / mount / unmount / status (shown only when the DCDD card is enabled) |
 | `FIF` | `[FIF]` | `FIF`, `FIF DIR`, `FIF x`, `FIF MOUNT x file`, `FIF UNMOUNT x` | Internal FIF disk list-images / mount / unmount / status (shown only when `FIF = internal`) |
+| `CFDC` | `[CF]` | `CFDC`, `CFDC DIR`, `CFDC x`, `CFDC MOUNT x file`, `CFDC UNMOUNT x` | Cromemco 16FDC list-images / mount / unmount / status, session-only (shown only when `CFDC = on`) |
 | `SAVE` | `[SA]` | `SA folder` | Snapshot CPU + RAM to folder |
 | `RESTORE` | `[REST]` | `REST folder` | Restore CPU + RAM from folder |
 | `TRACE` | `[TR]` | `TR`, `TR file`, `TR -` | Trace on/off |

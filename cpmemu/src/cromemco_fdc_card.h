@@ -1,6 +1,8 @@
 #ifndef CPMEMU_CROMEMCO_FDC_CARD_H
 #define CPMEMU_CROMEMCO_FDC_CARD_H
 
+#include <stddef.h>   /* size_t */
+
 /* Cromemco 4FDC / 16FDC S-100 card wrapper.
  *
  * Ports (canonical cromemcosim wiring):
@@ -34,5 +36,24 @@ void cromemco_fdc_card_init(const char *disks_dir,
                             const char *drive_b,
                             const char *drive_c,
                             const char *drive_d);
+
+/* Runtime disk management (MON> CFDC command). Mirrors the DCDD/FIF
+ * mount API. Mounts are session-only - they are NOT persisted; a
+ * restart reloads the CFDC_DRIVE_* images from the profile. */
+#define CROMEMCO_FDC_NUM_DRIVES 4
+
+/* The configured image directory (diskd), or NULL if none set. */
+const char *cromemco_fdc_card_disks_dir(void);
+
+/* Current image filename on drive idx (0..3), or NULL if unmounted. */
+const char *cromemco_fdc_card_drive(int idx);
+
+/* Mount `file` (a bare filename resolved against the disks dir) on drive
+ * idx / unmount drive idx. Return 0 on success; on failure return -1 and
+ * write a message into err. Takes effect on the next disk access (the FDC
+ * re-opens by filename each operation - no reboot needed, though CDOS/CPM
+ * may need a warm boot to re-read the directory). */
+int cromemco_fdc_card_mount(int idx, const char *file, char *err, size_t errsz);
+int cromemco_fdc_card_unmount(int idx, char *err, size_t errsz);
 
 #endif

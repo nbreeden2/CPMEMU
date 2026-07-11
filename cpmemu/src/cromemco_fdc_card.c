@@ -14,6 +14,7 @@
                        * truncates the 64-bit pointer return to 32 bits
                        * with sign-extension (implicit-int rule). */
 #include <string.h>
+#include <io.h>       /* _access - existence check for CFDC MOUNT */
 
 /* Thin s100 wrapper over the vendored Cromemco 4FDC/16FDC chip
  * code. The chip itself owns its state in file-scope globals
@@ -131,4 +132,40 @@ void cromemco_fdc_card_init(const char *disks_dir,
                drive_b ? drive_b : "-",
                drive_c ? drive_c : "-",
                drive_d ? drive_d : "-");
+}
+
+/* ---- Runtime disk management (MON> CFDC) ---------------------------- */
+
+const char *cromemco_fdc_card_disks_dir(void) {
+    return diskd[0] ? diskd : NULL;
+}
+
+const char *cromemco_fdc_card_drive(int idx) {
+    if (idx < 0 || idx >= 4) return NULL;
+    return g_drive_fn[idx];   /* NULL when unmounted */
+}
+
+int cromemco_fdc_card_mount(int idx, const char *file, char *err, size_t errsz) {
+    if (idx < 0 || idx >= 4) { snprintf(err, errsz, "bad drive"); return -1; }
+    if (!file || !*file)      { snprintf(err, errsz, "no filename"); return -1; }
+
+    /* The FDC stores just the bare filename and re-joins the disks dir on
+     * every access, so a mounted name must not carry its own path. Resolve
+     * against diskd only to verify the image exists up front. */
+    char path[600];
+    if (diskd[0]) snprintf(path, sizeof path, "%s/%s", diskd, file);
+    else          snprintf(path, sizeof path, "%s", file);
+    if (_access(path, 0) != 0) {
+        snprintf(err, errsz, "no such image: %s", path);
+        return -1;
+    }
+
+    set_drive(idx, file);
+    return 0;
+}
+
+int cromemco_fdc_card_unmount(int idx, char *err, size_t errsz) {
+    if (idx < 0 || idx >= 4) { snprintf(err, errsz, "bad drive"); return -1; }
+    set_drive(idx, NULL);
+    return 0;
 }
