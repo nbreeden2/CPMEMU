@@ -1,10 +1,10 @@
 # CPMEMU Cromemco SDI — Design Notes
 
-*Status: design notes only, no code written. Drafted from the
-"Cromemco SDI Graphics Interface" manual at
-`D:\VisualStudio\CPMEMU\SDI-display\Cromemco SDI Graphics Manual.pdf`
-(OCR'd text at `d:/tmp/sdi_manual.txt` during the drafting session;
-re-extract with `pdftotext` if rebuilding context).*
+*Status: S1-S2 shipped (card port surface + wall-clock status;
+sdi-display SDL3 skeleton + TCP link). Drafted from the "Cromemco
+SDI Graphics Interface" manual at
+`D:\VisualStudio\CPMEMU\Cromemco\manual\Cromemco SDI Graphics Interface Manual.pdf`
+(re-extract the OCR text with `pdftotext` if rebuilding context).*
 
 The Cromemco **SDI (Standard Display Interface)** is a two-board
 S-100 video card that produces an RGB color picture from a
@@ -394,21 +394,29 @@ sdi-display/
   README.md
 ```
 
-### Wire protocol (sketch)
+### Wire protocol (implemented in S2)
 
-Little-endian, length-prefixed messages:
+Little-endian, length-prefixed messages, card -> display. Every
+message is a 4-byte header — `u8 magic 'S'`, `u8 cmd`, `u16 len`
+(payload length) — followed by `len` payload bytes:
 
-| Cmd | Name      | Payload                                    |
-|-----|-----------|--------------------------------------------|
-| 01  | RESET     | (none)                                     |
-| 02  | MODE      | u8 control_reg, u8 secondary_reg           |
-| 03  | PALETTE   | 24 bytes (16 x RGB444 packed in 12 bits)   |
-| 04  | FRAME     | u32 offset, u32 length, length bytes data  |
-| 05  | STATUS    | (none) - reply only, status bits           |
+| Cmd | Name    | Payload                                       | Phase |
+|-----|---------|-----------------------------------------------|-------|
+| 01  | RESET   | (none)                                        | S2    |
+| 02  | MODE    | `u8 ctrl` (82h), `u8 ctrl2` (83h)             | S2    |
+| 03  | PALETTE | 48 bytes: 16 x `[r,g,b]` nybbles (0-15 each)  | S3    |
+| 04  | FRAME   | `u16 offset`, then frame-buffer bytes         | S3    |
 
 Display process keeps a local copy of palette + frame buffer.
 On FRAME, splices in the new bytes at the given offset and
 schedules a redraw. On MODE, may need to re-layout the buffer.
+
+Notes on the sketch vs. the shipped protocol: a magic byte was
+added for stream resync; the palette is sent as 48 plain bytes
+(three nybble values per slot) rather than bit-packed 24 — trivial
+to parse, and we own both ends; and there is **no STATUS message**
+— the card generates scan timing locally for port 82h reads (S1),
+so the display never has to reply.
 
 ### Rendering
 

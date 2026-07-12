@@ -10,6 +10,30 @@
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <winsock2.h>
+#include <ws2tcpip.h>
+
+/* ----------------------------------------------------- display wire protocol */
+
+/* Little-endian framed messages, card -> display. Every message is a
+ * 4-byte header (magic 'S', command, u16 payload length) followed by
+ * that many payload bytes. S2 sends only the small control messages;
+ * PALETTE + FRAME (the pixels) arrive with S3. STATUS is NOT a wire
+ * message - the card owns scan timing locally (port 82h IN), so the
+ * display never needs to reply. */
+#define SDI_WIRE_MAGIC   'S'
+#define SDI_MSG_RESET    0x01   /* len 0  - power-on / mode reset          */
+#define SDI_MSG_MODE     0x02   /* len 2  - [ctrl(82h), ctrl2(83h)]        */
+#define SDI_MSG_PALETTE  0x03   /* len 48 - 16 x [r,g,b] nybbles (S3)      */
+#define SDI_MSG_FRAME    0x04   /* len 2+n- [u16 offset][n buffer bytes]   */
+
+#pragma pack(push, 1)
+typedef struct {
+    uint8_t  magic;             /* 'S' */
+    uint8_t  cmd;
+    uint16_t len;               /* payload length, little-endian */
+} sdi_hdr_t;
+#pragma pack(pop)
 
 /* ----------------------------------------------------------------- state */
 
@@ -30,10 +54,18 @@ typedef struct {
     uint8_t  pend_r;
     int      pend_armed;
 
-    /* Display target (NULL host = no external display wanted). Held
-     * for S2; unused in S1 beyond the status line. */
+    /* Display target (NULL host = no external display wanted). */
     char    *host;
     uint16_t port_tcp;
+
+    /* TCP link to the external sdi-display process. */
+    SOCKET   sock;
+    int      connected;
+    int      warned_unreach;    /* warn once per disconnection */
+    DWORD    last_reconnect_ms;
+    /* Control-register mirror last pushed to the display; a mismatch
+     * with ctrl/ctrl2 means a MODE message is due. */
+    int      mode_dirty;
 
     /* Wall-clock reference for the scan-timing status bits. */
     LARGE_INTEGER qpc_freq;
@@ -127,12 +159,14 @@ static void sdi_port_out(uint8_t port, uint8_t val) {
             trace_printf("SDI: OUT 82h=%02X (E=%d S=%d F=%d)",
                          val, CTRL_E(val), CTRL_S(val), CTRL_F(val));
             sdi.ctrl = val;
+            sdi.mode_dirty = 1;
         }
         break;
     case 0x83:
         if (val != sdi.ctrl2) {
             trace_printf("SDI: OUT 83h=%02X", val);
             sdi.ctrl2 = val;
+            sdi.mode_dirty = 1;
         }
         break;
     default:
@@ -140,16 +174,197 @@ static void sdi_port_out(uint8_t port, uint8_t val) {
     }
 }
 
+/* --------------------------------------------------------------- network */
+
+/* Mirrors the DAZZLER card's non-blocking TCP client: the CPU thread is
+ * never blocked on the display. connect() is issued non-blocking and
+ * finished on a later tick; sends drop rather than stall. */
+
+static void close_socket(void) {
+    if (sdi.sock != INVALID_SOCKET) {
+        closesocket(sdi.sock);
+        sdi.sock = INVALID_SOCKET;
+    }
+    sdi.connected = 0;
+}
+
+static void warn_unreach(void) {
+    if (!sdi.warned_unreach) {
+        fprintf(stderr, "sdi: cannot reach display at %s:%d (will retry)\n",
+                sdi.host, sdi.port_tcp);
+        sdi.warned_unreach = 1;
+    }
+}
+
+static void start_connect(void) {
+    if (!sdi.host) return;
+
+    static int wsa_inited = 0;
+    if (!wsa_inited) {
+        WSADATA wsa;
+        if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+            fprintf(stderr, "sdi: WSAStartup failed\n");
+            return;
+        }
+        wsa_inited = 1;
+    }
+
+    sdi.sock = socket(AF_INET, SOCK_STREAM, 0);
+    if (sdi.sock == INVALID_SOCKET) return;
+
+    u_long nb = 1;
+    ioctlsocket(sdi.sock, FIONBIO, &nb);
+
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof addr);
+    addr.sin_family = AF_INET;
+    addr.sin_port   = htons(sdi.port_tcp);
+    if (inet_pton(AF_INET, sdi.host, &addr.sin_addr) != 1) {
+        if (!sdi.warned_unreach) {
+            fprintf(stderr, "sdi: invalid host '%s' (use dotted-quad IPv4)\n",
+                    sdi.host);
+            sdi.warned_unreach = 1;
+        }
+        close_socket();
+        return;
+    }
+
+    int rc = connect(sdi.sock, (struct sockaddr *)&addr, sizeof addr);
+    if (rc == 0) {
+        sdi.connected = 1;
+        sdi.warned_unreach = 0;
+        trace_printf("SDI: connected to %s:%d (sync)", sdi.host, sdi.port_tcp);
+        return;
+    }
+    int err = WSAGetLastError();
+    if (err == WSAEWOULDBLOCK) {
+        trace_printf("SDI: connect pending to %s:%d", sdi.host, sdi.port_tcp);
+        return;
+    }
+    warn_unreach();
+    close_socket();
+}
+
+static void poll_connect(void) {
+    fd_set wr, ex;
+    FD_ZERO(&wr); FD_ZERO(&ex);
+    FD_SET(sdi.sock, &wr);
+    FD_SET(sdi.sock, &ex);
+    struct timeval tv = {0, 0};
+    int n = select(0, NULL, &wr, &ex, &tv);
+    if (n <= 0) return;
+
+    if (FD_ISSET(sdi.sock, &ex)) {
+        warn_unreach();
+        close_socket();
+        return;
+    }
+    if (FD_ISSET(sdi.sock, &wr)) {
+        int sockerr = 0;
+        int len = (int)sizeof sockerr;
+        if (getsockopt(sdi.sock, SOL_SOCKET, SO_ERROR,
+                       (char *)&sockerr, &len) == 0 && sockerr == 0) {
+            sdi.connected = 1;
+            sdi.warned_unreach = 0;
+            trace_printf("SDI: connected to %s:%d", sdi.host, sdi.port_tcp);
+            return;
+        }
+        warn_unreach();
+        close_socket();
+    }
+}
+
+/* Send one framed message. Returns 0 on success, non-zero if the
+ * connection should be dropped (hard error or a partial write we can't
+ * safely resync from). WOULDBLOCK on these small control messages is
+ * treated as a drop-and-reconnect rather than risking a desynced
+ * stream. */
+static int sdi_send_msg(uint8_t cmd, const void *payload, uint16_t len) {
+    uint8_t buf[4 + 256];
+    if (len > sizeof buf - 4) return -1;    /* control msgs are tiny */
+    sdi_hdr_t h = { SDI_WIRE_MAGIC, cmd, len };
+    memcpy(buf, &h, 4);
+    if (len && payload) memcpy(buf + 4, payload, len);
+
+    int total = 4 + len, off = 0;
+    while (off < total) {
+        int rc = send(sdi.sock, (const char *)buf + off, total - off, 0);
+        if (rc == SOCKET_ERROR) {
+            int err = WSAGetLastError();
+            if (err == WSAEWOULDBLOCK) {
+                trace_printf("SDI: send would block, dropping display");
+                return -1;
+            }
+            trace_printf("SDI: send failed err=%d, dropping display", err);
+            return -1;
+        }
+        off += rc;
+    }
+    return 0;
+}
+
+/* Push a MODE message reflecting the current control registers. */
+static int sdi_send_mode(void) {
+    uint8_t p[2] = { sdi.ctrl, sdi.ctrl2 };
+    return sdi_send_msg(SDI_MSG_MODE, p, 2);
+}
+
 /* --------------------------------------------------------- card callbacks */
 
+static void sdi_tick(void) {
+    if (!sdi.host) return;   /* no display configured */
+
+    DWORD now = GetTickCount();
+
+    if (!sdi.connected) {
+        if (sdi.sock != INVALID_SOCKET) {
+            poll_connect();
+        }
+        if (sdi.sock == INVALID_SOCKET &&
+            now - sdi.last_reconnect_ms >= 1000) {
+            sdi.last_reconnect_ms = now;
+            start_connect();
+        }
+        if (sdi.connected) {
+            /* Fresh link: resync the display from scratch. */
+            if (sdi_send_msg(SDI_MSG_RESET, NULL, 0) != 0 ||
+                sdi_send_mode() != 0) {
+                close_socket();
+                return;
+            }
+            sdi.mode_dirty = 0;
+            fprintf(stderr, "sdi: display connected at %s:%d\n",
+                    sdi.host, sdi.port_tcp);
+        }
+        return;
+    }
+
+    /* Connected: push a MODE whenever the control registers move.
+     * Frame pixels arrive in S3; for now the display shows black. */
+    if (sdi.mode_dirty) {
+        if (sdi_send_mode() != 0) {
+            close_socket();
+            return;
+        }
+        sdi.mode_dirty = 0;
+    }
+}
+
 static void sdi_reset(void) {
-    /* Power-on: display off (E=0), palette cleared, no pending pair. */
+    /* Power-on: display off (E=0), palette cleared, no pending pair.
+     * The TCP link stays up across a CPU reset; flag a mode resync so
+     * the display learns the cleared control state on the next tick. */
     sdi.ctrl  = 0;
     sdi.ctrl2 = 0;
     sdi.pend_armed = 0;
     memset(sdi.cmap_r, 0, sizeof sdi.cmap_r);
     memset(sdi.cmap_g, 0, sizeof sdi.cmap_g);
     memset(sdi.cmap_b, 0, sizeof sdi.cmap_b);
+    sdi.mode_dirty = 1;
+}
+
+static void sdi_shutdown(void) {
+    close_socket();
 }
 
 /* One-line MON> CARDS status. */
@@ -205,8 +420,10 @@ static void sdi_deserialize(FILE *f) {
 static s100_card_t sdi_card = {
     .name        = "Cromemco SDI",
     .reset       = sdi_reset,
+    .shutdown    = sdi_shutdown,
     .port_in     = sdi_port_in,
     .port_out    = sdi_port_out,
+    .tick        = sdi_tick,
     .status      = sdi_status_line,
     .serialize   = sdi_serialize,
     .deserialize = sdi_deserialize,
@@ -216,6 +433,7 @@ static s100_card_t sdi_card = {
 
 void cromemco_sdi_card_init(const char *host, uint16_t port) {
     memset(&sdi, 0, sizeof sdi);
+    sdi.sock = INVALID_SOCKET;
     QueryPerformanceFrequency(&sdi.qpc_freq);
     QueryPerformanceCounter(&sdi.qpc_start);
 

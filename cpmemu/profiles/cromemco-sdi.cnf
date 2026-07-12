@@ -1,0 +1,39 @@
+# Profile: cromemco-sdi
+#
+# Cromemco CP/M 2.2 (same as the `cromemco` profile) with the SDI
+# colour-graphics card enabled and pointed at the external sdi-display
+# window. Boots automatically (AUTOSTART C000) so the display connects
+# as soon as the CPU is running.
+#
+# Launch the display first, then the emulator:
+#     sdi-display\build\sdi-display.exe
+#     cpmemu --profile cromemco-sdi
+#
+# Then drive the SDI from CP/M with the tests/sdi programs (SDISTAT,
+# SDIBARS, ...). Until those are on the boot disk, the display simply
+# tracks the SDI control registers (title bar) and paints black - S3
+# adds the palette + frame-buffer picture.
+
+# ----- Boot ROM ------------------------------------------------------
+ROM = ..\rom\rdos252.hex
+AUTOSTART = C000
+
+# ----- Console -------------------------------------------------------
+TUART0A = cmd
+
+# ----- Disk controller -----------------------------------------------
+CFDC = on
+INCLUDE CFDC.disks.cnf
+
+# ----- SDI colour-graphics card (ports 80-83h) -----------------------
+SDI          = on
+SDI_HOST     = 127.0.0.1
+SDI_PORT_TCP = 13752
+
+# ----- Disable the IMSAI / Altair cards ------------------------------
+SIO2   = off
+SIO2B  = off
+SIO88  = off
+SIO88B = off
+DCDD   = off
+FIF    = off

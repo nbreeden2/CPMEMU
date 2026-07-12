@@ -1,0 +1,10 @@
+build/
+*.obj
+*.pdb
+*.ilk
+*.exe
+*.dll
+
+# SDL3 SDK - local install, not part of this repo. By default this
+# project reuses the sibling dazzler-display\SDL3-3.4.4 copy.
+SDL3-*/
