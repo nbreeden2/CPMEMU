@@ -25,7 +25,7 @@ Two flavours of test program:
 | `SDISTAT.MAC`  | S1    | Card answers on ports 80-83; status port 82h scan-timing bits cycle. |
 | `sdibars.py`   | S3    | Colour map + nybble-48K buffer render 16 vertical colour bars (one per palette slot). **Done.** |
 | `SDIHIRE`      | S5    | Bit-mapped 48K high-res checkerboard. *(TODO)* |
-| `sdifill.py`   | S6    | Auto-fill "copy pixel to the left" - 15 solid bars from 15 thin markers. **Done.** |
+| `sdifill.py`   | S6    | Auto-fill "copy pixel to the left" - nested filled boxes from their edges only. **Done.** |
 | `SDIDUAL`      | S7    | Dual-resolution control area. *(TODO)* |
 | `SDIWIN`       | S8    | Two-buffer window mode. *(TODO)* |
 
@@ -51,8 +51,10 @@ SDI card + the display together.
 Demonstrates Auto-Fill mode (port 83h AF bit): with AF on, a 0 nybble
 means "copy the colour of the pixel to the left", so a solid region is
 drawn from just its left edge (manual 2.8). This program clears the
-image, turns on auto-fill, and writes just 15 thin colour markers -
-one column each - which the display fills into 15 solid bars.
+image, turns on auto-fill, and draws five nested filled rectangles (a
+bullseye) using only their vertical edges - each box is a left edge in
+its colour and a right edge in the parent's colour, and auto-fill
+spreads the colours to fill the boxes. Only ~3% of the buffer is drawn.
 
 ```
 python tests\sdi\sdifill.py build\rom\sdifill.hex
@@ -60,8 +62,10 @@ sdi-display\build\sdi-display.exe
 cpmemu --profile sdifill
 ```
 
-Same picture as `sdibars` (15 solid colour bars), produced from the
-left edges only.
+You should see a bullseye of solid nested rectangles (dark-blue
+background, then red, yellow, green, cyan, white centre). With
+auto-fill off you'd see only the thin vertical edge lines - so the
+picture is a direct demonstration of the fill.
 
 ## SDISTAT (S1)
 

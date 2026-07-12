@@ -2,9 +2,9 @@
 #
 # SDI S6 auto-fill demo. Runs the bare-metal sdifill.hex program
 # (tests/sdi/sdifill.py): clears the image to zeros, turns on Auto-Fill
-# (port 83h AF bit), then writes just 15 thin colour markers - one
-# column each - and lets the hardware fill 15 solid bars from them.
-# Same picture as sdibars, drawn from the left edges only.
+# (port 83h AF bit), then draws five NESTED FILLED RECTANGLES (a
+# bullseye) using only their vertical edges - auto-fill spreads each
+# colour rightward to fill the boxes. Only ~3% of the buffer is drawn.
 #
 # One-time: generate the program hex (build-local, like the ROMs):
 #     python tests\sdi\sdifill.py build\rom\sdifill.hex
@@ -13,8 +13,9 @@
 #     sdi-display\build\sdi-display.exe
 #     cpmemu --profile sdifill
 #
-# You should see 15 solid vertical colour bars, identical to what you
-# would get by filling every pixel - but produced by auto-fill.
+# You should see a bullseye of solid nested rectangles: dark-blue
+# background, then red, yellow, green, cyan, and a white centre. With
+# auto-fill off you'd see only the thin vertical edge lines.
 
 ROM = ..\rom\sdifill.hex
 AUTOSTART = 0100
