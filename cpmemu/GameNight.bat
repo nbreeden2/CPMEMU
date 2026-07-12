@@ -1,5 +1,5 @@
 REM
-REM Setup for Game Night, sound + dazzler + tek4010
+REM Setup for Game Night, sound + dazzler + sdi + tek4010
 REM Folder with disk image and .unpacked images
 cls
 start splash splash.bmp 5
@@ -12,6 +12,8 @@ REM pause
 start tek-display.exe --connect
 REM pause
 start dazzler-display.exe
+REM pause
+start sdi-display.exe
 REM PAUSE
 start cpmemu --profile GameNight
 REM

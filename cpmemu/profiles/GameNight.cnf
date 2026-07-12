@@ -12,6 +12,9 @@
 #              cpmemu. See D7A_CARD.md.
 #   DAZZLER  - frames stream to dazzler-display at 127.0.0.1:13750.
 #              Always-registered card; this just enables the wire.
+#   SDI      - Cromemco SDI colour graphics (ports 80-83). Frames stream
+#              to sdi-display at 127.0.0.1:13752. Launch sdi-display
+#              BEFORE cpmemu. See SDI_CARD.md.
 #   TEK4010  - SIO-2 card 1 channel B is a tcp-listen socket on 13770
 #              for tek-display to attach as the 4010 wire. CHB
 #              throttled to 1200 baud for period-realistic plot
@@ -24,10 +27,11 @@
 # Launch (any order, but the helper programs need to be up before
 # their first byte goes through):
 #   1. dazzler-display.exe
-#   2. sound-player.exe --cart carts\<cart>
-#   3. tek-display.exe --connect 13770
-#   4. d7a-player.exe
-#   5. cpmemu.exe --profile GameNight
+#   2. sdi-display.exe
+#   3. sound-player.exe --cart carts\<cart>
+#   4. tek-display.exe --connect 13770
+#   5. d7a-player.exe
+#   6. cpmemu.exe --profile GameNight
 # (or just run GameNight.bat, which launches all of the above.)
 
 ROM       = ..\rom\memon80.hex
@@ -42,12 +46,15 @@ MMU       = off   # ports 40, F3  - Z80pack-style bank-select (CP/M 3)
 RTC       = off   # ports 41, 42  - Z80pack-style real-time clock
 DCDD      = off   # ports 08-0A   - Altair 88-DCDD floppy controller
 DAZZLER   = on    # ports 0E, 0F  - graphics card
+SDI       = on    # ports 80-83   - Cromemco SDI colour graphics card
 SOUND     = on    # port set by SOUND_PORT - chiptune sound card
 CPA       = on    # port FF       - IMSAI CP-A front panel switches / LEDs
 APU       = off   # ports A2, A3  - Am9511 floating-point coprocessor
 D7A       = on    # ports 18-1F   - Cromemco D+7A analog I/O (SAM / PLAYZ80 audio)
 
 DAZZLER_DISPLAY = 127.0.0.1:13750
+SDI_HOST        = 127.0.0.1
+SDI_PORT_TCP    = 13752
 D7A_HOST        = 127.0.0.1
 D7A_PORT_TCP    = 13753
 
