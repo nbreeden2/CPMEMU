@@ -23,7 +23,7 @@ Two flavours of test program:
 | Program        | Phase | Proves |
 |----------------|-------|--------|
 | `SDISTAT.MAC`  | S1    | Card answers on ports 80-83; status port 82h scan-timing bits cycle. |
-| `sdibars.py`   | S3    | Colour map + nybble-48K buffer render 9 vertical colour bars. **Done.** |
+| `sdibars.py`   | S3    | Colour map + nybble-48K buffer render 16 vertical colour bars (one per palette slot). **Done.** |
 | `SDIHIRE`      | S5    | Bit-mapped 48K high-res checkerboard. *(TODO)* |
 | `SDIFILL`      | S6    | Auto-fill "repeat pixel to the left" solid bands. *(TODO)* |
 | `SDIDUAL`      | S7    | Dual-resolution control area. *(TODO)* |
@@ -32,7 +32,8 @@ Two flavours of test program:
 ## sdibars.py (S3) - the first picture
 
 Generates a bare-metal program that loads the palette, selects 48K
-nybble mode, paints 9 vertical colour bars, and spins:
+nybble mode, paints 16 vertical colour bars (one per Colour Map slot),
+and spins:
 
 ```
 python tests\sdi\sdibars.py build\rom\sdibars.hex
@@ -40,9 +41,10 @@ sdi-display\build\sdi-display.exe
 cpmemu --profile sdibars
 ```
 
-You should see 9 vertical bars: red, orange, yellow, green, cyan, blue,
-violet, magenta, white. The `sdibars` profile wires the program hex +
-the SDI card + the display together.
+You should see 16 vertical bars: black, red, orange, yellow, lime,
+green, sea-green, cyan, sky-blue, blue, violet, magenta, rose, grey,
+light-grey, white. The `sdibars` profile wires the program hex + the
+SDI card + the display together.
 
 ## SDISTAT (S1)
 

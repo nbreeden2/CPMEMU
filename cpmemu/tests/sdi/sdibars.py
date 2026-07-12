@@ -2,17 +2,18 @@
 """Bare-metal Z80 colour-bar generator for the SDI S3 bring-up.
 
 No CP/M: loads the 16-slot Colour Map, selects 48K nybble mode (OUT
-82h=C0h), fills the image area with 9 vertical colour bars, then spins
-so the CPU keeps running and the SDI card keeps DMAing the buffer to
-sdi-display. Emits an Intel HEX loaded at ORG 0100h; cpmemu runs it via
-ROM= + AUTOSTART=0100 (same pattern as tests/wdi-selftest).
+82h=C0h), fills the image area with 16 vertical colour bars (one per
+Colour Map slot), then spins so the CPU keeps running and the SDI card
+keeps DMAing the buffer to sdi-display. Emits an Intel HEX loaded at
+ORG 0100h; cpmemu runs it via ROM= + AUTOSTART=0100 (same pattern as
+tests/wdi-selftest).
 
 Frame-buffer layout (48K nybble, from the SDI manual): base 0x4000,
 768-byte control area, image area 0x4300-0xFFFF laid out column-major
 (addr = 0x4000 + (col<<8) + row). 189 image columns x 256 rows; each
 byte = two horizontal pixels (a doubled nybble here so both share the
-bar colour). 9 bars x 21 columns x 256 rows = 48384 bytes = the whole
-image area exactly.
+bar colour). The 16 bars are 13 of 12 columns + 3 of 11 columns (=189
+columns) x 256 rows = 48384 bytes = the whole image area exactly.
 """
 
 ORG = 0x0100
@@ -44,24 +45,25 @@ def LDIR():    emit(0xED, 0xB0)
 def JNZ(name): emit(0xC2); fixups.append((len(out), name)); emit(0, 0)
 def JMP(name): emit(0xC3); fixups.append((len(out), name)); emit(0, 0)
 
-# ---- 16-slot Colour Map (r,g,b nybbles, 0-15). Bars use slots 1-9. ----
+# ---- 16-slot Colour Map (r,g,b nybbles, 0-15). One bar per slot: a
+#      hue sweep for 0-12, then grey/white so all 16 are visible. ----
 PAL = [
-    (0,  0,  0),    # 0  black (background / unused by the bars)
+    (0,  0,  0),    # 0  black
     (15, 0,  0),    # 1  red
-    (15, 8,  0),    # 2  orange
+    (15, 7,  0),    # 2  orange
     (15, 15, 0),    # 3  yellow
-    (0,  15, 0),    # 4  green
-    (0,  15, 15),   # 5  cyan
-    (0,  0,  15),   # 6  blue
-    (8,  0,  15),   # 7  violet
-    (15, 0,  15),   # 8  magenta
-    (15, 15, 15),   # 9  white
-    (2,  2,  2),    # 10 dark grey     (10-15: grey ramp, unused here)
-    (5,  5,  5),    # 11
-    (8,  8,  8),    # 12
-    (10, 10, 10),   # 13
-    (12, 12, 12),   # 14
-    (14, 14, 14),   # 15
+    (7,  15, 0),    # 4  lime
+    (0,  15, 0),    # 5  green
+    (0,  15, 7),    # 6  sea green
+    (0,  15, 15),   # 7  cyan
+    (0,  7,  15),   # 8  sky blue
+    (0,  0,  15),   # 9  blue
+    (7,  0,  15),   # 10 violet
+    (15, 0,  15),   # 11 magenta
+    (15, 0,  7),    # 12 rose
+    (7,  7,  7),    # 13 grey
+    (11, 11, 11),   # 14 light grey
+    (15, 15, 15),   # 15 white
 ]
 
 # ============ program ============
@@ -74,20 +76,19 @@ for i, (r, g, b) in enumerate(PAL):
 MVI_A(0xC0); OUT(0x82)
 MVI_A(0x00); OUT(0x83)
 
-# 9 vertical bars: fill 5376 bytes per bar (21 cols x 256 rows) with a
-# doubled-nybble colour code (0x11=colour1 .. 0x99=colour9).
-MVI_A(0x11)                 # first bar colour code
-LXI_H(0x4300)               # start of image area
-label("bar")
-#   (hl) = a; de = hl+1; bc = 5375; LDIR fills 5376 bytes from hl
-emit(0x77)                  # MOV M,A  (store first byte)
-MOV_D_H(); MOV_E_L(); INX_D()
-LXI_B(5375)
-LDIR()                      # after: de = next bar start, hl = de-1
-XCHG()                      # hl = de (next bar start)
-ADI(0x11)                   # next colour code
-CPI(0xAA)                   # 0x99 + 0x11 = 0xAA -> 9 bars done
-JNZ("bar")
+# 16 vertical bars, one per Colour Map slot, filling the 189-column
+# image area (13 bars of 12 columns + 3 of 11 = 189). Each byte is a
+# doubled nybble so both of its pixels share the bar colour.
+WIDTHS = [12] * 13 + [11] * 3       # sums to 189 columns
+assert sum(WIDTHS) == 189
+LXI_H(0x4300)                       # start of image area
+for i, w in enumerate(WIDTHS):
+    MVI_A((i << 4) | i)             # doubled-nybble colour code for slot i
+    emit(0x77)                      # MOV M,A  (store first byte)
+    MOV_D_H(); MOV_E_L(); INX_D()   # de = hl + 1
+    LXI_B(w * 256 - 1)
+    LDIR()                          # fill w*256 bytes; de = next bar start
+    XCHG()                          # hl = next bar start
 
 label("spin")
 JMP("spin")                 # keep the CPU running so frames keep flowing
