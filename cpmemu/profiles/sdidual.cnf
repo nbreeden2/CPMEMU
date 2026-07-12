@@ -1,0 +1,21 @@
+# Profile: sdidual
+#
+# SDI S7 dual-resolution demo. Runs sdidual.hex (tests/sdi/sdidual.py):
+# bit-48K mode with the control area splitting the screen - the left
+# two-thirds is nybble-mapped (four chunky 16-colour bars) and the
+# right third is bit-mapped (a fine white/blue checkerboard), both at
+# once.
+#
+# One-time: python tests\sdi\sdidual.py build\rom\sdidual.hex
+# Then:     sdi-display\build\sdi-display.exe
+#           cpmemu --profile sdidual
+
+ROM = ..\rom\sdidual.hex
+AUTOSTART = 0100
+SDI          = on
+SDI_HOST     = 127.0.0.1
+SDI_PORT_TCP = 13752
+SOUND   = off
+DAZZLER = off
+FIF     = off
+CFDC    = off

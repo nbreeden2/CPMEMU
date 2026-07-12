@@ -173,17 +173,37 @@ static uint8_t fb_at(const geom_t *g, int col, int row) {
  *   (port 83h AF) turns a 0 nybble into "copy the pixel to the left"
  *   (manual 2.8), reset per scanline.
  * Bit: byte = a 4x2 block of 1bpp sub-pixels; 1 -> Colour Map slot 15,
- *   0 -> slot 0 (or slot 1 when the key-code bit C is set). */
+ *   0 -> slot 0 (or slot 1 when the key-code bit C is set).
+ *
+ * Dual resolution (manual 2.6): when the bit option is on, the Control
+ * Area picks per-segment whether each 8-column segment is hi-res (bit)
+ * or normal (nybble), so both coexist. Segment k = image columns
+ * [col0 + k*8 .. +7]; its control bit lives in control column k/8, bit
+ * k&7 (bit order approximated - real software uniformly sets a whole
+ * control column, so the exact bit-within-byte order is untested).
+ * The raster is always the hi-res grid; a nybble segment's two pixels
+ * each fill a 2x2 sub-pixel block. */
 static void decode(uint32_t *pixels, const geom_t *g) {
     if (g->bit) {
         int one = 15;
         int zero = CTRL_C(g_ctrl) ? 1 : 0;      /* key code */
         for (int y = 0; y < g->h; y++) {
+            int byterow = y >> 1;
             for (int x = 0; x < g->w; x++) {
                 int col = g->col0 + (x >> 2);
-                uint8_t byte = fb_at(g, col, y >> 1);
-                uint8_t mask = BITMASK_X4[((y & 1) << 2) | (x & 3)];
-                pixels[y * g->w + x] = g_palette[(byte & mask) ? one : zero];
+                uint8_t byte = fb_at(g, col, byterow);
+                int seg  = (col - g->col0) >> 3;         /* 8 cols/segment */
+                uint8_t ctl = fb_at(g, seg >> 3, byterow);   /* control col */
+                int subx = x & 3, suby = y & 1;
+                uint32_t pix;
+                if ((ctl >> (seg & 7)) & 1) {            /* hi-res segment */
+                    uint8_t mask = BITMASK_X4[(suby << 2) | subx];
+                    pix = g_palette[(byte & mask) ? one : zero];
+                } else {                                 /* nybble segment */
+                    uint8_t nyb = (subx < 2) ? (byte >> 4) : (byte & 0x0F);
+                    pix = g_palette[nyb];
+                }
+                pixels[y * g->w + x] = pix;
             }
         }
     } else {

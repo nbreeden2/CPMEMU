@@ -27,6 +27,7 @@ Two flavours of test program:
 | `sdihires.py`  | S5    | Bit-mapped 48K (754x482) - sub-pixel checkerboard. **Done.** |
 | `sdi12k.py`    | S5    | Nybble-mapped 12K (188x121) - colour bars proving 12K geometry. **Done.** |
 | `sdifill.py`   | S6    | Auto-fill "copy pixel to the left" - nested filled boxes from their edges only. **Done.** |
+| `sdidual.py`   | S7    | Dual-resolution - nybble bars (left) + hi-res checker (right) via the control area. **Done.** |
 | `SDIDUAL`      | S7    | Dual-resolution control area. *(TODO)* |
 | `SDIWIN`       | S8    | Two-buffer window mode. *(TODO)* |
 
