@@ -1,7 +1,8 @@
 # CPMEMU Cromemco SDI — Design Notes
 
-*Status: S1-S2 shipped (card port surface + wall-clock status;
-sdi-display SDL3 skeleton + TCP link). Drafted from the "Cromemco
+*Status: S1-S3 shipped (card port surface + wall-clock status;
+sdi-display SDL3 window; palette + nybble-48K full-frame push -
+the first colour picture). Drafted from the "Cromemco
 SDI Graphics Interface" manual at
 `D:\VisualStudio\CPMEMU\Cromemco\manual\Cromemco SDI Graphics Interface Manual.pdf`
 (re-extract the OCR text with `pdftotext` if rebuilding context).*

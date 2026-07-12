@@ -10,14 +10,39 @@ The programs are based on the worked Examples 1-6 in Chapter 2 of the
 *Cromemco SDI Graphics Interface Manual*
 (`Cromemco\manual\...` in the asset tree).
 
+Two flavours of test program:
+
+- **Bare-metal generators** (`*.py`) - a tiny built-in assembler that
+  emits an Intel HEX loaded via `ROM=` + `AUTOSTART`, no CP/M / disk /
+  CPMEMUTK needed (same pattern as `tests/wdi-selftest`). These are the
+  primary bring-up tests for each phase and are CI-friendly.
+- **CP/M programs** (`*.MAC`) - the same behaviour as an on-disk
+  `.COM`, built with CPMEMUTK. Kept for the "runs like real software"
+  path; secondary to the generators.
+
 | Program        | Phase | Proves |
 |----------------|-------|--------|
 | `SDISTAT.MAC`  | S1    | Card answers on ports 80-83; status port 82h scan-timing bits cycle. |
-| `SDIBARS.MAC`  | S3    | Colour map + nybble-48K buffer render a 16-colour bar pattern. *(TODO)* |
-| `SDIHIRE.MAC`  | S5    | Bit-mapped 48K high-res checkerboard. *(TODO)* |
-| `SDIFILL.MAC`  | S6    | Auto-fill "repeat pixel to the left" solid bands. *(TODO)* |
-| `SDIDUAL.MAC`  | S7    | Dual-resolution control area. *(TODO)* |
-| `SDIWIN.MAC`   | S8    | Two-buffer window mode. *(TODO)* |
+| `sdibars.py`   | S3    | Colour map + nybble-48K buffer render 9 vertical colour bars. **Done.** |
+| `SDIHIRE`      | S5    | Bit-mapped 48K high-res checkerboard. *(TODO)* |
+| `SDIFILL`      | S6    | Auto-fill "repeat pixel to the left" solid bands. *(TODO)* |
+| `SDIDUAL`      | S7    | Dual-resolution control area. *(TODO)* |
+| `SDIWIN`       | S8    | Two-buffer window mode. *(TODO)* |
+
+## sdibars.py (S3) - the first picture
+
+Generates a bare-metal program that loads the palette, selects 48K
+nybble mode, paints 9 vertical colour bars, and spins:
+
+```
+python tests\sdi\sdibars.py build\rom\sdibars.hex
+sdi-display\build\sdi-display.exe
+cpmemu --profile sdibars
+```
+
+You should see 9 vertical bars: red, orange, yellow, green, cyan, blue,
+violet, magenta, white. The `sdibars` profile wires the program hex +
+the SDI card + the display together.
 
 ## SDISTAT (S1)
 

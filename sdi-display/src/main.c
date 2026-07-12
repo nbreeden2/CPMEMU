@@ -41,10 +41,20 @@
 #define MSG_PALETTE    0x03
 #define MSG_FRAME      0x04
 
-/* Default window: 2x the nybble-48K native grid (378x241). Real pixel
- * layout arrives in S3; for now the window is just a black canvas. */
-#define WIN_DEFAULT_W  756
-#define WIN_DEFAULT_H  482
+/* Nybble-mapped 48K native grid = 378x241; default window is 2x. */
+#define IMG_W          378
+#define IMG_H          241
+#define WIN_DEFAULT_W  (IMG_W * 2)
+#define WIN_DEFAULT_H  (IMG_H * 2)
+
+/* Frame buffer: the SDI's 48K DMA window, base 0x4000. The image area
+ * starts at 0x4300 (768-byte control area first) and is laid out
+ * column-major - addr = 0x4000 + (col<<8) + row, one 256-byte column
+ * per vertical strip, each byte = two horizontally-adjacent pixels
+ * (upper nybble = left). Cols 0x43..0xFF span the 378 wide picture. */
+#define FB_BASE        0x4000
+#define FB_SIZE        0xC000        /* 49152 */
+#define IMG_COL0       0x43          /* first image column (high byte) */
 
 /* Control-register (port 82h) bit helpers. */
 #define CTRL_E(c)  (((c) & 0x80) != 0)   /* display enable */
@@ -89,8 +99,33 @@ static SOCKET listener_open(uint16_t port) {
 
 /* ------------------------------------------------------------ state */
 
-static uint8_t g_ctrl  = 0;    /* last MODE ctrl (port 82h) */
-static uint8_t g_ctrl2 = 0;    /* last MODE ctrl2 (port 83h) */
+static uint8_t  g_ctrl  = 0;   /* last MODE ctrl (port 82h) */
+static uint8_t  g_ctrl2 = 0;   /* last MODE ctrl2 (port 83h) */
+static uint32_t g_palette[16]; /* Colour Map, ARGB8888 */
+static uint8_t  g_fb[FB_SIZE]; /* 48K DMA window shadow */
+static int      g_scene_dirty = 1;  /* re-decode the picture when set */
+
+/* Expand a 4-bit intensity (0-15) to 8-bit (0,17,34,...,255). */
+static uint32_t rgb444(uint8_t r, uint8_t g, uint8_t b) {
+    return 0xFF000000u
+         | ((uint32_t)(r * 17) << 16)
+         | ((uint32_t)(g * 17) << 8)
+         |  (uint32_t)(b * 17);
+}
+
+/* Decode the nybble-mapped 48K image area into an ARGB pixel grid. */
+static void decode_nybble48(uint32_t *pixels) {
+    for (int y = 0; y < IMG_H; y++) {
+        for (int x = 0; x < IMG_W; x++) {
+            int col  = IMG_COL0 + (x >> 1);          /* high address byte */
+            int idx  = (col << 8) + y - FB_BASE;     /* offset into g_fb  */
+            uint8_t byte = g_fb[idx];
+            uint8_t nyb  = (x & 1) ? (byte & 0x0F)   /* odd  x = right px */
+                                   : (byte >> 4);    /* even x = left  px */
+            pixels[y * IMG_W + x] = g_palette[nyb];
+        }
+    }
+}
 
 static void update_title(SDL_Window *win, int connected) {
     char t[96];
@@ -111,12 +146,14 @@ static int handle_msg(uint8_t cmd, const uint8_t *payload, uint16_t len) {
     switch (cmd) {
     case MSG_RESET:
         g_ctrl = g_ctrl2 = 0;
+        g_scene_dirty = 1;
         printf("SDI: reset\n");
         return 1;
     case MSG_MODE:
         if (len >= 2) {
             g_ctrl  = payload[0];
             g_ctrl2 = payload[1];
+            g_scene_dirty = 1;
             printf("SDI: mode ctrl=%02X ctrl2=%02X (%s %s %s)\n",
                    g_ctrl, g_ctrl2,
                    CTRL_E(g_ctrl) ? "on"  : "off",
@@ -125,10 +162,23 @@ static int handle_msg(uint8_t cmd, const uint8_t *payload, uint16_t len) {
         }
         return 1;
     case MSG_PALETTE:
-    case MSG_FRAME:
-        /* S3 payloads - accepted and ignored for now so the stream
-         * stays in sync if a newer emulator sends them. */
+        if (len >= 48) {
+            for (int i = 0; i < 16; i++)
+                g_palette[i] = rgb444(payload[i*3], payload[i*3+1],
+                                      payload[i*3+2]);
+            g_scene_dirty = 1;
+        }
         return 0;
+    case MSG_FRAME: {
+        /* [u16 offset][bytes] spliced into the 48K window shadow. */
+        if (len < 2) return 0;
+        uint16_t offset = (uint16_t)(payload[0] | (payload[1] << 8));
+        int n = len - 2;
+        if (offset + n > FB_SIZE) n = FB_SIZE - offset;   /* clamp */
+        if (n > 0) memcpy(g_fb + offset, payload + 2, (size_t)n);
+        g_scene_dirty = 1;
+        return 0;
+    }
     default:
         fprintf(stderr, "SDI: unknown cmd %02X (len %u)\n", cmd, len);
         return 0;
@@ -178,6 +228,26 @@ int main(int argc, char **argv) {
         return 1;
     }
     SDL_SetRenderVSync(ren, 1);
+
+    /* Render target: the native 378x241 nybble-48K grid, blitted to
+     * the window letterboxed with nearest-neighbour so the pixels stay
+     * chunky. (12K + bit-mapped grids recreate this in S5.) */
+    SDL_SetRenderLogicalPresentation(ren, IMG_W, IMG_H,
+                                     SDL_LOGICAL_PRESENTATION_LETTERBOX);
+    SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888,
+                                         SDL_TEXTUREACCESS_STREAMING,
+                                         IMG_W, IMG_H);
+    if (!tex) {
+        fprintf(stderr, "SDL_CreateTexture: %s\n", SDL_GetError());
+        return 1;
+    }
+    SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
+
+    static uint32_t pixels[IMG_W * IMG_H];
+    /* Default palette = grey ramp, so the window shows something even
+     * before the emulator sends a real Colour Map. */
+    for (int i = 0; i < 16; i++) g_palette[i] = rgb444(i, i, i);
+    memset(pixels, 0, sizeof pixels);
 
     SOCKET lsock = listener_open(port);
     if (lsock == INVALID_SOCKET) return 2;
@@ -256,14 +326,26 @@ int main(int argc, char **argv) {
             if (title_dirty) update_title(win, 1);
         }
 
-        /* S2: black canvas. Pixels arrive in S3. */
-        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+        /* Re-decode the picture when something changed. When the card
+         * is disabled (E=0) the screen is black, matching a blanked
+         * monitor. Only 48K nybble mode renders in S3. */
+        if (g_scene_dirty) {
+            g_scene_dirty = 0;
+            if (CTRL_E(g_ctrl) && CTRL_S(g_ctrl) && !CTRL_F(g_ctrl))
+                decode_nybble48(pixels);
+            else
+                memset(pixels, 0, sizeof pixels);
+            SDL_UpdateTexture(tex, NULL, pixels, IMG_W * 4);
+        }
+
         SDL_RenderClear(ren);
+        SDL_RenderTexture(ren, tex, NULL, NULL);
         SDL_RenderPresent(ren);
     }
 
     if (csock != INVALID_SOCKET) closesocket(csock);
     closesocket(lsock);
+    SDL_DestroyTexture(tex);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();

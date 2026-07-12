@@ -2,6 +2,7 @@
 #include "s100.h"
 #include "trace.h"
 #include "config.h"
+#include "memory.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -66,6 +67,12 @@ typedef struct {
     /* Control-register mirror last pushed to the display; a mismatch
      * with ctrl/ctrl2 means a MODE message is due. */
     int      mode_dirty;
+    int      palette_dirty;     /* Colour Map changed since last push */
+    DWORD    last_frame_ms;     /* throttle the full-buffer frame push */
+
+    /* Shadow of the 48K frame buffer (0x4000-0xFFFF), read from main
+     * memory each push so the display sees what the CPU wrote. */
+    uint8_t  fb[0xC000];
 
     /* Wall-clock reference for the scan-timing status bits. */
     LARGE_INTEGER qpc_freq;
@@ -150,6 +157,7 @@ static void sdi_port_out(uint8_t port, uint8_t val) {
             sdi.cmap_g[s] = (uint8_t)(val & 0x0F);
             sdi.cmap_b[s] = (uint8_t)((val >> 4) & 0x0F);
             sdi.pend_armed = 0;
+            sdi.palette_dirty = 1;
             trace_printf("SDI: cmap[%X] = R%X G%X B%X",
                          s, sdi.cmap_r[s], sdi.cmap_g[s], sdi.cmap_b[s]);
         }
@@ -309,6 +317,60 @@ static int sdi_send_mode(void) {
     return sdi_send_msg(SDI_MSG_MODE, p, 2);
 }
 
+/* Push the 16-slot Colour Map as 48 bytes (r,g,b nybbles per slot). */
+static int sdi_send_palette(void) {
+    uint8_t p[48];
+    for (int i = 0; i < 16; i++) {
+        p[i * 3 + 0] = sdi.cmap_r[i];
+        p[i * 3 + 1] = sdi.cmap_g[i];
+        p[i * 3 + 2] = sdi.cmap_b[i];
+    }
+    return sdi_send_msg(SDI_MSG_PALETTE, p, 48);
+}
+
+/* Send an entire buffer, looping over partial writes. WOULDBLOCK is a
+ * hard failure here (returns -1 so the caller drops the link) - a
+ * frame message is too big to safely resume mid-stream. On localhost
+ * with a 64K send buffer the chunked frames below go out in one call. */
+static int send_all(const uint8_t *buf, int len) {
+    int off = 0;
+    while (off < len) {
+        int rc = send(sdi.sock, (const char *)buf + off, len - off, 0);
+        if (rc == SOCKET_ERROR) return -1;
+        off += rc;
+    }
+    return 0;
+}
+
+/* Full-buffer frame push (S3, phase-(a) "simple first cut"). Reads the
+ * 48K image buffer from main memory via mem_read - honouring any bank
+ * mapping - and streams it as FRAME chunks, each small enough to send
+ * atomically. Only 48K nybble mode is handled here; 12K + bit-mapped
+ * modes render in S5. Dirty-region streaming is S4. */
+#define SDI_FRAME_CHUNK 8192
+#define SDI_FRAME_MS      50    /* ~20 Hz full-buffer push */
+
+static int sdi_send_frame(void) {
+    if (!CTRL_S(sdi.ctrl)) return 0;    /* 12K modes: S5 */
+    const uint16_t base = 0x4000;
+    const int size = 0xC000;            /* 49152 = 48K */
+
+    for (int i = 0; i < size; i++)
+        sdi.fb[i] = mem_read((uint16_t)(base + i));
+
+    for (int off = 0; off < size; off += SDI_FRAME_CHUNK) {
+        int n = size - off;
+        if (n > SDI_FRAME_CHUNK) n = SDI_FRAME_CHUNK;
+        sdi_hdr_t h = { SDI_WIRE_MAGIC, SDI_MSG_FRAME, (uint16_t)(2 + n) };
+        uint8_t ob[2] = { (uint8_t)(off & 0xFF), (uint8_t)((off >> 8) & 0xFF) };
+        if (send_all((const uint8_t *)&h, 4) != 0 ||
+            send_all(ob, 2) != 0 ||
+            send_all(sdi.fb + off, n) != 0)
+            return -1;
+    }
+    return 0;
+}
+
 /* --------------------------------------------------------- card callbacks */
 
 static void sdi_tick(void) {
@@ -326,27 +388,36 @@ static void sdi_tick(void) {
             start_connect();
         }
         if (sdi.connected) {
-            /* Fresh link: resync the display from scratch. */
+            /* Fresh link: resync the display from scratch - control
+             * state, palette, then force an immediate full frame. */
             if (sdi_send_msg(SDI_MSG_RESET, NULL, 0) != 0 ||
-                sdi_send_mode() != 0) {
+                sdi_send_mode() != 0 ||
+                sdi_send_palette() != 0) {
                 close_socket();
                 return;
             }
             sdi.mode_dirty = 0;
+            sdi.palette_dirty = 0;
+            sdi.last_frame_ms = 0;    /* push a frame on the next pass */
             fprintf(stderr, "sdi: display connected at %s:%d\n",
                     sdi.host, sdi.port_tcp);
         }
         return;
     }
 
-    /* Connected: push a MODE whenever the control registers move.
-     * Frame pixels arrive in S3; for now the display shows black. */
+    /* Connected: push control/palette changes as they happen, then a
+     * throttled full-buffer frame while the display is enabled. */
     if (sdi.mode_dirty) {
-        if (sdi_send_mode() != 0) {
-            close_socket();
-            return;
-        }
+        if (sdi_send_mode() != 0) { close_socket(); return; }
         sdi.mode_dirty = 0;
+    }
+    if (sdi.palette_dirty) {
+        if (sdi_send_palette() != 0) { close_socket(); return; }
+        sdi.palette_dirty = 0;
+    }
+    if (CTRL_E(sdi.ctrl) && now - sdi.last_frame_ms >= SDI_FRAME_MS) {
+        sdi.last_frame_ms = now;
+        if (sdi_send_frame() != 0) { close_socket(); return; }
     }
 }
 
