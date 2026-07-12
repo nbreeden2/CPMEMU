@@ -25,7 +25,7 @@ Two flavours of test program:
 | `SDISTAT.MAC`  | S1    | Card answers on ports 80-83; status port 82h scan-timing bits cycle. |
 | `sdibars.py`   | S3    | Colour map + nybble-48K buffer render 16 vertical colour bars (one per palette slot). **Done.** |
 | `SDIHIRE`      | S5    | Bit-mapped 48K high-res checkerboard. *(TODO)* |
-| `SDIFILL`      | S6    | Auto-fill "repeat pixel to the left" solid bands. *(TODO)* |
+| `sdifill.py`   | S6    | Auto-fill "copy pixel to the left" - 15 solid bars from 15 thin markers. **Done.** |
 | `SDIDUAL`      | S7    | Dual-resolution control area. *(TODO)* |
 | `SDIWIN`       | S8    | Two-buffer window mode. *(TODO)* |
 
@@ -45,6 +45,23 @@ You should see 16 vertical bars: black, red, orange, yellow, lime,
 green, sea-green, cyan, sky-blue, blue, violet, magenta, rose, grey,
 light-grey, white. The `sdibars` profile wires the program hex + the
 SDI card + the display together.
+
+## sdifill.py (S6) - auto-fill
+
+Demonstrates Auto-Fill mode (port 83h AF bit): with AF on, a 0 nybble
+means "copy the colour of the pixel to the left", so a solid region is
+drawn from just its left edge (manual 2.8). This program clears the
+image, turns on auto-fill, and writes just 15 thin colour markers -
+one column each - which the display fills into 15 solid bars.
+
+```
+python tests\sdi\sdifill.py build\rom\sdifill.hex
+sdi-display\build\sdi-display.exe
+cpmemu --profile sdifill
+```
+
+Same picture as `sdibars` (15 solid colour bars), produced from the
+left edges only.
 
 ## SDISTAT (S1)
 

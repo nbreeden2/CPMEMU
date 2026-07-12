@@ -60,6 +60,8 @@
 #define CTRL_E(c)  (((c) & 0x80) != 0)   /* display enable */
 #define CTRL_S(c)  (((c) & 0x40) != 0)   /* 0 = 12K, 1 = 48K */
 #define CTRL_F(c)  (((c) & 0x04) != 0)   /* 0 = nybble, 1 = bit */
+/* Secondary control (port 83h) bit helpers. */
+#define CTRL2_AF(c) (((c) & 0x08) != 0)  /* Auto-Fill: 0 = copy left */
 
 /* ------------------------------------------------------------ network */
 
@@ -113,16 +115,31 @@ static uint32_t rgb444(uint8_t r, uint8_t g, uint8_t b) {
          |  (uint32_t)(b * 17);
 }
 
-/* Decode the nybble-mapped 48K image area into an ARGB pixel grid. */
+/* Decode the nybble-mapped 48K image area into an ARGB pixel grid.
+ *
+ * Auto-Fill (port 83h AF bit): when set, a 0 nybble no longer means
+ * "colour 0" - it means "copy the colour of the pixel to the left"
+ * (manual 2.8), so a solid region is drawn from just its left edge.
+ * Codes 1-15 keep their colours. Reset to the left edge each scanline
+ * (a leading 0 seeds from colour 0). */
 static void decode_nybble48(uint32_t *pixels) {
+    int af = CTRL2_AF(g_ctrl2);
     for (int y = 0; y < IMG_H; y++) {
+        uint32_t left = g_palette[0];                /* leading-0 seed */
         for (int x = 0; x < IMG_W; x++) {
             int col  = IMG_COL0 + (x >> 1);          /* high address byte */
             int idx  = (col << 8) + y - FB_BASE;     /* offset into g_fb  */
             uint8_t byte = g_fb[idx];
             uint8_t nyb  = (x & 1) ? (byte & 0x0F)   /* odd  x = right px */
                                    : (byte >> 4);    /* even x = left  px */
-            pixels[y * IMG_W + x] = g_palette[nyb];
+            uint32_t c;
+            if (af && nyb == 0) {
+                c = left;                            /* copy pixel to the left */
+            } else {
+                c = g_palette[nyb];
+                left = c;
+            }
+            pixels[y * IMG_W + x] = c;
         }
     }
 }
