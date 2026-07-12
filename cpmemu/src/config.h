@@ -162,6 +162,13 @@ typedef struct {
     char     *d7a_host;            /* NULL ⇒ default 127.0.0.1 */
     int       d7a_port_tcp;        /* 0    ⇒ default 13753     */
     uint8_t   d7a_dig_in_default;  /* digital-in value when player offline */
+    /* Cromemco SDI colour-graphics card (ports 80h-83h). Off by
+     * default; opt-in via SDI=on. sdi_host non-NULL iff SDI_HOST is
+     * set; the external sdi-display process is contacted at
+     * sdi_host:sdi_port_tcp (default port 13752). See SDI_CARD.md. */
+    int       sdi_enabled;
+    char     *sdi_host;            /* NULL ⇒ no external display */
+    uint16_t  sdi_port_tcp;        /* 0    ⇒ default 13752       */
     /* Absolute host path to the .unpacked disk-image tree the running
      * fdcServer is using. Set from DISKS_ROOT in the CNF; defaults to
      * <exe_dir>/disks when the key is absent (matches the standard

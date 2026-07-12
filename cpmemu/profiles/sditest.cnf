@@ -1,0 +1,18 @@
+# SDI card smoke test (phase S1) - no OS, just the port surface.
+#
+# Enables the Cromemco SDI graphics card and disables anything that
+# needs a server so the emulator drops straight to the power-on
+# monitor. Verify the card from MON>:
+#
+#   cpmemu --profile sditest
+#   MON> CARDS          # lists "Cromemco SDI  ports: 80-83 ..."
+#   MON> OUTP 82 E1     # control reg: E=1 (on) S=1 (48K) F=0 (nybble)
+#   MON> INP 82         # status port - repeat; values change (VG/HG)
+#
+# This is the bus-side smoke test only. The full colour-graphics
+# profile with an external display is cromemco-sdi (arrives with S2+).
+FIF     = off
+DAZZLER = off
+SOUND   = off
+APU     = off
+SDI     = on

@@ -14,6 +14,7 @@
 #include "cromemco_fdc_card.h"
 #include "cromemco_wdi_card.h"
 #include "cromemco_d7a_card.h"
+#include "cromemco_sdi.h"
 #include "ptr300.h"
 #include "sound.h"
 #include "sound_midi.h"
@@ -727,6 +728,14 @@ void io_init(void) {
      * whatever the CPU last wrote. */
     if (g_config.d7a_enabled) {
         cromemco_d7a_card_init(g_config.d7a_port_base);
+    }
+
+    /* Cromemco SDI colour-graphics card (ports 80h-83h). Off by
+     * default; opt-in via SDI=on. S1 is the port surface + wall-clock
+     * scan-timing status only; frame streaming to sdi-display arrives
+     * in S2. */
+    if (g_config.sdi_enabled) {
+        cromemco_sdi_card_init(g_config.sdi_host, g_config.sdi_port_tcp);
     }
 
     if (g_config.fif_enabled) {

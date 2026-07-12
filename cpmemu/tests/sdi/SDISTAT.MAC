@@ -1,0 +1,77 @@
+; SDISTAT - Cromemco SDI status-port smoke test (phase S1).
+;
+; Reads the SDI status port (82H) repeatedly and prints each byte as
+; two hex digits, 16 samples per line, for 256 samples, then returns
+; to CP/M. The status bits are (low nybble): ODD HG VS VG. A stream
+; that changes from sample to sample proves the card's wall-clock
+; scan-timing generator is running - VG/HG toggle fast, VS pulses
+; briefly at vertical blank, ODD alternates each field.
+;
+; 8080 mnemonics, M80 syntax. Run CPMFMT.PY on this file before
+; assembling (adds trailing Ctrl-Z + normalises line endings).
+;
+;   M80 =SDISTAT
+;   L80 SDISTAT,SDISTAT/N/E
+;   SDISTAT
+
+BDOS    EQU     5
+CONOUT  EQU     2
+SDIST   EQU     82H             ; SDI status port (IN)
+
+        ORG     100H
+
+        LXI     H,0             ; HL = sample counter
+LOOP:
+        IN      SDIST           ; A = SDI status byte
+        CALL    PHEX            ; print as two hex digits
+        MVI     A,' '
+        CALL    PCHR
+        INX     H
+        MOV     A,L
+        ANI     0FH             ; newline every 16 samples
+        JNZ     NONL
+        CALL    CRLF
+NONL:
+        MOV     A,H             ; stop after 256 samples (H = 1)
+        CPI     1
+        JNZ     LOOP
+        RET                     ; back to CCP
+
+; --- print A as two hex digits (preserves HL) ---
+PHEX:
+        PUSH    PSW
+        RRC
+        RRC
+        RRC
+        RRC
+        CALL    PNIB            ; high nybble
+        POP     PSW
+        CALL    PNIB            ; low nybble
+        RET
+
+; --- print low nybble of A as one hex digit ---
+PNIB:
+        ANI     0FH
+        ADI     90H
+        DAA
+        ACI     40H
+        DAA
+        ; fall through to PCHR with A = ASCII digit
+
+; --- console-out A (preserves HL) ---
+PCHR:
+        MOV     E,A
+        MVI     C,CONOUT
+        PUSH    H
+        CALL    BDOS
+        POP     H
+        RET
+
+CRLF:
+        MVI     A,0DH
+        CALL    PCHR
+        MVI     A,0AH
+        CALL    PCHR
+        RET
+
+        END

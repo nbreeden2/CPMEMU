@@ -179,6 +179,7 @@ void config_free(void) {
     for (int i = 0; i < 4; i++) free(g_config.cfdc_drive_path[i]);
     free(g_config.cfdc_state_file);
     free(g_config.wdi_disks_dir);
+    free(g_config.sdi_host);
     free(g_config.d7a_host);
     free(g_config.sound_midi_backend_spec);
     free(g_config.ptr300_backend_spec);
@@ -253,6 +254,9 @@ int config_load(const char *path) {
     g_config.sio88b_enabled  = 1;
     g_config.cfdc_enabled    = 1;
     g_config.wdi_enabled     = 0;        /* off by default; opt-in via WDI=on */
+    g_config.sdi_enabled     = 0;        /* off by default; opt-in via SDI=on */
+    g_config.sdi_host        = NULL;     /* no external display unless SDI_HOST set */
+    g_config.sdi_port_tcp    = 0;        /* card code falls back to 13752 */
     g_config.d7a_enabled     = 0;        /* off by default; opt-in via CNF */
     g_config.d7a_port_base   = 0x18;     /* cromemcosim default wiring */
     g_config.d7a_host        = NULL;     /* card code falls back to 127.0.0.1 */
@@ -577,6 +581,18 @@ static int parse_one(const char *path, int depth) {
         } else if (ieq(key, "WDI_DISKS_DIR")) {
             free(g_config.wdi_disks_dir);
             g_config.wdi_disks_dir = resolve_path(path, val);
+        } else if (ieq(key, "SDI_HOST")) {
+            /* IPv4 dotted-quad for the external sdi-display process. */
+            free(g_config.sdi_host);
+            g_config.sdi_host = dup_str(val);
+        } else if (ieq(key, "SDI_PORT_TCP")) {
+            int p = atoi(val);
+            if (p <= 0 || p > 65535) {
+                fprintf(stderr, "%s line %d: bad SDI_PORT_TCP '%s'\n",
+                        fname, lineno, val);
+                had_error = 1; continue;
+            }
+            g_config.sdi_port_tcp = (uint16_t)p;
         } else if (ieq(key, "CFDC_DRIVE_A") || ieq(key, "CFDC_DRIVE_B") ||
                    ieq(key, "CFDC_DRIVE_C") || ieq(key, "CFDC_DRIVE_D")) {
             int idx = (int)(toupper((unsigned char)key[11]) - 'A');
@@ -820,6 +836,7 @@ static int parse_one(const char *path, int depth) {
                    ieq(key, "SIO2")    || ieq(key, "SIO2B") ||
                    ieq(key, "SIO88")   || ieq(key, "SIO88B")||
                    ieq(key, "CFDC")    || ieq(key, "WDI")   ||
+                   ieq(key, "SDI")     ||
                    ieq(key, "CROMEMCO_BANK") ||
                    ieq(key, "D7A")) {
             int v;
@@ -843,6 +860,7 @@ static int parse_one(const char *path, int depth) {
             else if (ieq(key, "SIO88B"))  g_config.sio88b_enabled  = v;
             else if (ieq(key, "CFDC"))    g_config.cfdc_enabled    = v;
             else if (ieq(key, "WDI"))     g_config.wdi_enabled     = v;
+            else if (ieq(key, "SDI"))     g_config.sdi_enabled     = v;
             else if (ieq(key, "CROMEMCO_BANK")) g_config.cromemco_bank_enabled = v;
             else                          g_config.d7a_enabled     = v;
         } else {
