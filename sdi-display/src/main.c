@@ -39,7 +39,8 @@
 #define MSG_RESET      0x01
 #define MSG_MODE       0x02
 #define MSG_PALETTE    0x03
-#define MSG_FRAME      0x04
+#define MSG_FRAME      0x04     /* page 0 (also the single page normally) */
+#define MSG_FRAME1     0x05     /* page 1 (window mode) */
 
 /* The SDI's DMA window is 48K at 0x4000. All four modes' buffers live
  * inside it, so the display shadows this window and interprets the
@@ -78,6 +79,7 @@ static const uint8_t BITMASK_X4[8] = {
 #define CTRL_C(c)  (((c) & 0x08) != 0)   /* bit-mode key code: 0-pixel slot */
 #define CTRL_F(c)  (((c) & 0x04) != 0)   /* 0 = nybble, 1 = bit */
 /* Secondary control (port 83h) bit helpers. */
+#define CTRL2_IN(c) (((c) & 0x04) != 0)  /* page windowing (composite) */
 #define CTRL2_AF(c) (((c) & 0x08) != 0)  /* Auto-Fill: 0 = copy left */
 
 /* ------------------------------------------------------------ network */
@@ -121,7 +123,8 @@ static SOCKET listener_open(uint16_t port) {
 static uint8_t  g_ctrl  = 0;   /* last MODE ctrl (port 82h) */
 static uint8_t  g_ctrl2 = 0;   /* last MODE ctrl2 (port 83h) */
 static uint32_t g_palette[16]; /* Colour Map, ARGB8888 */
-static uint8_t  g_fb[FB_SIZE]; /* 48K DMA window shadow */
+static uint8_t  g_fb[FB_SIZE]; /* 48K DMA window shadow (page 0) */
+static uint8_t  g_fb1[FB_SIZE];/* window-mode page 1 */
 static int      g_scene_dirty = 1;  /* re-decode the picture when set */
 
 /* Expand a 4-bit intensity (0-15) to 8-bit (0,17,34,...,255). */
@@ -159,12 +162,15 @@ static geom_t sdi_geom(uint8_t ctrl) {
     return g;
 }
 
-/* Fetch frame-buffer byte at (column, row), or 0 if outside the shadow
- * window (e.g. a 12K image based at 0x0000, which lives below 0x4000). */
-static uint8_t fb_at(const geom_t *g, int col, int row) {
+/* Fetch a byte at (column, row) from a given page buffer, or 0 if
+ * outside the shadow window (e.g. a 12K image based at 0x0000). */
+static uint8_t fb_get(const uint8_t *fb, const geom_t *g, int col, int row) {
     int idx = g->base + col * g->stride + row - FB_BASE;
     if (idx < 0 || idx >= FB_SIZE) return 0;
-    return g_fb[idx];
+    return fb[idx];
+}
+static uint8_t fb_at(const geom_t *g, int col, int row) {
+    return fb_get(g_fb, g, col, row);
 }
 
 /* Decode the current mode's image area into an ARGB pixel grid.
@@ -227,16 +233,53 @@ static void decode(uint32_t *pixels, const geom_t *g) {
     }
 }
 
+/* Window mode (manual 2.7): page 0's control area picks, per 8-column
+ * segment, which page shows. IN with F=0 -> both pages nybble; IN with
+ * F=1 -> page 0 nybble, page 1 bit-mapped hi-res. Only page 0's control
+ * area is consulted. */
+static void decode_window(uint32_t *pixels, const geom_t *g) {
+    int one = 15, zero = CTRL_C(g_ctrl) ? 1 : 0;
+    for (int y = 0; y < g->h; y++) {
+        int byterow = g->bit ? (y >> 1) : y;
+        for (int x = 0; x < g->w; x++) {
+            int col = g->col0 + (g->bit ? (x >> 2) : (x >> 1));
+            int seg = (col - g->col0) >> 3;
+            uint8_t ctl = fb_get(g_fb, g, seg >> 3, byterow);  /* page-0 ctrl */
+            int show_p1 = (ctl >> (seg & 7)) & 1;
+            uint32_t pix;
+            if (g->bit) {
+                int subx = x & 3, suby = y & 1;
+                if (show_p1) {                       /* page 1: bit-mapped */
+                    uint8_t byte = fb_get(g_fb1, g, col, byterow);
+                    uint8_t mask = BITMASK_X4[(suby << 2) | subx];
+                    pix = g_palette[(byte & mask) ? one : zero];
+                } else {                             /* page 0: nybble 2x2 */
+                    uint8_t byte = fb_get(g_fb, g, col, byterow);
+                    uint8_t nyb = (subx < 2) ? (byte >> 4) : (byte & 0x0F);
+                    pix = g_palette[nyb];
+                }
+            } else {                                 /* both pages nybble */
+                const uint8_t *src = show_p1 ? g_fb1 : g_fb;
+                uint8_t byte = fb_get(src, g, col, byterow);
+                uint8_t nyb = (x & 1) ? (byte & 0x0F) : (byte >> 4);
+                pix = g_palette[nyb];
+            }
+            pixels[y * g->w + x] = pix;
+        }
+    }
+}
+
 static void update_title(SDL_Window *win, int connected) {
     char t[96];
     if (!connected) {
         SDL_SetWindowTitle(win, "SDI - waiting for emulator");
         return;
     }
-    snprintf(t, sizeof t, "SDI - %s, %s, %s",
+    snprintf(t, sizeof t, "SDI - %s, %s, %s%s",
              CTRL_E(g_ctrl) ? "on"  : "off",
              CTRL_S(g_ctrl) ? "48K" : "12K",
-             CTRL_F(g_ctrl) ? "bit" : "nybble");
+             CTRL_F(g_ctrl) ? "bit" : "nybble",
+             CTRL2_IN(g_ctrl2) ? ", window" : "");
     SDL_SetWindowTitle(win, t);
 }
 
@@ -269,13 +312,16 @@ static int handle_msg(uint8_t cmd, const uint8_t *payload, uint16_t len) {
             g_scene_dirty = 1;
         }
         return 0;
-    case MSG_FRAME: {
-        /* [u16 offset][bytes] spliced into the 48K window shadow. */
+    case MSG_FRAME:
+    case MSG_FRAME1: {
+        /* [u16 offset][bytes] spliced into page 0 (FRAME) or page 1
+         * (FRAME1, window mode). */
         if (len < 2) return 0;
         uint16_t offset = (uint16_t)(payload[0] | (payload[1] << 8));
         int n = len - 2;
         if (offset + n > FB_SIZE) n = FB_SIZE - offset;   /* clamp */
-        if (n > 0) memcpy(g_fb + offset, payload + 2, (size_t)n);
+        uint8_t *dst = (cmd == MSG_FRAME1) ? g_fb1 : g_fb;
+        if (n > 0) memcpy(dst + offset, payload + 2, (size_t)n);
         g_scene_dirty = 1;
         return 0;
     }
@@ -449,7 +495,8 @@ int main(int argc, char **argv) {
 
             if (tex) {
                 if (CTRL_E(g_ctrl)) {
-                    decode(pixels, &g);
+                    if (CTRL2_IN(g_ctrl2)) decode_window(pixels, &g);
+                    else                   decode(pixels, &g);
                 } else {
                     memset(pixels, 0, (size_t)cur_w * cur_h * 4);
                 }

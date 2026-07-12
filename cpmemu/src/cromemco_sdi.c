@@ -26,7 +26,13 @@
 #define SDI_MSG_RESET    0x01   /* len 0  - power-on / mode reset          */
 #define SDI_MSG_MODE     0x02   /* len 2  - [ctrl(82h), ctrl2(83h)]        */
 #define SDI_MSG_PALETTE  0x03   /* len 48 - 16 x [r,g,b] nybbles (S3)      */
-#define SDI_MSG_FRAME    0x04   /* len 2+n- [u16 offset][n buffer bytes]   */
+#define SDI_MSG_FRAME    0x04   /* len 2+n- [u16 offset][n page-0 bytes]   */
+#define SDI_MSG_FRAME1   0x05   /* len 2+n- [u16 offset][n page-1 bytes]   */
+
+/* Port 83h (ctrl2) Two-Port / windowing bits. */
+#define CTRL2_TP(c)  ((c) & 0x01)   /* Two-Port capture on */
+#define CTRL2_PI(c)  ((c) & 0x02)   /* write-page select (0/1) */
+#define CTRL2_IN(c)  ((c) & 0x04)   /* page windowing (composite) */
 
 #pragma pack(push, 1)
 typedef struct {
@@ -81,6 +87,14 @@ typedef struct {
     /* Scratch for reading a span out of main memory before sending
      * (via mem_read, so bank mapping is honoured). */
     uint8_t  fb[0xC000];
+
+    /* Two-Port page buffers (window mode). When TP is set, CPU writes
+     * to 0x4000-0xFFFF are captured into page[PI]; window mode (IN)
+     * composites the two pages using page 0's control area. Owned by
+     * the card so no Cromemco banking is needed - the low 16K stays
+     * normal CPU memory, matching the real 48KTP layout (manual 2.9). */
+    uint8_t  page[2][0xC000];
+    DWORD    last_win_ms;       /* window-mode both-pages push cadence */
 
     /* Wall-clock reference for the scan-timing status bits. */
     LARGE_INTEGER qpc_freq;
@@ -363,6 +377,7 @@ static int send_all(const uint8_t *buf, int len) {
 #define SDI_FRAME_CHUNK 8192
 #define SDI_FRAME_MS      33    /* min gap between dirty flushes (~30 Hz) */
 #define SDI_FULL_MS     2000    /* full-buffer resync interval */
+#define SDI_WINDOW_MS    100    /* window-mode both-pages push (~10 Hz) */
 #define SDI_PAGE         256
 #define SDI_NPAGES       (0xC000 / SDI_PAGE)   /* 192 */
 
@@ -405,12 +420,37 @@ static void sdi_mark_all_dirty(void) {
     sdi.any_dirty = 1;
 }
 
+/* Stream a full window page from the card's own page buffer. page 0 ->
+ * FRAME, page 1 -> FRAME1. Used only in window mode; banked-write
+ * tracking doesn't apply to the TP pages, so both are pushed whole. */
+static int sdi_send_win_page(int page) {
+    const int size = 0xC000;
+    uint8_t msg = page ? SDI_MSG_FRAME1 : SDI_MSG_FRAME;
+    const uint8_t *src = sdi.page[page ? 1 : 0];
+    for (int off = 0; off < size; off += SDI_FRAME_CHUNK) {
+        int n = size - off;
+        if (n > SDI_FRAME_CHUNK) n = SDI_FRAME_CHUNK;
+        sdi_hdr_t h = { SDI_WIRE_MAGIC, msg, (uint16_t)(2 + n) };
+        uint8_t ob[2] = { (uint8_t)(off & 0xFF), (uint8_t)((off >> 8) & 0xFF) };
+        if (send_all((const uint8_t *)&h, 4) != 0 ||
+            send_all(ob, 2) != 0 ||
+            send_all(src + off, n) != 0)
+            return -1;
+    }
+    return 0;
+}
+
 /* Memory-write watcher: a CPU write anywhere in the 48K window marks
- * its 256-byte page dirty. Cheap - just a flag set - so it stays out
- * of the CPU write path's way. */
+ * its 256-byte page dirty (normal streaming) and, when Two-Port capture
+ * is on, is copied into the selected window page. Cheap - out of the
+ * CPU write path's way. */
 static void sdi_mem_write(uint16_t addr, uint8_t val) {
-    (void)val;
-    int page = (addr - 0x4000) >> 8;    /* addr in [0x4000,0xFFFF] */
+    int off = addr - 0x4000;            /* addr in [0x4000,0xFFFF] */
+    if (CTRL2_TP(sdi.ctrl2)) {
+        int pg = CTRL2_PI(sdi.ctrl2) ? 1 : 0;
+        sdi.page[pg][off] = val;
+    }
+    int page = off >> 8;
     if (page >= 0 && page < SDI_NPAGES) {
         sdi.dirty_page[page] = 1;
         sdi.any_dirty = 1;
@@ -464,17 +504,30 @@ static void sdi_tick(void) {
         sdi.palette_dirty = 0;
     }
     if (CTRL_E(sdi.ctrl)) {
-        /* The mem-write watcher only fires on the non-banked write path,
-         * so under Cromemco banking it misses framebuffer writes - back
-         * that up with a periodic full resync. With banking off, dirty
-         * tracking is exact and a static screen sends nothing. */
-        if (g_cromemco_bank && now - sdi.last_full_ms >= SDI_FULL_MS) {
-            sdi.last_full_ms = now;
-            sdi_mark_all_dirty();
-        }
-        if (sdi.any_dirty && now - sdi.last_frame_ms >= SDI_FRAME_MS) {
-            sdi.last_frame_ms = now;
-            if (sdi_flush_dirty() != 0) { close_socket(); return; }
+        if (CTRL2_IN(sdi.ctrl2)) {
+            /* Window mode: stream both owned pages periodically (TP page
+             * writes aren't dirty-tracked). The display composites them
+             * via page 0's control area. */
+            if (now - sdi.last_win_ms >= SDI_WINDOW_MS) {
+                sdi.last_win_ms = now;
+                if (sdi_send_win_page(0) != 0 || sdi_send_win_page(1) != 0) {
+                    close_socket(); return;
+                }
+            }
+        } else {
+            /* The mem-write watcher only fires on the non-banked write
+             * path, so under Cromemco banking it misses framebuffer
+             * writes - back that up with a periodic full resync. With
+             * banking off, dirty tracking is exact and a static screen
+             * sends nothing. */
+            if (g_cromemco_bank && now - sdi.last_full_ms >= SDI_FULL_MS) {
+                sdi.last_full_ms = now;
+                sdi_mark_all_dirty();
+            }
+            if (sdi.any_dirty && now - sdi.last_frame_ms >= SDI_FRAME_MS) {
+                sdi.last_frame_ms = now;
+                if (sdi_flush_dirty() != 0) { close_socket(); return; }
+            }
         }
     }
 }

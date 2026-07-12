@@ -1,10 +1,10 @@
 # CPMEMU Cromemco SDI — Design Notes
 
-*Status: S1-S7 shipped (card port surface + wall-clock status;
+*Status: S1-S8 shipped (card port surface + wall-clock status;
 sdi-display SDL3 window; palette + nybble-48K picture; dirty-region
 streaming; all four modes - nybble/bit x 12K/48K, up to 754x482;
-auto-fill "copy left"; dual-resolution via the control area). S8
-(window mode), S9 (snapshot), S10 (profile) still open. Drafted from
+auto-fill "copy left"; dual-resolution; window mode / page
+interleaving). S9 (snapshot), S10 (profile) still open. Drafted from
 the "Cromemco SDI Graphics Interface" manual at
 `D:\VisualStudio\CPMEMU\Cromemco\manual\Cromemco SDI Graphics Interface Manual.pdf`
 (re-extract the OCR text with `pdftotext` if rebuilding context).*
@@ -408,7 +408,8 @@ message is a 4-byte header — `u8 magic 'S'`, `u8 cmd`, `u16 len`
 | 01  | RESET   | (none)                                        | S2    |
 | 02  | MODE    | `u8 ctrl` (82h), `u8 ctrl2` (83h)             | S2    |
 | 03  | PALETTE | 48 bytes: 16 x `[r,g,b]` nybbles (0-15 each)  | S3    |
-| 04  | FRAME   | `u16 offset`, then frame-buffer bytes         | S3    |
+| 04  | FRAME   | `u16 offset`, then page-0 frame bytes         | S3    |
+| 05  | FRAME1  | `u16 offset`, then page-1 frame bytes (window)| S8    |
 
 Display process keeps a local copy of palette + frame buffer.
 On FRAME, splices in the new bytes at the given offset and

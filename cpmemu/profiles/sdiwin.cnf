@@ -1,0 +1,22 @@
+# Profile: sdiwin
+#
+# SDI S8 window-mode (page interleaving) demo. Runs sdiwin.hex
+# (tests/sdi/sdiwin.py): two 48K pages - page 0 solid red, page 1 solid
+# green - composited by page 0's control area so a horizontal band
+# windows through to page 1. You should see a green band across a red
+# screen. No Cromemco banking needed; the SDI owns the two Two-Port
+# pages (port 83h TP/PI capture, IN composites).
+#
+# One-time: python tests\sdi\sdiwin.py build\rom\sdiwin.hex
+# Then:     sdi-display\build\sdi-display.exe
+#           cpmemu --profile sdiwin
+
+ROM = ..\rom\sdiwin.hex
+AUTOSTART = 0100
+SDI          = on
+SDI_HOST     = 127.0.0.1
+SDI_PORT_TCP = 13752
+SOUND   = off
+DAZZLER = off
+FIF     = off
+CFDC    = off

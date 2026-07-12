@@ -28,6 +28,7 @@ Two flavours of test program:
 | `sdi12k.py`    | S5    | Nybble-mapped 12K (188x121) - colour bars proving 12K geometry. **Done.** |
 | `sdifill.py`   | S6    | Auto-fill "copy pixel to the left" - nested filled boxes from their edges only. **Done.** |
 | `sdidual.py`   | S7    | Dual-resolution - nybble bars (left) + hi-res checker (right) via the control area. **Done.** |
+| `sdiwin.py`    | S8    | Window mode - two pages composited (green page-1 band through red page 0). **Done.** |
 | `SDIDUAL`      | S7    | Dual-resolution control area. *(TODO)* |
 | `SDIWIN`       | S8    | Two-buffer window mode. *(TODO)* |
 
