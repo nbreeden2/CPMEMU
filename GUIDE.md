@@ -69,6 +69,7 @@ Every link is loopback-only. Default ports:
 | 8000  | **fdcServer** web/HTTP control UI | browser/tools → fdcServer |
 | 13750 | **dazzler-display** | cpmemu → display |
 | 13751 | **sound-player** | cpmemu → player |
+| 13752 | **sdi-display** | cpmemu → display |
 | 13753 | **d7a-player** | cpmemu → player |
 | 13760 | **control port** (JSON-RPC, used by the MCP bridge) | tools → cpmemu |
 | 13770 | **tek-display** (and other serial-over-TCP wires) | cpmemu ↔ display |
@@ -91,8 +92,8 @@ build.bat
 ```
 
 This produces `cpmemu\build\cpmemu.exe`. The companion programs build the same
-way from their own folders (`dazzler-display\`, `tek-display\`, `sound-player\`,
-`d7a-player\`). The graphics/audio companions use **SDL3**; their `build.bat`
+way from their own folders (`dazzler-display\`, `tek-display\`, `sdi-display\`,
+`sound-player\`, `d7a-player\`). The graphics/audio companions use **SDL3**; their `build.bat`
 files find a bundled SDL3 dev package automatically.
 
 ### First boot
@@ -171,6 +172,8 @@ boot code — at the `MON>` prompt, `GO <addr>` *is* the front-panel operation
 | `cdos` | Cromemco System Two/Three · 16FDC, **CDOS 2.58** | `disks\CFDC\` | auto-boots to the CDOS `A.` prompt |
 | `cromix` | Cromemco · 16FDC **+ WDI-II hard disk**, **Cromix 11.27** | `disks\CFDC\` | auto-boots; answer device `2`/`0`, date/time, then `Login: system` |
 | `z1` | **Cromemco Z-1** · 16FDC | `disks\CFDC\` | `GO C000` boots CP/M · `GO E000` = the ZM1 chassis monitor |
+| `sdi-demo` | Cromemco **SDI** colour graphics demo (16 colour bars) | *(none)* | auto-runs; start `sdi-display.exe` first |
+| `cromemco-sdi` | Cromemco CP/M 2.2 · 16FDC **+ SDI** colour card | `disks\CFDC\` | auto-boots to `A>`; start `sdi-display.exe` first |
 
 Notes:
 - The three disk controllers use **incompatible on-disk formats**, so their
@@ -539,6 +542,29 @@ Notable flags: `--connect [HOST:]PORT` (TCP), `--serial COMx[:BAUD]` (drive a
 `--TEK1024`/`--square` (full 1024×1024 canvas), `--fast`. Deep dive:
 [TEK_DISPLAY.md](TEK_DISPLAY.md) and [tek-display/README.md](tek-display/README.md).
 
+### Cromemco SDI (colour graphics)
+
+The Cromemco **SDI** (Standard Display Interface) — the colour-graphics tier
+above the Dazzler: a 16-colour palette, up to 754×482, nybble/bit-mapped modes,
+auto-fill, dual-resolution, and two-page windowing. Enable the card and point it
+at the display:
+
+```ini
+SDI          = on
+SDI_HOST     = 127.0.0.1
+SDI_PORT_TCP = 13752            ; default
+```
+
+Launch the window with `sdi-display.exe` (optional port argument; default
+13752), then start cpmemu. Two ready profiles:
+
+- `--profile sdi-demo` → 16 vertical colour bars, an immediate "it works" view.
+- `--profile cromemco-sdi` → Cromemco CP/M 2.2 + the SDI card, for running your
+  own SDI software.
+
+Deep dive: [SDI_CARD.md](SDI_CARD.md) and
+[sdi-display/README.md](sdi-display/README.md).
+
 ### Sound card
 
 ```ini
@@ -626,6 +652,7 @@ Two companions can bridge to **real** equipment:
 | Altair 88-DCDD floppy controller | [ALTAIR_FDC.md](ALTAIR_FDC.md) |
 | Cromemco D+7A I/O | [D7A_CARD.md](D7A_CARD.md) · [d7a-player/README.md](d7a-player/README.md) |
 | Dazzler graphics | [dazzler-display/README.md](dazzler-display/README.md) |
+| Cromemco SDI colour graphics | [SDI_CARD.md](SDI_CARD.md) · [sdi-display/README.md](sdi-display/README.md) |
 | Tektronix 4010/4014 | [TEK_DISPLAY.md](TEK_DISPLAY.md) · [tek-display/README.md](tek-display/README.md) |
 | Sound card | [SOUND_CARD.md](SOUND_CARD.md) · [sound-player/README.md](sound-player/README.md) |
 | MIDI (serial `midi:` + on-board 6850 UART) | [Demos/midi/README.md](Demos/midi/README.md) |

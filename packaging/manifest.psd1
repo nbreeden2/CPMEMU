@@ -20,6 +20,7 @@
         @{ Src = 'cpmemu/build/cpmemu.exe';                       Dst = 'cpmemu.exe' }
         @{ Src = 'dazzler-display/build/dazzler-display.exe';     Dst = 'dazzler-display.exe' }
         @{ Src = 'tek-display/build/tek-display.exe';             Dst = 'tek-display.exe' }
+        @{ Src = 'sdi-display/build/sdi-display.exe';             Dst = 'sdi-display.exe' }
         @{ Src = 'd7a-player/build/d7a-player.exe';               Dst = 'd7a-player.exe' }
         @{ Src = 'splash/build/splash.exe';                       Dst = 'splash.exe' }
         # frozen Python audio player (self-contained; bundles Python + mido +
@@ -54,7 +55,9 @@
             'rdos252.hex', 'rdos0308.hex', 'rdos0312.hex', 'rdos1.hex',
             'mbc.hex', 'z1mon-1.0.hex', 'z1mon-1.4.hex',
             # Z-1 combined boot image: RDOS (C000) + z1mon (E000)
-            'z1-boot.hex'
+            'z1-boot.hex',
+            # Cromemco SDI colour-graphics demo (16 colour bars)
+            'sdibars.hex'
         )
     }
 
@@ -67,6 +70,7 @@
         Names = @(
             'quiet.cnf', 'dazzler.cnf', 'tek4010.cnf', 'mandel.cnf',
             'cromemco.cnf', 'cdos.cnf', 'cromix.cnf', 'comms.cnf',
+            'cromemco-sdi.cnf', 'sdi-demo.cnf',
             'midi.cnf', 'midi2.cnf',
             'altair.cnf', 'altair63k.cnf', 'DCDD.disks.cnf',
             'DCDD.disks-63k.cnf', 'GameNight.cnf', 'z1.cnf',

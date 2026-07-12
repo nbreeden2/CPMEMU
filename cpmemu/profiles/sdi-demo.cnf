@@ -1,0 +1,23 @@
+# Profile: sdi-demo
+#
+# Cromemco SDI colour-graphics demo: 16 vertical colour bars, one per
+# Colour Map slot. Shows the SDI card driving the sdi-display window.
+#
+# Start the display first, then this profile:
+#     sdi-display.exe
+#     cpmemu --profile sdi-demo
+#
+# To run real SDI software instead, use the `cromemco-sdi` profile
+# (Cromemco CP/M 2.2 + the SDI card + display).
+
+ROM = ..\rom\sdibars.hex
+AUTOSTART = 0100
+
+SDI          = on
+SDI_HOST     = 127.0.0.1
+SDI_PORT_TCP = 13752
+
+SOUND   = off
+DAZZLER = off
+FIF     = off
+CFDC    = off
