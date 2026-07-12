@@ -225,6 +225,42 @@ static int starts_with_iword(const char *s, const char *word) {
 /* Forward declaration so parse_one can recurse on INCLUDE. */
 static int parse_one(const char *path, int depth);
 
+/* Disk-controller exclusivity. Only one of FIF / DCDD / CFDC (and any
+ * future disk controller) may be active at a time. We record the parse
+ * order in which each was last enabled (a monotonic counter that spans
+ * INCLUDE files) so the LAST one enabled wins; resolve_disk_controllers
+ * enforces it once parsing is done. Order 0 = "not explicitly enabled"
+ * (left on only by a legacy default); those are dropped silently, while
+ * overriding an explicitly-enabled controller prints a warning. */
+static int g_disk_seq;
+static int g_fif_order, g_dcdd_order, g_cfdc_order;
+
+static void resolve_disk_controllers(void) {
+    struct { const char *name; int *en; int order; } c[] = {
+        { "FIF",  &g_config.fif_enabled,  g_fif_order  },
+        { "DCDD", &g_config.dcdd_enabled, g_dcdd_order },
+        { "CFDC", &g_config.cfdc_enabled, g_cfdc_order },
+    };
+    const int n = (int)(sizeof c / sizeof c[0]);
+
+    /* Winner = the enabled controller set latest (highest order). If no
+     * enabled controller was set explicitly (all orders 0), leave things
+     * as they are - exclusivity only engages once one is actually chosen. */
+    int win = -1, win_order = 0;
+    for (int i = 0; i < n; i++)
+        if (*c[i].en && c[i].order > win_order) { win = i; win_order = c[i].order; }
+    if (win < 0) return;
+
+    for (int i = 0; i < n; i++) {
+        if (i == win || !*c[i].en) continue;
+        if (c[i].order > 0)
+            fprintf(stderr,
+                "config: %s turned off - %s is the active disk controller "
+                "(only one at a time)\n", c[i].name, c[win].name);
+        *c[i].en = 0;
+    }
+}
+
 int config_load(const char *path) {
     g_config.control_port = 13760;  /* default; overridden by CNF */
     g_config.sound_port   = 0xB0;   /* default; overridden by CNF */
@@ -232,6 +268,8 @@ int config_load(const char *path) {
     /* Per-card enables default on so an unchanged CNF behaves as
      * before. CNF can flip any of these to off to free the card's
      * ports for something else (or just keep MON> CARDS tidy). */
+    g_disk_seq = 0;
+    g_fif_order = g_dcdd_order = g_cfdc_order = 0;
     g_config.fif_enabled     = 0;        /* no default - a loaded config must pick */
     g_config.fif_specified   = 0;
     g_config.fif_backend     = FIF_BACKEND_INTERNAL; /* meaningful once specified */
@@ -269,6 +307,9 @@ int config_load(const char *path) {
          * "unset" value differs from zero. */
         g_config.disks_root = default_disks_root();
     }
+    /* Enforce "only one disk controller" now that every file (and its
+     * INCLUDEs) has been parsed. */
+    resolve_disk_controllers();
     return rc;
 }
 
@@ -828,6 +869,7 @@ static int parse_one(const char *path, int depth) {
                 had_error = 1; continue;
             }
             g_config.fif_specified = 1;
+            g_fif_order = g_config.fif_enabled ? ++g_disk_seq : 0;
         } else if (ieq(key, "MMU")   ||
                    ieq(key, "RTC")     || ieq(key, "DCDD")  ||
                    ieq(key, "DAZZLER") || ieq(key, "SOUND") ||
@@ -863,6 +905,10 @@ static int parse_one(const char *path, int depth) {
             else if (ieq(key, "SDI"))     g_config.sdi_enabled     = v;
             else if (ieq(key, "CROMEMCO_BANK")) g_config.cromemco_bank_enabled = v;
             else                          g_config.d7a_enabled     = v;
+
+            /* Record parse order for the disk controllers (exclusivity). */
+            if      (ieq(key, "DCDD")) g_dcdd_order = v ? ++g_disk_seq : 0;
+            else if (ieq(key, "CFDC")) g_cfdc_order = v ? ++g_disk_seq : 0;
         } else {
             fprintf(stderr, "%s line %d: unknown key '%s'\n", fname, lineno, key);
             had_error = 1;
