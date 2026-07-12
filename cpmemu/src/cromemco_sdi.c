@@ -564,10 +564,14 @@ static const char *sdi_status_line(void) {
     return buf;
 }
 
-/* Snapshot: control regs + the 16-slot palette. The frame buffer lives
- * in g_mem and is captured by the RAM snapshot; socket state (S2) is
- * transient. */
-#define SDI_SNAPSHOT_VERSION 1
+/* Snapshot: control regs + the 16-slot palette, plus the two window
+ * pages when they hold data (they're card-owned, not in the RAM
+ * snapshot). The normal frame buffer lives in g_mem/g_banks and is
+ * captured by ram.bin/mmu.bin; socket state is transient.
+ *
+ * v1: ctrl, ctrl2, palette.
+ * v2: + u8 pages_present, and if set, page[0] then page[1] (0xC000 ea). */
+#define SDI_SNAPSHOT_VERSION 2
 
 static void sdi_serialize(FILE *f) {
     fputc(SDI_SNAPSHOT_VERSION & 0xFF, f);
@@ -577,13 +581,25 @@ static void sdi_serialize(FILE *f) {
     fwrite(sdi.cmap_r, 1, 16, f);
     fwrite(sdi.cmap_g, 1, 16, f);
     fwrite(sdi.cmap_b, 1, 16, f);
+
+    /* Only save the window pages if they've been used (window mode) -
+     * an all-zero pair costs nothing but a flag byte. */
+    int used = 0;
+    for (int p = 0; p < 2 && !used; p++)
+        for (int i = 0; i < 0xC000; i++)
+            if (sdi.page[p][i]) { used = 1; break; }
+    fputc(used ? 1 : 0, f);
+    if (used) {
+        fwrite(sdi.page[0], 1, 0xC000, f);
+        fwrite(sdi.page[1], 1, 0xC000, f);
+    }
 }
 
 static void sdi_deserialize(FILE *f) {
     int lo = fgetc(f), hi = fgetc(f);
     if (lo < 0 || hi < 0) return;
     int version = lo | (hi << 8);
-    if (version != SDI_SNAPSHOT_VERSION) {
+    if (version != 1 && version != SDI_SNAPSHOT_VERSION) {
         fprintf(stderr,
             "sdi: snapshot version %d unsupported; state unchanged\n",
             version);
@@ -596,7 +612,24 @@ static void sdi_deserialize(FILE *f) {
     if (fread(sdi.cmap_r, 1, 16, f) != 16) return;
     if (fread(sdi.cmap_g, 1, 16, f) != 16) return;
     if (fread(sdi.cmap_b, 1, 16, f) != 16) return;
+
+    memset(sdi.page[0], 0, 0xC000);
+    memset(sdi.page[1], 0, 0xC000);
+    if (version >= 2) {
+        int used = fgetc(f);
+        if (used > 0) {
+            if (fread(sdi.page[0], 1, 0xC000, f) != 0xC000) return;
+            if (fread(sdi.page[1], 1, 0xC000, f) != 0xC000) return;
+        }
+    }
     sdi.pend_armed = 0;
+
+    /* Push the restored state to the display on the next tick. */
+    sdi.mode_dirty = 1;
+    sdi.palette_dirty = 1;
+    sdi_mark_all_dirty();
+    sdi.last_frame_ms = 0;
+    sdi.last_win_ms = 0;
 }
 
 static s100_card_t sdi_card = {
