@@ -1,35 +1,38 @@
-# MIDI demo profile.
+# Profile: midi
 #
-# The normal machine, plus SIO-2 card 2 channel B wired to a MIDI-out
-# backend (the Windows default synth). At A> run MIDIPLAY to hear a
-# C-major scale come out the emulated machine's MIDI port.
-#
-#   cpmemu --profile midi        (or: start.bat --profile midi)
-#
-# The channel is SIO2B chB: data port 24h, status 25h. See
-# Demos/midi/README.md and Demos/midi/MIDIPLAY.ASM.
+# IMSAI 8080 that "speaks MIDI" out a serial channel: SIO-2 card 2
+# channel B is wired to the host MIDI synth (midi: backend). Run MIDIPLAY
+# on the console; notes go to the Windows GM synth.
+#     cpmemu --profile midi
+# Boot CP/M at the MON> prompt: GO F800 then BO.
 
-INCLUDE ..\CPMEMU.CNF
-
-# MIDIPLAY paces its notes with a CPU cycle-delay loop calibrated for 4 MHz.
-# The base leaves CPU speed unlimited, which collapses the delays into one
-# "pop" - pin it to 4 MHz here so the scale plays at the right cadence.
+ROM       = ..\rom\memon80.hex
 CPU_SPEED = 4
-
-# FIF disk backend (pick one). Also set by the base CNF above; repeated here
-# (after the INCLUDE, so this line wins) to keep it visible in this profile.
-FIF = internal        # port FD       - internal disk bridge (IMSAI flow)
-# FIF = fdcserver     # port FD       - external disk bridge (IMSAI flow)
-# FIF = off           # FIF is disabled
 FIF_DISKMAP = ..\disks\FIF\diskmap.json
 
-# Console on SIO-2 card 1 channel A. Configuring any SIO-2 card (card 2 for
-# MIDI, below) suppresses cpmemu's default console, so the console must be
-# named explicitly here or CP/M has nowhere to talk.
-SIO2_CHA      = cmd
-SIO2_CHA_BAUD = 9600
+# ----- S-100 cards (all default OFF; this profile enables what it needs) -----
+# Disk controllers FIF / DCDD / CFDC are mutually exclusive - only one active.
+MMU     = off       # ports 40, F3    - bank-select (CP/M 3)
+RTC     = off       # ports 41, 42    - real-time clock
+FIF     = internal  # port FD         - IMSAI FIF disk (internal | fdcserver | off)
+DCDD    = off       # ports 08-0A     - Altair 88-DCDD floppy
+CFDC    = off       # ports 04, 30-34 - Cromemco 16FDC floppy
+WDI     = off       # ports E0-EF     - Cromemco WDI-II hard disk
+DAZZLER = off       # ports 0E, 0F    - Cromemco Dazzler graphics
+SDI     = off       # ports 80-83     - Cromemco SDI colour graphics
+SOUND   = off       # port B0         - chiptune sound card
+D7A     = off       # ports 18-1F     - Cromemco D+7A analog I/O
+APU     = off       # ports A2, A3    - Am9511 FP coprocessor
+CPA     = off       # port FF         - IMSAI CP-A front panel
+SIO2    = on        # ports 02-05     - IMSAI SIO-2 serial (console, below)
+SIO2B   = on        # ports 22-25     - IMSAI SIO-2 serial (MIDI wire, below)
+SIO88   = off       # ports 10-13     - Altair 88-2SIO serial (card 1)
+SIO88B  = off       # ports 14-17     - Altair 88-2SIO serial (card 2)
 
-# Wire card-2 channel B to MIDI out. Empty = the Windows default device
-# (MIDI_MAPPER); use midi:<index> to target a specific synth or a
-# USB-MIDI interface to real hardware.
-SIO2B_CHB = midi:
+# Console on card 1 CHA; MIDI out on card 2 CHB (31250-baud UART to the
+# host synth).
+[SIO2]
+CHA      = cmd
+CHA_BAUD = 9600
+[SIO2B]
+CHB      = midi:

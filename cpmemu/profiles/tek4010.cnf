@@ -1,29 +1,38 @@
 # Profile: tek4010
 #
-# Tektronix 4010 storage-tube terminal setup. SIO-2 channel B is
-# wired to a tcp-listen on 13770 - the tek-display program connects
-# in as the "wire" and renders 4010 vector / character commands sent
-# from CP/M (PLOT2.C, FORTRAN PLOT10, MUMPS graphics, etc.).
-#
-# CHB throttled to 1200 baud so a 200KB plot file streams at a
-# realistic period cadence - at unlimited host speed the renderer
-# can fall behind. Bump to 9600 if you want it fast.
-#
-# Launch (in this order):
-#   1. cpmemu --profile tek4010
-#   2. tek-display.exe       (it'll connect in)
+# IMSAI 8080 + a Tektronix 4010 vector terminal on SIO-2 channel B.
+# Launch the display, then cpmemu:
+#     tek-display.exe --connect 13770
+#     cpmemu --profile tek4010
+# Boot CP/M at the MON> prompt: GO F800 then BO.
 
 ROM       = ..\rom\memon80.hex
 CPU_SPEED = 4
-
-# FIF disk backend (pick one): internal (built-in), fdcserver (external), off
-FIF = internal        # port FD       - internal disk bridge (IMSAI flow)
-# FIF = fdcserver     # port FD       - external disk bridge (IMSAI flow)
-# FIF = off           # FIF is disabled
 FIF_DISKMAP = ..\disks\FIF\diskmap.json
 
+# ----- S-100 cards (all default OFF; this profile enables what it needs) -----
+# Disk controllers FIF / DCDD / CFDC are mutually exclusive - only one active.
+MMU     = off       # ports 40, F3    - bank-select (CP/M 3)
+RTC     = off       # ports 41, 42    - real-time clock
+FIF     = internal  # port FD         - IMSAI FIF disk (internal | fdcserver | off)
+DCDD    = off       # ports 08-0A     - Altair 88-DCDD floppy
+CFDC    = off       # ports 04, 30-34 - Cromemco 16FDC floppy
+WDI     = off       # ports E0-EF     - Cromemco WDI-II hard disk
+DAZZLER = off       # ports 0E, 0F    - Cromemco Dazzler graphics
+SDI     = off       # ports 80-83     - Cromemco SDI colour graphics
+SOUND   = off       # port B0         - chiptune sound card
+D7A     = off       # ports 18-1F     - Cromemco D+7A analog I/O
+APU     = off       # ports A2, A3    - Am9511 FP coprocessor
+CPA     = off       # port FF         - IMSAI CP-A front panel
+SIO2    = on        # ports 02-05     - IMSAI SIO-2: CHA console, CHB Tek wire
+SIO2B   = off       # ports 22-25     - IMSAI SIO-2 serial (card 2)
+SIO88   = off       # ports 10-13     - Altair 88-2SIO serial (card 1)
+SIO88B  = off       # ports 14-17     - Altair 88-2SIO serial (card 2)
+
+# CHA = console on the cpmemu window; CHB = the Tek 4010 wire (1200 baud
+# for period-realistic plot streaming to tek-display on 13770).
 [SIO2]
-CHA_BAUD = 9600
 CHA      = cmd
-CHB_BAUD = 1200
+CHA_BAUD = 9600
 CHB      = tcp-listen:13770
+CHB_BAUD = 1200

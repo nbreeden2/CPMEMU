@@ -1,46 +1,38 @@
-# Cromemco CDOS 2.58 turnkey boot.
+# Profile: cdos
 #
-# CDOS is Cromemco's CP/M-compatible OS. It boots from RDOS 3.08 (an 8K
-# boot ROM at C000) and immediately bank-switches via port 40h, so this
-# profile needs two Cromemco-specific pieces the CP/M 2.2 profile does
-# not:
-#
-#   CROMEMCO_BANK = on  - one-hot port-40h bank select PLUS a C000-DFFF
-#                         boot-ROM overlay that drops on the first OUT 40h
-#                         (the CDOS boot loader's very first instruction).
-#                         Replaces the binary MMU on port 40h.
-#   SWITCHES = 10       - preset CP-A DATA switch 4 = "fixed baud rate" so
-#                         RDOS does not sit waiting for you to hit RETURN
-#                         to auto-detect the terminal speed.
-#
-# AUTOSTART jumps straight to the RDOS boot ROM; you land at the CDOS "A."
-# prompt. (Or drop AUTOSTART and type GO C000 at the MON> prompt.)
+# Cromemco CDOS 2.58 (CP/M-compatible OS). Boots from the RDOS 3.08 ROM
+# and bank-switches via port 40h, so it enables CROMEMCO_BANK and presets
+# CP-A switch 4 (SWITCHES = 10, fixed baud). Auto-boots to the CDOS "A."
+# prompt.
+#     cpmemu --profile cdos
 
-VERBOSE = 0
+VERBOSE   = 0
+ROM       = ..\rom\rdos0308.hex
 AUTOSTART = C000
+SWITCHES  = 10
 
-# ----- Boot ROM: RDOS 3.08 (8K at C000-DFFF) ------------------------
-ROM = ..\rom\rdos0308.hex
+# ----- S-100 cards (all default OFF; this profile enables what it needs) -----
+# Disk controllers FIF / DCDD / CFDC are mutually exclusive - only one active.
+MMU     = off   # ports 40, F3    - binary bank-select (mutually excl. w/ bank)
+CROMEMCO_BANK = on   # port 40     - Cromemco RDOS-3/CDOS one-hot banking
+RTC     = off   # ports 41, 42    - real-time clock
+FIF     = off   # port FD         - IMSAI FIF disk (internal | fdcserver | off)
+DCDD    = off   # ports 08-0A     - Altair 88-DCDD floppy
+CFDC    = on    # ports 04, 30-34 - Cromemco 16FDC floppy (the disk here)
+WDI     = off   # ports E0-EF     - Cromemco WDI-II hard disk
+DAZZLER = off   # ports 0E, 0F    - Cromemco Dazzler graphics
+SDI     = off   # ports 80-83     - Cromemco SDI colour graphics
+SOUND   = off   # port B0         - chiptune sound card
+D7A     = off   # ports 18-1F     - Cromemco D+7A analog I/O
+APU     = off   # ports A2, A3    - Am9511 FP coprocessor
+CPA     = off   # port FF         - IMSAI CP-A front panel
+SIO2    = off   # ports 02-05     - IMSAI SIO-2 serial (card 1)
+SIO2B   = off   # ports 22-25     - IMSAI SIO-2 serial (card 2)
+SIO88   = off   # ports 10-13     - Altair 88-2SIO serial (card 1)
+SIO88B  = off   # ports 14-17     - Altair 88-2SIO serial (card 2)
 
-# ----- Cromemco memory banking + boot switches ----------------------
-CROMEMCO_BANK = on
-SWITCHES      = 10
-
-# ----- Console on the TU-ART -----------------------------------------
+# Console: Cromemco master TU-ART on the cpmemu window.
 TUART0A = cmd
 
-# ----- Cromemco 16FDC with the CDOS disk in drive A: -----------------
-# Mounts live in CFDC.disks-cdos.cnf so MON> CFDC MOUNT/UNMOUNT persists
-# across restarts (same model as DCDD/FIF).
-CFDC = on
+# CFDC drive mounts.
 INCLUDE CFDC.disks-cdos.cnf
-
-# ----- Everything else off (single-console turnkey) ------------------
-FIF    = off
-SIO2   = off
-SIO2B  = off
-SIO88  = off
-SIO88B = off
-DCDD   = off
-SOUND  = off
-DAZZLER = off

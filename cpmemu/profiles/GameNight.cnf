@@ -1,69 +1,53 @@
 # Profile: GameNight
 #
-# Full graphics + audio + plotter + modem setup. Cards enabled:
-#
-#   SOUND    - always registered. Card connects out to the
-#              sound-player at 127.0.0.1:13751 on first OUT to port B0.
-#              Launch sound-player BEFORE cpmemu (or it'll silently
-#              retry). Pair with sound-player\carts\<cart>\.
-#   D+7A     - Cromemco D+7A analog I/O (ports 18-1F). Its DACs stream to
-#              d7a-player at 127.0.0.1:13753 - this is what SAM (speech) and
-#              PLAYZ80 (music) use for audio out. Launch d7a-player BEFORE
-#              cpmemu. See D7A_CARD.md.
-#   DAZZLER  - frames stream to dazzler-display at 127.0.0.1:13750.
-#              Always-registered card; this just enables the wire.
-#   SDI      - Cromemco SDI colour graphics (ports 80-83). Frames stream
-#              to sdi-display at 127.0.0.1:13752. Launch sdi-display
-#              BEFORE cpmemu. See SDI_CARD.md.
-#   TEK4010  - SIO-2 card 1 channel B is a tcp-listen socket on 13770
-#              for tek-display to attach as the 4010 wire. CHB
-#              throttled to 1200 baud for period-realistic plot
-#              streaming.
-#   MODEM    - SIO-2 card 2 channel A (ports 22/23) is wired to a
-#              Hayes-style modem listening on 127.0.0.1:2323. Useful
-#              for two-player gaming over QT-IMSAI / KERMIT - dial out
-#              with ATD host:port, or have a peer telnet 2323 in.
-#
-# Launch (any order, but the helper programs need to be up before
-# their first byte goes through):
-#   1. dazzler-display.exe
-#   2. sdi-display.exe
-#   3. sound-player.exe --cart carts\<cart>
-#   4. tek-display.exe --connect 13770
-#   5. d7a-player.exe
-#   6. cpmemu.exe --profile GameNight
-# (or just run GameNight.bat, which launches all of the above.)
+# The full showcase: graphics (Dazzler + SDI), sound, Tek 4010, D+7A
+# analog, and a modem - all at once. Launch the companion windows first
+# (or just run GameNight.bat, which starts everything):
+#     dazzler-display.exe
+#     sdi-display.exe
+#     sound-player.exe --cart carts\<cart>
+#     tek-display.exe --connect 13770
+#     d7a-player.exe
+#     cpmemu --profile GameNight
+# Boot CP/M at the MON> prompt: GO F800 then BO.
 
 ROM       = ..\rom\memon80.hex
 CPU_SPEED = 4
-
-# S-100 Cards - FIF disk backend (pick one):
-FIF       = internal  # port FD       - internal disk bridge (IMSAI flow)
-# FIF     = fdcserver # port FD       - external disk bridge (IMSAI flow)
-# FIF     = off       # FIF is disabled
 FIF_DISKMAP = ..\disks\FIF\diskmap.json
-MMU       = off   # ports 40, F3  - Z80pack-style bank-select (CP/M 3)
-RTC       = off   # ports 41, 42  - Z80pack-style real-time clock
-DCDD      = off   # ports 08-0A   - Altair 88-DCDD floppy controller
-DAZZLER   = on    # ports 0E, 0F  - graphics card
-SDI       = on    # ports 80-83   - Cromemco SDI colour graphics card
-SOUND     = on    # port set by SOUND_PORT - chiptune sound card
-CPA       = on    # port FF       - IMSAI CP-A front panel switches / LEDs
-APU       = off   # ports A2, A3  - Am9511 floating-point coprocessor
-D7A       = on    # ports 18-1F   - Cromemco D+7A analog I/O (SAM / PLAYZ80 audio)
 
+# ----- S-100 cards (all default OFF; this profile enables what it needs) -----
+# Disk controllers FIF / DCDD / CFDC are mutually exclusive - only one active.
+MMU     = off       # ports 40, F3    - bank-select (CP/M 3)
+RTC     = off       # ports 41, 42    - real-time clock
+FIF     = internal  # port FD         - IMSAI FIF disk (internal | fdcserver | off)
+DCDD    = off       # ports 08-0A     - Altair 88-DCDD floppy
+CFDC    = off       # ports 04, 30-34 - Cromemco 16FDC floppy
+WDI     = off       # ports E0-EF     - Cromemco WDI-II hard disk
+DAZZLER = on        # ports 0E, 0F    - Cromemco Dazzler graphics
+SDI     = on        # ports 80-83     - Cromemco SDI colour graphics
+SOUND   = on        # port B0         - chiptune sound card
+D7A     = on        # ports 18-1F     - Cromemco D+7A analog I/O (SAM / PLAYZ80)
+APU     = off       # ports A2, A3    - Am9511 FP coprocessor
+CPA     = on        # port FF         - IMSAI CP-A front panel
+SIO2    = on        # ports 02-05     - IMSAI SIO-2: CHA console, CHB Tek wire
+SIO2B   = on        # ports 22-25     - IMSAI SIO-2: CHA modem
+SIO88   = off       # ports 10-13     - Altair 88-2SIO serial (card 1)
+SIO88B  = off       # ports 14-17     - Altair 88-2SIO serial (card 2)
+
+# Display / player targets.
 DAZZLER_DISPLAY = 127.0.0.1:13750
 SDI_HOST        = 127.0.0.1
 SDI_PORT_TCP    = 13752
 D7A_HOST        = 127.0.0.1
 D7A_PORT_TCP    = 13753
 
+# Console on card 1 CHA; Tek 4010 on card 1 CHB (1200 baud); modem on
+# card 2 CHA.
 [SIO2]
-CHA_BAUD = 9600
 CHA      = cmd
-CHB_BAUD = 1200
-CHB      = tcp-listen:13770
-
-[SIO2B]
 CHA_BAUD = 9600
+CHB      = tcp-listen:13770
+CHB_BAUD = 1200
+[SIO2B]
 CHA      = modem:listen=2323
+CHA_BAUD = 9600

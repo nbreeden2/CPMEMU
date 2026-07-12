@@ -377,42 +377,39 @@ FIF_DISKMAP = disks\FIF\diskmap.json
 # SIO88B_CHA_BAUD = 9600
 # SIO88B_CHB_BAUD = 9600
 
-# ----- Per-card enable flags ------------------------------------------------
-# Toggle individual S-100 cards off when a profile doesn't need them. The
-# disabled card is simply not registered; its ports stay unmapped and the
-# bus pull-up 0xFF answers (same as "no card installed" on real hardware).
-# All default to on for backward compatibility. SIO and PTR-300 are already
-# conditional on their own backend keys, so they're not in this list.
+# ----- S-100 card enables ---------------------------------------------------
+# Every card is OFF by default; this file (and each profile) lists ALL cards
+# explicitly, so the machine's card set is complete and reviewable at a glance.
+# A disabled card is simply not registered - its ports read the bus pull-up
+# 0xFF (same as "no card installed"). Values: on/off, yes/no, true/false, 1/0.
 #
-# Accepted values: on/off, yes/no, true/false, 1/0. Each key is independent.
-# (FIF is NOT here - it takes internal/fdcserver/off; see the FIF section above.)
-# Listed explicitly as "on" for clarity; comment a line or set it off to drop
-# that card.
+# Disk controllers FIF / DCDD / CFDC are MUTUALLY EXCLUSIVE - only one may be
+# active. If more than one is enabled, the LAST one enabled wins and cpmemu
+# prints a warning. FIF takes internal/fdcserver/off (see the FIF section
+# above); it is the active disk controller for this default profile.
 #
-MMU     = on    # ports 40, F3  - Z80pack-style bank-select (CP/M 3)
-RTC     = on    # ports 41, 42  - Z80pack-style real-time clock
-DCDD    = on    # ports 08-0A   - Altair 88-DCDD floppy controller
-DAZZLER = on    # ports 0E, 0F  - graphics card
-SOUND   = on    # port set by SOUND_PORT - chiptune sound card
-CPA     = on    # port FF       - IMSAI CP-A front panel switches / LEDs
-APU     = on    # ports A2, A3  - Am9511 floating-point coprocessor
+# The SIO-2/88 serial cards ALSO need a channel spec (e.g. SIO2_CHA=cmd or a
+# [SIO2] section) to install; the enable flag just permits it. The TU-ART
+# (TUART0A/1A/1B) and PTR-300 install from their own keys and aren't listed.
 #
-# Card-level disable for the multi-channel serial cards. Each card-level
-# OFF kills both channels of that card no matter what the per-channel
-# CHA/CHB specs say - card-level wins over channel-level. Useful when
-# you want a Cromemco-only setup and don't want to type
-# SIO2_CHA=off + SIO2_CHB=off + SIO2B_CHA=off ... just to clear the
-# decks.
-# SIO2    = on    # ports 02-05   - 2x 8251 USART card 1
-# SIO2B   = on    # ports 22-25   - 2x 8251 USART card 2
-# SIO88   = on    # ports 10-13   - 2x 6850 ACIA card 1
-# SIO88B  = on    # ports 14-17   - 2x 6850 ACIA card 2
-# CFDC    = on    # ports 04, 30-34 - Cromemco 4FDC/16FDC floppy controller
-#                 # (only installs if at least one CFDC_DRIVE_x is set)
-# D7A     = off   # ports 18-1F   - Cromemco D+7A I/O (digital + 7 DACs + 7 ADCs)
-#                 # off by default; opt-in for music/speech/lab workloads.
-#                 # See D7A_CARD.md. Phase C7.1 is loopback only - no audio yet.
-# D7A_PORT_BASE = 18   # First port (digital). Card claims base..base+7.
+# This default IMSAI 8080 profile boots CP/M from FIF on the console (the
+# default CMD backend, since no serial card is configured here) with the
+# IMSAI/demo cards enabled.
+MMU     = on    # ports 40, F3    - Z80pack-style bank-select (CP/M 3)
+RTC     = on    # ports 41, 42    - Z80pack-style real-time clock
+DCDD    = off   # ports 08-0A     - Altair 88-DCDD floppy (FIF is the disk here)
+CFDC    = off   # ports 04, 30-34 - Cromemco 4FDC/16FDC floppy
+WDI     = off   # ports E0-EF     - Cromemco WDI-II hard disk
+DAZZLER = on    # ports 0E, 0F    - Cromemco Dazzler graphics
+SDI     = off   # ports 80-83     - Cromemco SDI colour graphics
+SOUND   = on    # port B0         - cpmemu chiptune sound card
+D7A     = off   # ports 18-1F     - Cromemco D+7A analog I/O
+APU     = on    # ports A2, A3    - Am9511 floating-point coprocessor
+CPA     = on    # port FF         - IMSAI CP-A front panel switches / LEDs
+SIO2    = off   # ports 02-05     - IMSAI SIO-2 serial (card 1)
+SIO2B   = off   # ports 22-25     - IMSAI SIO-2 serial (card 2)
+SIO88   = off   # ports 10-13     - Altair 88-2SIO serial (card 1)
+SIO88B  = off   # ports 14-17     - Altair 88-2SIO serial (card 2)
 
 # Cromemco 4FDC/16FDC floppy controller (WD1771/WD1793 register set).
 #   CFDC_DISKS_DIR is the host directory that holds the .dsk images.

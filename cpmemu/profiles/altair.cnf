@@ -1,45 +1,39 @@
 # Profile: altair
 #
-# Boots an Altair 8800 with the FDC+ on-card boot ROM. Console is
-# the 88-2SIO at base 10h, which is what ALTMON / FDCBOOT expects.
-# Disk mounts live in a separate DCDD.disks.cnf so they can be
-# managed at runtime via MON> DCDD MOUNT / UNMOUNT and persisted
-# automatically.
-#
-# Launch with:    cpmemu --profile altair
-#
-# Typical session after launch:
-#     MON> GO F800       enter ALTMON
-#     *BOOT              load CP/M from drive A
-#     A>                 CP/M 2.2 (Burcon Inc., 07/28/80) prompt
-#
-# Or skip ALTMON and dispatch the boot loader directly:
-#     MON> GO FC00       calls CDBL straight from MON>
-#
-# Runtime mount management:
-#     MON> DCDD                              list current mounts
-#     MON> DCDD MOUNT B wordstar.dsk         mount on B (bare = PATH=)
-#     MON> DCDD UNMOUNT B                    unmount B
-# Both rewrite DCDD.disks.cnf so the change survives a restart.
+# MITS Altair 8800 with the 88-DCDD floppy controller and an 88-2SIO
+# serial card for the console. Disk images live in disks\DCDD\ (a
+# different on-disk format from the IMSAI FIF corpus - don't cross them).
+#     cpmemu --profile altair
+# Boot CP/M at the MON> prompt: GO F800 (ALTMON) then *BOOT.
 
 ROM = ..\rom\FDCBOOT-F800.HEX
 
-# FIF disk backend (pick one). This profile boots via the Altair 88-DCDD
-# controller (see DCDD.disks.cnf), so the IMSAI FIF card is off.
-# FIF = internal      # port FD       - internal disk bridge (IMSAI flow)
-# FIF = fdcserver     # port FD       - external disk bridge (IMSAI flow)
-FIF = off             # FIF is disabled
-# FIF_DISKMAP = ..\disks\FIF\diskmap.json   # only used when FIF = internal
+# ----- S-100 cards (all default OFF; this profile enables what it needs) -----
+# Disk controllers FIF / DCDD / CFDC are mutually exclusive - only one active.
+MMU     = off   # ports 40, F3    - bank-select (CP/M 3)
+RTC     = off   # ports 41, 42    - real-time clock
+FIF     = off   # port FD         - IMSAI FIF disk (internal | fdcserver | off)
+DCDD    = on    # ports 08-0A     - Altair 88-DCDD floppy (the disk here)
+CFDC    = off   # ports 04, 30-34 - Cromemco 16FDC floppy
+WDI     = off   # ports E0-EF     - Cromemco WDI-II hard disk
+DAZZLER = off   # ports 0E, 0F    - Cromemco Dazzler graphics
+SDI     = off   # ports 80-83     - Cromemco SDI colour graphics
+SOUND   = off   # port B0         - chiptune sound card
+D7A     = off   # ports 18-1F     - Cromemco D+7A analog I/O
+APU     = off   # ports A2, A3    - Am9511 FP coprocessor
+CPA     = off   # port FF         - IMSAI CP-A front panel
+SIO2    = off   # ports 02-05     - IMSAI SIO-2 serial (card 1)
+SIO2B   = off   # ports 22-25     - IMSAI SIO-2 serial (card 2)
+SIO88   = on    # ports 10-13     - Altair 88-2SIO serial (console, below)
+SIO88B  = off   # ports 14-17     - Altair 88-2SIO serial (card 2)
 
+# DCDD drive mounts (a dedicated include so MON> DCDD MOUNT can rewrite it).
+INCLUDE DCDD.disks.cnf
+
+# Console on the 88-2SIO card 1 CHA; CHB is a raw TCP wire (e.g. Tera Term
+# for XMODEM transfers, PCGET/PCPUT).
 [SIO88]
 CHA      = cmd
 CHA_BAUD = 9600
-# Port B is a TCP listener for XMODEM file transfer via PCGET / PCPUT.
-# Connect Tera Term (or any XMODEM-capable terminal) to 127.0.0.1:13742,
-# then on the CP/M side run:
-#     A>PCGET FILE.COM B     receive: Tera Term -> Send XMODEM picks the host file
-#     A>PCPUT FILE.COM B     send:    Tera Term -> Receive XMODEM saves the file
 CHB      = tcp-listen:13742
 CHB_BAUD = 9600
-
-INCLUDE DCDD.disks.cnf

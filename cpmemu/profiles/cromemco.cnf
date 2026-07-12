@@ -1,58 +1,35 @@
 # Profile: cromemco
 #
-# Cromemco System Two/Three-style boot. RDOS 2.52 boot ROM at C000,
-# Cromemco 16FDC at ports 04/30-34, TU-ART 0a as the console at
-# ports 00-09. All the IMSAI/Altair-flavor cards are disabled so
-# their ports don't collide.
-#
-# Launch with:    cpmemu --profile cromemco
-#
-# Then boot CP/M from the monitor:
-#     MON> GO C000       run RDOS (the 16FDC boot ROM's start address)
-# RDOS prints "Preparing to boot ... Standby" twice and pauses a few seconds
-# on the 16FDC handshake before "64K CP/M version 2.2" and the A> prompt - the
-# delay is normal, not a hang. (Press ESC during Standby to abort the boot.)
-#
-# Assets ship in the package: the RDOS boot ROM in rom\ and the Cromemco
-# disk images in disks\CFDC\ (Cromemco's 16FDC uses its own on-disk format,
-# separate from the FIF and DCDD corpora).
+# Cromemco System Two/Three: RDOS 2.52 boot ROM at C000, 16FDC floppy,
+# TU-ART 0A as the console. Boots CP/M 2.2.
+#     cpmemu --profile cromemco
+# Then at the MON> prompt: GO C000  (RDOS prints "Preparing to boot ...
+# Standby" and pauses a few seconds on the 16FDC handshake before A>).
 
-# ----- Boot ROM ------------------------------------------------------
-# RDOS 2.52 loads at 0xC000 and is what the FDC's boot jumper kicks to.
-# (For a Z-1 chassis instead, point at ..\rom\z1mon-1.4.hex - loads at E000.)
 ROM = ..\rom\rdos252.hex
 
-# ----- Console -------------------------------------------------------
-# Cromemco's master TU-ART (ports 00-09). cmd = the cpmemu window.
+# ----- S-100 cards (all default OFF; this profile enables what it needs) -----
+# Disk controllers FIF / DCDD / CFDC are mutually exclusive - only one active.
+MMU     = off   # ports 40, F3    - binary bank-select (CP/M 3)
+CROMEMCO_BANK = off  # port 40     - Cromemco RDOS-3/CDOS banking (not CP/M 2.2)
+RTC     = off   # ports 41, 42    - real-time clock
+FIF     = off   # port FD         - IMSAI FIF disk (internal | fdcserver | off)
+DCDD    = off   # ports 08-0A     - Altair 88-DCDD floppy
+CFDC    = on    # ports 04, 30-34 - Cromemco 16FDC floppy (the disk here)
+WDI     = off   # ports E0-EF     - Cromemco WDI-II hard disk
+DAZZLER = off   # ports 0E, 0F    - Cromemco Dazzler graphics
+SDI     = off   # ports 80-83     - Cromemco SDI colour graphics
+SOUND   = off   # port B0         - chiptune sound card
+D7A     = off   # ports 18-1F     - Cromemco D+7A analog I/O
+APU     = off   # ports A2, A3    - Am9511 FP coprocessor
+CPA     = off   # port FF         - IMSAI CP-A front panel
+SIO2    = off   # ports 02-05     - IMSAI SIO-2 serial (card 1)
+SIO2B   = off   # ports 22-25     - IMSAI SIO-2 serial (card 2)
+SIO88   = off   # ports 10-13     - Altair 88-2SIO serial (card 1)
+SIO88B  = off   # ports 14-17     - Altair 88-2SIO serial (card 2)
+
+# Console: Cromemco master TU-ART (ports 00-09) on the cpmemu window.
 TUART0A = cmd
 
-# ----- Disk controller -----------------------------------------------
-# Drive mounts live in a separate CFDC.disks.cnf so MON> CFDC
-# MOUNT/UNMOUNT can rewrite them (survives a restart) without clobbering
-# this profile - same split as altair.cnf's DCDD.disks.cnf.
-CFDC = on
+# CFDC drive mounts (dedicated include so MON> CFDC MOUNT can rewrite it).
 INCLUDE CFDC.disks.cnf
-
-# ----- Disable the IMSAI / Altair cards ------------------------------
-# These would otherwise fight the Cromemco cards for ports or for the
-# default console. SIO2 specifically claims 02-05 which overlaps
-# the TU-ART's 02-03; killing it at the card level is the clean fix.
-SIO2   = off
-SIO2B  = off
-SIO88  = off
-SIO88B = off
-DCDD   = off       # ports 08-0A   - Altair 88-DCDD floppy
-# FIF disk backend (pick one). This profile boots via the Cromemco 16FDC
-# (CFDC, below), so the IMSAI FIF card is off.
-# FIF = internal   # port FD       - internal disk bridge (IMSAI flow)
-# FIF = fdcserver  # port FD       - external disk bridge (IMSAI flow)
-FIF = off          # FIF is disabled
-
-# Leave optional Cromemco-friendly cards on:
-# DAZZLER = on     # ports 0E-0F   - Cromemco graphics card
-# SOUND   = on     # port B0       - cpmemu chiptune card
-# CPA     = on     # port FF       - IMSAI front panel (Cromemco
-#                  #                 RDOS uses it for boot switches)
-# APU     = on     # ports A2-A3   - Am9511 floating-point coprocessor
-# MMU     = on     # ports 40, F3  - bank select (CP/M 3)
-# RTC     = on     # ports 41-42   - real-time clock

@@ -276,21 +276,25 @@ int config_load(const char *path) {
     g_config.fif_local_diskmap = NULL;   /* default resolved at init if unset */
     g_config.fif_host        = NULL;     /* NULL = 127.0.0.1 */
     g_config.fif_port        = 0;        /* 0 = 13740 */
-    g_config.mmu_enabled     = 1;
-    g_config.rtc_enabled     = 1;
-    g_config.dcdd_enabled    = 1;
-    g_config.dazzler_enabled = 1;
-    g_config.sound_enabled   = 1;
+    /* Every card is OFF by default; a profile (or CPMEMU.CNF) must
+     * explicitly enable what it needs. This keeps the shipped .cnf
+     * files the single, complete source of truth for a machine's card
+     * set, and avoids surprises from cards silently on. */
+    g_config.mmu_enabled     = 0;
+    g_config.rtc_enabled     = 0;
+    g_config.dcdd_enabled    = 0;
+    g_config.dazzler_enabled = 0;
+    g_config.sound_enabled   = 0;
     g_config.sound_midi_enabled = 0;      /* opt-in: MIDI section unstuffed */
     g_config.sound_midi_port    = 0xB2;   /* B2 = ctrl/status, B3 = data */
     g_config.sound_midi_baud    = 31250;  /* MIDI rate; 0 = unthrottled */
-    g_config.cpa_enabled     = 1;
-    g_config.apu_enabled     = 1;
-    g_config.sio2_enabled    = 1;
-    g_config.sio2b_enabled   = 1;
-    g_config.sio88_enabled   = 1;
-    g_config.sio88b_enabled  = 1;
-    g_config.cfdc_enabled    = 1;
+    g_config.cpa_enabled     = 0;
+    g_config.apu_enabled     = 0;
+    g_config.sio2_enabled    = 0;
+    g_config.sio2b_enabled   = 0;
+    g_config.sio88_enabled   = 0;
+    g_config.sio88b_enabled  = 0;
+    g_config.cfdc_enabled    = 0;
     g_config.wdi_enabled     = 0;        /* off by default; opt-in via WDI=on */
     g_config.sdi_enabled     = 0;        /* off by default; opt-in via SDI=on */
     g_config.sdi_host        = NULL;     /* no external display unless SDI_HOST set */

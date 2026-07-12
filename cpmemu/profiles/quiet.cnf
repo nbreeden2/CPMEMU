@@ -1,21 +1,37 @@
 # Profile: quiet
 #
-# Minimal setup with no network listeners - just CP/M on the
-# console. Useful when you want a clean run that doesn't bind
-# extra ports (e.g. another cpmemu instance is already using
-# 2323 for its modem) or for simple development work.
+# Minimal setup with no network listeners - just CP/M on the console.
+# Useful when you want a clean run that doesn't bind extra ports (e.g.
+# another cpmemu instance is already using 2323 for its modem) or for
+# simple development work.
 #
 # Launch with:    cpmemu --profile quiet
 
 ROM       = ..\rom\memon80.hex
 CPU_SPEED = 4
-
-# FIF disk backend (pick one): internal (built-in), fdcserver (external), off
-FIF = internal        # port FD       - internal disk bridge (IMSAI flow)
-# FIF = fdcserver     # port FD       - external disk bridge (IMSAI flow)
-# FIF = off           # FIF is disabled
 FIF_DISKMAP = ..\disks\FIF\diskmap.json
 
+# ----- S-100 cards (all default OFF; this profile enables what it needs) -----
+# Disk controllers FIF / DCDD / CFDC are mutually exclusive - only one active
+# (the last enabled wins; cpmemu warns if two are on).
+MMU     = off       # ports 40, F3    - bank-select (CP/M 3)
+RTC     = off       # ports 41, 42    - real-time clock
+FIF     = internal  # port FD         - IMSAI FIF disk (internal | fdcserver | off)
+DCDD    = off       # ports 08-0A     - Altair 88-DCDD floppy
+CFDC    = off       # ports 04, 30-34 - Cromemco 16FDC floppy
+WDI     = off       # ports E0-EF     - Cromemco WDI-II hard disk
+DAZZLER = off       # ports 0E, 0F    - Cromemco Dazzler graphics
+SDI     = off       # ports 80-83     - Cromemco SDI colour graphics
+SOUND   = off       # port B0         - chiptune sound card
+D7A     = off       # ports 18-1F     - Cromemco D+7A analog I/O
+APU     = off       # ports A2, A3    - Am9511 FP coprocessor
+CPA     = off       # port FF         - IMSAI CP-A front panel
+SIO2    = on        # ports 02-05     - IMSAI SIO-2 serial (console, below)
+SIO2B   = off       # ports 22-25     - IMSAI SIO-2 serial (card 2)
+SIO88   = off       # ports 10-13     - Altair 88-2SIO serial (card 1)
+SIO88B  = off       # ports 14-17     - Altair 88-2SIO serial (card 2)
+
+# Console: SIO-2 card 1, channel A on the cpmemu window.
 [SIO2]
-CHA_BAUD = 9600
 CHA      = cmd
+CHA_BAUD = 9600
