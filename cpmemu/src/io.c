@@ -699,18 +699,20 @@ void io_init(void) {
         }
     }
 
-    /* Cromemco 4FDC/16FDC. Installs only if CFDC=on AND at least one
-     * drive path is configured. RDOS boot ROM is loaded via the
-     * standard ROM= key (e.g. ROM = D:\\CPMEMU\\rom\\RDOS252.HEX);
-     * the FDC card itself is just the WD1771/WD1793 register surface. */
-    if (g_config.cfdc_enabled &&
-        (g_config.cfdc_drive_path[0] || g_config.cfdc_drive_path[1] ||
-         g_config.cfdc_drive_path[2] || g_config.cfdc_drive_path[3])) {
+    /* Cromemco 4FDC/16FDC. Installs whenever CFDC=on, so the card shows
+     * in MON> CARDS and its MON> CFDC command are consistent even before
+     * any drive is mounted (drives can be mounted later via MON> CFDC
+     * MOUNT). Matches how FIF and DCDD register when enabled. RDOS boot
+     * ROM is loaded via the standard ROM= key; the FDC card itself is
+     * just the WD1771/WD1793 register surface. */
+    if (g_config.cfdc_enabled) {
         cromemco_fdc_card_init(g_config.cfdc_disks_dir,
                                g_config.cfdc_drive_path[0],
                                g_config.cfdc_drive_path[1],
                                g_config.cfdc_drive_path[2],
                                g_config.cfdc_drive_path[3]);
+    } else {
+        log_status("cfdc: disabled by config\n");
     }
 
     /* Cromemco WDI-II hard-disk controller (ports E0-EF). Off by
