@@ -1,0 +1,19 @@
+# Profile: sdi12k
+#
+# SDI S5 nybble-mapped 12K demo. Runs sdi12k.hex (tests/sdi/sdi12k.py):
+# 188x121, base 0x4000, the smaller 12K buffer (128-byte column stride,
+# not 48K's 256). Draws 8 vertical colour bars to show the geometry.
+#
+# One-time: python tests\sdi\sdi12k.py build\rom\sdi12k.hex
+# Then:     sdi-display\build\sdi-display.exe
+#           cpmemu --profile sdi12k
+
+ROM = ..\rom\sdi12k.hex
+AUTOSTART = 0100
+SDI          = on
+SDI_HOST     = 127.0.0.1
+SDI_PORT_TCP = 13752
+SOUND   = off
+DAZZLER = off
+FIF     = off
+CFDC    = off

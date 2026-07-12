@@ -24,7 +24,8 @@ Two flavours of test program:
 |----------------|-------|--------|
 | `SDISTAT.MAC`  | S1    | Card answers on ports 80-83; status port 82h scan-timing bits cycle. |
 | `sdibars.py`   | S3    | Colour map + nybble-48K buffer render 16 vertical colour bars (one per palette slot). **Done.** |
-| `SDIHIRE`      | S5    | Bit-mapped 48K high-res checkerboard. *(TODO)* |
+| `sdihires.py`  | S5    | Bit-mapped 48K (754x482) - sub-pixel checkerboard. **Done.** |
+| `sdi12k.py`    | S5    | Nybble-mapped 12K (188x121) - colour bars proving 12K geometry. **Done.** |
 | `sdifill.py`   | S6    | Auto-fill "copy pixel to the left" - nested filled boxes from their edges only. **Done.** |
 | `SDIDUAL`      | S7    | Dual-resolution control area. *(TODO)* |
 | `SDIWIN`       | S8    | Two-buffer window mode. *(TODO)* |

@@ -41,24 +41,41 @@
 #define MSG_PALETTE    0x03
 #define MSG_FRAME      0x04
 
-/* Nybble-mapped 48K native grid = 378x241; default window is 2x. */
-#define IMG_W          378
-#define IMG_H          241
-#define WIN_DEFAULT_W  (IMG_W * 2)
-#define WIN_DEFAULT_H  (IMG_H * 2)
-
-/* Frame buffer: the SDI's 48K DMA window, base 0x4000. The image area
- * starts at 0x4300 (768-byte control area first) and is laid out
- * column-major - addr = 0x4000 + (col<<8) + row, one 256-byte column
- * per vertical strip, each byte = two horizontally-adjacent pixels
- * (upper nybble = left). Cols 0x43..0xFF span the 378 wide picture. */
+/* The SDI's DMA window is 48K at 0x4000. All four modes' buffers live
+ * inside it, so the display shadows this window and interprets the
+ * bytes per the current mode:
+ *
+ *   mode         buffer  columns  stride  rows  resolution
+ *   nybble 12K   12K     94       0x80    121   188 x 121
+ *   nybble 48K   48K     189      0x100   241   378 x 241
+ *   bit    12K   12K     94       0x80    121   376 x 242
+ *   bit    48K   189      0x100   241   756 x 482
+ *
+ * Column-major: byte addr = base + col*stride + row. In nybble mode a
+ * byte = 2 horizontal pixels (upper nybble = left). In bit mode a byte
+ * = a 4-wide x 2-tall block of 1bpp sub-pixels (BITMASK_X4 below), so
+ * bit mode doubles both dimensions. 48K base = 0x4000; 12K base comes
+ * from the B/A bits (0x0000/0x4000/0x8000/0xC000). */
 #define FB_BASE        0x4000
 #define FB_SIZE        0xC000        /* 49152 */
-#define IMG_COL0       0x43          /* first image column (high byte) */
+#define MAX_W          756           /* bit-48K, the largest grid */
+#define MAX_H          482
+#define WIN_DEFAULT_W  756           /* 2x nybble-48K / 1x bit-48K */
+#define WIN_DEFAULT_H  482
+
+/* Bit-mapped 4x2 block: bit for sub-pixel (subx 0..3, suby 0..1) =
+ * BITMASK_X4[suby*4 + subx]. Top row = D0 D1 D4 D5, bottom = D2 D3 D6
+ * D7 (manual "Byte/Pixel Correspondence"). Same layout as the Dazzler
+ * X4 mode. */
+static const uint8_t BITMASK_X4[8] = {
+    0x01, 0x02, 0x10, 0x20,      /* suby 0: subx 0..3 */
+    0x04, 0x08, 0x40, 0x80       /* suby 1: subx 0..3 */
+};
 
 /* Control-register (port 82h) bit helpers. */
 #define CTRL_E(c)  (((c) & 0x80) != 0)   /* display enable */
 #define CTRL_S(c)  (((c) & 0x40) != 0)   /* 0 = 12K, 1 = 48K */
+#define CTRL_C(c)  (((c) & 0x08) != 0)   /* bit-mode key code: 0-pixel slot */
 #define CTRL_F(c)  (((c) & 0x04) != 0)   /* 0 = nybble, 1 = bit */
 /* Secondary control (port 83h) bit helpers. */
 #define CTRL2_AF(c) (((c) & 0x08) != 0)  /* Auto-Fill: 0 = copy left */
@@ -115,31 +132,77 @@ static uint32_t rgb444(uint8_t r, uint8_t g, uint8_t b) {
          |  (uint32_t)(b * 17);
 }
 
-/* Decode the nybble-mapped 48K image area into an ARGB pixel grid.
+/* Geometry of the current mode, derived from the control register. */
+typedef struct {
+    int base;       /* frame-buffer base address */
+    int stride;     /* bytes per column (0x80 12K / 0x100 48K) */
+    int col0;       /* first image column index (past the control area) */
+    int ncols;      /* image columns */
+    int nrows;      /* image rows (per column) */
+    int bit;        /* 1 = bit-mapped, 0 = nybble-mapped */
+    int w, h;       /* render resolution */
+} geom_t;
+
+static geom_t sdi_geom(uint8_t ctrl) {
+    geom_t g;
+    g.bit = CTRL_F(ctrl);
+    if (CTRL_S(ctrl)) {                     /* 48K: base 0x4000 mandatory */
+        g.base = 0x4000; g.stride = 0x100; g.col0 = 3;
+        g.ncols = 189;   g.nrows  = 241;
+    } else {                                /* 12K: base from B/A bits */
+        g.base = (ctrl & 0x03) * 0x4000;    /* 0000/4000/8000/C000 */
+        g.stride = 0x80; g.col0 = 2;
+        g.ncols = 94;    g.nrows = 121;
+    }
+    if (g.bit) { g.w = g.ncols * 4; g.h = g.nrows * 2; }
+    else       { g.w = g.ncols * 2; g.h = g.nrows;     }
+    return g;
+}
+
+/* Fetch frame-buffer byte at (column, row), or 0 if outside the shadow
+ * window (e.g. a 12K image based at 0x0000, which lives below 0x4000). */
+static uint8_t fb_at(const geom_t *g, int col, int row) {
+    int idx = g->base + col * g->stride + row - FB_BASE;
+    if (idx < 0 || idx >= FB_SIZE) return 0;
+    return g_fb[idx];
+}
+
+/* Decode the current mode's image area into an ARGB pixel grid.
  *
- * Auto-Fill (port 83h AF bit): when set, a 0 nybble no longer means
- * "colour 0" - it means "copy the colour of the pixel to the left"
- * (manual 2.8), so a solid region is drawn from just its left edge.
- * Codes 1-15 keep their colours. Reset to the left edge each scanline
- * (a leading 0 seeds from colour 0). */
-static void decode_nybble48(uint32_t *pixels) {
-    int af = CTRL2_AF(g_ctrl2);
-    for (int y = 0; y < IMG_H; y++) {
-        uint32_t left = g_palette[0];                /* leading-0 seed */
-        for (int x = 0; x < IMG_W; x++) {
-            int col  = IMG_COL0 + (x >> 1);          /* high address byte */
-            int idx  = (col << 8) + y - FB_BASE;     /* offset into g_fb  */
-            uint8_t byte = g_fb[idx];
-            uint8_t nyb  = (x & 1) ? (byte & 0x0F)   /* odd  x = right px */
-                                   : (byte >> 4);    /* even x = left  px */
-            uint32_t c;
-            if (af && nyb == 0) {
-                c = left;                            /* copy pixel to the left */
-            } else {
-                c = g_palette[nyb];
-                left = c;
+ * Nybble: byte = 2 horizontal pixels through the Colour Map. Auto-Fill
+ *   (port 83h AF) turns a 0 nybble into "copy the pixel to the left"
+ *   (manual 2.8), reset per scanline.
+ * Bit: byte = a 4x2 block of 1bpp sub-pixels; 1 -> Colour Map slot 15,
+ *   0 -> slot 0 (or slot 1 when the key-code bit C is set). */
+static void decode(uint32_t *pixels, const geom_t *g) {
+    if (g->bit) {
+        int one = 15;
+        int zero = CTRL_C(g_ctrl) ? 1 : 0;      /* key code */
+        for (int y = 0; y < g->h; y++) {
+            for (int x = 0; x < g->w; x++) {
+                int col = g->col0 + (x >> 2);
+                uint8_t byte = fb_at(g, col, y >> 1);
+                uint8_t mask = BITMASK_X4[((y & 1) << 2) | (x & 3)];
+                pixels[y * g->w + x] = g_palette[(byte & mask) ? one : zero];
             }
-            pixels[y * IMG_W + x] = c;
+        }
+    } else {
+        int af = CTRL2_AF(g_ctrl2);
+        for (int y = 0; y < g->h; y++) {
+            uint32_t left = g_palette[0];        /* leading-0 seed */
+            for (int x = 0; x < g->w; x++) {
+                int col = g->col0 + (x >> 1);
+                uint8_t byte = fb_at(g, col, y);
+                uint8_t nyb  = (x & 1) ? (byte & 0x0F) : (byte >> 4);
+                uint32_t c;
+                if (af && nyb == 0) {
+                    c = left;                    /* copy pixel to the left */
+                } else {
+                    c = g_palette[nyb];
+                    left = c;
+                }
+                pixels[y * g->w + x] = c;
+            }
         }
     }
 }
@@ -246,21 +309,16 @@ int main(int argc, char **argv) {
     }
     SDL_SetRenderVSync(ren, 1);
 
-    /* Render target: the native 378x241 nybble-48K grid, blitted to
-     * the window letterboxed with nearest-neighbour so the pixels stay
-     * chunky. (12K + bit-mapped grids recreate this in S5.) */
-    SDL_SetRenderLogicalPresentation(ren, IMG_W, IMG_H,
-                                     SDL_LOGICAL_PRESENTATION_LETTERBOX);
-    SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888,
-                                         SDL_TEXTUREACCESS_STREAMING,
-                                         IMG_W, IMG_H);
-    if (!tex) {
-        fprintf(stderr, "SDL_CreateTexture: %s\n", SDL_GetError());
-        return 1;
-    }
-    SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
+    /* The streaming texture matches the native pixel grid and is
+     * recreated whenever the mode changes resolution (nybble/bit,
+     * 12K/48K); the window is letterboxed onto it with nearest-
+     * neighbour so the pixels stay chunky. Sized for the largest grid
+     * (bit-48K, 756x482). Start NULL - the first enabled frame builds
+     * it at the right size. */
+    SDL_Texture *tex = NULL;
+    int cur_w = 0, cur_h = 0;
 
-    static uint32_t pixels[IMG_W * IMG_H];
+    static uint32_t pixels[MAX_W * MAX_H];
     /* Default palette = grey ramp, so the window shows something even
      * before the emulator sends a real Colour Map. */
     for (int i = 0; i < 16; i++) g_palette[i] = rgb444(i, i, i);
@@ -343,20 +401,44 @@ int main(int argc, char **argv) {
             if (title_dirty) update_title(win, 1);
         }
 
-        /* Re-decode the picture when something changed. When the card
-         * is disabled (E=0) the screen is black, matching a blanked
-         * monitor. Only 48K nybble mode renders in S3. */
+        /* Re-decode the picture when something changed. Compute the
+         * current mode's geometry, (re)build the texture if the
+         * resolution changed, then decode. When disabled (E=0) the
+         * screen is black, matching a blanked monitor. */
         if (g_scene_dirty) {
             g_scene_dirty = 0;
-            if (CTRL_E(g_ctrl) && CTRL_S(g_ctrl) && !CTRL_F(g_ctrl))
-                decode_nybble48(pixels);
-            else
-                memset(pixels, 0, sizeof pixels);
-            SDL_UpdateTexture(tex, NULL, pixels, IMG_W * 4);
+            geom_t g = sdi_geom(g_ctrl);
+
+            if (CTRL_E(g_ctrl) && (g.w != cur_w || g.h != cur_h)) {
+                if (tex) SDL_DestroyTexture(tex);
+                SDL_SetRenderLogicalPresentation(
+                    ren, g.w, g.h, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+                tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888,
+                                        SDL_TEXTUREACCESS_STREAMING, g.w, g.h);
+                if (!tex) {
+                    fprintf(stderr, "SDL_CreateTexture(%dx%d): %s\n",
+                            g.w, g.h, SDL_GetError());
+                    running = 0; break;
+                }
+                SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
+                cur_w = g.w; cur_h = g.h;
+                printf("SDI mode -> %dx%d %s %s\n", g.w, g.h,
+                       CTRL_S(g_ctrl) ? "48K" : "12K",
+                       g.bit ? "bit" : "nybble");
+            }
+
+            if (tex) {
+                if (CTRL_E(g_ctrl)) {
+                    decode(pixels, &g);
+                } else {
+                    memset(pixels, 0, (size_t)cur_w * cur_h * 4);
+                }
+                SDL_UpdateTexture(tex, NULL, pixels, cur_w * 4);
+            }
         }
 
         SDL_RenderClear(ren);
-        SDL_RenderTexture(ren, tex, NULL, NULL);
+        if (tex) SDL_RenderTexture(ren, tex, NULL, NULL);
         SDL_RenderPresent(ren);
     }
 

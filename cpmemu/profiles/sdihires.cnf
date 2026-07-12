@@ -1,0 +1,21 @@
+# Profile: sdihires
+#
+# SDI S5 bit-mapped 48K high-resolution demo. Runs sdihires.hex
+# (tests/sdi/sdihires.py): 754x482, 1bpp, fills the image with 0x99 so
+# each 4x2 sub-pixel block is a checkerboard - a fine white-on-blue
+# high-res texture. If the bit ordering were wrong it would show
+# stripes, so the picture is self-checking.
+#
+# One-time: python tests\sdi\sdihires.py build\rom\sdihires.hex
+# Then:     sdi-display\build\sdi-display.exe
+#           cpmemu --profile sdihires
+
+ROM = ..\rom\sdihires.hex
+AUTOSTART = 0100
+SDI          = on
+SDI_HOST     = 127.0.0.1
+SDI_PORT_TCP = 13752
+SOUND   = off
+DAZZLER = off
+FIF     = off
+CFDC    = off

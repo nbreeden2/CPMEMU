@@ -1,9 +1,10 @@
 # CPMEMU Cromemco SDI — Design Notes
 
-*Status: S1-S4 + S6 shipped (card port surface + wall-clock status;
+*Status: S1-S6 shipped (card port surface + wall-clock status;
 sdi-display SDL3 window; palette + nybble-48K picture; dirty-region
-streaming; auto-fill "copy left" render mode). S5 (12K + bit-mapped
-hi-res) still open. Drafted from the
+streaming; all four modes - nybble/bit x 12K/48K, up to 754x482;
+auto-fill "copy left"). S7 (dual-resolution), S8 (window mode),
+S9 (snapshot), S10 (profile) still open. Drafted from the
 "Cromemco SDI Graphics Interface" manual at
 `D:\VisualStudio\CPMEMU\Cromemco\manual\Cromemco SDI Graphics Interface Manual.pdf`
 (re-extract the OCR text with `pdftotext` if rebuilding context).*
