@@ -68,10 +68,18 @@ typedef struct {
      * with ctrl/ctrl2 means a MODE message is due. */
     int      mode_dirty;
     int      palette_dirty;     /* Colour Map changed since last push */
-    DWORD    last_frame_ms;     /* throttle the full-buffer frame push */
+    DWORD    last_frame_ms;     /* throttle dirty-region flushes */
+    DWORD    last_full_ms;      /* periodic full-resync safety net */
 
-    /* Shadow of the 48K frame buffer (0x4000-0xFFFF), read from main
-     * memory each push so the display sees what the CPU wrote. */
+    /* Dirty-region tracking (S4). One flag per 256-byte page of the
+     * 48K window; a CPU write to the watched range sets the page's
+     * flag and the next flush streams only the dirty runs. any_dirty
+     * is a cheap "anything pending?" gate. */
+    uint8_t  dirty_page[0xC000 / 256];   /* 192 pages */
+    int      any_dirty;
+
+    /* Scratch for reading a span out of main memory before sending
+     * (via mem_read, so bank mapping is honoured). */
     uint8_t  fb[0xC000];
 
     /* Wall-clock reference for the scan-timing status bits. */
@@ -342,25 +350,33 @@ static int send_all(const uint8_t *buf, int len) {
     return 0;
 }
 
-/* Full-buffer frame push (S3, phase-(a) "simple first cut"). Reads the
- * 48K image buffer from main memory via mem_read - honouring any bank
- * mapping - and streams it as FRAME chunks, each small enough to send
- * atomically. Only 48K nybble mode is handled here; 12K + bit-mapped
- * modes render in S5. Dirty-region streaming is S4. */
+/* Dirty-region frame streaming (S4). The card watches the 48K window
+ * for CPU writes; a static screen sends nothing after the first frame,
+ * a changing one sends only the pages that moved. Reads spans via
+ * mem_read so bank mapping is honoured. Only 48K nybble mode streams;
+ * 12K + bit-mapped modes render in S5.
+ *
+ * A periodic full resync (SDI_FULL_MS) backstops the fact that the
+ * mem-write watcher only fires on the non-banked write path - under
+ * Cromemco banking the flags would never set, so we refresh the whole
+ * buffer every couple of seconds regardless. */
 #define SDI_FRAME_CHUNK 8192
-#define SDI_FRAME_MS      50    /* ~20 Hz full-buffer push */
+#define SDI_FRAME_MS      33    /* min gap between dirty flushes (~30 Hz) */
+#define SDI_FULL_MS     2000    /* full-buffer resync interval */
+#define SDI_PAGE         256
+#define SDI_NPAGES       (0xC000 / SDI_PAGE)   /* 192 */
 
-static int sdi_send_frame(void) {
-    if (!CTRL_S(sdi.ctrl)) return 0;    /* 12K modes: S5 */
-    const uint16_t base = 0x4000;
-    const int size = 0xC000;            /* 49152 = 48K */
+/* Stream pages [page0, page0+npages) as FRAME messages (<= 8K each). */
+static int sdi_send_span(int page0, int npages) {
+    int start = page0 * SDI_PAGE;
+    int total = npages * SDI_PAGE;
+    for (int i = 0; i < total; i++)
+        sdi.fb[start + i] = mem_read((uint16_t)(0x4000 + start + i));
 
-    for (int i = 0; i < size; i++)
-        sdi.fb[i] = mem_read((uint16_t)(base + i));
-
-    for (int off = 0; off < size; off += SDI_FRAME_CHUNK) {
-        int n = size - off;
+    for (int o = 0; o < total; o += SDI_FRAME_CHUNK) {
+        int n = total - o;
         if (n > SDI_FRAME_CHUNK) n = SDI_FRAME_CHUNK;
+        int off = start + o;
         sdi_hdr_t h = { SDI_WIRE_MAGIC, SDI_MSG_FRAME, (uint16_t)(2 + n) };
         uint8_t ob[2] = { (uint8_t)(off & 0xFF), (uint8_t)((off >> 8) & 0xFF) };
         if (send_all((const uint8_t *)&h, 4) != 0 ||
@@ -369,6 +385,36 @@ static int sdi_send_frame(void) {
             return -1;
     }
     return 0;
+}
+
+/* Flush every dirty page, coalescing contiguous runs into one span. */
+static int sdi_flush_dirty(void) {
+    int p = 0;
+    while (p < SDI_NPAGES) {
+        if (!sdi.dirty_page[p]) { p++; continue; }
+        int start = p;
+        while (p < SDI_NPAGES && sdi.dirty_page[p]) { sdi.dirty_page[p] = 0; p++; }
+        if (sdi_send_span(start, p - start) != 0) return -1;
+    }
+    sdi.any_dirty = 0;
+    return 0;
+}
+
+static void sdi_mark_all_dirty(void) {
+    memset(sdi.dirty_page, 1, sizeof sdi.dirty_page);
+    sdi.any_dirty = 1;
+}
+
+/* Memory-write watcher: a CPU write anywhere in the 48K window marks
+ * its 256-byte page dirty. Cheap - just a flag set - so it stays out
+ * of the CPU write path's way. */
+static void sdi_mem_write(uint16_t addr, uint8_t val) {
+    (void)val;
+    int page = (addr - 0x4000) >> 8;    /* addr in [0x4000,0xFFFF] */
+    if (page >= 0 && page < SDI_NPAGES) {
+        sdi.dirty_page[page] = 1;
+        sdi.any_dirty = 1;
+    }
 }
 
 /* --------------------------------------------------------- card callbacks */
@@ -398,15 +444,17 @@ static void sdi_tick(void) {
             }
             sdi.mode_dirty = 0;
             sdi.palette_dirty = 0;
-            sdi.last_frame_ms = 0;    /* push a frame on the next pass */
+            sdi_mark_all_dirty();      /* first flush sends the whole buffer */
+            sdi.last_frame_ms = 0;     /* ... on the next pass, immediately  */
+            sdi.last_full_ms = now;
             fprintf(stderr, "sdi: display connected at %s:%d\n",
                     sdi.host, sdi.port_tcp);
         }
         return;
     }
 
-    /* Connected: push control/palette changes as they happen, then a
-     * throttled full-buffer frame while the display is enabled. */
+    /* Connected: push control/palette changes as they happen, then
+     * stream dirty regions while the display is enabled. */
     if (sdi.mode_dirty) {
         if (sdi_send_mode() != 0) { close_socket(); return; }
         sdi.mode_dirty = 0;
@@ -415,9 +463,19 @@ static void sdi_tick(void) {
         if (sdi_send_palette() != 0) { close_socket(); return; }
         sdi.palette_dirty = 0;
     }
-    if (CTRL_E(sdi.ctrl) && now - sdi.last_frame_ms >= SDI_FRAME_MS) {
-        sdi.last_frame_ms = now;
-        if (sdi_send_frame() != 0) { close_socket(); return; }
+    if (CTRL_E(sdi.ctrl)) {
+        /* The mem-write watcher only fires on the non-banked write path,
+         * so under Cromemco banking it misses framebuffer writes - back
+         * that up with a periodic full resync. With banking off, dirty
+         * tracking is exact and a static screen sends nothing. */
+        if (g_cromemco_bank && now - sdi.last_full_ms >= SDI_FULL_MS) {
+            sdi.last_full_ms = now;
+            sdi_mark_all_dirty();
+        }
+        if (sdi.any_dirty && now - sdi.last_frame_ms >= SDI_FRAME_MS) {
+            sdi.last_frame_ms = now;
+            if (sdi_flush_dirty() != 0) { close_socket(); return; }
+        }
     }
 }
 
@@ -494,6 +552,7 @@ static s100_card_t sdi_card = {
     .shutdown    = sdi_shutdown,
     .port_in     = sdi_port_in,
     .port_out    = sdi_port_out,
+    .mem_write   = sdi_mem_write,
     .tick        = sdi_tick,
     .status      = sdi_status_line,
     .serialize   = sdi_serialize,
@@ -515,8 +574,10 @@ void cromemco_sdi_card_init(const char *host, uint16_t port) {
         sdi.port_tcp = port ? port : 13752;
     }
 
+    /* Watch the whole 48K DMA window (0x4000-0xFFFF) for CPU writes so
+     * the tick can stream only the dirty regions (S4). */
     static const uint8_t ports[] = { 0x80, 0x81, 0x82, 0x83 };
-    s100_register(&sdi_card, ports, (int)sizeof ports, 0, 0);
+    s100_register(&sdi_card, ports, (int)sizeof ports, 0x4000, 0xC000);
 
     if (sdi.host)
         log_status("sdi: card registered, display target %s:%d\n",
