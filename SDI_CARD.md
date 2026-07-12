@@ -455,10 +455,11 @@ filtering — the SDI's whole aesthetic is sharp blocky pixels.
    QueryPerformanceCounter, not on a CPU-cycle counter.
 
 5. **Does any real software exist that we can boot to test?**
-   Cromemco shipped an SDI software package (FORTRAN bindings
-   per the manual's intro). The `D:\VisualStudio\CPMEMU\Cromemco\`
-   asset tree doesn't currently include SDI software disks;
-   may need to acquire from cpmuser.com or similar archive.
+   RESOLVED (2026-07-11): no SDI-targeted disk image has
+   surfaced in any archive. Verification therefore uses
+   **hand-written M80 test programs** built with CPMEMUTK and
+   run on Cromemco CP/M 2.2, based on the manual's Examples
+   1-6. See §14 for the full test-code plan.
 
 6. **Source of pixel-aspect-ratio truth.** 378x241 on an NTSC
    monitor has a specific pixel aspect ratio (not 1:1).
@@ -483,7 +484,7 @@ Modeled after the C1-C5 Cromemco progression:
 | S7    | Dual-resolution control area.                                      | Manual's Example 4 dual-res image renders correctly. |
 | S8    | Window mode (`IN` on port 83h).                                    | Two-buffer window scene renders; manual's Example 5/6. |
 | S9    | Snapshot serialize/deserialize. CFDC profile gets SDI added.       | Save/restore preserves palette + display state. |
-| S10   | `cromemco-sdi.cnf` profile with a known graphics demo disk.        | End-to-end: launch profile, run demo, expected picture. |
+| S10   | `cromemco-sdi.cnf` profile + our M80 test-program suite (§14).     | End-to-end: launch profile, run each SDITEST, expected picture. |
 
 S1-S4 is the meaningful first delivery (you have a colour display
 that period code can drive). S5-S8 fills in the corners. S9-S10 is
@@ -493,12 +494,15 @@ polish.
 
 ## 13. References
 
-- **Primary spec:** `D:\VisualStudio\CPMEMU\SDI-display\Cromemco
-  SDI Graphics Manual.pdf`. Run through `pdftotext` for searchable
-  text; diagrams and waveforms need the PDF reader. The
-  programmer's guide (chapter 2) is the implementation source of
-  truth; chapter 3 (external connections) and chapter 4
-  (switches) are physical-layer details we mostly ignore.
+- **Primary spec:** `D:\VisualStudio\CPMEMU\Cromemco\manual\Cromemco
+  SDI Graphics Interface Manual.pdf` (OCR'd, filed in the asset
+  tree). Run through `pdftotext` for searchable text; diagrams and
+  waveforms need the PDF reader. The programmer's guide (chapter 2)
+  is the implementation source of truth; chapter 3 (external
+  connections) and chapter 4 (switches) are physical-layer details
+  we mostly ignore. Chapter 2 carries worked **Examples 1-6**
+  (colour map, high-res, dual-res, window, window+high-res) that
+  double as ready-made test-program references (see §14).
 - **Existing display-process precedents in this repo:**
   - [`TEK_DISPLAY.md`](TEK_DISPLAY.md) — design notes for an
     external SDL3 display process. Same architectural shape
@@ -510,11 +514,63 @@ polish.
     Cromemco-graphics-card external display. SDI is "Dazzler
     but better" — same pattern, bigger surface.
 - **Cromemco asset folder:** `D:\VisualStudio\CPMEMU\Cromemco\`.
-  Holds CDOS / CP/M / RDOS disks; **does not currently include
-  SDI demo software**. Acquiring an SDI-targeted disk image is
-  pre-work for S10.
+  Holds CDOS / CP/M / RDOS disks + `manual\` (the OCR'd SDI
+  manual). No SDI demo software exists in any archive; we write
+  our own test corpus (§14).
 - **Related project-memory notes:**
   - `[[project-cromemco-imsai-cards]]` — Cromemco roadmap;
     SDI now listed as a separate "graphics-track" item.
   - `[[arch-principles]]` — separate-process display pattern,
     period-correct user-responsibility stance.
+
+---
+
+## 14. Test-code plan (write-our-own)
+
+No period SDI software survived, so the verification corpus is
+**hand-written M80 test programs** built with CPMEMUTK and run on
+Cromemco CP/M 2.2 with the SDI card enabled. The manual's Chapter 2
+Examples 1-6 are the reference — they're short and exercise every
+feature — so each test program is essentially "Example N, ported to
+M80 and pointed at our port addresses."
+
+### Harness
+
+- **Profile `cromemco-sdi.cnf`** — Cromemco CP/M 2.2 (`cpm22` on
+  CFDC drive A) + `SDI = on` + launches the `sdi-display` window.
+  Clone of `cromemco.cnf` with the SDI keys added.
+- **Build:** each `SDI*.MAC` assembles + links via CPMEMUTK into a
+  `.COM`, dropped onto a scratch CFDC disk (or PUT via CPMEMUTK's
+  `.PUT`). Run from `A>`; watch the `sdi-display` window.
+- **8.3 names, first-6 significant** — keep the `SDI` prefix + a
+  short suffix (`SDIBARS`, `SDIHIRE`, `SDIFILL`, `SDIDUAL`,
+  `SDIWIN`) so no two collide on the first six chars.
+
+### Programs, mapped to the S-phases
+
+| Program      | Proves (phase) | What it does |
+|--------------|----------------|--------------|
+| `SDISTAT`    | S1 | Loop `IN 82h`, print the status byte in hex. Confirms the card answers and VG/VS/HG/ODD bits cycle at wall-clock rate. Runnable even before any pixels render (also checkable at `MON>` level). |
+| `SDIBARS`    | S3 | Example 1 (colour map) + fill the 48K nybble buffer with 16 vertical colour bars. The "hello world" — first real picture. |
+| `SDIGRAD`    | S3/S4 | Animate the palette / rewrite the buffer each frame; confirms dirty-region streaming keeps up with no lag. |
+| `SDIHIRE`    | S5 | Example 2 (high resolution) — bit-mapped 48K, draw a checkerboard + a box outline. |
+| `SDIFILL`    | S6 | Auto-fill: set left-edge colours, write 0-nybbles, confirm the "repeat pixel to the left" fill renders as solid bands. |
+| `SDIDUAL`    | S7 | Example 4 (dual resolution) — control area splits the screen into hi/lo-res regions. |
+| `SDIWIN`     | S8 | Examples 5/6 (window mode) — two 48K buffers, control area windows each into a screen region. |
+
+`SDISTAT` + `SDIBARS` are the two that matter first: together they
+prove the port surface, the colour map, the frame push, and the
+display window end-to-end (S1-S3). The rest fill in the corners in
+step with S5-S8.
+
+### Notes
+
+- Colour-bar / checkerboard patterns are chosen because they're
+  trivially eyeball-verifiable — a wrong nybble/bit decode or a
+  swapped base-address bit shows up instantly as garbled bars.
+- Where the manual gives byte-exact port sequences (the Example
+  listings do), copy them verbatim first, then parameterise. That
+  keeps the first render honest to the hardware before we start
+  trusting our own understanding of the control bits.
+- These `.MAC` sources live under `cpmemu/tests/sdi/` alongside a
+  short `README.md`, same shape as `tests/wdi-selftest/`.
