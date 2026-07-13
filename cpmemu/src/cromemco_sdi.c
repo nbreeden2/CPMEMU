@@ -531,9 +531,13 @@ static void sdi_tick(void) {
         sdi.palette_dirty = 0;
     }
     if (CTRL_E(sdi.ctrl)) {
-        if (sdi.n_boards > 0) {
-            /* 48KTP present: the SDI scans its own dual-port video RAM,
-             * not main memory. The display page is the PI bit (port 83h),
+        if (sdi.n_boards > 0 && CTRL2_TP(sdi.ctrl2)) {
+            /* 48KTP scan: the SDI reads its dual-port video RAM over the
+             * cable instead of DMAing main memory. This is selected by the
+             * TP bit (port 83h D0) exactly as on real hardware - TP=0 means
+             * DMA main memory (the else branch below), which is what a 12K
+             * or any pre-48KTP program uses, so those still display even
+             * with 48KTP boards fitted. The display page is the PI bit,
              * independent of whichever page the CPU has banked in for
              * writing (OUT 40h) - that separation is what lets a program
              * draw the back page while the front page is shown. A vram
@@ -561,10 +565,11 @@ static void sdi_tick(void) {
                     }
                 }
             }
-        } else if (CTRL2_IN(sdi.ctrl2)) {
-            /* Window mode: stream both owned pages periodically (TP page
-             * writes aren't dirty-tracked). The display composites them
-             * via page 0's control area. */
+        } else if (sdi.n_boards == 0 && CTRL2_IN(sdi.ctrl2)) {
+            /* Window mode WITHOUT a 48KTP: the S8 emulation crutch - two
+             * card-owned pages fed by TP-capture of main-memory writes,
+             * composited via page 0's control area. With a 48KTP fitted the
+             * TP=1 branch above handles windowing from real vram instead. */
             if (now - sdi.last_win_ms >= SDI_WINDOW_MS) {
                 sdi.last_win_ms = now;
                 if (sdi_send_win_page(0) != 0 || sdi_send_win_page(1) != 0) {
@@ -613,15 +618,25 @@ static void sdi_shutdown(void) {
 
 /* One-line MON> CARDS status. */
 static const char *sdi_status_line(void) {
-    static char buf[96];
+    static char buf[128];
     uint8_t c = sdi.ctrl;
+    /* Show the 48KTP board count and whether the SDI is currently scanning
+     * it (TP=1) vs DMAing main memory (TP=0), so the state is visible at a
+     * glance - the bare "port 40" is too subtle. */
+    char tp[28];
+    if (sdi.n_boards > 0)
+        snprintf(tp, sizeof tp, "  48KTP:%d(%s)", sdi.n_boards,
+                 CTRL2_TP(sdi.ctrl2) ? "scanning" : "idle");
+    else
+        tp[0] = 0;
     snprintf(buf, sizeof buf,
-             "82h=%02X (%s, %s, %s)  83h=%02X  display: %s",
+             "82h=%02X (%s, %s, %s)  83h=%02X%s  display: %s",
              c,
              CTRL_E(c) ? "on" : "off",
              CTRL_S(c) ? "48K" : "12K",
              CTRL_F(c) ? "bit" : "nybble",
              sdi.ctrl2,
+             tp,
              sdi.host ? sdi.host : "none");
     return buf;
 }

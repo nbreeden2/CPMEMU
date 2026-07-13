@@ -324,14 +324,25 @@ it flips `4000-FFFF`). In cpmemu this is a global `g_48ktp_page` pointer
 that `mem_read`/`mem_write` consult: non-NULL routes `4000-FFFF` to the
 banked page, NULL falls through to normal memory.
 
-**Display page vs write page.** The SDI scans the page picked by the
-**PI** bit (port 83h D1) - the *display* page - which is independent of
-whichever page the CPU banked in on port 40h - the *write* page. That
-separation is the whole point: a program draws the back page while the
-front page is shown, then flips PI to swap (double-buffering). With
-`IN` (port 83h D2) set, the two pages composite via page 0's control
-area (window mode), exactly as without a 48KTP - the pages are just
-sourced from the board now.
+**TP selects the video source.** The **TP** bit (port 83h D0) is what
+tells the SDI to read the 48KTP over the cable instead of DMAing main
+memory: `TP=1` = scan the 48KTP, `TP=0` = DMA main memory (the pre-48KTP
+path). This is critical: a program that draws in main memory with `TP=0`
+(any 12K program, or anything written before the 48KTP existed) still
+displays correctly **even with 48KTP boards fitted** - the boards are
+inert until a program sets `TP=1`. So a 48KTP-aware program must both
+bank a page in on port 40h (to write it) *and* set `TP=1` (so the SDI
+scans it). In cpmemu, `TP=0` falls through to the normal main-memory
+streaming path; only `TP=1` sources the frame from vram.
+
+**Display page vs write page.** When scanning (`TP=1`), the SDI shows the
+page picked by the **PI** bit (port 83h D1) - the *display* page - which
+is independent of whichever page the CPU banked in on port 40h - the
+*write* page. That separation is the whole point: a program draws the
+back page while the front page is shown, then flips PI to swap
+(double-buffering). With `IN` (port 83h D2) set, the two pages composite
+via page 0's control area (window mode), exactly as without a 48KTP - the
+pages are just sourced from the board now.
 
 **Streaming.** A CPU write to banked vram goes straight to the page
 buffer and bypasses the normal region dirty-tracking, so a global

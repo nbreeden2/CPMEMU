@@ -96,7 +96,7 @@ label("show")
 MVI_A(0x20); OUT(0x40)          # display something coherent: bank page 0 in
 MVI_A(0x11); OUT(0x80); MVI_A(0x00); OUT(0x81)   # slot 1 = red
 MVI_A(0xC0); OUT(0x82)          # E=1 S=1 F=0  (48K nybble on)
-MVI_A(0x00); OUT(0x83)          # PI=0 -> show page 0
+MVI_A(0x01); OUT(0x83)          # TP=1 PI=0 -> SDI scans 48KTP page 0
 label("spin"); JMP("spin")
 
 # resolve fixups
