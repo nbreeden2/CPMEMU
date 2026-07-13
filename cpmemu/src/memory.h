@@ -62,6 +62,14 @@ extern uint8_t g_watch_bits[MEM_SIZE / 8];
  * without dragging s100.h into every cpu.c translation unit. */
 void s100_mem_write_notify(uint16_t addr, uint8_t val);
 
+/* Cromemco 48KTP dual-port video RAM. When a 48KTP page is banked into
+ * 0x4000-0xFFFF (OUT 40h selected bank 5 or 6), this points at that
+ * page's 48K buffer (index 0 = address 0x4000); NULL means bank 0 - main
+ * memory - so the SDI's video RAM never occupies the CPU's own RAM. The
+ * low 16K (0x0000-0x3FFF) stays main memory in every bank. Set by the
+ * SDI card's OUT 40h handler; NULL at power-on and after RESET. */
+extern uint8_t *g_48ktp_page;
+
 static inline int mem_is_rom(uint16_t addr) {
     return (g_rom_bits[addr >> 3] >> (addr & 7)) & 1;
 }
@@ -71,6 +79,10 @@ static inline int mem_is_protected(uint16_t addr) {
 }
 
 static inline uint8_t mem_read(uint16_t addr) {
+    /* 48KTP video RAM banked into 0x4000-0xFFFF hides everything there
+     * (main memory, banks, ROM) - matches the real board. The low 16K
+     * always falls through to normal memory (common). */
+    if (g_48ktp_page && addr >= 0x4000) return g_48ktp_page[addr - 0x4000];
     if (g_cromemco_bank) {
         /* 64K banks. Reads always take the selected bank; the common
          * upper-32K copy lives there too (writes mirror it). */
@@ -93,6 +105,13 @@ static inline uint8_t mem_read(uint16_t addr) {
  * Banked writes (selbnk != 0, addr below the common boundary) land in
  * the selected bank without ROM/protect/watch checks. */
 static inline int mem_write(uint16_t addr, uint8_t val) {
+    /* 48KTP video RAM: a CPU write to 0x4000-0xFFFF while a page is
+     * banked in lands in that page (not main memory / ROM), so the video
+     * buffer never consumes the CPU's own RAM. */
+    if (g_48ktp_page && addr >= 0x4000) {
+        g_48ktp_page[addr - 0x4000] = val;
+        return 1;
+    }
     if (g_cromemco_bank) {
         /* Common upper-32K: mirror the write to every bank so any bank
          * reads the same shared copy (z80pack's common model). */

@@ -11,9 +11,12 @@ uint8_t g_banks[MMU_MAXSEG][MMU_BANKSZ];
 int     g_cromemco_bank   = 0;   /* set at CROMEMCO_BANK card install */
 uint8_t g_cromemco_common = 0;
 
+uint8_t *g_48ktp_page = 0;       /* NULL = bank 0 (main memory); see memory.h */
+
 void mmu_reset(void) {
     g_selbnk = 0;
     g_cromemco_common = 0;   /* g_cromemco_bank (the mode) persists */
+    g_48ktp_page = 0;        /* power-on / RESET = bank 0 */
 }
 
 void mem_rom_clear(void) {

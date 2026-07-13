@@ -88,12 +88,13 @@ typedef struct {
      * (via mem_read, so bank mapping is honoured). */
     uint8_t  fb[0xC000];
 
-    /* Two-Port page buffers (window mode). When TP is set, CPU writes
-     * to 0x4000-0xFFFF are captured into page[PI]; window mode (IN)
-     * composites the two pages using page 0's control area. Owned by
-     * the card so no Cromemco banking is needed - the low 16K stays
-     * normal CPU memory, matching the real 48KTP layout (manual 2.9). */
+    /* The two 48KTP video pages (page 0 = bank 5, page 1 = bank 6). Also
+     * used by window mode. Owned by the card, so the video buffer lives
+     * outside main memory - the low 16K stays the CPU's, matching the
+     * real 48KTP (manual 2.9). n_boards (0/1/2) = how many exist; 0 = the
+     * SDI scans main memory instead (pre-48KTP behaviour). */
     uint8_t  page[2][0xC000];
+    int      n_boards;          /* SDI_48KTP: 0, 1, or 2 */
     DWORD    last_win_ms;       /* window-mode both-pages push cadence */
 
     /* Wall-clock reference for the scan-timing status bits. */
@@ -197,6 +198,19 @@ static void sdi_port_out(uint8_t port, uint8_t val) {
             trace_printf("SDI: OUT 83h=%02X", val);
             sdi.ctrl2 = val;
             sdi.mode_dirty = 1;
+        }
+        break;
+    case 0x40:
+        /* 48KTP bank select (one-hot). 0x20 = bank 5 -> page 0,
+         * 0x40 = bank 6 -> page 1, anything else (bank 0) -> main memory.
+         * Selecting an absent board also falls back to main memory. The
+         * memory core routes 0x4000-0xFFFF to g_48ktp_page while a page
+         * is banked in; the low 16K stays main memory. */
+        {
+            int page = (val == 0x20) ? 0 : (val == 0x40) ? 1 : -1;
+            g_48ktp_page = (page >= 0 && page < sdi.n_boards)
+                         ? sdi.page[page] : NULL;
+            trace_printf("SDI: OUT 40h=%02X -> 48KTP page %d", val, page);
         }
         break;
     default:
@@ -543,6 +557,10 @@ static void sdi_reset(void) {
     memset(sdi.cmap_g, 0, sizeof sdi.cmap_g);
     memset(sdi.cmap_b, 0, sizeof sdi.cmap_b);
     sdi.mode_dirty = 1;
+    /* RESET returns the bank select to bank 0 (main memory). (mmu_reset
+     * also does this when banking is installed; do it here too for the
+     * 48KTP-only CP/M 2.2 case where no MMU/bank card is present.) */
+    if (sdi.n_boards > 0) g_48ktp_page = NULL;
 }
 
 static void sdi_shutdown(void) {
@@ -647,7 +665,7 @@ static s100_card_t sdi_card = {
 
 /* ----------------------------------------------------------------- init */
 
-void cromemco_sdi_card_init(const char *host, uint16_t port) {
+void cromemco_sdi_card_init(const char *host, uint16_t port, int n_48ktp) {
     memset(&sdi, 0, sizeof sdi);
     sdi.sock = INVALID_SOCKET;
     QueryPerformanceFrequency(&sdi.qpc_freq);
@@ -660,16 +678,37 @@ void cromemco_sdi_card_init(const char *host, uint16_t port) {
         sdi.port_tcp = port ? port : 13752;
     }
 
+    /* 48KTP dual-port video RAM. Its bank select is the one-hot OUT 40h,
+     * the same port the CP/M-3 MMU and Cromemco banking use - so the
+     * 48KTP only claims 40h when neither of those owns it (the CP/M 2.2 +
+     * SDI case). Driving both from one profile is not supported yet. */
+    sdi.n_boards = n_48ktp;
+    if (sdi.n_boards > 0 &&
+        (g_config.mmu_enabled || g_config.cromemco_bank_enabled)) {
+        fprintf(stderr, "sdi: SDI_48KTP with MMU/CROMEMCO_BANK is not "
+                        "supported yet - 48KTP disabled (both want port 40h)\n");
+        sdi.n_boards = 0;
+    }
+
     /* Watch the whole 48K DMA window (0x4000-0xFFFF) for CPU writes so
-     * the tick can stream only the dirty regions (S4). */
-    static const uint8_t ports[] = { 0x80, 0x81, 0x82, 0x83 };
-    s100_register(&sdi_card, ports, (int)sizeof ports, 0x4000, 0xC000);
+     * the tick can stream only the dirty regions (S4). When the 48KTP is
+     * present, also claim OUT 40h for its bank select. */
+    static const uint8_t ports_base[]  = { 0x80, 0x81, 0x82, 0x83 };
+    static const uint8_t ports_48ktp[] = { 0x80, 0x81, 0x82, 0x83, 0x40 };
+    if (sdi.n_boards > 0)
+        s100_register(&sdi_card, ports_48ktp, (int)sizeof ports_48ktp,
+                      0x4000, 0xC000);
+    else
+        s100_register(&sdi_card, ports_base, (int)sizeof ports_base,
+                      0x4000, 0xC000);
 
     if (sdi.host)
-        log_status("sdi: card registered, display target %s:%d\n",
-                   sdi.host, sdi.port_tcp);
+        log_status("sdi: card registered, display target %s:%d, 48KTP=%d\n",
+                   sdi.host, sdi.port_tcp, sdi.n_boards);
     else
-        log_status("sdi: card registered, no display configured\n");
-    trace_printf("SDI: init host=%s port=%d",
-                 sdi.host ? sdi.host : "(none)", (int)sdi.port_tcp);
+        log_status("sdi: card registered, no display configured, 48KTP=%d\n",
+                   sdi.n_boards);
+    trace_printf("SDI: init host=%s port=%d 48ktp=%d",
+                 sdi.host ? sdi.host : "(none)", (int)sdi.port_tcp,
+                 sdi.n_boards);
 }

@@ -299,6 +299,7 @@ int config_load(const char *path) {
     g_config.sdi_enabled     = 0;        /* off by default; opt-in via SDI=on */
     g_config.sdi_host        = NULL;     /* no external display unless SDI_HOST set */
     g_config.sdi_port_tcp    = 0;        /* card code falls back to 13752 */
+    g_config.sdi_48ktp       = 0;        /* 0 = SDI scans main memory (no 48KTP) */
     g_config.d7a_enabled     = 0;        /* off by default; opt-in via CNF */
     g_config.d7a_port_base   = 0x18;     /* cromemcosim default wiring */
     g_config.d7a_host        = NULL;     /* card code falls back to 127.0.0.1 */
@@ -638,6 +639,14 @@ static int parse_one(const char *path, int depth) {
                 had_error = 1; continue;
             }
             g_config.sdi_port_tcp = (uint16_t)p;
+        } else if (ieq(key, "SDI_48KTP")) {
+            int n = atoi(val);
+            if (n < 0 || n > 2) {
+                fprintf(stderr, "%s line %d: bad SDI_48KTP '%s' "
+                        "(0, 1, or 2 boards)\n", fname, lineno, val);
+                had_error = 1; continue;
+            }
+            g_config.sdi_48ktp = n;
         } else if (ieq(key, "CFDC_DRIVE_A") || ieq(key, "CFDC_DRIVE_B") ||
                    ieq(key, "CFDC_DRIVE_C") || ieq(key, "CFDC_DRIVE_D")) {
             int idx = (int)(toupper((unsigned char)key[11]) - 'A');

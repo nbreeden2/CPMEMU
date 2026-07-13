@@ -169,6 +169,12 @@ typedef struct {
     int       sdi_enabled;
     char     *sdi_host;            /* NULL ⇒ no external display */
     uint16_t  sdi_port_tcp;        /* 0    ⇒ default 13752       */
+    /* Number of Cromemco 48KTP dual-port video-RAM boards (0/1/2). Each
+     * board is a 48K page the SDI can scan without touching main memory,
+     * banked into 0x4000-0xFFFF via OUT 40h (bank 5=page 0, bank 6=page
+     * 1); the low 16K stays common. 0 = SDI scans main memory (default,
+     * the pre-48KTP behaviour). Lets the 48K modes run under CP/M. */
+    int       sdi_48ktp;
     /* Absolute host path to the .unpacked disk-image tree the running
      * fdcServer is using. Set from DISKS_ROOT in the CNF; defaults to
      * <exe_dir>/disks when the key is absent (matches the standard

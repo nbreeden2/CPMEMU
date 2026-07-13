@@ -26,6 +26,7 @@
  * host may be NULL (no external display wanted). port 0 -> default
  * 13752. Both are stored for the S2 display-streaming work; S1
  * ignores them beyond the MON> CARDS status line. */
-void cromemco_sdi_card_init(const char *host_or_null, uint16_t port);
+void cromemco_sdi_card_init(const char *host_or_null, uint16_t port,
+                            int n_48ktp);
 
 #endif

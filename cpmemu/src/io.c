@@ -737,7 +737,8 @@ void io_init(void) {
      * scan-timing status only; frame streaming to sdi-display arrives
      * in S2. */
     if (g_config.sdi_enabled) {
-        cromemco_sdi_card_init(g_config.sdi_host, g_config.sdi_port_tcp);
+        cromemco_sdi_card_init(g_config.sdi_host, g_config.sdi_port_tcp,
+                               g_config.sdi_48ktp);
     }
 
     if (g_config.fif_enabled) {
