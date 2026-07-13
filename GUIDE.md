@@ -562,7 +562,23 @@ Launch the window with `sdi-display.exe` (optional port argument; default
 - `--profile cromemco-sdi` → Cromemco CP/M 2.2 + the SDI card, for running your
   own SDI software.
 
-Deep dive: [SDI_CARD.md](SDI_CARD.md) and
+**48KTP dual-port RAM (48K modes under CP/M).** A 48K SDI picture normally
+*is* the memory at `0x4000–0xFFFF`, leaving no room for CP/M + a program.
+The Cromemco **48KTP** board fixes that — the frame buffer lives on the
+board, off the CPU's RAM. Fit one or two boards with:
+
+```ini
+SDI_48KTP    = 2                ; 0 = none (default), 1 or 2 boards
+```
+
+A program banks a page into `0x4000–0xFFFF` with `OUT 40h` (`20h` = page 0,
+`40h` = page 1, `01h` = main memory back), and sets `TP=1` on port 83h so
+the SDI scans the board. With `TP=0` the boards are inert and the SDI shows
+main memory, so 12K and pre-48KTP programs keep working with boards fitted.
+`MON> CARDS` shows the state on the SDI line as `48KTP:N(scanning|idle)`.
+The **GameNight** profile ships with `SDI_48KTP = 2`.
+
+Deep dive: [SDI_CARD.md](SDI_CARD.md) (§6a) and
 [sdi-display/README.md](sdi-display/README.md).
 
 ### Sound card
