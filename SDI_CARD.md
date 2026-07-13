@@ -5,7 +5,10 @@ status; sdi-display SDL3 window; palette + nybble-48K picture;
 dirty-region streaming; all four modes - nybble/bit x 12K/48K, up to
 754x482; auto-fill "copy left"; dual-resolution; window mode / page
 interleaving; snapshot save/restore; packaged into the distribution
-with the sdi-demo + cromemco-sdi profiles). Drafted from the
+with the sdi-demo + cromemco-sdi profiles). The optional **48KTP
+dual-port RAM board** (T1-T5, `SDI_48KTP = 0|1|2`) is also shipped -
+the 48K frame buffer lives on the board instead of main memory, so 48K
+modes coexist with CP/M; see section 6a. Drafted from the
 "Cromemco SDI Graphics Interface" manual at
 `D:\VisualStudio\CPMEMU\Cromemco\manual\Cromemco SDI Graphics Interface Manual.pdf`
 (re-extract the OCR text with `pdftotext` if rebuilding context).*
@@ -32,6 +35,7 @@ used SDI rather than the simpler Dazzler).
 4. [Resolution / mode matrix](#4-resolution--mode-matrix)
 5. [Port map](#5-port-map)
 6. [Frame buffer layout](#6-frame-buffer-layout)
+6a. [48KTP dual-port RAM board](#6a-48ktp-dual-port-ram-board-implemented)
 7. [Colour mapping RAM](#7-colour-mapping-ram)
 8. [Implementation strategy](#8-implementation-strategy)
 9. [Integration with cpmemu](#9-integration-with-cpmemu)
@@ -103,10 +107,12 @@ range it reads (no memory writes from the card side).
 
 Optional companion: one or two **48KTP** ("48K Two-Port") memory
 boards. These give the SDI a dedicated bus to read the frame
-buffer from without contending with the CPU. The TP/PI bits on
-port 83h select between main memory and the Two-Port RAM as the
-DMA source. For first-cut emulation we ignore TP boards and
-always DMA from main memory; the TP/PI bits become no-ops.
+buffer from without contending with the CPU. **Implemented** -
+see section 6a. `SDI_48KTP = 0` (default) keeps the original
+behaviour (SDI DMAs the frame buffer from main memory); `1` or `2`
+gives the SDI its own 48K dual-port page(s), banked into
+`4000-FFFF` on the one-hot port 40h, so a 48K picture no longer
+occupies the CPU's own RAM.
 
 ---
 
@@ -135,7 +141,9 @@ Base addresses:
   `4000-FFFF` and overlaps the high 48K of memory.
 
 Programs requiring a 48K image therefore *cannot* coexist with
-anything in 4000-FFFF that isn't also the picture.
+anything in 4000-FFFF that isn't also the picture - **unless a
+48KTP board is fitted** (section 6a), which moves the picture out
+of main memory and frees `4000-FFFF` for CP/M + the program.
 
 ---
 
@@ -283,6 +291,61 @@ PDF or hand-translate from the original.
 
 ---
 
+## 6a. 48KTP dual-port RAM board (implemented)
+
+On real hardware the SDI DMAs its frame buffer straight out of main
+memory, stealing bus cycles - up to ~92% of them in a 48K mode, which
+would crawl the CPU to a halt. Worse for CP/M, a 48K picture *is* the
+memory at `4000-FFFF`, leaving no room for the OS + a program. Cromemco
+sold the **48KTP** ("48K Two-Port") board to fix both: 48K of dual-port
+DRAM with two independent ports - the S-100 side (CPU access) and a
+50-pin cable straight to the SDI (video read). The SDI scans the picture
+over the cable, off the S-100 bus, so the CPU runs full speed and its
+own `4000-FFFF` is free for CP/M.
+
+**Config.** `SDI_48KTP = 0 | 1 | 2` (default 0). `0` = no board, the SDI
+DMAs main memory (original behaviour). `1`/`2` = that many 48K pages:
+page 0 = bank 5, page 1 = bank 6.
+
+**Banking.** The board is banked into `4000-FFFF` by the one-hot bank
+port **40h** (same port the CP/M-3 MMU and Cromemco banking use, so the
+48KTP is only claimed when neither of those is enabled - the CP/M 2.2 +
+SDI case):
+
+| OUT 40h | Bank | Effect on `4000-FFFF` |
+|---------|------|------------------------|
+| `20h`   | 5    | page 0 vram banked in (CPU reads/writes hit the board) |
+| `40h`   | 6    | page 1 vram banked in |
+| other (e.g. `01h`) | 0 | main memory (the CPU's own RAM) |
+
+The low 16K (`0000-3FFF`) is **always main memory** in every bank -
+that's where the bank-switch + draw code lives (it must stay mapped while
+it flips `4000-FFFF`). In cpmemu this is a global `g_48ktp_page` pointer
+that `mem_read`/`mem_write` consult: non-NULL routes `4000-FFFF` to the
+banked page, NULL falls through to normal memory.
+
+**Display page vs write page.** The SDI scans the page picked by the
+**PI** bit (port 83h D1) - the *display* page - which is independent of
+whichever page the CPU banked in on port 40h - the *write* page. That
+separation is the whole point: a program draws the back page while the
+front page is shown, then flips PI to swap (double-buffering). With
+`IN` (port 83h D2) set, the two pages composite via page 0's control
+area (window mode), exactly as without a 48KTP - the pages are just
+sourced from the board now.
+
+**Streaming.** A CPU write to banked vram goes straight to the page
+buffer and bypasses the normal region dirty-tracking, so a global
+`g_48ktp_dirty` flag (set in the write path, cleared by the card tick)
+plus a PI-flip check drive frame pushes: a static screen streams nothing
+after the first frame, a changing one streams at the frame cadence.
+
+**Not yet.** Driving a 48KTP from the same profile as the CP/M-3 MMU or
+Cromemco banking (both also own port 40h) is unsupported - the card
+warns and disables the 48KTP. See `tests/sdi/sdi48ktp.py` for the
+coexistence proof (result byte `2000` = `A5`).
+
+---
+
 ## 7. Colour mapping RAM
 
 16 slots, each 12 bits (RGB444). Total state: 24 bytes. Loaded
@@ -336,15 +399,20 @@ Three parts to build:
 SDI            = on               # default off
 SDI_HOST       = 127.0.0.1        # display-side TCP host
 SDI_PORT_TCP   = 13752            # display-side TCP port
+SDI_48KTP      = 0                # 48KTP dual-port RAM boards: 0, 1, or 2
 ```
 
-Same shape as `SOUND_PORT_TCP` / `DAZZLER_HOST`.
+Same shape as `SOUND_PORT_TCP` / `DAZZLER_HOST`. `SDI_48KTP` adds the
+dual-port RAM board(s) - see section 6a; default 0 keeps the SDI
+DMAing the frame buffer from main memory.
 
 ### `s100_card_t` registration
 
-- Ports claimed: `0x80, 0x81, 0x82, 0x83`. Last-writer-wins on
-  port collisions per `s100_register` semantics. None of the
-  current cards (DAZZLER, SIO-2, etc.) use these ports.
+- Ports claimed: `0x80, 0x81, 0x82, 0x83` - plus `0x40` when
+  `SDI_48KTP > 0` (the 48KTP bank select; only when no MMU / Cromemco
+  banking owns 40h). Last-writer-wins on port collisions per
+  `s100_register` semantics. None of the current cards (DAZZLER,
+  SIO-2, etc.) use these ports.
 - `reset` zeroes the control register (E=0 → display off),
   clears the Mapping RAM, clears autofill state.
 - `tick` (called ~1 ms cadence from the run loop) updates
