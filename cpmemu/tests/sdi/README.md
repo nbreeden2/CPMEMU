@@ -29,6 +29,7 @@ Two flavours of test program:
 | `sdifill.py`   | S6    | Auto-fill "copy pixel to the left" - nested filled boxes from their edges only. **Done.** |
 | `sdidual.py`   | S7    | Dual-resolution - nybble bars (left) + hi-res checker (right) via the control area. **Done.** |
 | `sdiwin.py`    | S8    | Window mode - two pages composited (green page-1 band through red page 0). **Done.** |
+| `sdi48ktp.py`  | T4    | 48KTP dual-port RAM coexistence - vram and 48K of main memory hold independent data at once (result byte 0x2000 = A5). **Done.** |
 | `SDIDUAL`      | S7    | Dual-resolution control area. *(TODO)* |
 | `SDIWIN`       | S8    | Two-buffer window mode. *(TODO)* |
 
@@ -69,6 +70,31 @@ You should see a bullseye of solid nested rectangles (dark-blue
 background, then red, yellow, green, cyan, white centre). With
 auto-fill off you'd see only the thin vertical edge lines - so the
 picture is a direct demonstration of the fill.
+
+## sdi48ktp.py (T4) - dual-port RAM coexistence
+
+Proves the point of the 48KTP board: the SDI's 48K frame buffer lives on
+the board, not in the CPU's own RAM, so `0x4000-0xFFFF` stays free for
+CP/M + a user program while a full 48K picture is on screen.
+
+The program banks in page 0 and fills the 48K window with `0x11`, page 1
+with `0x33`, then banks out and fills main memory `0x4000-0xFFFF` with
+`0x99` ("CP/M RAM"). It then verifies main memory is still all `0x99`
+(vram writes never leaked into the CPU's RAM) and each vram page kept its
+value (the main fill never leaked into vram). Result byte at `0x2000`:
+`A5` = all checks passed, `5A` = a check failed.
+
+```
+python tests\sdi\sdi48ktp.py build\rom\sdi48ktp.hex
+sdi-display\build\sdi-display.exe        (optional - to see the frame)
+cpmemu --profile sdi48ktp
+MON> EXAMINE 2000                         -> A5
+```
+
+The `sdi48ktp` profile sets `SDI_48KTP = 2` (both bank 5 = page 0 and
+bank 6 = page 1). You should see a solid red page-0 frame while main
+memory holds `0x99`. For the real-software proof, run an SDI program in a
+48K mode under CP/M with `SDI_48KTP` set - it now has room to run.
 
 ## SDISTAT (S1)
 

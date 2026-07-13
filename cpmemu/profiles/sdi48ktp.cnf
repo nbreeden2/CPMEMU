@@ -1,0 +1,38 @@
+# Profile: sdi48ktp
+#
+# SDI 48KTP dual-port video-RAM coexistence test (T4). Runs the
+# bare-metal sdi48ktp.hex program (tests/sdi/sdi48ktp.py): it proves the
+# 48K video buffer lives on the 48KTP board, not in the CPU's own RAM -
+# so 0x4000-0xFFFF stays free for CP/M while a 48K picture is on screen.
+#
+# The program fills page 0 = 0x11, page 1 = 0x33, then fills main memory
+# 0x4000-0xFFFF = 0x99, and verifies main stays 0x99 and each vram page
+# keeps its value. Result byte at 0x2000: A5 = pass, 5A = fail.
+#
+# One-time: generate the program hex (build-local, like the other ROMs):
+#     python tests\sdi\sdi48ktp.py build\rom\sdi48ktp.hex
+#
+# Then:
+#     sdi-display\build\sdi-display.exe       (optional - to see the frame)
+#     cpmemu --profile sdi48ktp
+#     MON> EXAMINE 2000                        -> A5 (coexistence proven)
+#
+# You should see a solid red page-0 frame; meanwhile main memory holds
+# 0x99. SDI_48KTP = 2 so both bank 5 (page 0) and bank 6 (page 1) exist.
+
+ROM       = ..\rom\sdi48ktp.hex
+AUTOSTART = 0100
+
+# ----- SDI colour-graphics card with two 48KTP boards ----------------
+SDI          = on
+SDI_HOST     = 127.0.0.1
+SDI_PORT_TCP = 13752
+SDI_48KTP    = 2
+
+# Bare-metal test - no disks, no banking, no audio.
+MMU           = off
+CROMEMCO_BANK = off
+SOUND         = off
+DAZZLER       = off
+FIF           = off
+CFDC          = off
