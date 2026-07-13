@@ -1,5 +1,7 @@
 REM
-REM Setup for Game Night, sound + dazzler + sdi + tek4010
+REM Setup for Game Night, sound + dazzler + sdi (with 48KTP) + tek4010
+REM The GameNight profile enables the SDI 48KTP dual-port RAM (SDI_48KTP=2)
+REM so the SDI's 48K colour modes run under CP/M.
 REM Folder with disk image and .unpacked images
 cls
 start splash splash.bmp 5

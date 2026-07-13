@@ -249,8 +249,9 @@ Set-Content -LiteralPath (Dst 'stop.bat') -Value $stopBat -Encoding Ascii
 
 $gameNight = @'
 @echo off
-rem Game Night showcase: sound + Dazzler + SDI + Tek 4010 + D+7A + modem.
-rem Companions are launched first, then cpmemu with the GameNight profile.
+rem Game Night showcase: sound + Dazzler + SDI (with 48KTP) + Tek 4010 + D+7A + modem.
+rem The GameNight profile enables the SDI's 48KTP dual-port RAM (SDI_48KTP=2),
+rem so 48K colour modes run under CP/M. Companions launch first, then cpmemu.
 pushd "%~dp0"
 start "" /B splash.exe emu.bmp 5
 start "sound-player" /MIN sound-player.exe --cart carts\tetris
