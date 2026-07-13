@@ -95,6 +95,7 @@ typedef struct {
      * SDI scans main memory instead (pre-48KTP behaviour). */
     uint8_t  page[2][0xC000];
     int      n_boards;          /* SDI_48KTP: 0, 1, or 2 */
+    int      last_disp_page;    /* 48KTP: PI page last streamed (-1 = none) */
     DWORD    last_win_ms;       /* window-mode both-pages push cadence */
 
     /* Wall-clock reference for the scan-timing status bits. */
@@ -434,13 +435,14 @@ static void sdi_mark_all_dirty(void) {
     sdi.any_dirty = 1;
 }
 
-/* Stream a full window page from the card's own page buffer. page 0 ->
- * FRAME, page 1 -> FRAME1. Used only in window mode; banked-write
- * tracking doesn't apply to the TP pages, so both are pushed whole. */
-static int sdi_send_win_page(int page) {
+/* Stream one card-owned page buffer (sdi.page[src], 48K) as `msg`
+ * frames. Used for 48KTP display (the PI page sent as FRAME so the
+ * display decodes it as the single page) and for window mode (page 0 as
+ * FRAME, page 1 as FRAME1). Card-owned pages aren't dirty-tracked per
+ * region, so each is pushed whole. */
+static int sdi_send_page(int src, uint8_t msg) {
     const int size = 0xC000;
-    uint8_t msg = page ? SDI_MSG_FRAME1 : SDI_MSG_FRAME;
-    const uint8_t *src = sdi.page[page ? 1 : 0];
+    const uint8_t *buf = sdi.page[src ? 1 : 0];
     for (int off = 0; off < size; off += SDI_FRAME_CHUNK) {
         int n = size - off;
         if (n > SDI_FRAME_CHUNK) n = SDI_FRAME_CHUNK;
@@ -448,10 +450,15 @@ static int sdi_send_win_page(int page) {
         uint8_t ob[2] = { (uint8_t)(off & 0xFF), (uint8_t)((off >> 8) & 0xFF) };
         if (send_all((const uint8_t *)&h, 4) != 0 ||
             send_all(ob, 2) != 0 ||
-            send_all(src + off, n) != 0)
+            send_all(buf + off, n) != 0)
             return -1;
     }
     return 0;
+}
+
+/* window mode: page 0 -> FRAME, page 1 -> FRAME1. */
+static int sdi_send_win_page(int page) {
+    return sdi_send_page(page ? 1 : 0, page ? SDI_MSG_FRAME1 : SDI_MSG_FRAME);
 }
 
 /* Memory-write watcher: a CPU write anywhere in the 48K window marks
@@ -460,7 +467,11 @@ static int sdi_send_win_page(int page) {
  * CPU write path's way. */
 static void sdi_mem_write(uint16_t addr, uint8_t val) {
     int off = addr - 0x4000;            /* addr in [0x4000,0xFFFF] */
-    if (CTRL2_TP(sdi.ctrl2)) {
+    /* With a 48KTP, the pages are real dual-port RAM filled by direct
+     * banked writes (via the memory hook) - this callback only fires for
+     * un-banked main-memory writes, which must NOT be snooped into vram.
+     * TP capture is the pre-48KTP emulation of double-buffering. */
+    if (sdi.n_boards == 0 && CTRL2_TP(sdi.ctrl2)) {
         int pg = CTRL2_PI(sdi.ctrl2) ? 1 : 0;
         sdi.page[pg][off] = val;
     }
@@ -499,6 +510,8 @@ static void sdi_tick(void) {
             sdi.mode_dirty = 0;
             sdi.palette_dirty = 0;
             sdi_mark_all_dirty();      /* first flush sends the whole buffer */
+            g_48ktp_dirty = 1;         /* ... and the 48KTP display page too */
+            sdi.last_disp_page = -1;
             sdi.last_frame_ms = 0;     /* ... on the next pass, immediately  */
             sdi.last_full_ms = now;
             fprintf(stderr, "sdi: display connected at %s:%d\n",
@@ -518,7 +531,37 @@ static void sdi_tick(void) {
         sdi.palette_dirty = 0;
     }
     if (CTRL_E(sdi.ctrl)) {
-        if (CTRL2_IN(sdi.ctrl2)) {
+        if (sdi.n_boards > 0) {
+            /* 48KTP present: the SDI scans its own dual-port video RAM,
+             * not main memory. The display page is the PI bit (port 83h),
+             * independent of whichever page the CPU has banked in for
+             * writing (OUT 40h) - that separation is what lets a program
+             * draw the back page while the front page is shown. A vram
+             * write sets g_48ktp_dirty (the write bypasses the card's
+             * region dirty-tracking); a PI page flip also forces a redraw. */
+            int dpage = CTRL2_PI(sdi.ctrl2) ? 1 : 0;
+            int flip  = (dpage != sdi.last_disp_page);
+            if ((g_48ktp_dirty || flip) &&
+                now - sdi.last_frame_ms >= SDI_FRAME_MS) {
+                sdi.last_frame_ms  = now;
+                sdi.last_disp_page = dpage;
+                g_48ktp_dirty      = 0;
+                if (CTRL2_IN(sdi.ctrl2)) {
+                    /* Window mode: send both pages; the display composites
+                     * them via page 0's control area. */
+                    if (sdi_send_page(0, SDI_MSG_FRAME) != 0 ||
+                        sdi_send_page(1, SDI_MSG_FRAME1) != 0) {
+                        close_socket(); return;
+                    }
+                } else {
+                    /* Single page: send the display (PI) page as FRAME so
+                     * the display decodes it as its one visible page. */
+                    if (sdi_send_page(dpage, SDI_MSG_FRAME) != 0) {
+                        close_socket(); return;
+                    }
+                }
+            }
+        } else if (CTRL2_IN(sdi.ctrl2)) {
             /* Window mode: stream both owned pages periodically (TP page
              * writes aren't dirty-tracked). The display composites them
              * via page 0's control area. */
@@ -561,6 +604,7 @@ static void sdi_reset(void) {
      * also does this when banking is installed; do it here too for the
      * 48KTP-only CP/M 2.2 case where no MMU/bank card is present.) */
     if (sdi.n_boards > 0) g_48ktp_page = NULL;
+    sdi.last_disp_page = -1;
 }
 
 static void sdi_shutdown(void) {
@@ -646,6 +690,8 @@ static void sdi_deserialize(FILE *f) {
     sdi.mode_dirty = 1;
     sdi.palette_dirty = 1;
     sdi_mark_all_dirty();
+    g_48ktp_dirty = 1;
+    sdi.last_disp_page = -1;
     sdi.last_frame_ms = 0;
     sdi.last_win_ms = 0;
 }
@@ -668,6 +714,7 @@ static s100_card_t sdi_card = {
 void cromemco_sdi_card_init(const char *host, uint16_t port, int n_48ktp) {
     memset(&sdi, 0, sizeof sdi);
     sdi.sock = INVALID_SOCKET;
+    sdi.last_disp_page = -1;
     QueryPerformanceFrequency(&sdi.qpc_freq);
     QueryPerformanceCounter(&sdi.qpc_start);
 

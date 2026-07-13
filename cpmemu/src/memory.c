@@ -12,6 +12,7 @@ int     g_cromemco_bank   = 0;   /* set at CROMEMCO_BANK card install */
 uint8_t g_cromemco_common = 0;
 
 uint8_t *g_48ktp_page = 0;       /* NULL = bank 0 (main memory); see memory.h */
+uint8_t  g_48ktp_dirty = 0;      /* set by mem_write hook; read/cleared by SDI */
 
 void mmu_reset(void) {
     g_selbnk = 0;

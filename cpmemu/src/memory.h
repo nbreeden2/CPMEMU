@@ -70,6 +70,12 @@ void s100_mem_write_notify(uint16_t addr, uint8_t val);
  * SDI card's OUT 40h handler; NULL at power-on and after RESET. */
 extern uint8_t *g_48ktp_page;
 
+/* Set to 1 by the mem_write hook on any CPU write to banked-in 48KTP
+ * video RAM. The SDI tick reads it to know a video page changed (the
+ * write bypasses s100_mem_write_notify, so the card's normal dirty
+ * tracking never sees it) and clears it after streaming the frame. */
+extern uint8_t g_48ktp_dirty;
+
 static inline int mem_is_rom(uint16_t addr) {
     return (g_rom_bits[addr >> 3] >> (addr & 7)) & 1;
 }
@@ -110,6 +116,7 @@ static inline int mem_write(uint16_t addr, uint8_t val) {
      * buffer never consumes the CPU's own RAM. */
     if (g_48ktp_page && addr >= 0x4000) {
         g_48ktp_page[addr - 0x4000] = val;
+        g_48ktp_dirty = 1;
         return 1;
     }
     if (g_cromemco_bank) {
