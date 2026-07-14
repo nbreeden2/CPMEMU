@@ -126,6 +126,7 @@ static uint32_t g_palette[16]; /* Colour Map, ARGB8888 */
 static uint8_t  g_fb[FB_SIZE]; /* 48K DMA window shadow (page 0) */
 static uint8_t  g_fb1[FB_SIZE];/* window-mode page 1 */
 static int      g_scene_dirty = 1;  /* re-decode the picture when set */
+static int      g_verbose = 0;      /* -v: log every MODE/RESET message */
 
 /* Expand a 4-bit intensity (0-15) to 8-bit (0,17,34,...,255). */
 static uint32_t rgb444(uint8_t r, uint8_t g, uint8_t b) {
@@ -290,18 +291,23 @@ static int handle_msg(uint8_t cmd, const uint8_t *payload, uint16_t len) {
     case MSG_RESET:
         g_ctrl = g_ctrl2 = 0;
         g_scene_dirty = 1;
-        printf("SDI: reset\n");
+        if (g_verbose) printf("SDI: reset\n");
         return 1;
     case MSG_MODE:
         if (len >= 2) {
             g_ctrl  = payload[0];
             g_ctrl2 = payload[1];
             g_scene_dirty = 1;
-            printf("SDI: mode ctrl=%02X ctrl2=%02X (%s %s %s)\n",
-                   g_ctrl, g_ctrl2,
-                   CTRL_E(g_ctrl) ? "on"  : "off",
-                   CTRL_S(g_ctrl) ? "48K" : "12K",
-                   CTRL_F(g_ctrl) ? "bit" : "nybble");
+            /* Routine and frequent (a program toggles screen-enable /
+             * page bits every frame), so only under -v. The window title
+             * already reflects the current mode, and a real resolution
+             * change is logged once where the texture is rebuilt. */
+            if (g_verbose)
+                printf("SDI: mode ctrl=%02X ctrl2=%02X (%s %s %s)\n",
+                       g_ctrl, g_ctrl2,
+                       CTRL_E(g_ctrl) ? "on"  : "off",
+                       CTRL_S(g_ctrl) ? "48K" : "12K",
+                       CTRL_F(g_ctrl) ? "bit" : "nybble");
         }
         return 1;
     case MSG_PALETTE:
@@ -345,9 +351,13 @@ int main(int argc, char **argv) {
     try_attach_parent_console();
 
     uint16_t port = DEFAULT_PORT;
-    if (argc > 1) {
-        int p = atoi(argv[1]);
-        if (p > 0 && p <= 65535) port = (uint16_t)p;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--verbose") == 0) {
+            g_verbose = 1;
+        } else {
+            int p = atoi(argv[i]);
+            if (p > 0 && p <= 65535) port = (uint16_t)p;
+        }
     }
 
     WSADATA wsa;

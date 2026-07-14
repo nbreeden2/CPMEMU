@@ -38,9 +38,13 @@ sdi-display\build\sdi-display.exe            # listens on 127.0.0.1:13752
 cpmemu --profile sditest-disp                # SDI = on + SDI_HOST = 127.0.0.1
 ```
 
-An optional first argument overrides the TCP port (must match the
-emulator's `SDI_PORT_TCP`). Press **Esc** or close the window to quit;
-it also exits when the emulator disconnects, like the other companions.
+An optional numeric argument overrides the TCP port (must match the
+emulator's `SDI_PORT_TCP`). Pass `-v` (or `--verbose`) to log every
+MODE/RESET message to the console; by default these are silent, since a
+running program toggles the mode registers every frame - the window
+title already shows the current mode, and a real resolution change is
+logged once regardless. Press **Esc** or close the window to quit; it
+also exits when the emulator disconnects, like the other companions.
 
 ## Wire protocol (card -> display)
 
