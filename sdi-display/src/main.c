@@ -127,6 +127,7 @@ static uint8_t  g_fb[FB_SIZE]; /* 48K DMA window shadow (page 0) */
 static uint8_t  g_fb1[FB_SIZE];/* window-mode page 1 */
 static int      g_scene_dirty = 1;  /* re-decode the picture when set */
 static int      g_verbose = 0;      /* -v: log every MODE/RESET message */
+static int      g_keep = 0;         /* -k: keep window open on disconnect */
 
 /* Expand a 4-bit intensity (0-15) to 8-bit (0,17,34,...,255). */
 static uint32_t rgb444(uint8_t r, uint8_t g, uint8_t b) {
@@ -354,6 +355,8 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--verbose") == 0) {
             g_verbose = 1;
+        } else if (strcmp(argv[i], "-k") == 0 || strcmp(argv[i], "--keep") == 0) {
+            g_keep = 1;
         } else {
             int p = atoi(argv[i]);
             if (p > 0 && p <= 65535) port = (uint16_t)p;
@@ -452,6 +455,14 @@ int main(int argc, char **argv) {
                 } else if (rc == 0) {
                     closesocket(csock);
                     csock = INVALID_SOCKET;
+                    if (g_keep) {
+                        /* Demo mode: a headless render (cpmemutk) disconnects
+                         * when its script ends - keep the window up showing
+                         * the finished picture, ready to accept a re-run. */
+                        printf("emulator closed - window kept (--keep)\n");
+                        update_title(win, 0);
+                        break;
+                    }
                     printf("emulator closed - exiting\n");
                     running = 0;
                     break;
