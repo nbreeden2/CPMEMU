@@ -319,11 +319,34 @@ static void poll_connect(void) {
     }
 }
 
+/* Ride out send backpressure. When the display stops reading - most
+ * commonly because it's inside a Windows modal move/resize loop - its
+ * receive buffer fills, TCP flow-control stalls our sends, and send()
+ * returns WSAEWOULDBLOCK. Rather than dropping the link mid-frame (which
+ * desyncs the multi-message frame stream and makes the display exit),
+ * wait for it to drain and resume the SAME byte position. The wait ends
+ * the instant the display resumes reading (e.g. the resize finishes). A
+ * genuinely dead display resets the connection, which surfaces as a
+ * send() error (not WOULDBLOCK), so this only ever waits on a live-but-
+ * stalled peer; the timeout is a backstop for a wedged one. Returns 1 if
+ * writable, 0 on timeout, -1 on socket error. */
+#define SDI_SEND_STALL_MS 15000
+static int wait_writable(SOCKET s) {
+    fd_set wr, ex;
+    FD_ZERO(&wr); FD_ZERO(&ex);
+    FD_SET(s, &wr); FD_SET(s, &ex);
+    struct timeval tv = { SDI_SEND_STALL_MS / 1000,
+                          (SDI_SEND_STALL_MS % 1000) * 1000 };
+    int n = select(0, NULL, &wr, &ex, &tv);
+    if (n <= 0) return n;                 /* 0 = timeout, <0 = error */
+    if (FD_ISSET(s, &ex)) return -1;
+    return FD_ISSET(s, &wr) ? 1 : 0;
+}
+
 /* Send one framed message. Returns 0 on success, non-zero if the
- * connection should be dropped (hard error or a partial write we can't
- * safely resync from). WOULDBLOCK on these small control messages is
- * treated as a drop-and-reconnect rather than risking a desynced
- * stream. */
+ * connection should be dropped (hard error, or a stall that outlasts the
+ * timeout). WOULDBLOCK waits for the display to catch up rather than
+ * dropping - see wait_writable. */
 static int sdi_send_msg(uint8_t cmd, const void *payload, uint16_t len) {
     uint8_t buf[4 + 256];
     if (len > sizeof buf - 4) return -1;    /* control msgs are tiny */
@@ -337,8 +360,11 @@ static int sdi_send_msg(uint8_t cmd, const void *payload, uint16_t len) {
         if (rc == SOCKET_ERROR) {
             int err = WSAGetLastError();
             if (err == WSAEWOULDBLOCK) {
-                trace_printf("SDI: send would block, dropping display");
-                return -1;
+                if (wait_writable(sdi.sock) <= 0) {
+                    trace_printf("SDI: send stalled, dropping display");
+                    return -1;
+                }
+                continue;               /* resume the same position */
             }
             trace_printf("SDI: send failed err=%d, dropping display", err);
             return -1;
@@ -365,15 +391,23 @@ static int sdi_send_palette(void) {
     return sdi_send_msg(SDI_MSG_PALETTE, p, 48);
 }
 
-/* Send an entire buffer, looping over partial writes. WOULDBLOCK is a
- * hard failure here (returns -1 so the caller drops the link) - a
- * frame message is too big to safely resume mid-stream. On localhost
- * with a 64K send buffer the chunked frames below go out in one call. */
+/* Send an entire buffer, looping over partial writes. On WOULDBLOCK we
+ * wait for the display to drain and resume the same position (see
+ * wait_writable) - a frame spans several messages, so dropping mid-stream
+ * would desync it and close the display; a modal resize must not do that.
+ * Only a real socket error or a stall past the timeout drops the link. */
 static int send_all(const uint8_t *buf, int len) {
     int off = 0;
     while (off < len) {
         int rc = send(sdi.sock, (const char *)buf + off, len - off, 0);
-        if (rc == SOCKET_ERROR) return -1;
+        if (rc == SOCKET_ERROR) {
+            int err = WSAGetLastError();
+            if (err == WSAEWOULDBLOCK) {
+                if (wait_writable(sdi.sock) <= 0) return -1;
+                continue;
+            }
+            return -1;
+        }
         off += rc;
     }
     return 0;
