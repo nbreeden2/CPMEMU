@@ -378,6 +378,17 @@ int main(int argc, char **argv) {
         fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError());
         return 1;
     }
+    /* Lock the window to the picture's aspect ratio so dragging can't
+     * squash it into an odd rectangle (like the Dazzler's square lock).
+     * The SDI's four modes each have their own ~1.56:1 grid, so unlike
+     * the Dazzler this isn't a fixed 1:1 - it's re-locked to the current
+     * grid on a resolution change below. Start at the default window
+     * (nybble/bit-48K) aspect; floor at a readable half size. */
+    SDL_SetWindowAspectRatio(win,
+        (float)WIN_DEFAULT_W / WIN_DEFAULT_H,
+        (float)WIN_DEFAULT_W / WIN_DEFAULT_H);
+    SDL_SetWindowMinimumSize(win, WIN_DEFAULT_W / 2, WIN_DEFAULT_H / 2);
+
     SDL_Renderer *ren = SDL_CreateRenderer(win, NULL);
     if (!ren) {
         fprintf(stderr, "SDL_CreateRenderer: %s\n", SDL_GetError());
@@ -498,6 +509,10 @@ int main(int argc, char **argv) {
                 }
                 SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
                 cur_w = g.w; cur_h = g.h;
+                /* Re-lock the drag aspect to this mode's grid so the
+                 * window stays proportional to the picture being shown. */
+                SDL_SetWindowAspectRatio(win, (float)g.w / g.h,
+                                              (float)g.w / g.h);
                 printf("SDI mode -> %dx%d %s %s\n", g.w, g.h,
                        CTRL_S(g_ctrl) ? "48K" : "12K",
                        g.bit ? "bit" : "nybble");
