@@ -1,0 +1,29 @@
+# build.tks - CPMEMUTK build for SDIMAND.COM (single Z80 module).
+# Bare lines are CP/M commands; .verbs control the runner.
+# Drive A: = qpm22d01 (CP/M system).  Drive B: = src.unpacked
+# (M80.COM + L80.COM + SDIMAND.MAC staged by build.bat).
+# Exit codes: 0 OK, 1 tool error, 66 missing file.
+
+.PRINT === SDIMAND assemble + link ===
+B:
+.EXIST B:SDIMAND.MAC : SDIMAND.MAC not staged on B:
+
+# Clean build: drop stale outputs so a failure can't ship an old artifact.
+ERA SDIMAND.REL
+ERA SDIMAND.COM
+
+.PRINT --- Assembling SDIMAND ---
+M80 =SDIMAND
+.CHECKNOT "*"
+.CHECK    "No Fatal error"
+.WARN     "warning"
+.EXIST    B:SDIMAND.REL : M80 produced no SDIMAND.REL
+
+.PRINT --- Linking SDIMAND.COM ---
+L80 SDIMAND,SDIMAND/N/E
+.CHECKNOT "*"
+.CHECKNOT "?"
+.EXIST    B:SDIMAND.COM : L80 produced no SDIMAND.COM
+
+.PRINT === BUILD OK ===
+.EXIT 0

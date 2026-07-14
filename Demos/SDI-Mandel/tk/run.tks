@@ -1,0 +1,13 @@
+# run.tks - CPMEMUTK run/verify for SDIMAND.COM (banded).
+# Boots CP/M (CPMEMU.CNF has APU + SDI + 48KTP), renders, checks the
+# coordinate readout, then idles so the SDI streams the final frame.
+.PRINT === run SDIMAND (banded) ===
+B:
+.EXIST B:SDIMAND.COM : SDIMAND.COM not built yet
+SDIMAND
+.CHECK "View corners"
+DIR
+DIR
+DIR
+.PRINT === RUN OK ===
+.EXIT 0

@@ -1,0 +1,11 @@
+# runs.tks - CPMEMUTK run/verify for SDIMAND /S (smooth colour).
+.PRINT === run SDIMAND /S (smooth) ===
+B:
+.EXIST B:SDIMAND.COM : SDIMAND.COM not built yet
+SDIMAND /S
+.CHECK "View corners"
+DIR
+DIR
+DIR
+.PRINT === RUN OK ===
+.EXIT 0

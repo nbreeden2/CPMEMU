@@ -1,0 +1,625 @@
+;=====================================================================
+; SDIMAND - full-resolution 16-colour Mandelbrot for the Cromemco SDI,
+;           computed on the Am9511 APU, running under CP/M via the 48KTP
+;           dual-port RAM.
+;
+; Milestone 4: live paint + colour modes + coordinate readout.
+;   - clears the page and enables the display BEFORE rendering, so the
+;     picture paints in top-to-bottom (the SDI streams dirty rows live)
+;   - SDIMAND      -> banded colour (repeating 15-colour contours)
+;     SDIMAND /S   -> smooth colour (one ramp edge->set)
+;   - prints the view's complex-plane corners to the console (for zoom)
+;
+; In-set pixels -> Colour Map slot 0 (black); escaped -> slots 1..15.
+; The APU float engine + decimal print are lifted from Demos\mandel.
+;
+; Z80 source (M80 .Z80 / L80), single module.  Neil Breeden & Claude 2026.
+;=====================================================================
+        .Z80
+        CSEG
+
+;----- CP/M ----------------------------------------------------------
+BDOS    EQU     5
+CONOUT  EQU     2               ; BDOS 2: console out (char in E)
+PSTRNG  EQU     9               ; BDOS 9: print '$'-terminated string
+TAILLN  EQU     0080H           ; command-tail length byte
+TAIL    EQU     0081H           ; command-tail characters
+
+;----- Cromemco SDI + 48KTP ------------------------------------------
+SDICM1  EQU     80H             ; Colour Map byte 1  (RRRR CCCC)
+SDICM2  EQU     81H             ; Colour Map byte 2  (BBBB GGGG)
+SDICTL  EQU     82H             ; control  (E S D R C F B A)
+SDICT2  EQU     83H             ; secondary(.. .. .. .. AF IN PI TP)
+SDIBNK  EQU     40H             ; 48KTP one-hot bank select
+
+MODE48  EQU     0C0H            ; E=1 S=1 F=0 -> 48K nybble, screen on
+TPSCAN  EQU     01H             ; TP=1 PI=0 -> SDI scans 48KTP page 0
+BNKPG0  EQU     20H             ; OUT 40h,20h -> bank 5 = page 0
+BNKMEM  EQU     01H             ; OUT 40h,01h -> main memory back
+
+; 48K nybble frame buffer: base 4000h, image at 4300h, column-major
+; (addr = 4300h + (bytecol<<8) + row).  Each byte = two horizontal
+; pixels (hi nybble = left).
+NXPIX   EQU     378             ; horizontal pixels (2 per byte-column)
+NYPIX   EQU     241             ; visible rows
+MAXIT   EQU     63              ; escape-iteration limit
+
+;----- Am9511 APU ----------------------------------------------------
+DATP    EQU     0A2H            ; data stack  (OUT=push, IN=pop)
+STAP    EQU     0A3H            ; command (OUT) / status (IN)
+FADD    EQU     10H
+FSUB    EQU     11H             ; NOS - TOS
+FMUL    EQU     12H
+FDIV    EQU     13H             ; NOS / TOS
+CHSF    EQU     15H             ; float change sign
+PTO     EQU     17H             ; push copy of TOS
+POPC    EQU     18H             ; pop (drop TOS)
+FLTS    EQU     1DH             ; 16-bit int -> float
+FIXS    EQU     1FH             ; float -> 16-bit int
+FIXD    EQU     1EH             ; float -> 32-bit int
+SBUSY   EQU     80H             ; status: busy   (bit 7)
+SSIGN   EQU     40H             ; status: TOS negative (bit 6)
+
+;=====================================================================
+; APU MACROS (lifted from MANDEL.MAC; emit no code until invoked)
+;=====================================================================
+PSHF    MACRO   ADDR
+        LD      HL,ADDR
+        LD      C,DATP
+        LD      B,4
+        OTIR
+        ENDM
+POPF    MACRO   ADDR
+        LD      HL,ADDR+3
+        LD      C,DATP
+        LD      B,4
+        INDR
+        ENDM
+CMD     MACRO   OP
+        LD      A,OP
+        CALL    APUCMD
+        ENDM
+SQF     MACRO   DST,SRC
+        PSHF    SRC
+        CMD     PTO
+        CMD     FMUL
+        POPF    DST
+        ENDM
+ADDF    MACRO   DST,A1,B1
+        PSHF    A1
+        PSHF    B1
+        CMD     FADD
+        POPF    DST
+        ENDM
+SUBF    MACRO   DST,A1,B1
+        PSHF    A1
+        PSHF    B1
+        CMD     FSUB
+        POPF    DST
+        ENDM
+MULF    MACRO   DST,A1,B1
+        PSHF    A1
+        PSHF    B1
+        CMD     FMUL
+        POPF    DST
+        ENDM
+DIVF    MACRO   DST,A1,B1
+        PSHF    A1
+        PSHF    B1
+        CMD     FDIV
+        POPF    DST
+        ENDM
+MKINT   MACRO   DST,N
+        LD      HL,N
+        CALL    ITOF
+        LD      HL,FTMP
+        LD      DE,DST
+        LD      BC,4
+        LDIR
+        ENDM
+CPYF    MACRO   DST,SRC
+        LD      HL,SRC
+        LD      DE,DST
+        LD      BC,4
+        LDIR
+        ENDM
+
+;=====================================================================
+; ENTRY
+;=====================================================================
+START:  LD      SP,STKTOP
+
+        CALL    PARSE           ; command tail -> CMODE (0 banded, 1 smooth)
+
+        LD      DE,BANNER       ; announce (before banking - BDOS lives high)
+        CALL    PSTR
+
+        LD      A,BNKPG0
+        OUT     (SDIBNK),A      ; 4000-FFFF -> 48KTP page 0
+
+        CALL    CLRFB           ; clear the page to black
+        CALL    SETPAL          ; load the 16-slot Colour Map
+        CALL    SETVIEW         ; build the view + print scale on the APU
+
+        LD      A,MODE48        ; enable display BEFORE rendering: the SDI
+        OUT     (SDICTL),A      ; streams dirty rows, so the picture paints
+        LD      A,TPSCAN        ; in live, top-to-bottom
+        OUT     (SDICT2),A
+
+        CALL    RENDER          ; iterate + plot the whole picture
+
+        LD      A,BNKMEM
+        OUT     (SDIBNK),A      ; main memory back (BDOS visible again)
+
+        LD      DE,DONEM
+        CALL    PSTR
+        CALL    PRCORN          ; view corners to the console
+        RET                     ; back to CCP; image persists (TP stays 1)
+
+;---------------------------------------------------------------------
+; PARSE - scan the command tail; any 'S'/'s' selects smooth colour.
+;   (the only switch is /S; default is banded.)
+;---------------------------------------------------------------------
+PARSE:  XOR     A
+        LD      (CMODE),A       ; default = banded
+        LD      A,(TAILLN)
+        OR      A
+        RET     Z
+        LD      B,A
+        LD      HL,TAIL
+PSCN:   LD      A,(HL)
+        AND     0DFH            ; fold to upper case
+        CP      'S'
+        JR      NZ,PSCNX
+        LD      A,1
+        LD      (CMODE),A       ; smooth
+        RET
+PSCNX:  INC     HL
+        DJNZ    PSCN
+        RET
+
+;---------------------------------------------------------------------
+; CLRFB - clear the whole 48K page (4000-FFFF) to 0 (black).
+;---------------------------------------------------------------------
+CLRFB:  LD      HL,4000H
+        LD      (HL),0
+        LD      DE,4001H
+        LD      BC,0BFFFH       ; 0C000h - 1
+        LDIR
+        RET
+
+;---------------------------------------------------------------------
+; SETVIEW - build the full-view complex-plane constants on the APU:
+;   DX = 3/378, DY = DX (square), RE0 = -2.25, IM0 = -(241*DX)/2,
+;   the opposite corner RE1/IM1, and MILLION (1e6) for the readout.
+;---------------------------------------------------------------------
+SETVIEW:
+        MKINT   FOUR,4          ; 4.0 (bail-out radius^2)
+        MKINT   TA,1000
+        MULF    MILLON,TA,TA    ; 1e6 (6-decimal print scale)
+        MKINT   T3,3
+        MKINT   TA,NXPIX
+        DIVF    DX,T3,TA        ; DX = 3 / 378
+        CPYF    DY,DX           ; DY = DX (square pixels)
+        MKINT   T3,9
+        MKINT   TA,4
+        DIVF    RE0,T3,TA       ; 2.25
+        PSHF    RE0
+        CMD     CHSF
+        POPF    RE0             ; RE0 = -2.25 (left edge)
+        MKINT   TA,NYPIX
+        MULF    IM0,TA,DX       ; 241 * DX = imaginary span
+        MKINT   TA,2
+        DIVF    IM0,IM0,TA      ; span / 2
+        PSHF    IM0
+        CMD     CHSF
+        POPF    IM0             ; IM0 = -(span/2)  (centre on im=0)
+        ; opposite corner
+        MKINT   TA,NXPIX
+        MULF    T0,TA,DX        ; 378*DX = 3.0
+        ADDF    RE1,RE0,T0      ; RE1 = RE0 + width  = 0.75
+        MKINT   TA,NYPIX
+        MULF    T0,TA,DY
+        ADDF    IM1,IM0,T0      ; IM1 = IM0 + span   = +(span/2)
+        RET
+
+;---------------------------------------------------------------------
+; RENDER - scan every pixel: cx/cy from px/py, iterate z=z^2+c, colour
+;   from the escape count, plot.  Back-edges are JP (body > JR reach).
+;---------------------------------------------------------------------
+RENDER: LD      HL,0
+        LD      (PY),HL
+RROW:   LD      HL,(PY)
+        CALL    ITOF            ; FTMP = float(py)
+        MULF    CY,FTMP,DY
+        ADDF    CY,CY,IM0       ; cy = IM0 + py*DY
+        LD      HL,0
+        LD      (PX),HL
+RPIX:   LD      HL,(PX)
+        CALL    ITOF            ; FTMP = float(px)
+        MULF    CX,FTMP,DX
+        ADDF    CX,CX,RE0       ; cx = RE0 + px*DX
+
+        CPYF    ZX,ZERO4        ; z = 0
+        CPYF    ZY,ZERO4
+        LD      A,MAXIT
+        LD      (ITC),A
+PITLP:  SQF     ZX2,ZX          ; zx2 = zx*zx
+        SQF     ZY2,ZY          ; zy2 = zy*zy
+        PSHF    ZX2
+        PSHF    ZY2
+        CMD     FADD            ; TOS = mag = zx2 + zy2
+        PSHF    FOUR
+        LD      A,FSUB
+        CALL    APUCMD          ; TOS = mag - 4 ; A = status
+        LD      E,A
+        CMD     POPC            ; drop (mag-4)
+        BIT     6,E             ; SIGN: set => mag<4 (stay), clear => escaped
+        JP      Z,PESC
+        MULF    T0,ZX,ZY        ; t0 = zx*zy   (old zx,zy)
+        ADDF    T0,T0,T0        ; t0 = 2 zx zy
+        ADDF    ZY,T0,CY        ; zy = 2 zx zy + cy
+        SUBF    T1,ZX2,ZY2      ; t1 = zx2 - zy2
+        ADDF    ZX,T1,CX        ; zx = t1 + cx
+        LD      A,(ITC)
+        DEC     A
+        LD      (ITC),A
+        JP      NZ,PITLP
+        ; survived MAXIT -> in the set
+        XOR     A               ; colour 0 (black)
+        JP      PPLOT
+PESC:   ; escaped: ec = MAXIT - ITC (1..62)
+        LD      A,MAXIT
+        LD      HL,ITC
+        SUB     (HL)            ; A = ec
+        LD      B,A             ; save ec
+        LD      A,(CMODE)
+        OR      A
+        JP      NZ,PSMTH
+        ; banded: 1 + (ec-1) mod 15
+        LD      A,B
+        DEC     A
+        CALL    MOD15
+        INC     A
+        JP      PPLOT
+PSMTH:  ; smooth: 1 + (ec*15)/63
+        LD      A,B
+        CALL    SMOOTH
+PPLOT:  CALL    PUTPIX          ; plot colour A at (PX,PY)
+
+        LD      HL,(PX)         ; next column
+        INC     HL
+        LD      (PX),HL
+        LD      DE,NXPIX
+        OR      A
+        SBC     HL,DE
+        JP      C,RPIX          ; px < 378 -> next pixel
+        LD      HL,(PY)         ; next row
+        INC     HL
+        LD      (PY),HL
+        LD      DE,NYPIX
+        OR      A
+        SBC     HL,DE
+        JP      C,RROW          ; py < 241 -> next row
+        RET
+
+;---------------------------------------------------------------------
+; SMOOTH - A (ec 1..62) -> smooth colour 1 + (ec*15)/63.
+;---------------------------------------------------------------------
+SMOOTH: LD      L,A
+        LD      H,0
+        ADD     HL,HL
+        ADD     HL,HL
+        ADD     HL,HL
+        ADD     HL,HL           ; HL = ec*16
+        LD      E,A
+        LD      D,0
+        OR      A
+        SBC     HL,DE           ; HL = ec*16 - ec = ec*15
+        LD      DE,63
+        LD      C,0
+SMDIV:  OR      A
+        SBC     HL,DE
+        JR      C,SMDN          ; HL < 63 -> done
+        INC     C
+        JR      SMDIV
+SMDN:   LD      A,C             ; C = (ec*15)/63  (0..14)
+        INC     A               ; 1..15
+        RET
+
+;---------------------------------------------------------------------
+; MOD15 - A = A mod 15 (A small) by repeated subtraction.
+;---------------------------------------------------------------------
+MOD15:  CP      15
+        RET     C
+        SUB     15
+        JR      MOD15
+
+;---------------------------------------------------------------------
+; PUTPIX - plot colour A (0..15) at pixel (PX,PY).  bytecol = px>>1;
+;   addr = 4300h+(bytecol<<8)+py; even px = hi nybble, odd = lo.
+;---------------------------------------------------------------------
+PUTPIX: LD      C,A             ; save colour
+        LD      HL,(PX)
+        LD      A,L
+        AND     1               ; B = px parity (0 even/left, 1 odd/right)
+        LD      B,A
+        SRL     H
+        RR      L               ; HL = px>>1 = bytecol (0..188), H=0
+        LD      A,43H
+        ADD     A,L
+        LD      H,A             ; addr_hi = 43h + bytecol
+        LD      A,(PY)          ; py low byte (0..240)
+        LD      L,A             ; addr_lo = py
+        LD      A,(HL)          ; current byte
+        BIT     0,B
+        JR      NZ,PPODD
+        AND     0FH             ; even: replace hi nybble
+        LD      D,A
+        LD      A,C
+        ADD     A,A
+        ADD     A,A
+        ADD     A,A
+        ADD     A,A             ; colour<<4
+        OR      D
+        LD      (HL),A
+        RET
+PPODD:  AND     0F0H            ; odd: replace lo nybble
+        OR      C
+        LD      (HL),A
+        RET
+
+;---------------------------------------------------------------------
+; SETPAL - load the 16-slot Colour Map from PALTAB (r,g,b nybbles).
+;---------------------------------------------------------------------
+SETPAL: LD      HL,PALTAB
+        LD      C,0             ; slot code 0..15
+        LD      B,16
+SPLP:   LD      A,(HL)          ; red
+        ADD     A,A
+        ADD     A,A
+        ADD     A,A
+        ADD     A,A             ; red<<4
+        OR      C               ; | slot code
+        OUT     (SDICM1),A
+        INC     HL
+        LD      A,(HL)          ; green
+        LD      E,A
+        INC     HL
+        LD      A,(HL)          ; blue
+        ADD     A,A
+        ADD     A,A
+        ADD     A,A
+        ADD     A,A             ; blue<<4
+        OR      E               ; | green
+        OUT     (SDICM2),A
+        INC     HL
+        INC     C
+        DJNZ    SPLP
+        RET
+
+;=====================================================================
+; CONSOLE + DECIMAL PRINT  (PRFLT/PR6/DIV10N/DIVHL10 from MANDEL.MAC)
+;=====================================================================
+; PRCORN - print the two view corners as re,im decimals.
+PRCORN: LD      DE,VIEWM
+        CALL    PSTR
+        PSHF    RE0
+        CALL    PRFLT
+        LD      A,','
+        CALL    PUTC
+        PSHF    IM0
+        CALL    PRFLT
+        CALL    PCRLF
+        PSHF    RE1
+        CALL    PRFLT
+        LD      A,','
+        CALL    PUTC
+        PSHF    IM1
+        CALL    PRFLT
+        CALL    PCRLF
+        RET
+PCRLF:  LD      A,13
+        CALL    PUTC
+        LD      A,10
+        CALL    PUTC
+        RET
+
+; PRFLT - print the float on TOS as [-]D.DDDDDD (|v| < 10).  Consumes TOS.
+PRFLT:  PSHF    ZERO4           ; v + 0 -> v ; status SIGN = sign of v
+        LD      A,FADD
+        CALL    APUCMD
+        BIT     6,A
+        JR      Z,PFL1
+        LD      A,'-'
+        CALL    PUTC
+        CMD     CHSF            ; TOS = |v|
+PFL1:   CMD     PTO             ; [|v|, |v|]
+        LD      A,FIXS
+        CALL    APUCMD
+        IN      A,(DATP)        ; pop int16 (MSB first)
+        LD      (TI+1),A
+        IN      A,(DATP)
+        LD      (TI),A          ; TI = trunc(|v|)
+        LD      A,(TI)
+        ADD     A,'0'
+        CALL    PUTC            ; integer digit
+        LD      A,'.'
+        CALL    PUTC
+        LD      HL,(TI)
+        CALL    ITOF            ; FTMP = float(TI)
+        PSHF    FTMP
+        LD      A,FSUB
+        CALL    APUCMD          ; [frac]
+        PSHF    MILLON
+        LD      A,FMUL
+        CALL    APUCMD          ; [frac*1e6]
+        LD      A,FIXD
+        CALL    APUCMD          ; [int32]
+        LD      HL,NUM+3        ; pop int32 -> NUM (LE)
+        LD      C,DATP
+        LD      B,4
+        INDR
+        CALL    PR6
+        RET
+
+; PR6 - print NUM (32-bit) as exactly 6 decimal digits.
+PR6:    LD      A,6
+        LD      (DCNT6),A
+PR6A:   CALL    DIV10N
+        ADD     A,'0'
+        PUSH    AF
+        LD      A,(DCNT6)
+        DEC     A
+        LD      (DCNT6),A
+        JR      NZ,PR6A
+        LD      A,6
+        LD      (DCNT6),A
+PR6B:   POP     AF
+        CALL    PUTC
+        LD      A,(DCNT6)
+        DEC     A
+        LD      (DCNT6),A
+        JR      NZ,PR6B
+        RET
+
+; DIV10N - NUM /= 10, remainder digit -> A.
+DIV10N: LD      HL,NUM+3        ; most-significant byte first
+        LD      B,4
+        LD      C,0             ; running remainder
+D10L:   LD      A,C
+        LD      D,A
+        LD      E,(HL)          ; DE = remainder*256 + byte
+        PUSH    HL
+        PUSH    BC
+        EX      DE,HL
+        CALL    DIVHL10         ; HL = quotient, A = remainder
+        POP     BC
+        LD      C,A
+        LD      A,L
+        POP     HL
+        LD      (HL),A
+        DEC     HL
+        DJNZ    D10L
+        LD      A,C
+        RET
+
+; DIVHL10 - HL /= 10, remainder -> A (0..9).
+DIVHL10: XOR    A
+        LD      B,16
+DV16:   ADD     HL,HL
+        RLA
+        CP      10
+        JR      C,DV16N
+        SUB     10
+        INC     L
+DV16N:  DJNZ    DV16
+        RET
+
+; PUTC - console out char in A (BDOS 2); preserves all registers.
+PUTC:   PUSH    AF
+        PUSH    BC
+        PUSH    DE
+        PUSH    HL
+        LD      E,A
+        LD      C,CONOUT
+        CALL    BDOS
+        POP     HL
+        POP     DE
+        POP     BC
+        POP     AF
+        RET
+
+; PSTR - print a '$'-terminated string at DE via BDOS 9.
+PSTR:   LD      C,PSTRNG
+        CALL    BDOS
+        RET
+
+;---------------------------------------------------------------------
+; APUCMD - issue APU command in A, wait not-busy, return status in A.
+;---------------------------------------------------------------------
+APUCMD: OUT     (STAP),A
+APUW:   IN      A,(STAP)
+        AND     SBUSY
+        JR      NZ,APUW
+        IN      A,(STAP)
+        RET
+
+;---------------------------------------------------------------------
+; ITOF - FTMP = float(HL) via FLTS (16-bit int -> float).
+;---------------------------------------------------------------------
+ITOF:   LD      A,L
+        OUT     (DATP),A
+        LD      A,H
+        OUT     (DATP),A
+        LD      A,FLTS
+        CALL    APUCMD
+        LD      HL,FTMP+3
+        LD      C,DATP
+        LD      B,4
+        INDR
+        RET
+
+;=====================================================================
+; DATA
+;=====================================================================
+BANNER: DB      'SDI Mandelbrot - 378x241, 16 colours, APU',13,10
+        DB      'Rendering (SDIMAND /S = smooth)...',13,10,'$'
+DONEM:  DB      'Rendered.  Image on the SDI (48KTP page 0).',13,10,'$'
+VIEWM:  DB      'View corners (re,im):',13,10,'$'
+
+; 16-slot palette, r,g,b nybbles (0..15).  Slot 0 = black (in-set);
+; 1..15 = a spectrum sweep for the escape bands.
+PALTAB: DB       0, 0, 0        ; 0  black (in-set)
+        DB       0, 0, 8        ; 1  dark blue
+        DB       0, 0,15        ; 2  blue
+        DB       0,10,15        ; 3  cyan
+        DB       0,15,10        ; 4  teal
+        DB       0,15, 0        ; 5  green
+        DB      10,15, 0        ; 6  yellow-green
+        DB      15,15, 0        ; 7  yellow
+        DB      15, 8, 0        ; 8  orange
+        DB      15, 0, 0        ; 9  red
+        DB      15, 6,10        ; 10 pink
+        DB      15, 0,15        ; 11 magenta
+        DB       8, 0,15        ; 12 purple
+        DB       8,10,15        ; 13 light blue
+        DB      10,10,10        ; 14 grey
+        DB      15,15,15        ; 15 white
+
+ZERO4:  DB      0,0,0,0         ; the Am9511 float 0.0
+
+; APU float scratch/vars (4 bytes each, chip-native format)
+FTMP:   DS      4
+FOUR:   DS      4
+DX:     DS      4
+DY:     DS      4
+RE0:    DS      4
+IM0:    DS      4
+RE1:    DS      4               ; opposite view corner
+IM1:    DS      4
+CX:     DS      4
+CY:     DS      4
+ZX:     DS      4
+ZY:     DS      4
+ZX2:    DS      4
+ZY2:    DS      4
+T0:     DS      4
+T1:     DS      4
+T3:     DS      4               ; const-build temps
+TA:     DS      4
+MILLON: DS      4               ; 1e6 (decimal print scale)
+
+TI:     DS      2               ; integer part during float print
+NUM:    DS      4               ; 32-bit int for decimal print
+DCNT6:  DS      1               ; PR6 digit counter
+CMODE:  DS      1               ; 0 = banded, 1 = smooth
+PX:     DS      2               ; current pixel column
+PY:     DS      2               ; current pixel row
+ITC:    DS      1               ; iteration countdown
+
+        DS      64              ; stack
+STKTOP:
+
+        END     START
+

@@ -1,0 +1,120 @@
+# SDI-Mandel - full-resolution 16-colour Mandelbrot on the Cromemco SDI
+
+A CP/M demo for CPMEMU that renders the Mandelbrot set at the SDI's
+**full 16-colour resolution (378 x 241, nybble-48K)**, with every bit of
+floating-point done on the **Am9511 APU**, and the 48K frame buffer held
+on a **Cromemco 48KTP** dual-port RAM board so the picture coexists with
+CP/M.
+
+The Z80 never does floating point itself - it shuttles 4-byte operands to
+the APU's byte stack and issues opcodes (the same engine as the Tek
+`Demos\mandel`).  Each pixel is coloured by how fast `z = z^2 + c`
+escapes; in-set pixels are black.
+
+```
+   Z80  --push/pop floats-->  Am9511 APU   (ports A2/A3)
+    |                          z = z^2 + c
+    |  escape count -> Colour Map slot
+    v
+   48KTP page 0  (banked at 4000-FFFF via OUT 40h)  --cable-->  SDI
+                                                         (TP=1 scans it)
+                                                          |
+                                          sdi-display window (TCP 13752)
+```
+
+## Run it
+
+```
+build.bat            (once - assembles SDIMAND.COM, see below)
+SDIMAND.BAT          banded colour
+SDIMAND.BAT /S       smooth colour
+```
+
+`SDIMAND.BAT` opens the SDI display window (kept open with `--keep`) and
+runs the headless emulator, which boots CP/M, runs `SDIMAND.COM`, and
+streams the picture to the window **as it paints in** top-to-bottom.
+When the render finishes the window holds the image - press **Esc** or
+close it to quit.
+
+The program also prints the view's complex-plane corners to the console,
+e.g.:
+
+```
+View corners (re,im):
+-2.250000,-0.956349
+0.750000,0.956349
+```
+
+(These are ready for the planned zoom feature - copy a region's corners
+to re-render it.)
+
+## Colour modes
+
+| Command | Colouring |
+|---|---|
+| `SDIMAND` | **banded** - colours repeat every 15 escape iterations (concentric contours) |
+| `SDIMAND /S` | **smooth** - one gradient from the boundary in to the set |
+
+Colour Map slot 0 is black (the in-set silhouette); slots 1..15 are a
+blue -> cyan -> green -> yellow -> red -> white sweep loaded at startup.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `SDIMAND.MAC` | Z80 source (M80 `.Z80` / L80).  The whole demo. |
+| `build.bat` | Headless build via CPMEMUTK -> `SDIMAND.COM`. |
+| `SDIMAND.BAT` | Launch the demo (display window + render). |
+| `CPMFMT.PY` | Formats the source as CP/M text (CRLF + Ctrl-Z) before staging. |
+| `tk\` | CPMEMUTK build/run harness (see below). |
+
+### `tk\` harness
+
+Mirrors the `SDI-48KTP-Tetris` model.  `tk\cpmemutk.exe` boots CP/M from
+local `.unpacked` disks (`diskmap.json`: A = `qpm22d01` system disk,
+B = `src.unpacked` work disk with `M80.COM` / `L80.COM`).
+
+- `build.tks` - assemble + link `SDIMAND.MAC` -> `SDIMAND.COM` on B:.
+- `run.tks` / `runs.tks` - boot + run `SDIMAND` / `SDIMAND /S` (used by
+  `SDIMAND.BAT`; also the headless verify path).
+- `CPMEMU.CNF` - the machine: APU on, SDI on, `SDI_48KTP = 2`, console.
+
+The build tool, the CP/M system disk and the M80/L80 binaries are
+local-use (git-ignored).  `tk\cpmemutk.exe` must be current (48KTP
+support): rebuild it from the CPMEMU repo with `cpmemu\build-tk.bat` and
+copy `cpmemu\build-tk\cpmemutk.exe` into `tk\`.
+
+## Build (on CP/M, with M80/L80)
+
+`build.bat` does this headlessly, but the manual equivalent is:
+
+```
+M80 =SDIMAND
+L80 SDIMAND,SDIMAND/N/E
+```
+
+## How it works
+
+- **48KTP banking discipline.**  The program and its variables live below
+  `4000h` (the common low 16K).  It banks 48KTP page 0 into `4000-FFFF`
+  (`OUT 40h,20h`), draws there, then banks main memory back
+  (`OUT 40h,01h`) before touching the BDOS again - so CP/M's BIOS/BDOS
+  (which the video RAM hides while banked) stays reachable for the
+  console I/O done before and after the render.
+- **Live paint.**  The display is enabled *before* the render, so each
+  pixel write marks the page dirty and the SDI streams the changed rows -
+  you watch the set build instead of waiting on black.
+- **Frame buffer.**  48K nybble mode: image at `4300h`, column-major
+  (`addr = 4300h + (bytecol<<8) + row`), two horizontal pixels per byte
+  (high nybble = left).
+- **Escape colouring.**  `ec = MAXIT - ITC` at escape; banded =
+  `1 + (ec-1) mod 15`, smooth = `1 + (ec*15)/63`.  `MAXIT = 63`.
+- **View.**  Square pixels; re in `[-2.25, 0.75]` across 378 px, im
+  centred on 0.  The set is fully visible (tips just cropped).
+
+**Precision limit:** the Am9511 is single precision (~7 digits), so a
+future zoom will bottom out around 2^24.
+
+## Authors
+
+Neil Breeden & Claude, 2026.

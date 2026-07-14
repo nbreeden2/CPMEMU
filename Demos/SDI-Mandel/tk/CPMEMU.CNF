@@ -1,0 +1,40 @@
+# CPMEMU.CNF - CPMEMUTK turnkey config for SDI-Mandel (build + run).
+# Boots CP/M from local .unpacked disks via the in-process FIF core.
+# APU + SDI + two 48KTP boards are enabled so the same config both builds
+# SDIMAND.MAC (M80/L80 ignore them) and runs SDIMAND.COM against an SDI
+# display on TCP 13752.  ASCII only. LOCAL USE ONLY.
+
+VERBOSE = 1
+
+# IMSAI boot ROM (MEMON/80 at F800). AUTOSTART releases the CPU into it at
+# power-on; the driver then injects "BO" to boot from FIF drive A.
+ROM = .\memon80.hex
+AUTOSTART = F800
+
+# In-process disk core: serve the drives in this diskmap.json directly.
+FIF = internal
+FIF_LOCAL = .\diskmap.json
+
+# Card set: APU (Mandelbrot math) + SDI colour graphics + two 48KTP
+# dual-port RAM boards (page 0 shown, page 1 reserved for the future zoom
+# crosshair buffer).  Disk controllers other than FIF stay off.
+DCDD = off
+MMU  = off
+RTC  = off
+APU  = on
+DAZZLER = off
+SOUND   = off
+SDI          = on
+SDI_HOST     = 127.0.0.1
+SDI_PORT_TCP = 13752
+SDI_48KTP    = 2
+
+CPU_SPEED = 0
+
+# Console on the cpmemu window (stdin/stdout).
+[SIO2]
+CHA = cmd
+CHB = cmd
+[SIO2B]
+CHA = cmd
+[]
