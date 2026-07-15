@@ -144,27 +144,364 @@ START:  LD      SP,STKTOP
         CALL    Z,ZFIT          ; yes -> fit the view to that complex box
         CALL    CALCRC          ; RE1/IM1 for the readout (from final view)
 
-        LD      A,BNKPG0
-        OUT     (SDIBNK),A      ; 4000-FFFF -> 48KTP page 0
-        CALL    CLRFB           ; clear the page to black
-        CALL    SETPAL          ; load the 16-slot Colour Map
-
-        LD      A,MODE48        ; enable display BEFORE rendering: the SDI
-        OUT     (SDICTL),A      ; streams dirty rows, so the picture paints
-        LD      A,TPSCAN        ; in live, top-to-bottom
+        CALL    SETPAL          ; load the 16-slot Colour Map (persists)
+        LD      A,MODE48        ; enable the display + scan page 0 so RENDER
+        OUT     (SDICTL),A      ; paints dirty rows in live
+        LD      A,TPSCAN
         OUT     (SDICT2),A
-
-        CALL    RENDER          ; iterate + plot the whole picture
-
-        LD      A,BNKMEM
-        OUT     (SDIBNK),A      ; main memory back (BDOS visible again)
+        CALL    DODRAW          ; clear + render the current view
 
         LD      DE,DONEM
         CALL    PSTR
-        CALL    PRCORN          ; view corners to the console
-        JP      0               ; warm boot back to CCP (we replaced SP, so
-                                ; a plain RET would pop a stale address).
-                                ; The image persists on the SDI (TP stays 1).
+
+; ---- interactive: PAUSE -> Z zoom -> GO -> PAUSE ... ; ESC quits ------
+PAUSE:  CALL    PRCORN          ; current view corners
+        LD      DE,PAUSEM
+        CALL    PSTR
+PWAIT:  CALL    GETKEY
+        OR      A
+        JR      Z,PWAIT
+        CP      1BH             ; ESC -> quit (image persists on the SDI)
+        JP      Z,PQUIT
+        AND     0DFH
+        CP      'Z'             ; Z -> enter zoom mode
+        JP      Z,ZOOM
+        JR      PWAIT
+PQUIT:  JP      0               ; warm boot; SP was replaced, so no RET
+
+;---------------------------------------------------------------------
+; DODRAW - bank in page 0, clear it, render the current view, bank out.
+;---------------------------------------------------------------------
+DODRAW: LD      A,BNKPG0
+        OUT     (SDIBNK),A
+        CALL    CLRFB
+        CALL    RENDER
+        LD      A,BNKMEM
+        OUT     (SDIBNK),A
+        RET
+
+;---------------------------------------------------------------------
+; GETKEY - non-blocking console read (BDOS 6, E=FF).  A = char or 0.
+;---------------------------------------------------------------------
+GETKEY: PUSH    BC
+        PUSH    DE
+        PUSH    HL
+        LD      E,0FFH
+        LD      C,6
+        CALL    BDOS
+        POP     HL
+        POP     DE
+        POP     BC
+        RET
+
+;---------------------------------------------------------------------
+; ZOOM - interactive target rectangle.  AWSD move 1px, +/- resize,
+;   Enter/Space zoom into it, Esc quit.  XOR outline (self-erasing:
+;   the same DRAWBOX both draws and erases).
+;---------------------------------------------------------------------
+ZOOM:   LD      HL,189          ; centred, ~1/3-screen box (126x80)
+        LD      (BOXCX),HL
+        LD      HL,120
+        LD      (BOXCY),HL
+        LD      HL,126
+        LD      (BOXW),HL
+        LD      HL,80
+        LD      (BOXH),HL
+        LD      A,BNKPG0        ; draw the initial rectangle
+        OUT     (SDIBNK),A
+        CALL    DRAWBOX
+        LD      A,BNKMEM
+        OUT     (SDIBNK),A
+ZKEY:   CALL    GETKEY
+        OR      A
+        JR      Z,ZKEY
+        CP      1BH             ; ESC
+        JP      Z,ZESC
+        CP      0DH             ; Enter -> go
+        JP      Z,ZGO
+        CP      20H             ; Space -> go
+        JP      Z,ZGO
+        CP      '+'             ; grow
+        JP      Z,ZGROW
+        CP      '='             ; unshifted '+' key -> grow too
+        JP      Z,ZGROW
+        CP      '-'             ; shrink
+        JP      Z,ZSHR
+        AND     0DFH            ; WASD, case-insensitive
+        CP      'A'
+        JP      Z,ZML
+        CP      'D'
+        JP      Z,ZMR
+        CP      'W'
+        JP      Z,ZMU
+        CP      'S'
+        JP      Z,ZMD
+        JP      ZKEY
+
+ZML:    CALL    RBEG            ; erase, move left, redraw
+        LD      HL,(BOXCX)
+        DEC     HL
+        LD      (BOXCX),HL
+        JR      ZUPD
+ZMR:    CALL    RBEG
+        LD      HL,(BOXCX)
+        INC     HL
+        LD      (BOXCX),HL
+        JR      ZUPD
+ZMU:    CALL    RBEG
+        LD      HL,(BOXCY)
+        DEC     HL
+        LD      (BOXCY),HL
+        JR      ZUPD
+ZMD:    CALL    RBEG
+        LD      HL,(BOXCY)
+        INC     HL
+        LD      (BOXCY),HL
+        JR      ZUPD
+ZGROW:  CALL    RBEG            ; width +3, height +2 (approx aspect)
+        LD      HL,(BOXW)
+        INC     HL
+        INC     HL
+        INC     HL
+        LD      (BOXW),HL
+        LD      HL,(BOXH)
+        INC     HL
+        INC     HL
+        LD      (BOXH),HL
+        JR      ZUPD
+ZSHR:   CALL    RBEG
+        LD      HL,(BOXW)
+        DEC     HL
+        DEC     HL
+        DEC     HL
+        LD      (BOXW),HL
+        LD      HL,(BOXH)
+        DEC     HL
+        DEC     HL
+        LD      (BOXH),HL
+        JR      ZUPD
+ZUPD:   CALL    CLBOX           ; clamp to screen + min/max
+        CALL    REND
+        JP      ZKEY
+
+; RBEG - bank in page 0 + erase the current rectangle (XOR).
+RBEG:   LD      A,BNKPG0
+        OUT     (SDIBNK),A
+        CALL    DRAWBOX
+        RET
+; REND - draw the current rectangle (XOR) + bank main memory back.
+REND:   CALL    DRAWBOX
+        LD      A,BNKMEM
+        OUT     (SDIBNK),A
+        RET
+
+ZESC:   CALL    RBEG            ; erase outline, bank out, quit
+        LD      A,BNKMEM
+        OUT     (SDIBNK),A
+        JP      0
+
+ZGO:    CALL    RBEG            ; erase outline
+        LD      A,BNKMEM
+        OUT     (SDIBNK),A
+        CALL    BOX2C           ; box pixels -> complex corners (current view)
+        CALL    ZFIT            ; aspect-fit -> new RE0/IM0/DX/DY
+        CALL    CALCRC
+        CALL    DODRAW          ; render the zoomed view
+        JP      PAUSE
+
+;---------------------------------------------------------------------
+; BOX2C - current pixel box -> complex corners CX1/CY1..CX2/CY2 via the
+;   current view (RE0/IM0/DX/DY).  ZFIT then fits it to the screen.
+;---------------------------------------------------------------------
+BOX2C:  CALL    BOXEDG
+        LD      HL,(LFT)
+        CALL    ITOF
+        MULF    CX1,FTMP,DX
+        ADDF    CX1,CX1,RE0
+        LD      HL,(TOPV)
+        CALL    ITOF
+        MULF    CY1,FTMP,DY
+        ADDF    CY1,CY1,IM0
+        LD      HL,(RGT)
+        CALL    ITOF
+        MULF    CX2,FTMP,DX
+        ADDF    CX2,CX2,RE0
+        LD      HL,(BOTV)
+        CALL    ITOF
+        MULF    CY2,FTMP,DY
+        ADDF    CY2,CY2,IM0
+        RET
+
+;---------------------------------------------------------------------
+; BOXEDG - LFT/RGT/TOP/BOT (word) from centre BOXCX/BOXCY + size W/H.
+;---------------------------------------------------------------------
+BOXEDG: LD      HL,(BOXW)
+        SRL     H
+        RR      L               ; halfw
+        LD      B,H
+        LD      C,L
+        LD      HL,(BOXCX)
+        OR      A
+        SBC     HL,BC
+        LD      (LFT),HL
+        LD      HL,(BOXCX)
+        ADD     HL,BC
+        LD      (RGT),HL
+        LD      HL,(BOXH)
+        SRL     H
+        RR      L               ; halfh
+        LD      B,H
+        LD      C,L
+        LD      HL,(BOXCY)
+        OR      A
+        SBC     HL,BC
+        LD      (TOPV),HL
+        LD      HL,(BOXCY)
+        ADD     HL,BC
+        LD      (BOTV),HL
+        RET
+
+;---------------------------------------------------------------------
+; DRAWBOX - XOR the 4 edges of the current box onto page 0 (banked in).
+;---------------------------------------------------------------------
+DRAWBOX: CALL   BOXEDG
+        LD      A,(TOPV)        ; top edge
+        LD      (EDPY),A
+        CALL    HEDGE
+        LD      A,(BOTV)        ; bottom edge
+        LD      (EDPY),A
+        CALL    HEDGE
+        LD      HL,(LFT)        ; left edge
+        LD      (EDPX),HL
+        CALL    VEDGE
+        LD      HL,(RGT)        ; right edge
+        LD      (EDPX),HL
+        CALL    VEDGE
+        RET
+
+; HEDGE - XOR a horizontal run at row (EDPY), px = LFT..RGT inclusive.
+HEDGE:  LD      HL,(LFT)
+HEDL:   LD      A,(EDPY)
+        LD      B,A
+        PUSH    HL
+        CALL    XORPX
+        POP     HL
+        LD      DE,(RGT)
+        CALL    CMPHLDE         ; carry if HL < RGT
+        RET     NC              ; HL >= RGT -> RGT was just drawn, done
+        INC     HL
+        JR      HEDL
+
+; VEDGE - XOR a vertical run at column (EDPX), py = TOP..BOT inclusive.
+VEDGE:  LD      A,(TOPV)        ; py (low byte; <= 240)
+VEDL:   LD      B,A
+        PUSH    BC
+        LD      HL,(EDPX)
+        CALL    XORPX
+        POP     BC
+        LD      A,(BOTV)
+        CP      B               ; BOT == py ? -> done
+        RET     Z
+        LD      A,B
+        INC     A
+        JR      VEDL
+
+; XORPX - XOR pixel (HL = px, B = py) nybble with 0F.  Self-erasing.
+XORPX:  LD      A,L
+        AND     1               ; parity: 0 even/left (hi), 1 odd/right (lo)
+        LD      C,A
+        SRL     H
+        RR      L               ; HL = px>>1 = bytecol
+        LD      A,43H
+        ADD     A,L
+        LD      H,A             ; addr_hi
+        LD      L,B             ; addr_lo = py
+        LD      A,C
+        OR      A
+        JR      NZ,XPOD
+        LD      A,(HL)          ; even: flip hi nybble
+        XOR     0F0H
+        LD      (HL),A
+        RET
+XPOD:   LD      A,(HL)          ; odd: flip lo nybble
+        XOR     0FH
+        LD      (HL),A
+        RET
+
+; CMPHLDE - carry set iff HL < DE (unsigned).
+CMPHLDE: LD     A,H
+        CP      D
+        RET     C
+        RET     NZ
+        LD      A,L
+        CP      E
+        RET
+
+;---------------------------------------------------------------------
+; CLBOX - clamp W/H to [min,max] and re-centre so the box stays on the
+;   378x241 screen.
+;---------------------------------------------------------------------
+CLBOX:  LD      HL,(BOXW)       ; W >= 12
+        LD      DE,12
+        CALL    CMPHLDE
+        JR      NC,CLB1
+        LD      HL,12
+        LD      (BOXW),HL
+        LD      HL,8
+        LD      (BOXH),HL
+CLB1:   LD      HL,(BOXW)       ; W <= 378
+        LD      DE,379
+        CALL    CMPHLDE
+        JR      C,CLB2
+        LD      HL,378
+        LD      (BOXW),HL
+        LD      HL,240
+        LD      (BOXH),HL
+CLB2:   LD      HL,(BOXW)       ; halfw
+        SRL     H
+        RR      L
+        LD      (HALFW),HL
+        LD      DE,(HALFW)      ; cx >= halfw
+        LD      HL,(BOXCX)
+        CALL    CMPHLDE
+        JR      NC,CLB3
+        LD      HL,(HALFW)
+        LD      (BOXCX),HL
+CLB3:   LD      HL,377          ; hi = 377 - halfw ; cx <= hi
+        LD      DE,(HALFW)
+        OR      A
+        SBC     HL,DE
+        LD      (HITMP),HL
+        LD      DE,(HITMP)
+        INC     DE
+        LD      HL,(BOXCX)
+        CALL    CMPHLDE
+        JR      C,CLB4
+        LD      HL,(HITMP)
+        LD      (BOXCX),HL
+CLB4:   LD      HL,(BOXH)       ; halfh
+        SRL     H
+        RR      L
+        LD      (HALFH),HL
+        LD      DE,(HALFH)      ; cy >= halfh
+        LD      HL,(BOXCY)
+        CALL    CMPHLDE
+        JR      NC,CLB5
+        LD      HL,(HALFH)
+        LD      (BOXCY),HL
+CLB5:   LD      HL,240          ; hi = 240 - halfh ; cy <= hi
+        LD      DE,(HALFH)
+        OR      A
+        SBC     HL,DE
+        LD      (HITMP),HL
+        LD      DE,(HITMP)
+        INC     DE
+        LD      HL,(BOXCY)
+        CALL    CMPHLDE
+        RET     C
+        LD      HL,(HITMP)
+        LD      (BOXCY),HL
+        RET
 
 ;---------------------------------------------------------------------
 ; PARSE - command-tail scan.  Switches:
@@ -850,6 +1187,7 @@ BANNER: DB      'SDI Mandelbrot - 378x241, 16 colours, APU',13,10
         DB      'Rendering (SDIMAND /S = smooth)...',13,10,'$'
 DONEM:  DB      'Rendered.  Image on the SDI (48KTP page 0).',13,10,'$'
 VIEWM:  DB      'View corners (re,im):',13,10,'$'
+PAUSEM: DB      'Z = zoom     ESC = exit',13,10,'$'
 
 ; 16-slot palette, r,g,b nybbles (0..15).  Slot 0 = black (in-set);
 ; 1..15 = a spectrum sweep for the escape bands.
@@ -921,6 +1259,21 @@ TPTR:   DS      2               ; command-tail parse pointer
 PX:     DS      2               ; current pixel column
 PY:     DS      2               ; current pixel row
 ITC:    DS      1               ; iteration countdown
+
+; interactive zoom rectangle (pixel coords)
+BOXCX:  DS      2               ; centre column
+BOXCY:  DS      2               ; centre row
+BOXW:   DS      2               ; width
+BOXH:   DS      2               ; height
+LFT:    DS      2               ; edges (from centre + size)
+RGT:    DS      2
+TOPV:   DS      2
+BOTV:   DS      2
+EDPX:   DS      2               ; DRAWBOX current column
+EDPY:   DS      1               ; DRAWBOX current row
+HALFW:  DS      2               ; clamp scratch
+HALFH:  DS      2
+HITMP:  DS      2
 
         DS      64              ; stack
 STKTOP:
