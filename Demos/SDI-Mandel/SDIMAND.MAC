@@ -154,7 +154,9 @@ START:  LD      SP,STKTOP
         LD      DE,DONEM
         CALL    PSTR
         CALL    PRCORN          ; view corners to the console
-        RET                     ; back to CCP; image persists (TP stays 1)
+        JP      0               ; warm boot back to CCP (we replaced SP, so
+                                ; a plain RET would pop a stale address).
+                                ; The image persists on the SDI (TP stays 1).
 
 ;---------------------------------------------------------------------
 ; PARSE - scan the command tail; any 'S'/'s' selects smooth colour.
