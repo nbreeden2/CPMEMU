@@ -1,5 +1,6 @@
-# CPMEMUTK build/run tool (local-use-only; rebuild via cpmemu\build-tk.bat)
+# Build/run emulators (local-use-only; rebuilt from the CPMEMU repo)
 tk/cpmemutk.exe
+tk/cpmemu.exe
 tk/*.log
 tk/*.xml
 

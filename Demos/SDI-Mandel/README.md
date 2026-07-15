@@ -26,27 +26,46 @@ escapes; in-set pixels are black.
 
 ```
 build.bat            (once - assembles SDIMAND.COM, see below)
-SDIMAND.BAT          banded colour
-SDIMAND.BAT /S       smooth colour
+SDIMAND.BAT          run the demo
 ```
 
 `SDIMAND.BAT` opens the SDI display window (kept open with `--keep`) and
-runs the headless emulator, which boots CP/M, runs `SDIMAND.COM`, and
-streams the picture to the window **as it paints in** top-to-bottom.
-When the render finishes the window holds the image - press **Esc** or
-close it to quit.
-
-The program also prints the view's complex-plane corners to the console,
-e.g.:
+an **interactive** cpmemu console.  At the `>` prompt:
 
 ```
-View corners (re,im):
--2.250000,-0.956349
-0.750000,0.956349
+BO                 (boot CP/M)
+B:                 (switch to the work drive)
+SDIMAND            banded colour
+SDIMAND /S         smooth colour
+SDIMAND /P1=re,im /P2=re,im    jump straight to that complex box
 ```
 
-(These are ready for the planned zoom feature - copy a region's corners
-to re-render it.)
+The picture paints in **live**, top-to-bottom, then pauses.
+
+> The zoom is keyboard-driven, so the demo needs an **interactive**
+> console - it runs the normal `cpmemu.exe` (not the headless build tool
+> `cpmemutk`, which can't feed keystrokes).  The console needs the
+> **APU on** (SDIMAND does all its maths on the Am9511).
+
+## Interactive zoom
+
+After each render the program pauses (`Z = zoom   ESC = exit`).  Press
+**Z** for a target rectangle - an aspect-locked XOR outline over the
+picture:
+
+| Key | Action |
+|---|---|
+| `A` `W` `S` `D` | move the box left / up / down / right (1px; hold to travel) |
+| `+` / `-` | grow / shrink (keeps the screen's proportion) |
+| `Enter` / `Space` | zoom in - re-render just the boxed region |
+| `Esc` | exit (the image stays on the SDI) |
+
+Zoom is one-way (in).  Each zoom prints the new view corners, e.g.
+`-0.752842,0.100000 / -0.737157,0.110000` - which are exactly what
+`/P1=re,im /P2=re,im` takes, so you can re-render a found region at will.
+
+**Precision:** the Am9511 is single precision (~7 digits), so the useful
+zoom bottoms out around 2^24 - past that the boundary goes blocky.
 
 ## Colour modes
 
@@ -64,7 +83,7 @@ blue -> cyan -> green -> yellow -> red -> white sweep loaded at startup.
 |---|---|
 | `SDIMAND.MAC` | Z80 source (M80 `.Z80` / L80).  The whole demo. |
 | `build.bat` | Headless build via CPMEMUTK -> `SDIMAND.COM`. |
-| `SDIMAND.BAT` | Launch the demo (display window + render). |
+| `SDIMAND.BAT` | Launch the demo (SDI window + interactive cpmemu console). |
 | `CPMFMT.PY` | Formats the source as CP/M text (CRLF + Ctrl-Z) before staging. |
 | `tk\` | CPMEMUTK build/run harness (see below). |
 
