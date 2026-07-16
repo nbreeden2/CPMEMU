@@ -82,6 +82,7 @@ blue -> cyan -> green -> yellow -> red -> white sweep loaded at startup.
 | File | Purpose |
 |---|---|
 | `SDIMAND.MAC` | Z80 source (M80 `.Z80` / L80).  The whole demo. |
+| `SDIMAND.DOC` | On-disk user guide (CP/M text; `TYPE SDIMAND.DOC`). |
 | `build.bat` | Headless build via CPMEMUTK -> `SDIMAND.COM`. |
 | `SDIMAND.BAT` | Launch the demo (SDI window + interactive cpmemu console). |
 | `CPMFMT.PY` | Formats the source as CP/M text (CRLF + Ctrl-Z) before staging. |

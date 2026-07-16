@@ -13,12 +13,13 @@ pushd "%HERE%"
 
 echo === SDI-MANDEL Build ===
 
-echo [build] formatting source (CRLF + Ctrl-Z)
-python CPMFMT.PY SDIMAND.MAC
+echo [build] formatting source + doc (CRLF + Ctrl-Z)
+python CPMFMT.PY SDIMAND.MAC SDIMAND.DOC
 if errorlevel 1 goto fail
 
-echo [build] staging source onto B:
+echo [build] staging source + doc onto B:
 copy /Y "%HERE%SDIMAND.MAC" "%WORK%\" >NUL || goto stage_fail
+copy /Y "%HERE%SDIMAND.DOC" "%WORK%\" >NUL || goto stage_fail
 
 echo [build] running cpmemutk
 "%HERE%tk\cpmemutk.exe" --script "%HERE%tk\build.tks" --log "%HERE%tk\build.log" --report "%HERE%tk\build.xml"

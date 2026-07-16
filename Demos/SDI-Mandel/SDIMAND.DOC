@@ -1,0 +1,73 @@
+SDIMAND - Mandelbrot set on the Cromemco SDI, computed on the Am9511
+====================================================================
+
+SDIMAND draws the Mandelbrot set in 16 colours at the SDI's full
+378 x 241 resolution.  Every floating-point calculation runs on the
+Am9511 arithmetic processor (the S-100 hardware FPU); the Z80 only
+shuttles operands to the chip and plots pixels.  The 48K picture lives
+on a Cromemco 48KTP dual-port RAM board, so it coexists with CP/M.
+
+
+REQUIRES
+--------
+  - Cromemco SDI colour graphics card (ports 80-83H) + a monitor
+  - one or two 48KTP dual-port RAM boards, banked at port 40H
+  - an Am9511 arithmetic processor (ports A2-A3H)
+
+
+RUN
+---
+  SDIMAND                  full set, banded colour
+  SDIMAND /S               full set, smooth colour
+  SDIMAND /P1=r,i /P2=r,i  jump straight to that complex-plane box
+
+The picture paints in from the top.  When it finishes the program
+pauses and prints the view's corner coordinates.
+
+
+COLOUR
+------
+  banded   colours repeat every 15 escape steps (concentric contours)
+  smooth   one gradient from the boundary in to the set
+
+Points that stay in the set are black; points that escape take one of
+colours 1..15 according to how quickly they left.
+
+
+ZOOM
+----
+At the pause, press  Z  to bring up a target rectangle (a bright XOR
+outline drawn over the picture).  Then:
+
+  A  W  S  D    move the box     left  up  down  right   (hold to travel)
+  +   or   -    grow / shrink the box  (keeps the screen's proportion)
+  ENTER         zoom in - re-render just the boxed region
+  SPACE         same as ENTER
+  ESC           leave (the picture stays on the screen)
+
+Zoom is one-way (in).  After each zoom the two corners are printed:
+
+      View corners (re,im):
+      -0.752842,0.100000
+      -0.737157,0.110000
+
+Copy them into
+
+      SDIMAND /P1=-0.752842,0.100000 /P2=-0.737157,0.110000
+
+to reproduce that exact region at any time.
+
+Press  ESC  at the pause (or in zoom mode) to return to CP/M; the
+picture stays on the SDI.
+
+
+PRECISION
+---------
+The Am9511 is single precision (about 7 digits), so the deepest useful
+zoom is around sixteen-million to one.  Past that, neighbouring pixels
+compute the same complex number and the boundary goes blocky, then
+flat.
+
+
+                                             Neil Breeden & Claude, 2026
+
