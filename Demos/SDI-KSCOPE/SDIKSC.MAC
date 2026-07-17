@@ -1,0 +1,369 @@
+;=====================================================================
+; SDIKSC - Bill Sudbrink's Cromemco Dazzler KALEIDOSCOPE, ported to the
+;          Cromemco SDI in max-resolution 16-colour mode (378x241 nybble)
+;          running under CP/M via the 48KTP dual-port RAM.
+;
+; The original (KSCOPE.ASM, Dazzler, 64x64) has two parts: a compact
+; register-math ENGINE that evolves B/C (coords) and D/E/H (mask, colour,
+; phase) into a 4-fold-symmetric colour field, and a Dazzler-specific
+; PLOT routine tied to that card's quirky quadrant framebuffer.
+;
+; This port keeps the engine verbatim and rewrites the plot for the SDI:
+; the evolving coordinates map to a native ~240x240 square centred on the
+; screen (finer detail than the 64x64 original), 4-fold-mirrored around
+; the centre, each point SET to the current colour (colour 0 = erase, the
+; original's draw/erase wave that drives the animation).
+;
+; The SDI scans 48KTP page 0 live while we draw into it, so this is a
+; single-buffer demo - the picture evolving on screen IS the show. A key
+; press returns to CP/M with the last frame left on the display.
+;
+; Z80 source (M80 .Z80 / L80), single module.  Bill Sudbrink 1970s;
+; SDI port Neil Breeden & Claude 2026.
+;=====================================================================
+        .Z80
+        CSEG
+
+;----- CP/M ----------------------------------------------------------
+BDOS    EQU     5
+PRINT   EQU     9               ; BDOS 9: print $-string
+DIRCON  EQU     6               ; BDOS 6: direct console I/O (E=FF -> in)
+
+;----- SDI ports -----------------------------------------------------
+SDICM1  EQU     80H             ; Colour Map byte 1 (RRRR CCCC)
+SDICM2  EQU     81H             ; Colour Map byte 2 (BBBB GGGG) - commits
+SDICTL  EQU     82H             ; control (E S D R C F B A)
+SDICT2  EQU     83H             ; secondary (.. .. .. .. AF IN PI TP)
+SDIBNK  EQU     40H             ; 48KTP one-hot bank select
+
+MODE48  EQU     0C0H            ; E=1 S=1 F=0 -> 48K nybble, screen on
+TPSCAN  EQU     01H             ; TP=1 PI=0 -> SDI scans 48KTP page 0
+BNKPG0  EQU     20H             ; OUT 40h,20h -> bank 5 = page 0 in
+BNKMEM  EQU     01H             ; OUT 40h,01h -> main memory back
+
+;----- geometry (48K nybble: 378 wide x 241 tall) --------------------
+; Native ~240x240 square, centred. px_A = XOFF + scale(B); the mirror is
+; px_B = SCRW - px_A (about centre 189). scale(v) = v-(v>>4) = v*15/16,
+; so v 0..255 -> 0..240 and the height fills exactly. py = scale(C),
+; mirror py_C = 240 - py_A about centre 120.
+XOFF    EQU     69              ; (378 - 240)/2, horizontal centring
+SCRW    EQU     378             ; = XOFF + 240 + XOFF (px mirror pivot*2)
+CELL    EQU     4               ; tile size: a 60x60 coherent grid of 4x4
+                                ; tiles perfectly fills the 240x240 square.
+                                ; The grid uses the top bits of B/C (the
+                                ; meaningful pattern); the low bits - which
+                                ; at full resolution are just chaotic noise
+                                ; - are dropped by >>2 before scaling.
+IMGBAS  EQU     4300H           ; 48K nybble image start (col 0x43)
+BANKED  EQU     0C000H          ; size of the banked window (0x4000-0xFFFF)
+
+START:
+        DI                      ; the original disables ints; do the same
+        LD      SP,STK
+
+        LD      DE,SIGNON       ; announce on the console (BDOS lives high,
+        LD      C,PRINT         ; so print BEFORE we bank the 48KTP in)
+        CALL    BDOS
+
+        CALL    SETPAL          ; load the 16-slot Colour Map (screen off)
+        LD      A,MODE48
+        OUT     (SDICTL),A      ; display on, 48K nybble
+        LD      A,TPSCAN
+        OUT     (SDICT2),A      ; scan 48KTP page 0
+
+        LD      A,BNKPG0
+        OUT     (SDIBNK),A      ; bank page 0 into 0x4000-0xFFFF
+        CALL    CLRFB           ; clear it to black
+        ; page 0 stays banked in; the engine plots into it live. Main
+        ; memory (BDOS) is banked back only for the periodic key check.
+
+        ; --- engine state (matches the original's live-in registers) ---
+        LD      B,0             ; B,C = evolving coordinates
+        LD      C,0
+        LD      D,0             ; D = evolve mask / slow drift
+        LD      E,3FH           ; E = inner counter (63..0)
+        LD      H,1FH           ; H = middle counter / colour phase
+
+;---------------------------------------------------------------------
+; Main loop - one evolve + 4-fold plot per pass (engine = original).
+;---------------------------------------------------------------------
+KLOOP:
+        ; C += (B ror 2) & D
+        LD      A,B
+        RRCA
+        RRCA
+        AND     D
+        ADD     A,C
+        LD      C,A
+        ; B -= (C ror 2) & D   (C = the value just computed)
+        RRCA
+        RRCA
+        AND     D
+        LD      L,A
+        LD      A,B
+        SUB     L
+        LD      B,A
+
+        ; colour cycles with the phase: (H&1F)>>2 -> 0..7, the Dazzler's
+        ; 8-colour set.  16 colours (SDI max) give twice the hue variation,
+        ; so neighbouring tiles contrast harder and the eye reads breakup;
+        ; 8 hues hold the pattern together, matching the original card.
+        LD      A,H
+        AND     1FH
+        SRL     A
+        SRL     A               ; -> 0..7
+        LD      (COL),A
+        PUSH    BC              ; preserve engine state across the plot
+        PUSH    DE
+        PUSH    HL
+        CALL    PLOT4           ; plot 4 symmetric points in colour (COL)
+        POP     HL
+        POP     DE
+        POP     BC
+
+        ; --- loop bookkeeping (identical structure to the original) ---
+        DEC     E
+        JP      NZ,KLOOP        ; inner: 63 passes
+        CALL    CHKKEY          ; every 64 passes: poll console (banks main)
+        INC     B
+        INC     C
+        LD      E,3FH
+        DEC     H
+        JP      NZ,KLOOP        ; middle
+        INC     D               ; outer: slowly change the evolve mask
+        LD      H,1FH
+        JP      KLOOP
+
+;---------------------------------------------------------------------
+; PLOT4 - plot the current (B,C) and its 3 mirror images in colour (COL).
+;   px_A = XOFF + scale(B),  px_B = SCRW - px_A   (mirror about x=189)
+;   py_A = scale(C),         py_C = 240 - py_A    (mirror about y=120)
+; page 0 must be banked in.  Clobbers all registers.
+;---------------------------------------------------------------------
+PLOT4:
+        LD      A,B             ; gx = scale(B)>>2  (0..60, drops noise bits)
+        CALL    SCALE
+        SRL     A
+        SRL     A               ; A = gx
+        ADD     A,A
+        ADD     A,A             ; A = gx*CELL  (0..240)
+        LD      L,A
+        LD      H,0
+        LD      DE,XOFF
+        ADD     HL,DE
+        LD      (PXA),HL        ; px_A = XOFF + gx*CELL   (69..309)
+        EX      DE,HL           ; DE = px_A
+        LD      HL,SCRW         ; px_B = SCRW - px_A   (mirror about 189)
+        AND     A
+        SBC     HL,DE
+        LD      (PXB),HL
+
+        LD      A,C             ; gy = scale(C)>>2
+        CALL    SCALE
+        SRL     A
+        SRL     A
+        ADD     A,A
+        ADD     A,A             ; py_A = gy*CELL  (0..240)
+        LD      (PYA),A
+        LD      B,A
+        LD      A,240           ; py_C = 240 - py_A  (mirror about 120)
+        SUB     B
+        LD      (PYC),A
+
+        ; four CELLxCELL tiles: (PXA,PYA) (PXB,PYA) (PXA,PYC) (PXB,PYC)
+        LD      HL,(PXA)
+        LD      A,(PYA)
+        CALL    PLOTBLK
+        LD      HL,(PXB)
+        LD      A,(PYA)
+        CALL    PLOTBLK
+        LD      HL,(PXA)
+        LD      A,(PYC)
+        CALL    PLOTBLK
+        LD      HL,(PXB)
+        LD      A,(PYC)
+        CALL    PLOTBLK
+        RET
+
+;---------------------------------------------------------------------
+; PLOTBLK - fill a CELL x CELL tile in colour (COL).  HL = top-left px,
+; A = top-left py.  page 0 banked in.  D=row, E=col survive PLOTPX.
+;---------------------------------------------------------------------
+PLOTBLK: LD     (BPX),HL        ; base column
+        LD      (BPY),A         ; current row
+        LD      D,CELL          ; rows
+PBROW:  LD      HL,(BPX)
+        LD      (BPXC),HL       ; current column (reset per row)
+        LD      E,CELL          ; cols
+PBCOL:  LD      HL,(BPXC)
+        LD      A,(BPY)
+        CALL    PLOTPX          ; plot one pixel (keeps D,E)
+        LD      HL,(BPXC)
+        INC     HL
+        LD      (BPXC),HL       ; column++
+        DEC     E
+        JR      NZ,PBCOL
+        LD      A,(BPY)
+        INC     A
+        LD      (BPY),A         ; row++
+        DEC     D
+        JR      NZ,PBROW
+        RET
+
+;---------------------------------------------------------------------
+; SCALE - A = A - (A>>4)  = A*15/16.  Maps 0..255 -> 0..240.
+; Preserves BC (PLOT4 keeps the live coords there across both calls).
+;---------------------------------------------------------------------
+SCALE:  PUSH    BC
+        LD      B,A
+        SRL     A
+        SRL     A
+        SRL     A
+        SRL     A               ; A = A>>4
+        LD      C,A
+        LD      A,B
+        SUB     C               ; A = A - (A>>4)
+        POP     BC
+        RET
+
+;---------------------------------------------------------------------
+; PLOTPX - set one nybble.  HL = px (0..377), A = py (0..240),
+;          colour in (COL).  page 0 banked in.  Clobbers A,B,C,HL.
+;   addr = 0x4300 + (px>>1)*0x100 + py ; hi nybble = left (even px).
+;---------------------------------------------------------------------
+PLOTPX: LD      B,A             ; B = py
+        LD      A,L
+        AND     1
+        LD      C,A             ; C = parity (0 = left/hi, 1 = right/lo)
+        SRL     H
+        RR      L               ; HL = px>>1 = byte column (0..188)
+        LD      A,43H
+        ADD     A,L
+        LD      H,A             ; addr hi = 0x43 + column
+        LD      L,B             ; addr lo = py
+        LD      A,C
+        OR      A
+        JR      NZ,PPOD
+        LD      A,(COL)         ; even px -> upper nybble
+        RLCA
+        RLCA
+        RLCA
+        RLCA                    ; colour << 4
+        LD      C,A
+        LD      A,(HL)
+        AND     0FH
+        OR      C
+        LD      (HL),A
+        RET
+PPOD:   LD      A,(COL)         ; odd px -> lower nybble
+        LD      C,A
+        LD      A,(HL)
+        AND     0F0H
+        OR      C
+        LD      (HL),A
+        RET
+
+;---------------------------------------------------------------------
+; CHKKEY - bank main memory in, poll the console; a keypress quits (the
+; image persists - the SDI keeps scanning page 0). Else bank page 0 back.
+;---------------------------------------------------------------------
+CHKKEY: LD      A,BNKMEM
+        OUT     (SDIBNK),A      ; main memory back (BDOS reachable)
+        PUSH    BC
+        PUSH    DE
+        PUSH    HL
+        LD      E,0FFH
+        LD      C,DIRCON
+        CALL    BDOS            ; A = char, or 0 if none
+        POP     HL
+        POP     DE
+        POP     BC
+        OR      A
+        JP      NZ,0            ; key -> warm boot, last frame stays on SDI
+        LD      A,BNKPG0
+        OUT     (SDIBNK),A      ; page 0 back in, keep drawing
+        RET
+
+;---------------------------------------------------------------------
+; CLRFB - zero the whole banked window (0x4000-0xFFFF).  page 0 banked.
+;---------------------------------------------------------------------
+CLRFB:  LD      HL,4000H
+        LD      DE,4001H
+        LD      BC,BANKED-1
+        LD      (HL),0
+        LDIR
+        RET
+
+;---------------------------------------------------------------------
+; SETPAL - load the 16-slot Colour Map from PALTAB (r,g,b nybbles, 80h
+; then 81h per slot).  Screen is off here, so no vblank wait needed.
+;---------------------------------------------------------------------
+SETPAL: LD      HL,PALTAB
+        LD      C,0             ; slot code 0..15
+        LD      B,16
+SPLP:   LD      A,(HL)          ; red
+        RLCA
+        RLCA
+        RLCA
+        RLCA                    ; red << 4
+        AND     0F0H
+        OR      C               ; | slot code
+        OUT     (SDICM1),A
+        INC     HL
+        LD      A,(HL)          ; green
+        LD      E,A
+        INC     HL
+        LD      A,(HL)          ; blue
+        RLCA
+        RLCA
+        RLCA
+        RLCA
+        AND     0F0H            ; blue << 4
+        OR      E               ; | green
+        OUT     (SDICM2),A
+        INC     HL
+        INC     C
+        DJNZ    SPLP
+        RET
+
+;---------------------------------------------------------------------
+; Data
+;---------------------------------------------------------------------
+; The Dazzler's 8-colour set (3-bit RGB) in slots 0..7; the plot colour
+; is 0..7 so slots 8..15 are unused (duplicated here for safety only).
+PALTAB: DB      0,0,0           ; 0  black
+        DB      15,0,0          ; 1  red
+        DB      0,15,0          ; 2  green
+        DB      15,15,0         ; 3  yellow
+        DB      0,0,15          ; 4  blue
+        DB      15,0,15         ; 5  magenta
+        DB      0,15,15         ; 6  cyan
+        DB      15,15,15        ; 7  white
+        DB      0,0,0           ; 8  (unused - mirror of 0..7)
+        DB      15,0,0          ; 9
+        DB      0,15,0          ; 10
+        DB      15,15,0         ; 11
+        DB      0,0,15          ; 12
+        DB      15,0,15         ; 13
+        DB      0,15,15         ; 14
+        DB      15,15,15        ; 15
+
+SIGNON: DB      0DH,0AH,'Cromemco SDI Kaleidoscope (Sudbrink, 1970s).'
+        DB      0DH,0AH,'Max-res 16-colour on the 48KTP. Press a key to '
+        DB      'return to CP/M.',0DH,0AH,0AH,'$'
+
+; scratch
+COL:    DB      0               ; current plot colour (0..15)
+PXA:    DW      0               ; px_A (left column of the mirror pair)
+PXB:    DW      0               ; px_B = SCRW - px_A
+PYA:    DB      0               ; py_A (top row of the mirror pair)
+PYC:    DB      0               ; py_C = 240 - py_A
+BPX:    DW      0               ; PLOTBLK: tile base column
+BPXC:   DW      0               ; PLOTBLK: current column
+BPY:    DB      0               ; PLOTBLK: current row
+
+        DS      64              ; stack (grows down from STK)
+STK:
+
+        END     START
+

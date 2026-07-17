@@ -1,0 +1,29 @@
+# build.tks - CPMEMUTK build for SDIKSC.COM (single Z80 module).
+# Bare lines are CP/M commands; .verbs control the runner.
+# Drive A: = qpm22d01 (CP/M system).  Drive B: = src.unpacked
+# (M80.COM + L80.COM + SDIKSC.MAC staged by build.bat).
+# Exit codes: 0 OK, 1 tool error, 66 missing file.
+
+.PRINT === SDIKSC assemble + link ===
+B:
+.EXIST B:SDIKSC.MAC : SDIKSC.MAC not staged on B:
+
+# Clean build: drop stale outputs so a failure can't ship an old artifact.
+ERA SDIKSC.REL
+ERA SDIKSC.COM
+
+.PRINT --- Assembling SDIKSC ---
+M80 =SDIKSC
+.CHECKNOT "*"
+.CHECK    "No Fatal error"
+.WARN     "warning"
+.EXIST    B:SDIKSC.REL : M80 produced no SDIKSC.REL
+
+.PRINT --- Linking SDIKSC.COM ---
+L80 SDIKSC,SDIKSC/N/E
+.CHECKNOT "*"
+.CHECKNOT "?"
+.EXIST    B:SDIKSC.COM : L80 produced no SDIKSC.COM
+
+.PRINT === BUILD OK ===
+.EXIT 0

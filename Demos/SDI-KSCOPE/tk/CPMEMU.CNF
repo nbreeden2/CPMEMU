@@ -1,0 +1,41 @@
+# CPMEMU.CNF - CPMEMUTK turnkey config for SDI-KSCOPE (build + run).
+# Boots CP/M from local .unpacked disks via the in-process FIF core.
+# SDI + one 48KTP board are enabled so the same config both builds
+# SDIKSC.MAC (M80/L80 ignore them) and runs SDIKSC.COM against an SDI
+# display on TCP 13752.  ASCII only. LOCAL USE ONLY.
+
+VERBOSE = 1
+
+# IMSAI boot ROM (MEMON/80 at F800). AUTOSTART releases the CPU into it at
+# power-on; the driver then injects "BO" to boot from FIF drive A.
+ROM = .\memon80.hex
+AUTOSTART = F800
+
+# In-process disk core: serve the drives in this diskmap.json directly.
+FIF = internal
+FIF_LOCAL = .\diskmap.json
+
+# Card set: SDI colour graphics + one 48KTP dual-port RAM board (page 0,
+# the live kaleidoscope buffer).  No APU needed.  Other disk controllers off.
+DCDD = off
+MMU  = off
+RTC  = off
+APU  = off
+DAZZLER = off
+SOUND   = off
+SDI          = on
+SDI_HOST     = 127.0.0.1
+SDI_PORT_TCP = 13752
+SDI_48KTP    = 1
+
+# 4 MHz so the kaleidoscope evolves at eye-speed (at unlimited it blurs to
+# noise).  cpmemutk ignores this for builds; the interactive run honours it.
+CPU_SPEED = 4
+
+# Console on the cpmemu window (stdin/stdout).
+[SIO2]
+CHA = cmd
+CHB = cmd
+[SIO2B]
+CHA = cmd
+[]
