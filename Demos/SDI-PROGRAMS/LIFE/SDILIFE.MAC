@@ -1,0 +1,320 @@
+;=====================================================================
+; SDILIFE - Conway's LIFE (the Dazzler classic) ported to the Cromemco
+;           SDI, 378 x 241 16-colour nybble mode via the 48KTP.
+;
+; The original runs a 64x64 automaton in the Dazzler frame buffer.  This
+; native port keeps a cell grid in low memory (below 4000H, always
+; reachable while page 0 is banked in) and renders to the SDI:
+;
+;   - GW x GH cell grid, each cell drawn as a CELL x CELL SDI block
+;   - B3/S23 rules with a dead border (no wrap)
+;   - random seed; only CHANGED cells are redrawn each generation
+;   - page 0 is banked in once; we bank main memory back only to poll
+;     the console (BDOS is shadowed while the card is banked in)
+;
+;   R  = reseed with a new random field       ESC = return to CP/M
+;
+; Build:  build-sdi.bat SDILIFE LIFE
+;=====================================================================
+        .Z80
+        CSEG
+        EXTRN   SDIINIT,SDICLR,WPSETB,SDIBIN,SDIBOUT
+
+BDOS    EQU     5
+PRINT   EQU     9
+DIRCON  EQU     6
+
+GW      EQU     94              ; grid width  (cells)
+GH      EQU     60              ; grid height (cells)
+STRIDE  EQU     GW+2            ; row stride incl. dead border = 96
+GRIDSZ  EQU     STRIDE*(GH+2)   ; bytes per grid buffer = 5952
+CELL    EQU     4               ; SDI pixels per cell (94*4=376, 60*4=240)
+XOFF    EQU     1               ; centre the 376-wide field in 378
+ALIVE   EQU     10              ; live-cell colour (green)
+
+START:
+        LD      SP,STK
+        LD      DE,SIGNON
+        LD      C,PRINT
+        CALL    BDOS
+        CALL    SDIINIT         ; palette + 48K nybble + clear (leaves main)
+        LD      A,R             ; semi-random RNG seed (nonzero)
+        LD      (RND),A
+        LD      A,0ACH
+        LD      (RND+1),A
+
+NEWGEN:
+        CALL    SDIBOUT
+        XOR     A
+        CALL    SDICLR          ; clear the screen to black
+        CALL    SEEDGR          ; random grid (low memory, main banked)
+        CALL    SDIBIN          ; page 0 in for rendering
+        CALL    RENDAL          ; paint the initial live cells
+
+LOOP:
+        CALL    GEN             ; compute + dirty-render (page 0 banked)
+        LD      HL,NXT          ; NXT -> CUR for the next pass
+        LD      DE,CUR
+        LD      BC,GRIDSZ
+        LDIR
+        CALL    SDIBOUT         ; poll the console (BDOS reachable)
+        LD      E,0FFH
+        LD      C,DIRCON
+        CALL    BDOS
+        CP      1BH
+        JP      Z,0             ; ESC -> warm boot (image stays up)
+        OR      20H
+        CP      'r'
+        JP      Z,NEWGEN
+        CALL    SDIBIN
+        JR      LOOP
+
+;---------------------------------------------------------------------
+; GEN - one generation: NXT = rules(CUR), render changed cells.
+; Page 0 must be banked in.  Loop state (GP/RR/RC/SX/SY) is in memory
+; because NCOUNT/RCELL and the NXT-store all trash the registers.
+;---------------------------------------------------------------------
+GEN:
+        LD      HL,CUR+STRIDE+1 ; first inner cell (row 1, col 1)
+        LD      (GP),HL
+        XOR     A
+        LD      (SY),A          ; y0 = 0
+        LD      A,GH
+        LD      (RR),A          ; rows remaining
+GROW:
+        LD      HL,XOFF
+        LD      (SX),HL         ; x0 = XOFF
+        LD      A,GW
+        LD      (RC),A          ; cols remaining
+GCOL:
+        LD      HL,(GP)         ; p = current cell
+        CALL    NCOUNT          ; A = neighbours; HL preserved = p
+        CP      3
+        JR      Z,GAL
+        CP      2
+        JR      NZ,GDE
+        LD      A,(HL)          ; count==2: keep current state
+        OR      A
+        JR      Z,GDE
+GAL:    LD      A,1
+        JR      GST
+GDE:    XOR     A
+GST:    LD      E,A             ; E = new state
+        LD      A,(HL)
+        LD      D,A             ; D = current state
+        PUSH    HL              ; store new state into NXT (cell + GRIDSZ)
+        LD      BC,GRIDSZ
+        ADD     HL,BC
+        LD      (HL),E
+        POP     HL
+        LD      A,D
+        CP      E
+        JR      Z,GNXT          ; unchanged -> no redraw
+        LD      A,E             ; changed: colour = live?ALIVE:black
+        OR      A
+        JR      Z,GR0
+        LD      A,ALIVE
+        JR      GRC
+GR0:    XOR     A
+GRC:    LD      (RCLR),A
+        CALL    RCELL           ; renders block at (SX,SY) in RCLR
+GNXT:
+        LD      HL,(GP)         ; advance cell pointer
+        INC     HL
+        LD      (GP),HL
+        LD      HL,(SX)         ; x0 += CELL
+        LD      BC,CELL
+        ADD     HL,BC
+        LD      (SX),HL
+        LD      A,(RC)
+        DEC     A
+        LD      (RC),A
+        JR      NZ,GCOL
+        LD      HL,(GP)         ; end of row: skip two border cells
+        INC     HL
+        INC     HL
+        LD      (GP),HL
+        LD      A,(SY)          ; y0 += CELL
+        ADD     A,CELL
+        LD      (SY),A
+        LD      A,(RR)
+        DEC     A
+        LD      (RR),A
+        JR      NZ,GROW
+        RET
+
+;---------------------------------------------------------------------
+; NCOUNT - A = sum of the 8 neighbours of cell at HL (each 0/1).
+; Preserves HL and BC (uses A, DE).  Dead border guarantees in-bounds.
+;---------------------------------------------------------------------
+NCOUNT: PUSH    HL
+        LD      DE,-(STRIDE+1)
+        ADD     HL,DE           ; HL = NW
+        LD      A,(HL)
+        INC     HL
+        ADD     A,(HL)          ; + N
+        INC     HL
+        ADD     A,(HL)          ; + NE   (HL = cell - STRIDE + 1)
+        LD      DE,STRIDE-2
+        ADD     HL,DE           ; HL = W  (cell - 1)
+        ADD     A,(HL)          ; + W
+        INC     HL
+        INC     HL              ; HL = E  (cell + 1)
+        ADD     A,(HL)          ; + E
+        LD      DE,STRIDE-2
+        ADD     HL,DE           ; HL = SW (cell + STRIDE - 1)
+        ADD     A,(HL)          ; + SW
+        INC     HL
+        ADD     A,(HL)          ; + S
+        INC     HL
+        ADD     A,(HL)          ; + SE
+        POP     HL
+        RET
+
+;---------------------------------------------------------------------
+; RENDAL - paint every live cell (screen assumed already black).
+;---------------------------------------------------------------------
+RENDAL: LD      HL,CUR+STRIDE+1
+        LD      (GP),HL
+        XOR     A
+        LD      (SY),A
+        LD      A,GH
+        LD      (RR),A
+RAROW:  LD      HL,XOFF
+        LD      (SX),HL
+        LD      A,GW
+        LD      (RC),A
+RACOL:  LD      HL,(GP)
+        LD      A,(HL)
+        OR      A
+        JR      Z,RANX          ; dead -> already black
+        LD      A,ALIVE
+        LD      (RCLR),A
+        CALL    RCELL
+RANX:   LD      HL,(GP)
+        INC     HL
+        LD      (GP),HL
+        LD      HL,(SX)
+        LD      BC,CELL
+        ADD     HL,BC
+        LD      (SX),HL
+        LD      A,(RC)
+        DEC     A
+        LD      (RC),A
+        JR      NZ,RACOL
+        LD      HL,(GP)
+        INC     HL
+        INC     HL
+        LD      (GP),HL
+        LD      A,(SY)
+        ADD     A,CELL
+        LD      (SY),A
+        LD      A,(RR)
+        DEC     A
+        LD      (RR),A
+        JR      NZ,RAROW
+        RET
+
+;---------------------------------------------------------------------
+; RCELL - draw a CELL x CELL block at (SX,SY) in colour (RCLR).
+; Page 0 banked.  Clobbers everything (callers keep state in memory).
+;---------------------------------------------------------------------
+RCELL:  LD      A,(SY)
+        LD      (RYY),A
+        LD      A,CELL
+        LD      (RROWS),A
+RCR:    LD      HL,(SX)
+        LD      (RXX),HL
+        LD      A,CELL
+        LD      (RCOLS),A
+RCC:    LD      HL,(RXX)
+        LD      A,(RYY)
+        LD      B,A
+        LD      A,(RCLR)
+        CALL    WPSETB          ; plot one pixel (page already banked)
+        LD      HL,(RXX)
+        INC     HL
+        LD      (RXX),HL
+        LD      A,(RCOLS)
+        DEC     A
+        LD      (RCOLS),A
+        JR      NZ,RCC
+        LD      A,(RYY)
+        INC     A
+        LD      (RYY),A
+        LD      A,(RROWS)
+        DEC     A
+        LD      (RROWS),A
+        JR      NZ,RCR
+        RET
+
+;---------------------------------------------------------------------
+; SEEDGR - zero both grids, then randomly fill the inner cells (~37%).
+; B/C are the row/col counters; only RANDOM trashes them, and it is
+; bracketed by PUSH/POP.
+;---------------------------------------------------------------------
+SEEDGR: LD      HL,CUR          ; zero CUR + NXT (borders included)
+        LD      (HL),0
+        LD      DE,CUR+1
+        LD      BC,GRIDSZ+GRIDSZ-1
+        LDIR
+        LD      HL,CUR+STRIDE+1
+        LD      B,GH
+SGROW:  LD      C,GW
+SGCOL:  PUSH    BC
+        PUSH    HL
+        CALL    RANDOM          ; A = random byte
+        POP     HL
+        POP     BC
+        CP      96              ; < 96 (of 256) -> live
+        JR      NC,SGDE
+        LD      (HL),1
+SGDE:   INC     HL
+        DEC     C
+        JR      NZ,SGCOL
+        INC     HL
+        INC     HL
+        DEC     B
+        JR      NZ,SGROW
+        RET
+
+;---------------------------------------------------------------------
+; RANDOM - 16-bit Galois LFSR (taps 0B400H).  A = next byte.
+; Uses A, HL; preserves BC, DE.
+;---------------------------------------------------------------------
+RANDOM: LD      HL,(RND)
+        SRL     H
+        RR      L
+        JR      NC,RND1
+        LD      A,H
+        XOR     0B4H
+        LD      H,A
+RND1:   LD      (RND),HL
+        LD      A,L
+        RET
+
+SIGNON: DB      0DH,0AH,'SDI LIFE (Dazzler port).  R reseeds, ESC quits.'
+        DB      0DH,0AH,0AH,'$'
+
+;---------------------------------------------------------------------
+; Scratch (kept below 4000H with the grids)
+;---------------------------------------------------------------------
+RND:    DW      1
+GP:     DW      0               ; current cell pointer
+RR:     DB      0               ; rows remaining
+RC:     DB      0               ; cols remaining
+SX:     DW      0               ; cell screen x0
+SY:     DB      0               ; cell screen y0
+RCLR:   DB      0               ; render colour
+RXX:    DW      0
+RYY:    DB      0
+RROWS:  DB      0
+RCOLS:  DB      0
+        DS      40
+STK:
+
+CUR:    DS      GRIDSZ          ; current generation (+ dead border)
+NXT:    DS      GRIDSZ          ; next generation
+
+        END     START
+

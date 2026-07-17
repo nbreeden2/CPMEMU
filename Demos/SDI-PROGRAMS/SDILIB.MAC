@@ -17,7 +17,7 @@
 ;=====================================================================
         .Z80
         CSEG
-        PUBLIC  SDIINIT,SDICLR,WPSET,SDIWAIT
+        PUBLIC  SDIINIT,SDICLR,WPSET,WPSETB,SDIBIN,SDIBOUT,SDIWAIT
 
 SDICM1  EQU     80H
 SDICM2  EQU     81H
@@ -63,10 +63,25 @@ SDICLR:
         OUT     (SDIBNK),A
         RET
 
+;--- SDIBIN / SDIBOUT: bank page 0 into 4000H-FFFFH / main memory back ----
+; For batch plotting: SDIBIN once, many WPSETB, SDIBOUT once.  Keep the
+; program + its data below 4000H so they stay reachable while banked.
+SDIBIN: LD      A,BNKPG0
+        OUT     (SDIBNK),A
+        RET
+SDIBOUT:LD      A,BNKMEM
+        OUT     (SDIBNK),A
+        RET
+
 ;--- WPSET: HL = x (0..377), B = y (0..240), A = colour (0..15) -----------
+; Self-banking: banks page 0 in, plots, banks main back.
+WPSET:  CALL    SDIBIN
+        CALL    WPSETB
+        JP      SDIBOUT
+
+;--- WPSETB: same, but page 0 must ALREADY be banked in (batch plotting) --
 ; addr = 4300H + (x>>1)*100H + y ; upper nybble = left pixel (even x).
-WPSET:
-        LD      C,A             ; C = colour
+WPSETB: LD      C,A             ; C = colour
         LD      A,B             ; y in range?
         CP      YMAX+1
         RET     NC
@@ -78,10 +93,7 @@ WPSET:
         LD      A,L
         CP      122             ; H==1: 377 = 256+121, so L<=121
         RET     NC
-WPXOK:
-        LD      A,BNKPG0
-        OUT     (SDIBNK),A
-        LD      A,L
+WPXOK:  LD      A,L
         AND     1
         LD      D,A             ; D = parity (0 = left/hi nybble)
         SRL     H
@@ -103,13 +115,11 @@ WPXOK:
         AND     0FH
         OR      D
         LD      (HL),A
-        JR      WPDN
+        RET
 WPOD:   LD      A,(HL)          ; odd x -> lower nybble
         AND     0F0H
         OR      C
         LD      (HL),A
-WPDN:   LD      A,BNKMEM
-        OUT     (SDIBNK),A
         RET
 
 ;--- SDIWAIT: block until the start of vertical blank --------------------
