@@ -1,0 +1,137 @@
+; DOODLE.COM  -  disassembled by disasm.py (Zilog / M80)
+; 256 bytes, 143 code / 113 data.  Recursive-descent from 0100H.
+; Self-relocating: loader copies 007EH bytes from 0103H to 0200H (LDIR)
+;   and runs there.  The body is disassembled at its run address 0200H
+;   under .PHASE (kept at its physical file position for reassembly).
+;
+; Cromemco Dazzler: control 0EH, picture-addr 0FH.  JS-1 joystick 18H-1DH.
+; Cromemco SDI:     colour-map 80H/81H, control 82H, secondary 83H.
+; CP/M BDOS at 0005H; warm boot 0000H.
+;
+; NOTE: auto-disassembly - computed jumps / jump tables are not traced,
+;       so some code may still appear in the DB data dump.
+
+; --- References outside the image (RAM / system / hardware) ---
+X0200	EQU	0200H
+X0800	EQU	0800H
+
+	.Z80
+	ASEG
+	ORG	0100H
+
+LOADER:
+	JP L0181               ; 0100  C3 81 01
+
+; ===== relocated body: runs at 0200H (physical 0103H) =====
+	.PHASE	0200H
+MAIN:
+	LD A,84H               ; 0200  3E 84
+	OUT (0EH),A            ; 0202  D3 0E
+L0204:
+	LD A,30H               ; 0204  3E 30
+	OUT (0FH),A            ; 0206  D3 0F
+	IN A,(18H)             ; 0208  DB 18
+	CPL                    ; 020A  2F
+	OR 10H                 ; 020B  F6 10
+	RRA                    ; 020D  1F
+	LD B,A                 ; 020E  47
+	JP C,L0266             ; 020F  DA 66 02
+	IN A,(19H)             ; 0212  DB 19
+	ADD A,40H              ; 0214  C6 40
+	JP P,L021B             ; 0216  F2 1B 02
+	LD B,00H               ; 0219  06 00
+L021B:
+	RRA                    ; 021B  1F
+	LD E,A                 ; 021C  5F
+	IN A,(1AH)             ; 021D  DB 1A
+	ADD A,40H              ; 021F  C6 40
+	JP P,L0226             ; 0221  F2 26 02
+	LD B,00H               ; 0224  06 00
+L0226:
+	RRA                    ; 0226  1F
+	CPL                    ; 0227  2F
+	LD D,A                 ; 0228  57
+	NOP                    ; 0229  00
+	NOP                    ; 022A  00
+	NOP                    ; 022B  00
+	AND 3FH                ; 022C  E6 3F
+	LD H,A                 ; 022E  67
+	AND 20H                ; 022F  E6 20
+	ADD A,H                ; 0231  84
+	LD H,A                 ; 0232  67
+	LD A,E                 ; 0233  7B
+	AND 20H                ; 0234  E6 20
+	OR H                   ; 0236  B4
+	RRCA                   ; 0237  0F
+	RRCA                   ; 0238  0F
+	RRCA                   ; 0239  0F
+	RRCA                   ; 023A  0F
+	LD H,A                 ; 023B  67
+	LD A,E                 ; 023C  7B
+	RRCA                   ; 023D  0F
+	AND 0FH                ; 023E  E6 0F
+	LD L,A                 ; 0240  6F
+	LD A,H                 ; 0241  7C
+	AND 0F0H               ; 0242  E6 F0
+	OR L                   ; 0244  B5
+	LD L,A                 ; 0245  6F
+	LD A,H                 ; 0246  7C
+	AND 07H                ; 0247  E6 07
+	OR 08H                 ; 0249  F6 08
+	LD H,A                 ; 024B  67
+	LD C,(HL)              ; 024C  4E
+	LD A,E                 ; 024D  7B
+	RRCA                   ; 024E  0F
+	JP C,L025A             ; 024F  DA 5A 02
+	LD A,0FH               ; 0252  3E 0F
+	AND B                  ; 0254  A0
+	OR C                   ; 0255  B1
+	LD (HL),A              ; 0256  77
+	JP L0204               ; 0257  C3 04 02
+L025A:
+	LD A,0FH               ; 025A  3E 0F
+	AND B                  ; 025C  A0
+	RLCA                   ; 025D  07
+	RLCA                   ; 025E  07
+	RLCA                   ; 025F  07
+	RLCA                   ; 0260  07
+	OR C                   ; 0261  B1
+	LD (HL),A              ; 0262  77
+	JP L0204               ; 0263  C3 04 02
+L0266:
+	LD HL,X0800            ; 0266  21 00 08
+	LD A,0FH               ; 0269  3E 0F
+	AND B                  ; 026B  A0
+	LD C,A                 ; 026C  4F
+	RLCA                   ; 026D  07
+	RLCA                   ; 026E  07
+	RLCA                   ; 026F  07
+	RLCA                   ; 0270  07
+	OR C                   ; 0271  B1
+	LD C,A                 ; 0272  4F
+L0273:
+	LD (HL),C              ; 0273  71
+	INC HL                 ; 0274  23
+	LD A,H                 ; 0275  7C
+	CP 10H                 ; 0276  FE 10
+	JP NC,L0204            ; 0278  D2 04 02
+	JP L0273               ; 027B  C3 73 02
+	.DEPHASE
+
+L0181:
+	LD HL,0103H            ; 0181  21 03 01
+	LD DE,0200H            ; 0184  11 00 02
+	LD BC,007EH            ; 0187  01 7E 00
+	LDIR                   ; 018A  ED B0
+	JP MAIN                ; 018C  C3 00 02
+	DB	00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H
+	DB	00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H
+	DB	00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H
+	DB	00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H
+	DB	00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H
+	DB	00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H
+	DB	00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H,00H
+	DB	00H
+
+	END
+

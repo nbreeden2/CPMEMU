@@ -1,0 +1,203 @@
+;=====================================================================
+; SDIDOODL - DOODLE (Bill Sudbrink's Dazzler etch-a-sketch) ported to the
+;            Cromemco SDI, 378 x 241 16-colour nybble mode via the 48KTP.
+;
+; The original draws on a 64 x 64 Dazzler canvas: joystick = cursor,
+; buttons pick the colour, one button clears.  This native port keeps that
+; behaviour but plots at full SDI resolution via the shared SDILIB (the
+; Dazzler frame-buffer arithmetic is discarded).
+;
+; KBD = 1  KEYBOARD TEST MODE (no joystick needed):
+;            W/A/S/D move the cursor, SPACE cycles colour, C clears,
+;            ESC returns to CP/M.  Draws a trail as it moves.
+; KBD = 0  JOYSTICK MODE (D+7A ports 18/19/1AH), the faithful port.
+;
+; Build:  build-sdi.bat SDIDOODL DOODLE
+;=====================================================================
+        .Z80
+        CSEG
+        EXTRN   SDIINIT,SDICLR,WPSET
+
+KBD     EQU     1               ; 1 = keyboard test, 0 = joystick
+
+BDOS    EQU     5
+PRINT   EQU     9
+DIRCON  EQU     6
+
+JOYBTN  EQU     18H
+JOYY    EQU     19H
+JOYX    EQU     1AH
+
+STEP    EQU     2               ; keyboard cursor step = 2x2 brush -> solid lines
+CXMAX   EQU     377
+CYMAX   EQU     240
+
+START:
+        LD      SP,STK
+        LD      DE,SIGNON
+        LD      C,PRINT
+        CALL    BDOS
+        CALL    SDIINIT
+        IF      KBD
+        LD      HL,189          ; cursor to screen centre
+        LD      (CX),HL
+        LD      A,120
+        LD      (CY),A
+        LD      A,15            ; start white (visible)
+        LD      (CCOL),A
+        ENDIF
+
+DLOOP:
+        LD      E,0FFH
+        LD      C,DIRCON
+        CALL    BDOS            ; A = key, or 0 if none
+        CP      1BH
+        JP      Z,0             ; ESC -> warm boot (image stays on the SDI)
+
+        IF      KBD
+        OR      A
+        JP      Z,DLOOP         ; no key -> spin
+        OR      20H             ; fold to lower case
+        CP      'w'
+        JR      Z,KUP
+        CP      's'
+        JR      Z,KDN
+        CP      'a'
+        JR      Z,KLF
+        CP      'd'
+        JR      Z,KRT
+        CP      'c'
+        JR      Z,KCLR
+        CP      ' '
+        JR      Z,KCOL
+        JP      DLOOP
+
+KUP:    LD      A,(CY)          ; up: y -= STEP, clamp 0
+        SUB     STEP
+        JR      NC,KUP1
+        XOR     A
+KUP1:   LD      (CY),A
+        JP      KPLOT
+KDN:    LD      A,(CY)          ; down: y += STEP, clamp 240
+        ADD     A,STEP
+        CP      CYMAX+1
+        JR      C,KDN1
+        LD      A,CYMAX
+KDN1:   LD      (CY),A
+        JP      KPLOT
+KLF:    LD      HL,(CX)         ; left: x -= STEP, clamp 0
+        LD      DE,STEP
+        LD      A,L
+        SUB     E
+        LD      L,A
+        LD      A,H
+        SBC     A,D
+        LD      H,A
+        JR      NC,KLF1
+        LD      HL,0
+KLF1:   LD      (CX),HL
+        JP      KPLOT
+KRT:    LD      HL,(CX)         ; right: x += STEP, clamp 377
+        LD      DE,STEP
+        ADD     HL,DE
+        LD      DE,CXMAX
+        LD      A,E
+        SUB     L
+        LD      A,D
+        SBC     A,H
+        JR      NC,KRT1
+        LD      HL,CXMAX
+KRT1:   LD      (CX),HL
+        JP      KPLOT
+KCOL:   LD      A,(CCOL)        ; cycle colour 1..15 (skip black)
+        INC     A
+        AND     0FH
+        JR      NZ,KCOL1
+        INC     A
+KCOL1:  LD      (CCOL),A
+        JP      DLOOP
+KCLR:   XOR     A
+        CALL    SDICLR
+        JP      DLOOP
+
+; --- plot a 2x2 block at (CX,CY) in CCOL (visible cursor / trail) ---
+KPLOT:  LD      A,(CY)
+        LD      B,A
+        LD      HL,(CX)
+        LD      A,(CCOL)
+        CALL    WPSET           ; (x,y)
+        LD      A,(CY)
+        LD      B,A
+        LD      HL,(CX)
+        INC     HL
+        LD      A,(CCOL)
+        CALL    WPSET           ; (x+1,y)
+        LD      A,(CY)
+        INC     A
+        LD      B,A
+        LD      HL,(CX)
+        LD      A,(CCOL)
+        CALL    WPSET           ; (x,y+1)
+        LD      A,(CY)
+        INC     A
+        LD      B,A
+        LD      HL,(CX)
+        INC     HL
+        LD      A,(CCOL)
+        CALL    WPSET           ; (x+1,y+1)
+        JP      DLOOP
+        ENDIF
+
+        IFE     KBD
+        ; --- joystick: buttons -> colour, one button clears ---
+        IN      A,(JOYBTN)
+        CPL
+        OR      10H
+        RRA
+        LD      (CCOL),A
+        JR      C,DJCLR
+        IN      A,(JOYY)        ; Y 0..255 -> SDI y (A - A>>4)
+        LD      E,A
+        SRL     A
+        SRL     A
+        SRL     A
+        SRL     A
+        LD      D,A
+        LD      A,E
+        SUB     D
+        LD      B,A
+        IN      A,(JOYX)        ; X 0..255 -> SDI x (A + A>>1)
+        LD      L,A
+        LD      H,0
+        SRL     A
+        LD      E,A
+        LD      D,0
+        ADD     HL,DE
+        LD      A,(CCOL)
+        AND     0FH
+        CALL    WPSET
+        JP      DLOOP
+DJCLR:  LD      A,(CCOL)
+        AND     0FH
+        CALL    SDICLR
+        JP      DLOOP
+        ENDIF
+
+        IF      KBD
+SIGNON: DB      0DH,0AH,'SDI DOODLE - keyboard test.  W/A/S/D move, '
+        DB      'SPACE colour, C clear,',0DH,0AH,'ESC quits.'
+        DB      0DH,0AH,0AH,'$'
+        ENDIF
+        IFE     KBD
+SIGNON: DB      0DH,0AH,'SDI DOODLE (Dazzler port).  Joystick draws, a '
+        DB      'button clears, ESC quits.',0DH,0AH,0AH,'$'
+        ENDIF
+
+CX:     DW      0               ; cursor x (16-bit)
+CY:     DB      0               ; cursor y
+CCOL:   DB      0               ; current colour
+        DS      40
+STK:
+
+        END     START
+

@@ -1,0 +1,2153 @@
+; DOGFIGHT.COM - Two-player dogfight game for Cromemco Dazzler
+; Disassembled for Microsoft M80 Macro Assembler (Zilog mnemonics)
+;
+; Hardware:
+;   Cromemco Dazzler color graphics board (I/O ports 0EH/0FH)
+;   Cromemco JS-1 Joystick interface (I/O ports 18H-1DH)
+;
+; Build:
+;   M80 =DOGFIGHT
+;   L80 DOGFIGHT,DOGFIGHT/N/E
+;
+
+; --- Hardware port definitions ---
+DAZCTL	EQU	0EH		; Dazzler control port
+DAZPIC	EQU	0FH		; Dazzler picture address (high byte)
+JOY1D	EQU	18H		; Joystick 1 digital
+JOY2D	EQU	19H		; Joystick 2 digital
+JOY1X	EQU	1AH		; Joystick 1 analog X
+JOY1Y	EQU	1BH		; Joystick 1 analog Y
+JOY2X	EQU	1CH		; Joystick 2 analog X
+JOY2Y	EQU	1DH		; Joystick 2 analog Y
+
+; --- External addresses ---
+L1166	EQU	1166H
+M1800	EQU	1800H
+
+	.Z80
+
+	ORG	0100H
+
+; --- CP/M entry point ---
+	JP	BOOTSTRAP
+
+; ================================================================
+; Main program body (runs at 0000H after relocation)
+; ================================================================
+	.PHASE	0000H
+
+START:
+	NOP                     ; 0000  00
+INIT:
+	NOP                     ; 0001  00
+	NOP                     ; 0002  00
+	NOP                     ; 0003  00
+	NOP                     ; 0004  00
+	NOP                     ; 0005  00
+	NOP                     ; 0006  00
+	NOP                     ; 0007  00
+	NOP                     ; 0008  00
+	NOP                     ; 0009  00
+	NOP                     ; 000A  00
+	NOP                     ; 000B  00
+	NOP                     ; 000C  00
+	NOP                     ; 000D  00
+	NOP                     ; 000E  00
+	NOP                     ; 000F  00
+	NOP                     ; 0010  00
+	NOP                     ; 0011  00
+	NOP                     ; 0012  00
+	NOP                     ; 0013  00
+	NOP                     ; 0014  00
+	NOP                     ; 0015  00
+	NOP                     ; 0016  00
+	NOP                     ; 0017  00
+	NOP                     ; 0018  00
+	NOP                     ; 0019  00
+	NOP                     ; 001A  00
+	NOP                     ; 001B  00
+	NOP                     ; 001C  00
+	NOP                     ; 001D  00
+	NOP                     ; 001E  00
+	NOP                     ; 001F  00
+	NOP                     ; 0020  00
+	NOP                     ; 0021  00
+	NOP                     ; 0022  00
+	NOP                     ; 0023  00
+	NOP                     ; 0024  00
+	NOP                     ; 0025  00
+	NOP                     ; 0026  00
+	NOP                     ; 0027  00
+	NOP                     ; 0028  00
+	NOP                     ; 0029  00
+	NOP                     ; 002A  00
+	NOP                     ; 002B  00
+	NOP                     ; 002C  00
+	NOP                     ; 002D  00
+	NOP                     ; 002E  00
+	NOP                     ; 002F  00
+	NOP                     ; 0030  00
+	NOP                     ; 0031  00
+	NOP                     ; 0032  00
+	NOP                     ; 0033  00
+	NOP                     ; 0034  00
+	NOP                     ; 0035  00
+	NOP                     ; 0036  00
+	NOP                     ; 0037  00
+	NOP                     ; 0038  00
+	NOP                     ; 0039  00
+	NOP                     ; 003A  00
+	NOP                     ; 003B  00
+	NOP                     ; 003C  00
+	NOP                     ; 003D  00
+	NOP                     ; 003E  00
+	NOP                     ; 003F  00
+	NOP                     ; 0040  00
+	NOP                     ; 0041  00
+	NOP                     ; 0042  00
+	NOP                     ; 0043  00
+	NOP                     ; 0044  00
+	NOP                     ; 0045  00
+	NOP                     ; 0046  00
+	NOP                     ; 0047  00
+	NOP                     ; 0048  00
+GMLOOP:
+	NOP                     ; 0049  00
+	NOP                     ; 004A  00
+	NOP                     ; 004B  00
+	NOP                     ; 004C  00
+	NOP                     ; 004D  00
+	NOP                     ; 004E  00
+	NOP                     ; 004F  00
+	NOP                     ; 0050  00
+	NOP                     ; 0051  00
+	NOP                     ; 0052  00
+	NOP                     ; 0053  00
+	NOP                     ; 0054  00
+	NOP                     ; 0055  00
+	NOP                     ; 0056  00
+	NOP                     ; 0057  00
+	NOP                     ; 0058  00
+	NOP                     ; 0059  00
+	NOP                     ; 005A  00
+	NOP                     ; 005B  00
+	NOP                     ; 005C  00
+	NOP                     ; 005D  00
+	NOP                     ; 005E  00
+	NOP                     ; 005F  00
+	NOP                     ; 0060  00
+	NOP                     ; 0061  00
+	NOP                     ; 0062  00
+	NOP                     ; 0063  00
+	NOP                     ; 0064  00
+	NOP                     ; 0065  00
+	NOP                     ; 0066  00
+	NOP                     ; 0067  00
+	NOP                     ; 0068  00
+	NOP                     ; 0069  00
+	NOP                     ; 006A  00
+	NOP                     ; 006B  00
+	NOP                     ; 006C  00
+	NOP                     ; 006D  00
+	NOP                     ; 006E  00
+	NOP                     ; 006F  00
+	NOP                     ; 0070  00
+	NOP                     ; 0071  00
+	NOP                     ; 0072  00
+	NOP                     ; 0073  00
+	NOP                     ; 0074  00
+	NOP                     ; 0075  00
+	NOP                     ; 0076  00
+	NOP                     ; 0077  00
+	NOP                     ; 0078  00
+	NOP                     ; 0079  00
+	NOP                     ; 007A  00
+	NOP                     ; 007B  00
+	NOP                     ; 007C  00
+	NOP                     ; 007D  00
+	NOP                     ; 007E  00
+	NOP                     ; 007F  00
+	NOP                     ; 0080  00
+	NOP                     ; 0081  00
+	NOP                     ; 0082  00
+	NOP                     ; 0083  00
+	NOP                     ; 0084  00
+	NOP                     ; 0085  00
+	NOP                     ; 0086  00
+	NOP                     ; 0087  00
+	NOP                     ; 0088  00
+	NOP                     ; 0089  00
+	NOP                     ; 008A  00
+	NOP                     ; 008B  00
+	NOP                     ; 008C  00
+	NOP                     ; 008D  00
+	NOP                     ; 008E  00
+	NOP                     ; 008F  00
+L0090:
+	NOP                     ; 0090  00
+	NOP                     ; 0091  00
+	NOP                     ; 0092  00
+	NOP                     ; 0093  00
+	NOP                     ; 0094  00
+	NOP                     ; 0095  00
+	NOP                     ; 0096  00
+	NOP                     ; 0097  00
+	NOP                     ; 0098  00
+	NOP                     ; 0099  00
+	NOP                     ; 009A  00
+	NOP                     ; 009B  00
+	NOP                     ; 009C  00
+	NOP                     ; 009D  00
+	NOP                     ; 009E  00
+	NOP                     ; 009F  00
+	NOP                     ; 00A0  00
+	NOP                     ; 00A1  00
+	NOP                     ; 00A2  00
+	NOP                     ; 00A3  00
+	NOP                     ; 00A4  00
+	NOP                     ; 00A5  00
+	NOP                     ; 00A6  00
+	NOP                     ; 00A7  00
+M00A8:
+	NOP                     ; 00A8  00
+	NOP                     ; 00A9  00
+	NOP                     ; 00AA  00
+	NOP                     ; 00AB  00
+	NOP                     ; 00AC  00
+	NOP                     ; 00AD  00
+	NOP                     ; 00AE  00
+	NOP                     ; 00AF  00
+	NOP                     ; 00B0  00
+	NOP                     ; 00B1  00
+	NOP                     ; 00B2  00
+	NOP                     ; 00B3  00
+	NOP                     ; 00B4  00
+	NOP                     ; 00B5  00
+	NOP                     ; 00B6  00
+	NOP                     ; 00B7  00
+	NOP                     ; 00B8  00
+	NOP                     ; 00B9  00
+	NOP                     ; 00BA  00
+	NOP                     ; 00BB  00
+	NOP                     ; 00BC  00
+	NOP                     ; 00BD  00
+	NOP                     ; 00BE  00
+	NOP                     ; 00BF  00
+	NOP                     ; 00C0  00
+	NOP                     ; 00C1  00
+	NOP                     ; 00C2  00
+	NOP                     ; 00C3  00
+	NOP                     ; 00C4  00
+	NOP                     ; 00C5  00
+	NOP                     ; 00C6  00
+	NOP                     ; 00C7  00
+	NOP                     ; 00C8  00
+	NOP                     ; 00C9  00
+	NOP                     ; 00CA  00
+	NOP                     ; 00CB  00
+	NOP                     ; 00CC  00
+	NOP                     ; 00CD  00
+	NOP                     ; 00CE  00
+	NOP                     ; 00CF  00
+	NOP                     ; 00D0  00
+	NOP                     ; 00D1  00
+	NOP                     ; 00D2  00
+	NOP                     ; 00D3  00
+	NOP                     ; 00D4  00
+	NOP                     ; 00D5  00
+	NOP                     ; 00D6  00
+	NOP                     ; 00D7  00
+	NOP                     ; 00D8  00
+	NOP                     ; 00D9  00
+	NOP                     ; 00DA  00
+	NOP                     ; 00DB  00
+	NOP                     ; 00DC  00
+	NOP                     ; 00DD  00
+	NOP                     ; 00DE  00
+	NOP                     ; 00DF  00
+	NOP                     ; 00E0  00
+	NOP                     ; 00E1  00
+	NOP                     ; 00E2  00
+	NOP                     ; 00E3  00
+	NOP                     ; 00E4  00
+	NOP                     ; 00E5  00
+	NOP                     ; 00E6  00
+	NOP                     ; 00E7  00
+	NOP                     ; 00E8  00
+	NOP                     ; 00E9  00
+	NOP                     ; 00EA  00
+	NOP                     ; 00EB  00
+	NOP                     ; 00EC  00
+	NOP                     ; 00ED  00
+	NOP                     ; 00EE  00
+	NOP                     ; 00EF  00
+	NOP                     ; 00F0  00
+	NOP                     ; 00F1  00
+	NOP                     ; 00F2  00
+	NOP                     ; 00F3  00
+	NOP                     ; 00F4  00
+	NOP                     ; 00F5  00
+	NOP                     ; 00F6  00
+	NOP                     ; 00F7  00
+	NOP                     ; 00F8  00
+M00F9:
+	NOP                     ; 00F9  00
+	NOP                     ; 00FA  00
+	NOP                     ; 00FB  00
+	NOP                     ; 00FC  00
+	NOP                     ; 00FD  00
+	NOP                     ; 00FE  00
+	NOP                     ; 00FF  00
+	JP L1166                ; 0100  C3 66 11
+	NOP                     ; 0103  00
+	LD SP,M1800             ; 0104  31 00 18
+	LD A,(CONFIG)           ; 0107  3A E4 0E
+	LD (M0EE5),A            ; 010A  32 E5 0E
+	XOR A                   ; 010D  AF
+	CALL L0918              ; 010E  CD 18 09
+	LD A,D                  ; 0111  7A
+	LD (M0EE5),A            ; 0112  32 E5 0E
+	XOR A                   ; 0115  AF
+	CALL L0918              ; 0116  CD 18 09
+	CALL L028E              ; 0119  CD 8E 02
+	RLA                     ; 011C  17
+	LD D,A                  ; 011D  57
+	LD E,00H                ; 011E  1E 00
+	LD HL,M0D23             ; 0120  21 23 0D
+	LD BC,0190H             ; 0123  01 90 01
+	CALL L0B93              ; 0126  CD 93 0B
+	LD BC,0190H             ; 0129  01 90 01
+	CALL L0B93              ; 012C  CD 93 0B
+	LD B,03H                ; 012F  06 03
+	JR L0136                ; 0131  18 03
+	RST 38H                 ; 0133  FF
+	RST 38H                 ; 0134  FF
+	RST 38H                 ; 0135  FF
+L0136:
+	PUSH BC                 ; 0136  C5
+	CALL L0B88              ; 0137  CD 88 0B
+	POP BC                  ; 013A  C1
+	DJNZ L0136              ; 013B  10 F9
+L013D:
+	IN A,(18H)              ; 013D  DB 18
+	CPL                     ; 013F  2F
+	AND A                   ; 0140  A7
+	JR NZ,L013D             ; 0141  20 FA
+	CALL L0918              ; 0143  CD 18 09
+	CALL L02C3              ; 0146  CD C3 02
+	CALL L02A0              ; 0149  CD A0 02
+	CALL L043A              ; 014C  CD 3A 04
+	CALL L03C0              ; 014F  CD C0 03
+	LD A,(M0EE7)            ; 0152  3A E7 0E
+	LD IX,M0EF3             ; 0155  DD 21 F3 0E
+	LD B,A                  ; 0159  47
+	RLCA                    ; 015A  07
+	RLCA                    ; 015B  07
+	AND 03H                 ; 015C  E6 03
+	CALL L0728              ; 015E  CD 28 07
+	LD IX,M0EE8             ; 0161  DD 21 E8 0E
+	LD A,B                  ; 0165  78
+	RRCA                    ; 0166  0F
+	RRCA                    ; 0167  0F
+	AND 03H                 ; 0168  E6 03
+	CALL L0728              ; 016A  CD 28 07
+	CALL L06E5              ; 016D  CD E5 06
+	CALL L049D              ; 0170  CD 9D 04
+	CALL L073E              ; 0173  CD 3E 07
+	CALL L08D9              ; 0176  CD D9 08
+	LD IX,M0EF3             ; 0179  DD 21 F3 0E
+	CALL L06E5              ; 017D  CD E5 06
+	CALL L049D              ; 0180  CD 9D 04
+	CALL L073E              ; 0183  CD 3E 07
+	CALL L08D9              ; 0186  CD D9 08
+	LD B,0AH                ; 0189  06 0A
+	LD IX,M0F32             ; 018B  DD 21 32 0F
+	LD IY,M0EF3             ; 018F  FD 21 F3 0E
+	LD A,05H                ; 0193  3E 05
+	CP B                    ; 0195  B8
+	JR NZ,L019C             ; 0196  20 04
+	LD IY,M0EE8             ; 0198  FD 21 E8 0E
+L019C:
+	LD H,(IX+6)             ; 019C  DD 66 06
+	LD L,(IX+7)             ; 019F  DD 6E 07
+	LD A,(IX+8)             ; 01A2  DD 7E 08
+	OR 80H                  ; 01A5  F6 80
+	LD (M00A8),A            ; 01A7  32 A8 00
+	RLC B                   ; 01AA  CB 00
+	LD A,30H                ; 01AC  3E 30
+	CP (IX+5)               ; 01AE  DD BE 05
+	JR Z,L01FE              ; 01B1  28 4B
+	INC (IX+5)              ; 01B3  DD 34 05
+	PUSH IX                 ; 01B6  DD E5
+	POP HL                  ; 01B8  E1
+	INC HL                  ; 01B9  23
+	INC HL                  ; 01BA  23
+	CALL L038D              ; 01BB  CD 8D 03
+	LD (M0F0E),A            ; 01BE  32 0E 0F
+	LD A,(IX+0)             ; 01C1  DD 7E 00
+	LD (M0F0D),A            ; 01C4  32 0D 0F
+	PUSH BC                 ; 01C7  C5
+	LD C,00H                ; 01C8  0E 00
+	LD D,C                  ; 01CA  51
+	CALL L08AB              ; 01CB  CD AB 08
+	LD (IX+6),B             ; 01CE  DD 70 06
+	LD (IX+7),C             ; 01D1  DD 71 07
+	PUSH BC                 ; 01D4  C5
+	XOR A                   ; 01D5  AF
+	LD B,(IX+0)             ; 01D6  DD 46 00
+	LD C,(IX+1)             ; 01D9  DD 4E 01
+	RR B                    ; 01DC  CB 18
+	RR B                    ; 01DE  CB 18
+	RLA                     ; 01E0  17
+	RR C                    ; 01E1  CB 19
+	RLA                     ; 01E3  17
+	RL B                    ; 01E4  CB 10
+	RLA                     ; 01E6  17
+	RLA                     ; 01E7  17
+	RLA                     ; 01E8  17
+	RLA                     ; 01E9  17
+	OR 06H                  ; 01EA  F6 06
+	LD (IX+8),A             ; 01EC  DD 77 08
+	POP HL                  ; 01EF  E1
+M01F0:
+	CALL L0316              ; 01F0  CD 16 03
+	LD A,(IX+8)             ; 01F3  DD 7E 08
+	OR 0C0H                 ; 01F6  F6 C0
+	LD (M00F9),A            ; 01F8  32 F9 00
+	RLC B                   ; 01FB  CB 00
+	POP BC                  ; 01FD  C1
+L01FE:
+	LD DE,0009H             ; 01FE  11 09 00
+	ADD IX,DE               ; 0201  DD 19
+	DJNZ L0207              ; 0203  10 02
+	JR L020A                ; 0205  18 03
+L0207:
+	JP L0090                ; 0207  C3 90 00
+L020A:
+	LD A,(M0EE7)            ; 020A  3A E7 0E
+	LD E,A                  ; 020D  5F
+	LD A,(M0F03)            ; 020E  3A 03 0F
+	CP 0AH                  ; 0211  FE 0A
+	JR NZ,L0230             ; 0213  20 1B
+	BIT 0,E                 ; 0215  CB 43
+	JR Z,L0234              ; 0217  28 1B
+	LD A,(M0F05)            ; 0219  3A 05 0F
+	LD IY,M0EE8             ; 021C  FD 21 E8 0E
+	LD IX,M0F32             ; 0220  DD 21 32 0F
+	CALL L033D              ; 0224  CD 3D 03
+	LD (M0F05),A            ; 0227  32 05 0F
+	XOR A                   ; 022A  AF
+	LD (M0F03),A            ; 022B  32 03 0F
+	JR L0234                ; 022E  18 04
+L0230:
+	INC A                   ; 0230  3C
+	LD (M0F03),A            ; 0231  32 03 0F
+L0234:
+	LD A,(M0F04)            ; 0234  3A 04 0F
+	CP 0AH                  ; 0237  FE 0A
+	JR NZ,L0256             ; 0239  20 1B
+	BIT 4,E                 ; 023B  CB 63
+	JR Z,L025A              ; 023D  28 1B
+	LD IX,M0F5F             ; 023F  DD 21 5F 0F
+	LD A,(M0F06)            ; 0243  3A 06 0F
+	LD IY,M0EF3             ; 0246  FD 21 F3 0E
+	CALL L033D              ; 024A  CD 3D 03
+	LD (M0F06),A            ; 024D  32 06 0F
+	XOR A                   ; 0250  AF
+	LD (M0F04),A            ; 0251  32 04 0F
+	JR L025A                ; 0254  18 04
+L0256:
+	INC A                   ; 0256  3C
+	LD (M0F04),A            ; 0257  32 04 0F
+L025A:
+	LD HL,M0EE6             ; 025A  21 E6 0E
+	BIT 2,(HL)              ; 025D  CB 56
+	JR Z,L0269              ; 025F  28 08
+	XOR A                   ; 0261  AF
+	CALL L0918              ; 0262  CD 18 09
+	RES 2,(HL)              ; 0265  CB 96
+	SET 6,(HL)              ; 0267  CB F6
+L0269:
+	LD A,(M0EE8)            ; 0269  3A E8 0E
+	BIT 7,A                 ; 026C  CB 7F
+	JR Z,L0288              ; 026E  28 18
+	BIT 4,(HL)              ; 0270  CB 66
+	JR NZ,L0288             ; 0272  20 14
+	SET 6,(HL)              ; 0274  CB F6
+	SET 4,(HL)              ; 0276  CB E6
+	SET 2,(HL)              ; 0278  CB D6
+	LD (M0F21),A            ; 027A  32 21 0F
+	LD A,(M0EE9)            ; 027D  3A E9 0E
+	LD (M0F22),A            ; 0280  32 22 0F
+	CALL L090B              ; 0283  CD 0B 09
+	XOR A                   ; 0286  AF
+; 0287  CALL L0B9C  (overlapping code)
+	DB	0CDH			; 0287
+L0288:				; Alternate entry point
+	DB	9CH			; 0288
+	DB	0BH			; 0289
+	BIT 3,(HL)              ; 028A  CB 5E
+	JR Z,L0296              ; 028C  28 08
+L028E:
+	XOR A                   ; 028E  AF
+	CALL L0918              ; 028F  CD 18 09
+	RES 3,(HL)              ; 0292  CB 9E
+	SET 6,(HL)              ; 0294  CB F6
+L0296:
+	LD A,(M0EF3)            ; 0296  3A F3 0E
+	BIT 7,A                 ; 0299  CB 7F
+	JR Z,L02B5              ; 029B  28 18
+	BIT 5,(HL)              ; 029D  CB 6E
+; 029F  JR NZ,L02B5  (overlapping code)
+	DB	20H			; 029F
+L02A0:				; Alternate entry point
+	DB	14H			; 02A0
+	SET 6,(HL)              ; 02A1  CB F6
+	SET 5,(HL)              ; 02A3  CB EE
+	SET 3,(HL)              ; 02A5  CB DE
+	LD (M0F23),A            ; 02A7  32 23 0F
+L02AA:
+	LD A,(M0EF4)            ; 02AA  3A F4 0E
+	LD (M0F24),A            ; 02AD  32 24 0F
+	CALL L08FE              ; 02B0  CD FE 08
+	INC A                   ; 02B3  3C
+; 02B4  CALL L0B9C  (overlapping code)
+	DB	0CDH			; 02B4
+L02B5:				; Alternate entry point
+	DB	9CH			; 02B5
+	DB	0BH			; 02B6
+	LD DE,START             ; 02B7  11 00 00
+	LD HL,M0EE6             ; 02BA  21 E6 0E
+	LD A,D                  ; 02BD  7A
+	LD (M0F1F),A            ; 02BE  32 1F 0F
+; 02C1  LD A,(M0F25)  (overlapping code)
+	DB	3AH			; 02C1
+	DB	25H			; 02C2
+L02C3:				; Alternate entry point
+	DB	0FH			; 02C3
+	LD B,A                  ; 02C4  47
+	LD A,(M0EFD)            ; 02C5  3A FD 0E
+	CP B                    ; 02C8  B8
+	JR C,L02D1              ; 02C9  38 06
+	LD A,(M0EF2)            ; 02CB  3A F2 0E
+	CALL L0230              ; 02CE  CD 30 02
+L02D1:
+	LD B,A                  ; 02D1  47
+	LD A,(M0F28)            ; 02D2  3A 28 0F
+	CP B                    ; 02D5  B8
+	JR NC,L02E0             ; 02D6  30 08
+	INC A                   ; 02D8  3C
+	LD (M0F28),A            ; 02D9  32 28 0F
+	SET 1,(HL)              ; 02DC  CB CE
+	JR L02E7                ; 02DE  18 07
+L02E0:
+	LD C,A                  ; 02E0  4F
+	LD A,(HL)               ; 02E1  7E
+	AND 40H                 ; 02E2  E6 40
+	JR Z,L02EA              ; 02E4  28 04
+	LD A,C                  ; 02E6  79
+L02E7:
+	CALL L0B34              ; 02E7  CD 34 0B
+L02EA:
+	LD DE,0100H             ; 02EA  11 00 01
+	LD HL,M0EE6             ; 02ED  21 E6 0E
+	LD A,D                  ; 02F0  7A
+	LD (M0F1F),A            ; 02F1  32 1F 0F
+	LD A,(M0F25)            ; 02F4  3A 25 0F
+	LD B,A                  ; 02F7  47
+	LD A,(M0EF2)            ; 02F8  3A F2 0E
+	CP B                    ; 02FB  B8
+	JR C,L0304              ; 02FC  38 06
+	LD A,(M0EFD)            ; 02FE  3A FD 0E
+	CALL L0230              ; 0301  CD 30 02
+L0304:
+	LD B,A                  ; 0304  47
+	LD A,(M0F29)            ; 0305  3A 29 0F
+	CP B                    ; 0308  B8
+	JR NC,L0313             ; 0309  30 08
+	INC A                   ; 030B  3C
+	LD (M0F29),A            ; 030C  32 29 0F
+	SET 1,(HL)              ; 030F  CB CE
+	JR L031C                ; 0311  18 09
+L0313:
+	LD C,A                  ; 0313  4F
+	LD A,(HL)               ; 0314  7E
+; 0315  AND 40H  (overlapping code)
+	DB	0E6H			; 0315
+L0316:				; Alternate entry point
+	DB	40H			; 0316
+	JR Z,L031F              ; 0317  28 06
+	RES 6,(HL)              ; 0319  CB B6
+	LD A,C                  ; 031B  79
+L031C:
+	CALL L0B34              ; 031C  CD 34 0B
+L031F:
+	LD A,(M0EE6)            ; 031F  3A E6 0E
+	LD C,A                  ; 0322  4F
+	AND 03H                 ; 0323  E6 03
+	JR Z,L032A              ; 0325  28 03
+	CALL L02AA              ; 0327  CD AA 02
+L032A:
+	LD A,C                  ; 032A  79
+	AND 0BCH                ; 032B  E6 BC
+	LD (M0EE6),A            ; 032D  32 E6 0E
+	JP GMLOOP               ; 0330  C3 49 00
+	SUB B                   ; 0333  90
+	NEG                     ; 0334  ED 44
+	CP 02H                  ; 0336  FE 02
+	JR NC,L0341             ; 0338  30 07
+	LD A,B                  ; 033A  78
+	INC A                   ; 033B  3C
+; 033C  LD (M0F25),A  (overlapping code)
+	DB	32H			; 033C
+L033D:				; Alternate entry point
+	DB	25H			; 033D
+	DB	0FH			; 033E
+	DEC A                   ; 033F  3D
+	RET                     ; 0340  C9
+L0341:
+	POP HL                  ; 0341  E1
+	NEG                     ; 0342  ED 44
+	ADD A,B                 ; 0344  80
+	LD (M0F02),A            ; 0345  32 02 0F
+	CALL L028E              ; 0348  CD 8E 02
+	XOR A                   ; 034B  AF
+	CALL L0918              ; 034C  CD 18 09
+	LD E,A                  ; 034F  5F
+	LD A,(M0EE5)            ; 0350  3A E5 0E
+	LD D,A                  ; 0353  57
+	LD HL,M0E03             ; 0354  21 03 0E
+	LD BC,0190H             ; 0357  01 90 01
+	CALL L0B93              ; 035A  CD 93 0B
+	LD BC,0190H             ; 035D  01 90 01
+	CALL L0B93              ; 0360  CD 93 0B
+	LD A,(M0F1F)            ; 0363  3A 1F 0F
+	XOR 01H                 ; 0366  EE 01
+	LD D,A                  ; 0368  57
+	LD A,(M0F02)            ; 0369  3A 02 0F
+	CALL L0B34              ; 036C  CD 34 0B
+L036F:
+	LD A,(M0F1F)            ; 036F  3A 1F 0F
+	LD D,A                  ; 0372  57
+	LD E,B                  ; 0373  58
+	LD A,(M0F25)            ; 0374  3A 25 0F
+	CALL L0B34              ; 0377  CD 34 0B
+	CALL L0B88              ; 037A  CD 88 0B
+	LD A,(M0F1F)            ; 037D  3A 1F 0F
+L0380:
+	LD D,A                  ; 0380  57
+	LD A,0AAH               ; 0381  3E AA
+	CALL L0B42              ; 0383  CD 42 0B
+	CALL L0B88              ; 0386  CD 88 0B
+	IN A,(18H)              ; 0389  DB 18
+	AND A                   ; 038B  A7
+; 038C  JR NZ,L036F  (overlapping code)
+	DB	20H			; 038C
+L038D:				; Alternate entry point
+	DB	0E1H			; 038D
+	JP INIT                 ; 038E  C3 01 00
+	EXX                     ; 0391  D9
+	LD C,0EH                ; 0392  0E 0E
+	LD E,6FH                ; 0394  1E 6F
+	LD L,30H                ; 0396  2E 30
+	LD A,(CONFIG)           ; 0398  3A E4 0E
+	RRCA                    ; 039B  0F
+	OR 80H                  ; 039C  F6 80
+	LD D,A                  ; 039E  57
+	ADD A,04H               ; 039F  C6 04
+	LD H,A                  ; 03A1  67
+	EXX                     ; 03A2  D9
+	EXX                     ; 03A3  D9
+	OUT (C),H               ; 03A4  ED 61
+	INC C                   ; 03A6  0C
+	OUT (C),L               ; 03A7  ED 69
+	DEC C                   ; 03A9  0D
+	EX DE,HL                ; 03AA  EB
+	EXX                     ; 03AB  D9
+	RET                     ; 03AC  C9
+	LD B,60H                ; 03AD  06 60
+L03AF:
+	IN A,(0EH)              ; 03AF  DB 0E
+	AND 40H                 ; 03B1  E6 40
+	JR Z,L03AF              ; 03B3  28 FA
+	LD A,0BFH               ; 03B5  3E BF
+L03B7:
+	DEC A                   ; 03B7  3D
+	JR NZ,L03B7             ; 03B8  20 FD
+	CALL L02A0              ; 03BA  CD A0 02
+L03BD:
+	IN A,(0EH)              ; 03BD  DB 0E
+; 03BF  AND 40H  (overlapping code)
+	DB	0E6H			; 03BF
+L03C0:				; Alternate entry point
+	DB	40H			; 03C0
+	JR NZ,L03BD             ; 03C1  20 FA
+	DJNZ L03AF              ; 03C3  10 EA
+	RET                     ; 03C5  C9
+	LD A,15H                ; 03C6  3E 15
+	LD (M0F25),A            ; 03C8  32 25 0F
+	LD A,80H                ; 03CB  3E 80
+	LD (M0EE9),A            ; 03CD  32 E9 0E
+	LD (M0EF4),A            ; 03D0  32 F4 0E
+	LD A,30H                ; 03D3  3E 30
+	LD BC,0A06H             ; 03D5  01 06 0A
+	LD DE,0006H             ; 03D8  11 06 00
+	LD HL,M0F37             ; 03DB  21 37 0F
+L03DE:
+	LD (HL),A               ; 03DE  77
+	INC HL                  ; 03DF  23
+	PUSH AF                 ; 03E0  F5
+	XOR A                   ; 03E1  AF
+	LD (HL),A               ; 03E2  77
+	INC HL                  ; 03E3  23
+	LD (HL),A               ; 03E4  77
+	POP AF                  ; 03E5  F1
+	INC HL                  ; 03E6  23
+	LD (HL),C               ; 03E7  71
+	ADD HL,DE               ; 03E8  19
+	DJNZ L03DE              ; 03E9  10 F3
+	LD HL,M0F03             ; 03EB  21 03 0F
+	LD A,0AH                ; 03EE  3E 0A
+	LD (HL),A               ; 03F0  77
+	INC HL                  ; 03F1  23
+	LD (HL),A               ; 03F2  77
+	INC HL                  ; 03F3  23
+	XOR A                   ; 03F4  AF
+	LD (M0F2A),A            ; 03F5  32 2A 0F
+	LD (M0F2B),A            ; 03F8  32 2B 0F
+	LD (M0F02),A            ; 03FB  32 02 0F
+	LD (M0EFD),A            ; 03FE  32 FD 0E
+	LD (M0EF2),A            ; 0401  32 F2 0E
+	LD (M0F28),A            ; 0404  32 28 0F
+	LD (M0F29),A            ; 0407  32 29 0F
+	LD B,04H                ; 040A  06 04
+L040C:
+	LD (HL),A               ; 040C  77
+	INC HL                  ; 040D  23
+	DJNZ L040C              ; 040E  10 FC
+	LD A,40H                ; 0410  3E 40
+	LD (M0EE6),A            ; 0412  32 E6 0E
+	LD (M0F27),A            ; 0415  32 27 0F
+	RET                     ; 0418  C9
+	LD A,(IY+0)             ; 0419  FD 7E 00
+	LD (M0F0D),A            ; 041C  32 0D 0F
+	LD A,(IY+1)             ; 041F  FD 7E 01
+	LD (M0F0E),A            ; 0422  32 0E 0F
+	LD C,00H                ; 0425  0E 00
+	LD D,C                  ; 0427  51
+	PUSH HL                 ; 0428  E5
+	CALL L08AB              ; 0429  CD AB 08
+	POP HL                  ; 042C  E1
+	LD A,C                  ; 042D  79
+	CP L                    ; 042E  BD
+	RET NZ                  ; 042F  C0
+	LD A,B                  ; 0430  78
+	CP H                    ; 0431  BC
+	RET NZ                  ; 0432  C0
+	SET 7,(IY+0)            ; 0433  FD CB 00 FE
+; 0437  LD (IY+7),60H  (overlapping code)
+	DB	0FDH			; 0437
+	DB	36H			; 0438
+	DB	07H			; 0439
+L043A:				; Alternate entry point
+	DB	60H			; 043A
+	LD (IY+5),00H           ; 043B  FD 36 05 00
+	RET                     ; 043F  C9
+	LD C,A                  ; 0440  4F
+	XOR A                   ; 0441  AF
+	LD B,A                  ; 0442  47
+	ADD IX,BC               ; 0443  DD 09
+	PUSH BC                 ; 0445  C5
+	LD (IX+5),B             ; 0446  DD 70 05
+	LD A,(IY+0)             ; 0449  FD 7E 00
+	LD (IX+0),A             ; 044C  DD 77 00
+	LD A,(IY+1)             ; 044F  FD 7E 01
+	AND 7FH                 ; 0452  E6 7F
+	LD (IX+1),A             ; 0454  DD 77 01
+	LD A,(IY+7)             ; 0457  FD 7E 07
+	CALL L05ED              ; 045A  CD ED 05
+	LD A,C                  ; 045D  79
+	CALL L0380              ; 045E  CD 80 03
+	NEG                     ; 0461  ED 44
+	LD (IX+4),A             ; 0463  DD 77 04
+	LD A,B                  ; 0466  78
+	CALL L0380              ; 0467  CD 80 03
+	BIT 0,(IY+2)            ; 046A  FD CB 02 46
+	JR Z,L0472              ; 046E  28 02
+	NEG                     ; 0470  ED 44
+L0472:
+	LD (IX+3),A             ; 0472  DD 77 03
+; 0475  LD (IX+8),06H  (overlapping code)
+	DB	0DDH			; 0475
+L0476:				; Alternate entry point
+	DB	36H			; 0476
+	DB	08H			; 0477
+	DB	06H			; 0478
+	POP BC                  ; 0479  C1
+	LD A,09H                ; 047A  3E 09
+	ADD A,C                 ; 047C  81
+	CP 2DH                  ; 047D  FE 2D
+	JR NZ,L0482             ; 047F  20 01
+	XOR A                   ; 0481  AF
+L0482:
+	RET                     ; 0482  C9
+	RRCA                    ; 0483  0F
+	RRCA                    ; 0484  0F
+	RRCA                    ; 0485  0F
+	BIT 4,A                 ; 0486  CB 67
+	JR Z,L048D              ; 0488  28 03
+	OR 0E0H                 ; 048A  F6 E0
+L048C:
+	RET                     ; 048C  C9
+L048D:
+	AND 1FH                 ; 048D  E6 1F
+	RET                     ; 048F  C9
+	XOR A                   ; 0490  AF
+	RLD                     ; 0491  ED 6F
+	ADD A,(IX+3)            ; 0493  DD 86 03
+	RRD                     ; 0496  ED 67
+	SRA A                   ; 0498  CB 2F
+	SRA A                   ; 049A  CB 2F
+; 049C  SRA A  (overlapping code)
+L049C:
+	DB	0CBH			; 049C
+L049D:				; Alternate entry point
+	DB	2FH			; 049D
+	SRA A                   ; 049E  CB 2F
+	ADD A,(IX+0)            ; 04A0  DD 86 00
+	LD (IX+0),A             ; 04A3  DD 77 00
+	XOR A                   ; 04A6  AF
+	RRD                     ; 04A7  ED 67
+	ADD A,(IX+4)            ; 04A9  DD 86 04
+	RLD                     ; 04AC  ED 6F
+	SRA A                   ; 04AE  CB 2F
+; 04B0  SRA A  (overlapping code)
+	DB	0CBH			; 04B0
+L04B1:				; Alternate entry point
+	DB	2FH			; 04B1
+	SRA A                   ; 04B2  CB 2F
+	SRA A                   ; 04B4  CB 2F
+	ADD A,(IX+1)            ; 04B6  DD 86 01
+	INC HL                  ; 04B9  23
+	INC HL                  ; 04BA  23
+	INC HL                  ; 04BB  23
+	LD (IX+1),A             ; 04BC  DD 77 01
+	RET P                   ; 04BF  F0
+	LD (HL),30H             ; 04C0  36 30
+	RET                     ; 04C2  C9
+L04C3:
+	LD A,(M0EE8)            ; 04C3  3A E8 0E
+	LD B,A                  ; 04C6  47
+	LD A,(M0EF3)            ; 04C7  3A F3 0E
+	LD C,A                  ; 04CA  4F
+	IN A,(18H)              ; 04CB  DB 18
+	CPL                     ; 04CD  2F
+	BIT 7,C                 ; 04CE  CB 79
+	JR Z,L04D4              ; 04D0  28 02
+	AND 0FH                 ; 04D2  E6 0F
+L04D4:
+	BIT 7,B                 ; 04D4  CB 78
+	JR Z,L04DA              ; 04D6  28 02
+	AND 0F0H                ; 04D8  E6 F0
+L04DA:
+	LD (M0EE7),A            ; 04DA  32 E7 0E
+	LD D,A                  ; 04DD  57
+	IN A,(1AH)              ; 04DE  DB 1A
+	NEG                     ; 04E0  ED 44
+	BIT 7,B                 ; 04E2  CB 78
+	JR Z,L04E7              ; 04E4  28 01
+	XOR A                   ; 04E6  AF
+L04E7:
+	LD (M0EF0),A            ; 04E7  32 F0 0E
+	IN A,(1CH)              ; 04EA  DB 1C
+	NEG                     ; 04EC  ED 44
+	BIT 7,C                 ; 04EE  CB 79
+	JR Z,L04F3              ; 04F0  28 01
+	XOR A                   ; 04F2  AF
+L04F3:
+	LD (M0EFB),A            ; 04F3  32 FB 0E
+	LD A,(M0F2A)            ; 04F6  3A 2A 0F
+	CP 40H                  ; 04F9  FE 40
+	JR NZ,L0515             ; 04FB  20 18
+L04FD:
+	LD A,(M0EEF)            ; 04FD  3A EF 0E
+	LD B,A                  ; 0500  47
+	LD A,(M0EEA)            ; 0501  3A EA 0E
+	AND 01H                 ; 0504  E6 01
+	BIT 1,D                 ; 0506  CB 4A
+	LD E,3FH                ; 0508  1E 3F
+	CALL NZ,L06D8           ; 050A  C4 D8 06
+	LD (M0EEA),A            ; 050D  32 EA 0E
+	LD A,B                  ; 0510  78
+	LD (M0EEF),A            ; 0511  32 EF 0E
+	LD A,E                  ; 0514  7B
+L0515:
+	INC A                   ; 0515  3C
+	LD (M0F2A),A            ; 0516  32 2A 0F
+	LD A,(M0F2B)            ; 0519  3A 2B 0F
+	CP 40H                  ; 051C  FE 40
+	JR NZ,L0538             ; 051E  20 18
+	LD A,(M0EFA)            ; 0520  3A FA 0E
+	LD B,A                  ; 0523  47
+	LD A,(M0EF5)            ; 0524  3A F5 0E
+	AND 01H                 ; 0527  E6 01
+	LD E,3FH                ; 0529  1E 3F
+	BIT 5,D                 ; 052B  CB 6A
+	CALL NZ,L06D8           ; 052D  C4 D8 06
+	LD (M0EF5),A            ; 0530  32 F5 0E
+	LD A,B                  ; 0533  78
+	LD (M0EFA),A            ; 0534  32 FA 0E
+	LD A,E                  ; 0537  7B
+L0538:
+	INC A                   ; 0538  3C
+	LD (M0F2B),A            ; 0539  32 2B 0F
+	RET                     ; 053C  C9
+	IN A,(18H)              ; 053D  DB 18
+	AND A                   ; 053F  A7
+	JR NZ,L0559             ; 0540  20 17
+	IN A,(19H)              ; 0542  DB 19
+	AND 0C0H                ; 0544  E6 C0
+	CP 80H                  ; 0546  FE 80
+	JR NZ,L0559             ; 0548  20 0F
+	IN A,(1BH)              ; 054A  DB 1B
+	AND 0C0H                ; 054C  E6 C0
+	CP 80H                  ; 054E  FE 80
+	JR NZ,L0559             ; 0550  20 07
+	LD A,(M0F27)            ; 0552  3A 27 0F
+	DEC A                   ; 0555  3D
+	LD (M0F27),A            ; 0556  32 27 0F
+L0559:
+	JP Z,INIT               ; 0559  CA 01 00
+	LD IX,M0EE6             ; 055C  DD 21 E6 0E
+	LD HL,M0EE8             ; 0560  21 E8 0E
+	BIT 7,(HL)              ; 0563  CB 7E
+	JR NZ,L056B             ; 0565  20 04
+	RES 4,(IX+0)            ; 0567  DD CB 00 A6
+L056B:
+	LD A,(M0EE9)            ; 056B  3A E9 0E
+	AND A                   ; 056E  A7
+	JP P,L0476              ; 056F  F2 76 04
+	LD A,06H                ; 0572  3E 06
+	LD E,00H                ; 0574  1E 00
+	CALL L048C              ; 0576  CD 8C 04
+	LD HL,M0EF3             ; 0579  21 F3 0E
+	BIT 7,(HL)              ; 057C  CB 7E
+	JR NZ,L0584             ; 057E  20 04
+	RES 5,(IX+0)            ; 0580  DD CB 00 AE
+L0584:
+	LD A,(M0EF4)            ; 0584  3A F4 0E
+	AND A                   ; 0587  A7
+	JP P,L049C              ; 0588  F2 9C 04
+	LD A,79H                ; 058B  3E 79
+	LD E,01H                ; 058D  1E 01
+	LD (HL),A               ; 058F  77
+	INC HL                  ; 0590  23
+	LD BC,057CH             ; 0591  01 7C 05
+	LD (HL),C               ; 0594  71
+	INC HL                  ; 0595  23
+	LD (HL),E               ; 0596  73
+	XOR A                   ; 0597  AF
+	LD (M0F02),A            ; 0598  32 02 0F
+L059B:
+	INC HL                  ; 059B  23
+	LD (HL),A               ; 059C  77
+	DJNZ L059B              ; 059D  10 FC
+	RET                     ; 059F  C9
+	LD HL,M0EFE             ; 05A0  21 FE 0E
+	LD IY,M0EFE             ; 05A3  FD 21 FE 0E
+	XOR A                   ; 05A7  AF
+	LD (M0EFF),A            ; 05A8  32 FF 0E
+	LD A,(IX+5)             ; 05AB  DD 7E 05
+	AND A                   ; 05AE  A7
+	JP P,L04B1              ; 05AF  F2 B1 04
+	NEG                     ; 05B2  ED 44
+	LD D,A                  ; 05B4  57
+	SLA A                   ; 05B5  CB 27
+	LD C,A                  ; 05B7  4F
+	CALL L061E              ; 05B8  CD 1E 06
+	LD E,A                  ; 05BB  5F
+	LD A,(IX+6)             ; 05BC  DD 7E 06
+	LD B,A                  ; 05BF  47
+	AND A                   ; 05C0  A7
+	JP P,L04C3              ; 05C1  F2 C3 04
+	NEG                     ; 05C4  ED 44
+	LD D,A                  ; 05C6  57
+	SLA A                   ; 05C7  CB 27
+	LD C,A                  ; 05C9  4F
+	CALL L061E              ; 05CA  CD 1E 06
+	ADD A,E                 ; 05CD  83
+	CALL PE,L05E4           ; 05CE  EC E4 05
+	LD (HL),A               ; 05D1  77
+	LD C,(IX+5)             ; 05D2  DD 4E 05
+; 05D5  CALL L0646  (overlapping code)
+	DB	0CDH			; 05D5
+L05D6:				; Alternate entry point
+	DB	46H			; 05D6
+	DB	06H			; 05D7
+	CALL L05ED              ; 05D8  CD ED 05
+	LD E,D                  ; 05DB  5A
+	PUSH BC                 ; 05DC  C5
+	LD A,(IX+7)             ; 05DD  DD 7E 07
+	CALL L05ED              ; 05E0  CD ED 05
+	PUSH BC                 ; 05E3  C5
+L05E4:
+	LD A,D                  ; 05E4  7A
+	SUB E                   ; 05E5  93
+	CALL L05ED              ; 05E6  CD ED 05
+	AND A                   ; 05E9  A7
+L05EA:
+	LD E,(HL)               ; 05EA  5E
+; 05EB  JP M,L04FD  (overlapping code)
+	DB	0FAH			; 05EB
+	DB	0FDH			; 05EC
+L05ED:				; Alternate entry point
+	DB	04H			; 05ED
+	LD D,A                  ; 05EE  57
+; 05EF  LD C,1CH  (overlapping code)
+	DB	0EH			; 05EF
+M05F0:				; Alternate entry point
+	DB	1CH			; 05F0
+	CALL L061E              ; 05F1  CD 1E 06
+	SLA A                   ; 05F4  CB 27
+	LD C,A                  ; 05F6  4F
+	LD D,E                  ; 05F7  53
+	CALL L061E              ; 05F8  CD 1E 06
+M05FB:
+	SLA A                   ; 05FB  CB 27
+	LD (M0EFF),A            ; 05FD  32 FF 0E
+	LD C,12H                ; 0600  0E 12
+	LD D,E                  ; 0602  53
+M0603:
+	CALL L061E              ; 0603  CD 1E 06
+	SLA A                   ; 0606  CB 27
+	LD (M0F00),A            ; 0608  32 00 0F
+	POP DE                  ; 060B  D1
+	LD B,D                  ; 060C  42
+	LD C,(IY+1)             ; 060D  FD 4E 01
+	CALL L061E              ; 0610  CD 1E 06
+	LD (HL),A               ; 0613  77
+	LD C,(IX+9)             ; 0614  DD 4E 09
+	LD D,B                  ; 0617  50
+	CALL L061E              ; 0618  CD 1E 06
+	LD (M0F01),A            ; 061B  32 01 0F
+L061E:
+	LD D,E                  ; 061E  53
+	CALL L061E              ; 061F  CD 1E 06
+	ADD A,(HL)              ; 0622  86
+	CALL PE,L05E4           ; 0623  EC E4 05
+	LD (HL),A               ; 0626  77
+	LD D,E                  ; 0627  53
+	LD C,(IY+1)             ; 0628  FD 4E 01
+	CALL L061E              ; 062B  CD 1E 06
+; 062E  NEG  (overlapping code)
+	DB	0EDH			; 062E
+L062F:				; Alternate entry point
+	DB	44H			; 062F
+	ADD A,(IY+3)            ; 0630  FD 86 03
+	CALL PE,L05E4           ; 0633  EC E4 05
+	LD (M0F01),A            ; 0636  32 01 0F
+	POP DE                  ; 0639  D1
+	LD C,(IY+2)             ; 063A  FD 4E 02
+	LD B,C                  ; 063D  41
+	CALL L061E              ; 063E  CD 1E 06
+	NEG                     ; 0641  ED 44
+	ADD A,(IY+3)            ; 0643  FD 86 03
+L0646:
+	CALL PE,L05E4           ; 0646  EC E4 05
+	ADD A,(IX+5)            ; 0649  DD 86 05
+	CALL PE,L05E4           ; 064C  EC E4 05
+; 064F  LD (IX+5),A  (overlapping code)
+	DB	0DDH			; 064F
+	DB	77H			; 0650
+L0651:				; Alternate entry point
+	DB	05H			; 0651
+	LD D,E                  ; 0652  53
+	LD C,B                  ; 0653  48
+	CALL L061E              ; 0654  CD 1E 06
+	NEG                     ; 0657  ED 44
+L0659:
+	ADD A,(HL)              ; 0659  86
+	CALL PE,L05E4           ; 065A  EC E4 05
+	SUB 01H                 ; 065D  D6 01
+	CALL PE,L05E4           ; 065F  EC E4 05
+	LD B,A                  ; 0662  47
+	XOR A                   ; 0663  AF
+	CP (IX+6)               ; 0664  DD BE 06
+	JR NZ,L067A             ; 0667  20 11
+; 0669  LD A,(IX+1)  (overlapping code)
+	DB	0DDH			; 0669
+L066A:				; Alternate entry point
+	DB	7EH			; 066A
+	DB	01H			; 066B
+	CP 7CH                  ; 066C  FE 7C
+	JR NZ,L067A             ; 066E  20 0A
+	BIT 7,B                 ; 0670  CB 78
+	JR Z,L067A              ; 0672  28 06
+	RES 7,(IX+0)            ; 0674  DD CB 00 BE
+	LD B,00H                ; 0678  06 00
+L067A:
+	LD A,B                  ; 067A  78
+	ADD A,(IX+6)            ; 067B  DD 86 06
+	CALL PE,L05E4           ; 067E  EC E4 05
+	LD (IX+6),A             ; 0681  DD 77 06
+L0684:
+	LD A,(IX+5)             ; 0684  DD 7E 05
+	BIT 0,(IX+2)            ; 0687  DD CB 02 46
+	JR Z,L068F              ; 068B  28 02
+	NEG                     ; 068D  ED 44
+L068F:
+	LD C,A                  ; 068F  4F
+	LD B,00H                ; 0690  06 00
+; 0692  LD H,(IX+0)  (overlapping code)
+	DB	0DDH			; 0692
+	DB	66H			; 0693
+L0694:				; Alternate entry point
+	DB	00H			; 0694
+	LD L,(IX+3)             ; 0695  DD 6E 03
+	RL H                    ; 0698  CB 14
+	RRA                     ; 069A  1F
+	RR H                    ; 069B  CB 1C
+	BIT 7,C                 ; 069D  CB 79
+	JR Z,L06A3              ; 069F  28 02
+	LD B,0FFH               ; 06A1  06 FF
+L06A3:
+	ADD HL,BC               ; 06A3  09
+	OR 7FH                  ; 06A4  F6 7F
+	LD B,A                  ; 06A6  47
+L06A7:
+	LD A,H                  ; 06A7  7C
+	OR 80H                  ; 06A8  F6 80
+	AND B                   ; 06AA  A0
+	LD (IX+0),A             ; 06AB  DD 77 00
+	LD (IX+3),L             ; 06AE  DD 75 03
+	LD B,0FFH               ; 06B1  06 FF
+	LD H,(IX+1)             ; 06B3  DD 66 01
+	LD L,(IX+4)             ; 06B6  DD 6E 04
+	LD A,(IX+6)             ; 06B9  DD 7E 06
+	NEG                     ; 06BC  ED 44
+	LD C,A                  ; 06BE  4F
+	BIT 7,C                 ; 06BF  CB 79
+	JR NZ,L06C5             ; 06C1  20 02
+	LD B,00H                ; 06C3  06 00
+L06C5:
+	RL H                    ; 06C5  CB 14
+	RRA                     ; 06C7  1F
+	AND A                   ; 06C8  A7
+	RR H                    ; 06C9  CB 1C
+	ADC HL,BC               ; 06CB  ED 4A
+	JP P,L05D6              ; 06CD  F2 D6 05
+	SET 7,A                 ; 06D0  CB FF
+	BIT 0,B                 ; 06D2  CB 40
+	JR NZ,L06D9             ; 06D4  20 03
+; 06D6  INC (IX+10)  (overlapping code)
+	DB	0DDH			; 06D6
+	DB	34H			; 06D7
+L06D8:				; Alternate entry point
+	DB	0AH			; 06D8
+L06D9:
+	OR 7FH                  ; 06D9  F6 7F
+	LD B,A                  ; 06DB  47
+	LD A,H                  ; 06DC  7C
+	OR 80H                  ; 06DD  F6 80
+	AND B                   ; 06DF  A0
+	LD (IX+1),A             ; 06E0  DD 77 01
+; 06E3  LD (IX+4),L  (overlapping code)
+	DB	0DDH			; 06E3
+	DB	75H			; 06E4
+L06E5:				; Alternate entry point
+	DB	04H			; 06E5
+	RET                     ; 06E6  C9
+	JP P,L05EA              ; 06E7  F2 EA 05
+	LD A,7FH                ; 06EA  3E 7F
+	RET                     ; 06EC  C9
+	LD A,81H                ; 06ED  3E 81
+	RET                     ; 06EF  C9
+	PUSH IX                 ; 06F0  DD E5
+	LD IX,SINTAB            ; 06F2  DD 21 B7 0B
+	LD D,A                  ; 06F6  57
+	AND 3FH                 ; 06F7  E6 3F
+	LD (M05FB),A            ; 06F9  32 FB 05
+	LD C,(IX+0)             ; 06FC  DD 4E 00
+	XOR 20H                 ; 06FF  EE 20
+	LD (M0603),A            ; 0701  32 03 06
+L0704:
+	LD B,(IX+0)             ; 0704  DD 46 00
+	POP IX                  ; 0707  DD E1
+	LD A,C                  ; 0709  79
+	BIT 6,D                 ; 070A  CB 72
+	JR Z,L0719              ; 070C  28 0B
+	NEG                     ; 070E  ED 44
+	LD C,A                  ; 0710  4F
+	LD A,B                  ; 0711  78
+	BIT 5,D                 ; 0712  CB 6A
+	RET NZ                  ; 0714  C0
+	NEG                     ; 0715  ED 44
+	LD B,A                  ; 0717  47
+	RET                     ; 0718  C9
+L0719:
+	LD A,B                  ; 0719  78
+	BIT 5,D                 ; 071A  CB 6A
+	RET Z                   ; 071C  C8
+	NEG                     ; 071D  ED 44
+	LD B,A                  ; 071F  47
+	RET                     ; 0720  C9
+	PUSH BC                 ; 0721  C5
+	RES 7,(IY+4)            ; 0722  FD CB 04 BE
+	LD A,D                  ; 0726  7A
+	AND A                   ; 0727  A7
+L0728:
+	JP P,L062F              ; 0728  F2 2F 06
+	NEG                     ; 072B  ED 44
+	LD D,A                  ; 072D  57
+	SET 7,(IY+4)            ; 072E  FD CB 04 FE
+	XOR A                   ; 0732  AF
+	LD B,08H                ; 0733  06 08
+L0735:
+	SRL A                   ; 0735  CB 3F
+	SRL C                   ; 0737  CB 39
+	JR NC,L073C             ; 0739  30 01
+	ADD A,D                 ; 073B  82
+L073C:
+	DJNZ L0735              ; 073C  10 F7
+L073E:
+	SRL A                   ; 073E  CB 3F
+	BIT 7,(IY+4)            ; 0740  FD CB 04 7E
+	POP BC                  ; 0744  C1
+	RET Z                   ; 0745  C8
+	NEG                     ; 0746  ED 44
+	RET                     ; 0748  C9
+	PUSH BC                 ; 0749  C5
+	LD A,B                  ; 074A  78
+	AND A                   ; 074B  A7
+	JP Z,L0694              ; 074C  CA 94 06
+	JP P,L0651              ; 074F  F2 51 06
+	NEG                     ; 0752  ED 44
+	LD D,A                  ; 0754  57
+	LD A,C                  ; 0755  79
+	AND A                   ; 0756  A7
+	JP P,L0659              ; 0757  F2 59 06
+	NEG                     ; 075A  ED 44
+	LD C,A                  ; 075C  4F
+	XOR A                   ; 075D  AF
+	LD B,08H                ; 075E  06 08
+	SLA D                   ; 0760  CB 22
+	SUB C                   ; 0762  91
+L0763:
+	JP M,L066A              ; 0763  FA 6A 06
+	SCF                     ; 0766  37
+	RL D                    ; 0767  CB 12
+	RLA                     ; 0769  17
+	SUB C                   ; 076A  91
+	JR L0772                ; 076B  18 05
+	AND A                   ; 076D  A7
+	RL D                    ; 076E  CB 12
+	RLA                     ; 0770  17
+	ADD A,C                 ; 0771  81
+L0772:
+	DJNZ L0763              ; 0772  10 EF
+	PUSH AF                 ; 0774  F5
+	AND 0F0H                ; 0775  E6 F0
+	JR NZ,L0792             ; 0777  20 19
+	POP AF                  ; 0779  F1
+	LD B,04H                ; 077A  06 04
+L077C:
+	JP M,L0684              ; 077C  FA 84 06
+	SCF                     ; 077F  37
+	RL D                    ; 0780  CB 12
+	SLA A                   ; 0782  CB 27
+	SUB C                   ; 0784  91
+	JR L078D                ; 0785  18 06
+	AND A                   ; 0787  A7
+	RL D                    ; 0788  CB 12
+	SLA A                   ; 078A  CB 27
+	ADD A,C                 ; 078C  81
+L078D:
+	DJNZ L077C              ; 078D  10 ED
+	LD A,D                  ; 078F  7A
+	JR L0798                ; 0790  18 06
+L0792:
+	POP AF                  ; 0792  F1
+	LD A,0FFH               ; 0793  3E FF
+	JR L0798                ; 0795  18 01
+	XOR A                   ; 0797  AF
+L0798:
+	PUSH HL                 ; 0798  E5
+	CALL L06A7              ; 0799  CD A7 06
+	POP HL                  ; 079C  E1
+	POP BC                  ; 079D  C1
+	BIT 7,C                 ; 079E  CB 79
+	JR Z,L07A4              ; 07A0  28 02
+	OR 20H                  ; 07A2  F6 20
+L07A4:
+	BIT 7,B                 ; 07A4  CB 78
+	RET Z                   ; 07A6  C8
+	XOR 60H                 ; 07A7  EE 60
+	RET                     ; 07A9  C9
+	LD HL,CLRTAB            ; 07AA  21 F7 0B
+	CP 0DAH                 ; 07AD  FE DA
+	JR C,L07B3              ; 07AF  38 02
+	LD A,(HL)               ; 07B1  7E
+	RET                     ; 07B2  C9
+L07B3:
+	INC HL                  ; 07B3  23
+	CP 82H                  ; 07B4  FE 82
+	JR C,L07BA              ; 07B6  38 02
+	LD A,(HL)               ; 07B8  7E
+	RET                     ; 07B9  C9
+L07BA:
+	INC HL                  ; 07BA  23
+	CP 5DH                  ; 07BB  FE 5D
+	JR C,L07C1              ; 07BD  38 02
+	LD A,(HL)               ; 07BF  7E
+	RET                     ; 07C0  C9
+L07C1:
+	INC HL                  ; 07C1  23
+	CP 48H                  ; 07C2  FE 48
+	JR C,L07C8              ; 07C4  38 02
+	LD A,(HL)               ; 07C6  7E
+	RET                     ; 07C7  C9
+L07C8:
+	INC HL                  ; 07C8  23
+	CP 3AH                  ; 07C9  FE 3A
+	JR C,L07CF              ; 07CB  38 02
+	LD A,(HL)               ; 07CD  7E
+	RET                     ; 07CE  C9
+L07CF:
+	INC HL                  ; 07CF  23
+	CP 31H                  ; 07D0  FE 31
+	JR C,L07D6              ; 07D2  38 02
+	LD A,(HL)               ; 07D4  7E
+	RET                     ; 07D5  C9
+L07D6:
+	INC HL                  ; 07D6  23
+	ADD A,L                 ; 07D7  85
+	LD L,A                  ; 07D8  6F
+	LD A,(HL)               ; 07D9  7E
+	RET                     ; 07DA  C9
+	XOR 01H                 ; 07DB  EE 01
+	LD C,A                  ; 07DD  4F
+	LD A,40H                ; 07DE  3E 40
+	SUB B                   ; 07E0  90
+	AND 7FH                 ; 07E1  E6 7F
+	LD B,A                  ; 07E3  47
+	LD A,C                  ; 07E4  79
+	LD E,0FFH               ; 07E5  1E FF
+	RET                     ; 07E7  C9
+	LD A,(M0F02)            ; 07E8  3A 02 0F
+	AND 0FH                 ; 07EB  E6 0F
+	INC A                   ; 07ED  3C
+	CP 05H                  ; 07EE  FE 05
+	LD (M0F02),A            ; 07F0  32 02 0F
+	JR NZ,L080C             ; 07F3  20 17
+	XOR A                   ; 07F5  AF
+	LD (M0F02),A            ; 07F6  32 02 0F
+	LD A,(IX+8)             ; 07F9  DD 7E 08
+	AND A                   ; 07FC  A7
+L07FD:
+	RLCA                    ; 07FD  07
+	RLCA                    ; 07FE  07
+	RLCA                    ; 07FF  07
+	JP M,L0704              ; 0800  FA 04 07
+	AND 03H                 ; 0803  E6 03
+	JR L080D                ; 0805  18 06
+	OR 0F8H                 ; 0807  F6 F8
+	INC A                   ; 0809  3C
+	JR L080D                ; 080A  18 01
+L080C:
+	XOR A                   ; 080C  AF
+L080D:
+	ADD A,(IX+7)            ; 080D  DD 86 07
+	LD (IX+7),A             ; 0810  DD 77 07
+	ADD A,18H               ; 0813  C6 18
+	LD B,A                  ; 0815  47
+	RRCA                    ; 0816  0F
+	RRCA                    ; 0817  0F
+	AND 0CH                 ; 0818  E6 0C
+	RLC B                   ; 081A  CB 00
+	RLC B                   ; 081C  CB 00
+	JR NC,L0822             ; 081E  30 02
+L0820:
+	OR 02H                  ; 0820  F6 02
+L0822:
+	LD B,A                  ; 0822  47
+	LD A,(IX+2)             ; 0823  DD 7E 02
+	OR B                    ; 0826  B0
+	LD (IX+2),A             ; 0827  DD 77 02
+	RET                     ; 082A  C9
+	LD (IX+9),00H           ; 082B  DD 36 09 00
+	RET Z                   ; 082F  C8
+	DEC A                   ; 0830  3D
+	LD (IX+9),09H           ; 0831  DD 36 09 09
+	RET Z                   ; 0835  C8
+	DEC A                   ; 0836  3D
+; 0837  LD (IX+9),05H  (overlapping code)
+	DB	0DDH			; 0837
+	DB	36H			; 0838
+L0839:				; Alternate entry point
+	DB	09H			; 0839
+	DB	05H			; 083A
+	RET Z                   ; 083B  C8
+	LD (IX+9),20H           ; 083C  DD 36 09 20
+	RET                     ; 0840  C9
+	LD HL,M0C2E             ; 0841  21 2E 0C
+	LD A,(IX+2)             ; 0844  DD 7E 02
+	AND 0FH                 ; 0847  E6 0F
+	LD (M0F0F),A            ; 0849  32 0F 0F
+	ADD A,L                 ; 084C  85
+	LD L,A                  ; 084D  6F
+	LD A,00H                ; 084E  3E 00
+	ADC A,H                 ; 0850  8C
+	LD H,A                  ; 0851  67
+L0852:
+	XOR A                   ; 0852  AF
+	LD B,(IX+0)             ; 0853  DD 46 00
+	RLD                     ; 0856  ED 6F
+	LD C,A                  ; 0858  4F
+	AND A                   ; 0859  A7
+	JR Z,L085E              ; 085A  28 02
+	OR 0F0H                 ; 085C  F6 F0
+L085E:
+	ADD A,B                 ; 085E  80
+	LD (M0F09),A            ; 085F  32 09 0F
+	LD A,C                  ; 0862  79
+; 0863  RRD  (overlapping code)
+	DB	0EDH			; 0863
+L0864:				; Alternate entry point
+	DB	67H			; 0864
+	XOR A                   ; 0865  AF
+	RRD                     ; 0866  ED 67
+	LD C,A                  ; 0868  4F
+	LD B,(IX+1)             ; 0869  DD 46 01
+	BIT 3,A                 ; 086C  CB 5F
+; 086E  JR Z,L0872  (overlapping code)
+	DB	28H			; 086E
+L086F:				; Alternate entry point
+	DB	02H			; 086F
+	OR 0F0H                 ; 0870  F6 F0
+L0872:
+	ADD A,B                 ; 0872  80
+	LD (M0F0A),A            ; 0873  32 0A 0F
+	LD A,C                  ; 0876  79
+L0877:
+	RLD                     ; 0877  ED 6F
+; 0879  LD HL,M0F0B  (overlapping code)
+	DB	21H			; 0879
+L087A:				; Alternate entry point
+	DB	0BH			; 087A
+	DB	0FH			; 087B
+	LD DE,M0F0D             ; 087C  11 0D 0F
+	LDI                     ; 087F  ED A0
+	LDI                     ; 0881  ED A0
+	XOR A                   ; 0883  AF
+L0884:
+	LD HL,M0F2C             ; 0884  21 2C 0F
+	LD (HL),A               ; 0887  77
+	INC HL                  ; 0888  23
+	EX DE,HL                ; 0889  EB
+	LD HL,M0F2C             ; 088A  21 2C 0F
+	LD BC,0005H             ; 088D  01 05 00
+	LDIR                    ; 0890  ED B0
+	CALL L07FD              ; 0892  CD FD 07
+	LD HL,M0F07             ; 0895  21 07 0F
+	LD DE,M0F0B             ; 0898  11 0B 0F
+	LDI                     ; 089B  ED A0
+L089D:
+	LDI                     ; 089D  ED A0
+	LDI                     ; 089F  ED A0
+	LDD                     ; 08A1  ED A8
+	LD DE,M0F07             ; 08A3  11 07 0F
+	LDI                     ; 08A6  ED A0
+	LDI                     ; 08A8  ED A0
+; 08AA  LD A,(M0F0F)  (overlapping code)
+	DB	3AH			; 08AA
+L08AB:				; Alternate entry point
+	DB	0FH			; 08AB
+	DB	0FH			; 08AC
+; 08AD  AND 0CH  (overlapping code)
+	DB	0E6H			; 08AD
+L08AE:				; Alternate entry point
+	DB	0CH			; 08AE
+	LD BC,0C3FH             ; 08AF  01 3F 0C
+	JR Z,L08C5              ; 08B2  28 11
+	SUB 04H                 ; 08B4  D6 04
+	LD BC,0C45H             ; 08B6  01 45 0C
+	JR Z,L08C5              ; 08B9  28 0A
+	SUB 04H                 ; 08BB  D6 04
+	LD BC,0C4BH             ; 08BD  01 4B 0C
+	JR Z,L08C5              ; 08C0  28 03
+	LD BC,0C51H             ; 08C2  01 51 0C
+L08C5:
+	LD HL,M0F0E             ; 08C5  21 0E 0F
+	BIT 0,(HL)              ; 08C8  CB 46
+	JR Z,L08CD              ; 08CA  28 01
+	DEC BC                  ; 08CC  0B
+L08CD:
+	LD (M0F10),BC           ; 08CD  ED 43 10 0F
+	LD A,(M0F0F)            ; 08D1  3A 0F 0F
+	AND 03H                 ; 08D4  E6 03
+	CALL Z,L0852            ; 08D6  CC 52 08
+L08D9:
+	JR Z,L08EA              ; 08D9  28 0F
+	DEC A                   ; 08DB  3D
+	CALL Z,L085E            ; 08DC  CC 5E 08
+	JR Z,L08EA              ; 08DF  28 09
+	DEC A                   ; 08E1  3D
+	CALL Z,L0877            ; 08E2  CC 77 08
+	JR Z,L08EA              ; 08E5  28 03
+	CALL L0864              ; 08E7  CD 64 08
+L08EA:
+	LD A,(M0F0D)            ; 08EA  3A 0D 0F
+	AND 03H                 ; 08ED  E6 03
+	JR Z,L0900              ; 08EF  28 0F
+	CALL L089D              ; 08F1  CD 9D 08
+	DEC A                   ; 08F4  3D
+	JR Z,L0900              ; 08F5  28 09
+	CALL L089D              ; 08F7  CD 9D 08
+	DEC A                   ; 08FA  3D
+	JR Z,L0900              ; 08FB  28 03
+; 08FD  CALL L089D  (overlapping code)
+	DB	0CDH			; 08FD
+L08FE:				; Alternate entry point
+	DB	9DH			; 08FE
+	DB	08H			; 08FF
+L0900:
+	LD C,00H                ; 0900  0E 00
+	LD D,C                  ; 0902  51
+	CALL L08AB              ; 0903  CD AB 08
+	LD HL,M0F2C             ; 0906  21 2C 0F
+; 0909  CALL L0820  (overlapping code)
+	DB	0CDH			; 0909
+	DB	20H			; 090A
+L090B:				; Alternate entry point
+	DB	08H			; 090B
+	LD C,00H                ; 090C  0E 00
+	LD D,02H                ; 090E  16 02
+	CALL L08AB              ; 0910  CD AB 08
+	LD HL,M0F2E             ; 0913  21 2E 0F
+; 0916  CALL L0820  (overlapping code)
+	DB	0CDH			; 0916
+	DB	20H			; 0917
+L0918:				; Alternate entry point
+	DB	08H			; 0918
+	LD C,00H                ; 0919  0E 00
+	LD D,04H                ; 091B  16 04
+	CALL L08AB              ; 091D  CD AB 08
+	LD HL,M0F30             ; 0920  21 30 0F
+	PUSH DE                 ; 0923  D5
+	LD D,(HL)               ; 0924  56
+	INC HL                  ; 0925  23
+	LD E,(HL)               ; 0926  5E
+	CALL L0839              ; 0927  CD 39 08
+	LD (BC),A               ; 092A  02
+	CALL L0839              ; 092B  CD 39 08
+	LD (M0F12),A            ; 092E  32 12 0F
+	LD C,04H                ; 0931  0E 04
+	POP DE                  ; 0933  D1
+	CALL L08AB              ; 0934  CD AB 08
+	LD A,(M0F12)            ; 0937  3A 12 0F
+	LD (BC),A               ; 093A  02
+	RET                     ; 093B  C9
+	RL D                    ; 093C  CB 12
+	RRA                     ; 093E  1F
+	RL D                    ; 093F  CB 12
+	RRA                     ; 0941  1F
+	RL E                    ; 0942  CB 13
+	RRA                     ; 0944  1F
+	RL E                    ; 0945  CB 13
+	RRA                     ; 0947  1F
+	RL D                    ; 0948  CB 12
+	RRA                     ; 094A  1F
+	RL D                    ; 094B  CB 12
+	RRA                     ; 094D  1F
+	RL E                    ; 094E  CB 13
+	RRA                     ; 0950  1F
+	RL E                    ; 0951  CB 13
+	RRA                     ; 0953  1F
+	RET                     ; 0954  C9
+	LD HL,(M0F10)           ; 0955  2A 10 0F
+	LD BC,0006H             ; 0958  01 06 00
+	LD DE,M0F2C             ; 095B  11 2C 0F
+	LDIR                    ; 095E  ED B0
+	RET                     ; 0960  C9
+	CALL L0852              ; 0961  CD 52 08
+	JP L087A                ; 0964  C3 7A 08
+	LD HL,(M0F10)           ; 0967  2A 10 0F
+	LD BC,0006H             ; 096A  01 06 00
+	LD DE,M0F2C             ; 096D  11 2C 0F
+	ADD HL,BC               ; 0970  09
+	DEC HL                  ; 0971  2B
+	LDI                     ; 0972  ED A0
+	DEC HL                  ; 0974  2B
+	DEC HL                  ; 0975  2B
+	JP PE,L086F             ; 0976  EA 6F 08
+	RET                     ; 0979  C9
+	CALL L0864              ; 097A  CD 64 08
+	PUSH AF                 ; 097D  F5
+	LD BC,0006H             ; 097E  01 06 00
+	LD DE,M0F2C             ; 0981  11 2C 0F
+	LD HL,M0F2C             ; 0984  21 2C 0F
+	XOR A                   ; 0987  AF
+	LD B,(HL)               ; 0988  46
+	EX AF,AF'               ; 0989  08
+	LD A,08H                ; 098A  3E 08
+L098C:
+	EX AF,AF'               ; 098C  08
+	RL B                    ; 098D  CB 10
+	RRA                     ; 098F  1F
+	EX AF,AF'               ; 0990  08
+	DEC A                   ; 0991  3D
+	JR NZ,L098C             ; 0992  20 F8
+	EX AF,AF'               ; 0994  08
+	RLCA                    ; 0995  07
+	RLCA                    ; 0996  07
+	RLCA                    ; 0997  07
+	LD (HL),A               ; 0998  77
+	LDI                     ; 0999  ED A0
+	JP PE,L0884             ; 099B  EA 84 08
+	POP AF                  ; 099E  F1
+	RET                     ; 099F  C9
+	PUSH AF                 ; 09A0  F5
+	LD B,06H                ; 09A1  06 06
+	LD HL,M0F2C             ; 09A3  21 2C 0F
+L09A6:
+	LD A,(HL)               ; 09A6  7E
+	RRCA                    ; 09A7  0F
+	LD (HL),A               ; 09A8  77
+	INC HL                  ; 09A9  23
+	DJNZ L09A6              ; 09AA  10 FA
+	POP AF                  ; 09AC  F1
+	RET                     ; 09AD  C9
+	LD HL,CONFIG            ; 09AE  21 E4 0E
+	LD B,(HL)               ; 09B1  46
+	LD A,(M0F0D)            ; 09B2  3A 0D 0F
+	ADD A,C                 ; 09B5  81
+	RRCA                    ; 09B6  0F
+	RRCA                    ; 09B7  0F
+	LD E,A                  ; 09B8  5F
+	AND 0FH                 ; 09B9  E6 0F
+	LD C,A                  ; 09BB  4F
+	LD A,E                  ; 09BC  7B
+	RRCA                    ; 09BD  0F
+	RRCA                    ; 09BE  0F
+	RRCA                    ; 09BF  0F
+	AND 02H                 ; 09C0  E6 02
+	OR B                    ; 09C2  B0
+	LD B,A                  ; 09C3  47
+	LD A,(M0F0E)            ; 09C4  3A 0E 0F
+	ADD A,D                 ; 09C7  82
+	RLCA                    ; 09C8  07
+	RLCA                    ; 09C9  07
+	RLCA                    ; 09CA  07
+	LD E,A                  ; 09CB  5F
+	AND 0F0H                ; 09CC  E6 F0
+	OR C                    ; 09CE  B1
+	LD C,A                  ; 09CF  4F
+	LD A,E                  ; 09D0  7B
+	AND 01H                 ; 09D1  E6 01
+	OR B                    ; 09D3  B0
+	LD B,A                  ; 09D4  47
+	LD A,E                  ; 09D5  7B
+	RLCA                    ; 09D6  07
+	AND 04H                 ; 09D7  E6 04
+	OR B                    ; 09D9  B0
+	LD B,A                  ; 09DA  47
+	RET                     ; 09DB  C9
+	LD A,(CONFIG)           ; 09DC  3A E4 0E
+	LD HL,M05F0             ; 09DF  21 F0 05
+	ADD A,H                 ; 09E2  84
+	LD H,A                  ; 09E3  67
+	LD A,(M0EE3)            ; 09E4  3A E3 0E
+	LD (HL),A               ; 09E7  77
+	LD D,H                  ; 09E8  54
+	LD E,L                  ; 09E9  5D
+	INC DE                  ; 09EA  13
+	LD BC,000FH             ; 09EB  01 0F 00
+	LDIR                    ; 09EE  ED B0
+	LD HL,M01F0             ; 09F0  21 F0 01
+	ADD HL,DE               ; 09F3  19
+	EX DE,HL                ; 09F4  EB
+	DEC HL                  ; 09F5  2B
+	LDI                     ; 09F6  ED A0
+	LD H,D                  ; 09F8  62
+	LD L,E                  ; 09F9  6B
+	DEC HL                  ; 09FA  2B
+	LD BC,000FH             ; 09FB  01 0F 00
+	LDIR                    ; 09FE  ED B0
+	RET                     ; 0A00  C9
+	LD A,(M0F24)            ; 0A01  3A 24 0F
+	LD (M0F20),A            ; 0A04  32 20 0F
+	LD A,(M0F23)            ; 0A07  3A 23 0F
+	CALL L0918              ; 0A0A  CD 18 09
+	RET                     ; 0A0D  C9
+	LD A,(M0F22)            ; 0A0E  3A 22 0F
+	LD (M0F20),A            ; 0A11  32 20 0F
+	LD A,(M0F21)            ; 0A14  3A 21 0F
+	CALL L0918              ; 0A17  CD 18 09
+	RET                     ; 0A1A  C9
+	PUSH BC                 ; 0A1B  C5
+	PUSH HL                 ; 0A1C  E5
+	BIT 7,A                 ; 0A1D  CB 7F
+	JP Z,L0B22              ; 0A1F  CA 22 0B
+	SET 0,(HL)              ; 0A22  CB C6
+	RES 7,A                 ; 0A24  CB BF
+	SUB 0AH                 ; 0A26  D6 0A
+	JR NC,L0A46             ; 0A28  30 1C
+	SRA A                   ; 0A2A  CB 2F
+	SRA A                   ; 0A2C  CB 2F
+	LD B,A                  ; 0A2E  47
+	CPL                     ; 0A2F  2F
+	INC A                   ; 0A30  3C
+	LD (M0F1F),A            ; 0A31  32 1F 0F
+L0A34:
+	LD A,B                  ; 0A34  78
+	ADD A,06H               ; 0A35  C6 06
+	LD (M0F17),A            ; 0A37  32 17 0F
+	LD (M0F19),A            ; 0A3A  32 19 0F
+	XOR A                   ; 0A3D  AF
+	LD (M0F0D),A            ; 0A3E  32 0D 0F
+	LD (M0F13),A            ; 0A41  32 13 0F
+	JR L0A57                ; 0A44  18 11
+; 0A46  LD (M0F0D),A  (overlapping code)
+L0A46:
+	DB	32H			; 0A46
+	DB	0DH			; 0A47
+L0A48:				; Alternate entry point
+	DB	0FH			; 0A48
+	RRCA                    ; 0A49  0F
+	RRCA                    ; 0A4A  0F
+	AND 0FH                 ; 0A4B  E6 0F
+	LD (M0F13),A            ; 0A4D  32 13 0F
+	CALL L0A34              ; 0A50  CD 34 0A
+	XOR A                   ; 0A53  AF
+	LD (M0F1F),A            ; 0A54  32 1F 0F
+L0A57:
+	LD A,(M0F20)            ; 0A57  3A 20 0F
+	RES 7,A                 ; 0A5A  CB BF
+L0A5C:
+	SUB 0CH                 ; 0A5C  D6 0C
+	JR NC,L0A84             ; 0A5E  30 24
+	SRA A                   ; 0A60  CB 2F
+	LD B,A                  ; 0A62  47
+	CPL                     ; 0A63  2F
+	INC A                   ; 0A64  3C
+L0A65:
+	LD C,A                  ; 0A65  4F
+	RLCA                    ; 0A66  07
+	RLCA                    ; 0A67  07
+	ADD A,C                 ; 0A68  81
+	ADD A,C                 ; 0A69  81
+	LD C,A                  ; 0A6A  4F
+	LD A,(M0F1F)            ; 0A6B  3A 1F 0F
+	ADD A,C                 ; 0A6E  81
+	LD (M0F1F),A            ; 0A6F  32 1F 0F
+	LD A,B                  ; 0A72  78
+; 0A73  ADD A,0CH  (overlapping code)
+	DB	0C6H			; 0A73
+L0A74:				; Alternate entry point
+	DB	0CH			; 0A74
+	LD (M0F18),A            ; 0A75  32 18 0F
+	LD (M0F1A),A            ; 0A78  32 1A 0F
+	XOR A                   ; 0A7B  AF
+	LD (M0F0E),A            ; 0A7C  32 0E 0F
+	LD (M0F14),A            ; 0A7F  32 14 0F
+	JR L0A90                ; 0A82  18 0C
+L0A84:
+	LD (M0F0E),A            ; 0A84  32 0E 0F
+	RRCA                    ; 0A87  0F
+	AND 1FH                 ; 0A88  E6 1F
+	LD (M0F14),A            ; 0A8A  32 14 0F
+	CALL L0A48              ; 0A8D  CD 48 0A
+L0A90:
+	LD A,(M0F0E)            ; 0A90  3A 0E 0F
+	BIT 6,A                 ; 0A93  CB 77
+	JR NZ,L0B12             ; 0A95  20 7B
+	LD A,(M0F0D)            ; 0A97  3A 0D 0F
+	BIT 6,A                 ; 0A9A  CB 77
+	JR NZ,L0AFA             ; 0A9C  20 5C
+	CALL L0A5C              ; 0A9E  CD 5C 0A
+	LD A,(M0F18)            ; 0AA1  3A 18 0F
+	SUB 0CH                 ; 0AA4  D6 0C
+; 0AA6  JR Z,L0AD7  (overlapping code)
+	DB	28H			; 0AA6
+L0AA7:				; Alternate entry point
+	DB	2FH			; 0AA7
+	LD A,(M0F17)            ; 0AA8  3A 17 0F
+	SUB 06H                 ; 0AAB  D6 06
+	JR Z,L0AEC              ; 0AAD  28 3D
+	LD A,(M0F0D)            ; 0AAF  3A 0D 0F
+	CP 2CH                  ; 0AB2  FE 2C
+	JR NC,L0ABF             ; 0AB4  30 09
+	LD A,(M0F0E)            ; 0AB6  3A 0E 0F
+	CP 2AH                  ; 0AB9  FE 2A
+	JR NC,L0AF2             ; 0ABB  30 35
+	JR L0B34                ; 0ABD  18 75
+L0ABF:
+	LD A,(M0F0E)            ; 0ABF  3A 0E 0F
+	CP 2AH                  ; 0AC2  FE 2A
+	JR C,L0AE4              ; 0AC4  38 1E
+	CALL L0AE9              ; 0AC6  CD E9 0A
+	CALL L0A65              ; 0AC9  CD 65 0A
+	CALL L0AF5              ; 0ACC  CD F5 0A
+	CALL L0AD4              ; 0ACF  CD D4 0A
+; 0AD2  CALL L0A74  (overlapping code)
+	DB	0CDH			; 0AD2
+	DB	74H			; 0AD3
+L0AD4:				; Alternate entry point
+	DB	0AH			; 0AD4
+	JR L0B34                ; 0AD5  18 5D
+L0AD7:
+	LD A,(M0F1F)            ; 0AD7  3A 1F 0F
+	AND A                   ; 0ADA  A7
+	JR NZ,L0B34             ; 0ADB  20 57
+	LD A,(M0F17)            ; 0ADD  3A 17 0F
+	SUB 06H                 ; 0AE0  D6 06
+	JR Z,L0B34              ; 0AE2  28 50
+L0AE4:
+	CALL L0AE9              ; 0AE4  CD E9 0A
+; 0AE7  CALL L0A65  (overlapping code)
+	DB	0CDH			; 0AE7
+	DB	65H			; 0AE8
+L0AE9:				; Alternate entry point
+	DB	0AH			; 0AE9
+	JR L0B34                ; 0AEA  18 48
+L0AEC:
+	LD A,(M0F1F)            ; 0AEC  3A 1F 0F
+	AND A                   ; 0AEF  A7
+	JR NZ,L0B34             ; 0AF0  20 42
+L0AF2:
+	CALL L0AF5              ; 0AF2  CD F5 0A
+L0AF5:
+	CALL L0A74              ; 0AF5  CD 74 0A
+	JR L0B34                ; 0AF8  18 3A
+L0AFA:
+	CALL L0A5C              ; 0AFA  CD 5C 0A
+	LD A,(M0F1F)            ; 0AFD  3A 1F 0F
+	AND A                   ; 0B00  A7
+	JR NZ,L0B34             ; 0B01  20 31
+	LD A,(M0F18)            ; 0B03  3A 18 0F
+L0B06:
+	SUB 0CH                 ; 0B06  D6 0C
+	JR Z,L0B34              ; 0B08  28 2A
+	CALL L0AF5              ; 0B0A  CD F5 0A
+	CALL L0A74              ; 0B0D  CD 74 0A
+	JR L0B34                ; 0B10  18 22
+; 0B12  LD A,(M0F0D)  (overlapping code)
+L0B12:
+	DB	3AH			; 0B12
+	DB	0DH			; 0B13
+L0B14:				; Alternate entry point
+	DB	0FH			; 0B14
+	BIT 6,A                 ; 0B15  CB 77
+	JR NZ,L0B31             ; 0B17  20 18
+	CALL L0A5C              ; 0B19  CD 5C 0A
+	LD A,(M0F1F)            ; 0B1C  3A 1F 0F
+	AND A                   ; 0B1F  A7
+	JR NZ,L0B34             ; 0B20  20 12
+L0B22:
+	LD A,(M0F17)            ; 0B22  3A 17 0F
+	SUB 06H                 ; 0B25  D6 06
+	JR Z,L0B34              ; 0B27  28 0B
+	CALL L0AE9              ; 0B29  CD E9 0A
+	CALL L0A65              ; 0B2C  CD 65 0A
+	JR L0B34                ; 0B2F  18 03
+L0B31:
+	CALL L0A5C              ; 0B31  CD 5C 0A
+L0B34:
+	JP L0B31                ; 0B34  C3 31 0B
+	LD A,(M0F13)            ; 0B37  3A 13 0F
+	SUB 10H                 ; 0B3A  D6 10
+	NEG                     ; 0B3C  ED 44
+	CP 06H                  ; 0B3E  FE 06
+	JR C,L0B44              ; 0B40  38 02
+L0B42:
+	LD A,06H                ; 0B42  3E 06
+L0B44:
+	LD (M0F17),A            ; 0B44  32 17 0F
+	LD (M0F19),A            ; 0B47  32 19 0F
+	RET                     ; 0B4A  C9
+	LD A,(M0F14)            ; 0B4B  3A 14 0F
+	SUB 20H                 ; 0B4E  D6 20
+	NEG                     ; 0B50  ED 44
+	CP 0CH                  ; 0B52  FE 0C
+	JR C,L0B58              ; 0B54  38 02
+	LD A,0CH                ; 0B56  3E 0C
+L0B58:
+	LD (M0F18),A            ; 0B58  32 18 0F
+	LD (M0F1A),A            ; 0B5B  32 1A 0F
+	RET                     ; 0B5E  C9
+	XOR A                   ; 0B5F  AF
+	LD (M0F15),A            ; 0B60  32 15 0F
+	LD (M0F16),A            ; 0B63  32 16 0F
+	JR L0B84                ; 0B66  18 1C
+	LD A,(M0F18)            ; 0B68  3A 18 0F
+	LD (M0F1A),A            ; 0B6B  32 1A 0F
+	CALL L0B14              ; 0B6E  CD 14 0B
+	XOR A                   ; 0B71  AF
+	LD (M0F16),A            ; 0B72  32 16 0F
+	JR L0B84                ; 0B75  18 0D
+	CALL L0B06              ; 0B77  CD 06 0B
+	LD A,(M0F17)            ; 0B7A  3A 17 0F
+	LD (M0F19),A            ; 0B7D  32 19 0F
+	XOR A                   ; 0B80  AF
+	LD (M0F15),A            ; 0B81  32 15 0F
+L0B84:
+	LD A,(M0F15)            ; 0B84  3A 15 0F
+	RLCA                    ; 0B87  07
+L0B88:
+	RLCA                    ; 0B88  07
+	LD C,A                  ; 0B89  4F
+	LD A,(M0F16)            ; 0B8A  3A 16 0F
+	RLCA                    ; 0B8D  07
+	LD D,A                  ; 0B8E  57
+	LD HL,M0EE5             ; 0B8F  21 E5 0E
+; 0B92  CALL L08AE  (overlapping code)
+	DB	0CDH			; 0B92
+L0B93:				; Alternate entry point
+	DB	0AEH			; 0B93
+	DB	08H			; 0B94
+	LD H,B                  ; 0B95  60
+	LD L,C                  ; 0B96  69
+	LD (M0F1B),HL           ; 0B97  22 1B 0F
+	EX DE,HL                ; 0B9A  EB
+; 0B9B  LD HL,M0C57  (overlapping code)
+	DB	21H			; 0B9B
+L0B9C:				; Alternate entry point
+	DB	57H			; 0B9C
+	DB	0CH			; 0B9D
+	LD A,(M0F1F)            ; 0B9E  3A 1F 0F
+	SUB 06H                 ; 0BA1  D6 06
+	JP P,L0AA7              ; 0BA3  F2 A7 0A
+	LD B,0FFH               ; 0BA6  06 FF
+	JR L0BAC                ; 0BA8  18 02
+	LD B,00H                ; 0BAA  06 00
+L0BAC:
+	LD C,A                  ; 0BAC  4F
+	ADD HL,BC               ; 0BAD  09
+	LD (M0F1D),HL           ; 0BAE  22 1D 0F
+	LD BC,0006H             ; 0BB1  01 06 00
+	LD HL,(M0F1D)           ; 0BB4  2A 1D 0F
+
+; --- SINE TABLE (64 entries, sin*127) ---
+SINTAB:
+	DB	09H,22H,1DH,0FH,3AH,19H,0FH,4FH,0EDH,0B0H,01H,10H,00H,2AH,1BH,0FH
+	DB	09H,22H,1BH,0FH,0EBH,3AH,1AH,0FH,0D6H,01H,0C8H,32H,1AH,0FH,18H,0DAH
+	DB	0CDH,06H,0BH,0CDH,14H,0BH,0CDH,81H,0AH,3AH,17H,0FH,47H,3AH,1FH,0FH
+	DB	90H,32H,1FH,0FH,0C9H,3AH,17H,0FH,47H,3AH,1FH,0FH,80H,32H,1FH,0FH
+
+; --- COLOR/HEADING LOOKUP TABLE ---
+CLRTAB:
+	DB	0C9H,3AH,18H,0FH,47H,07H,07H,80H,80H,4FH,3AH,1FH,0FH,81H,32H,1FH
+	DB	0FH,0C9H,3AH,18H,0FH,32H,16H,0FH,47H,3EH,0CH,90H,32H,1AH,0FH,0C9H
+	DB	3AH,17H,0FH,32H,15H,0FH,47H,3EH,06H,90H,32H,19H,0FH,0C9H,3AH,0E5H
+	DB	0EH,67H,0AFH,6FH,77H,54H
+
+; --- PLANE SPRITE FRAMES (set 1) ---
+PLNSPR:
+	DB	5DH
+M0C2E:
+	DB	13H,01H,0FFH,07H,0EDH,0B0H,0E1H,0C1H,0C9H,0EH,0AH,0B9H,38H,04H,91H,1CH
+	DB	18H,0F9H,07H,07H,07H,07H,0B3H,4FH,0E6H,0F0H,0FH,47H,0FH,80H,32H,26H
+	DB	0FH,79H,0E6H,0FH,07H,07H,47H,07H,80H
+M0C57:
+	DB	4FH,21H,00H,00H,44H,5CH,0CBH,42H,28H
+
+; --- PLANE SPRITE FRAMES (set 2) ---
+PLNROT:
+	DB	03H,21H,0BH,02H,3AH,0E5H,0EH,57H,0CDH,6FH,0BH,3AH,26H,0FH,4FH,21H
+	DB	0A3H,0FFH,19H,0EBH,21H,9FH,0CH,09H,06H,06H,3EH,02H,0C5H,06H,00H,4FH
+	DB	0EDH,0B0H,0EBH,0EH,0EH,09H,0EBH,0C1H,10H,0F2H,0C9H,01H,0FFH,0FFH,79H,3DH
+	DB	20H,0FDH,10H,0FAH,5FH,0C9H,0EBH,09H,0EBH,01H,70H,00H,0EDH,0B0H,0C9H,0C5H
+
+; --- SCORE DIGIT PATTERNS (0-9) ---
+DIGITS:
+	DB	01H,19H,0F0H,28H,02H,0CH,0CH,3EH,7FH,1EH,40H,53H,15H,20H,0FDH,0EDH
+	DB	79H,2FH,1CH,10H,0F6H,0AFH,0EDH,79H,0C1H,0C9H,00H,06H,0CH,13H,19H,1EH
+	DB	25H,2BH,31H,36H,3CH,42H,47H,4CH,51H,56H,5AH,5FH,63H,67H,6AH,6EH
+	DB	71H,73H,76H,78H,7AH,7CH,7DH,7FH,7FH,7FH,7FH,7FH,7FH,7FH,7DH,7CH
+	DB	7AH,78H,76H,73H,71H,6EH,6AH,67H,63H,5FH,5AH,56H,51H,4CH,47H,42H
+	DB	3CH,36H,31H,2BH,25H,1EH,19H,13H,0CH,06H,1FH,1EH,1DH,1CH,1BH,1AH
+	DB	00H,01H,03H,04H,05H,06H,07H,08H,09H,0AH,0BH,0CH,0DH,0EH,0FH,0FH
+	DB	10H,11H,11H,12H,12H,13H,13H,14H,14H,14H
+
+; --- SCORE LABELS / UI GRAPHICS ---
+LABELS:
+	DB	15H,15H,15H,16H,16H,16H,17H,17H,17H
+M0D23:
+	DB	17H,17H,18H,18H,18H,18H,18H,19H,19H,19H,19H,19H,19H,19H,0CCH,0CH
+	DB	01H,0C1H,0CEH,0EH,0FH,0CFH,0C0H,00H,0DH,0CDH,0E0H,0E0H,0EDH,0EDH,40H,80H
+	DB	50H,38H,10H,28H,00H,80H,0B0H,0F8H,10H,00H,00H,28H,70H,28H,40H,80H
+	DB	00H,20H,70H,60H,20H,0E0H,00H,00H,00H,0B0H,00H,0BH,00H,0B0H,00H,0BBH
+	DB	0B0H,0BH,0BH,0B0H,0BH,0B0H,0B0H,0B0H,0BH,00H,0BBH,90H,0B9H,0B0H,00H,00H
+	DB	0B0H,99H,99H,0BBH,00H,0B0H,9BH,99H,99H,09H,0BBH,0BBH,90H,0F9H,9FH,0B9H
+	DB	0BH,00H,90H,99H,99H,09H,0BBH,0B0H,0BBH,99H,99H,00H,00H,0B0H,0B0H,9BH
+	DB	0B9H,0BBH,00H,0BBH,0B0H,0B0H,00H,0BBH,0BH,00H,0BBH,0B0H,0BH,00H,0BH,0CCH
+	DB	0CCH,0CH,0C0H,0CH,0C0H,0CH,0C0H,0CH,0C0H,0CCH,0CCH,00H,0CH,00H,0CH,00H
+	DB	0CH,00H,0CH,00H,0CH,00H,0CH,0CCH,0CCH,00H,0C0H,0CCH,0CCH,0CH,00H,0CH
+	DB	00H,0CCH,0CCH,0CCH,0CCH,00H,0C0H,0CCH,0CCH,00H,0C0H,00H,0C0H,0CCH,0CCH,0CH
+	DB	0CH,0CH,0CH,0CH,0CH,0CCH,0CCH,00H,0CH,00H,0CH,0CCH,0CCH,0CH,00H,0CCH
+	DB	0CCH,00H,0C0H,00H,0C0H,0CCH,0CCH,0CCH,0CCH,0CH,00H,0CH,00H,0CCH,0CCH,0CH
+	DB	0C0H,0CCH,0CCH,0CCH,0CCH,00H,0C0H,00H,0C0H,00H,0C0H,00H,0C0H,00H,0C0H,0CCH
+M0E03:
+	DB	0CCH,0CH,0C0H,0CCH,0CCH,0CH,0C0H,0CH,0C0H,0CCH,0CCH,0CCH,0CCH,0CH,0C0H,0CH
+	DB	0C0H,0CCH,0CCH,00H,0C0H,0CCH,0CCH,00H,00H,00H,00H,00H,00H,00H,00H,00H
+	DB	00H,00H,00H,0B0H,0BBH,0BBH,00H,0A0H,0AAH,0AAH,0AH,0C0H,0CCH,0CCH,0CH,90H
+	DB	99H,99H,09H,0B0H,0BH,0B0H,0BH,0A0H,0AH,0A0H,0AH,0C0H,0CH,00H,00H,90H
+	DB	09H,00H,00H,0B0H,0BH,0B0H,0BH,0A0H,0AH,0A0H,0AH,0C0H,0CH,00H,00H,90H
+	DB	09H,00H,00H,0B0H,0BH,0B0H,0BH,0A0H,0AH,0A0H,0AH,0C0H,0CH,0CCH,0CH,90H
+	DB	99H,09H,00H,0B0H,0BH,0B0H,0BH,0A0H,0AH,0A0H,0AH,0C0H,0CH,0C0H,0CH,90H
+	DB	09H,00H,00H,0B0H,0BH,0B0H,0BH,0A0H,0AH,0A0H,0AH,0C0H,0CH,0C0H,0CH,90H
+	DB	09H,00H,00H,0B0H,0BBH,0BBH,00H,0A0H,0AAH,0AAH,0AH,0C0H,0CCH,0CCH,0CH,90H
+	DB	09H,00H,00H,0E0H,0EH,0C0H,0CCH,0CCH,0CH,0D0H,0DH,0D0H,0DH,0B0H,0BBH,0BBH
+	DB	0BH,0F0H,0FH,0E0H,0EH,0C0H,0CH,00H,00H,0D0H,0DH,0D0H,0DH,00H,0B0H,0BH
+	DB	00H,0F0H,0FH,0E0H,0EH,0C0H,0CH,00H,00H,0D0H,0DH,0D0H,0DH,00H,0B0H,0BH
+	DB	00H,0F0H,0FH,0E0H,0EH,0C0H,0CH,0CCH,0CH,0D0H,0DDH,0DDH,0DH,00H,0B0H,0BH
+	DB	00H,0F0H,0FH,0E0H,0EH,0C0H,0CH,0C0H,0CH,0D0H,0DH,0D0H,0DH,00H,0B0H,0BH
+M0EE3:
+	DB	00H
+
+; --- DAZZLER CONFIG / GAME DEFAULTS ---
+CONFIG:
+	DB	0F0H
+M0EE5:
+	DB	0FH
+M0EE6:
+	DB	0E0H
+M0EE7:
+	DB	0EH
+M0EE8:
+	DB	0C0H
+M0EE9:
+	DB	0CH
+M0EEA:
+	DB	0C0H,0CH,0D0H,0DH
+
+; ================================================================
+; RAM variables (uninitialized, used at runtime)
+; ================================================================
+	DS	1
+M0EEF:
+	DS	1
+M0EF0:
+	DS	2
+M0EF2:
+	DS	1
+M0EF3:
+	DS	1
+M0EF4:
+	DS	1
+M0EF5:
+	DS	5
+M0EFA:
+	DS	1
+M0EFB:
+	DS	2
+M0EFD:
+	DS	1
+M0EFE:
+	DS	1
+M0EFF:
+	DS	1
+M0F00:
+	DS	1
+M0F01:
+	DS	1
+M0F02:
+	DS	1
+M0F03:
+	DS	1
+M0F04:
+	DS	1
+M0F05:
+	DS	1
+M0F06:
+	DS	1
+M0F07:
+	DS	2
+M0F09:
+	DS	1
+M0F0A:
+	DS	1
+M0F0B:
+	DS	2
+M0F0D:
+	DS	1
+M0F0E:
+	DS	1
+M0F0F:
+	DS	1
+M0F10:
+	DS	2
+M0F12:
+	DS	1
+M0F13:
+	DS	1
+M0F14:
+	DS	1
+M0F15:
+	DS	1
+M0F16:
+	DS	1
+M0F17:
+	DS	1
+M0F18:
+	DS	1
+M0F19:
+	DS	1
+M0F1A:
+	DS	1
+M0F1B:
+	DS	2
+M0F1D:
+	DS	2
+M0F1F:
+	DS	1
+M0F20:
+	DS	1
+M0F21:
+	DS	1
+M0F22:
+	DS	1
+M0F23:
+	DS	1
+M0F24:
+	DS	1
+M0F25:
+	DS	2
+M0F27:
+	DS	1
+M0F28:
+	DS	1
+M0F29:
+	DS	1
+M0F2A:
+	DS	1
+M0F2B:
+	DS	1
+M0F2C:
+	DS	2
+M0F2E:
+	DS	2
+M0F30:
+	DS	2
+M0F32:
+	DS	5
+M0F37:
+	DS	16
+	DS	24
+M0F5F:
+	DS	1
+
+	.DEPHASE
+
+; ================================================================
+; Bootstrap: relocate program to 0000H and execute
+; ================================================================
+BOOTSTRAP:
+	LD	HL,0103H	; Source (after JP)
+	LD	DE,0000H	; Destination
+	LD	BC,00EEEH	; Length
+	LDIR
+	JP	0000H
+
+	END
+

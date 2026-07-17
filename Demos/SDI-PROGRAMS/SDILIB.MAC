@@ -1,0 +1,176 @@
+;=====================================================================
+; SDILIB - shared Cromemco SDI runtime for the Dazzler->SDI ports.
+;
+; 48K nybble mode (378 x 241, 16 colours), single frame buffer on 48KTP
+; page 0, banked into 4000H-FFFFH via port 40H so the picture lives on the
+; card and CP/M + the program keep the TPA.  (A page-1 variant will extend
+; this for the double-buffered conversions.)
+;
+; Primitives are self-contained: each banks page 0 in, does its work, and
+; banks main memory back, so the caller's BDOS / console access is never
+; shadowed.  Pixel math is the validated SDI-KSCOPE plot.
+;
+;   SDIINIT              load palette, 48K nybble mode, scan page 0, clear
+;   SDICLR  A=colour     fill the screen
+;   WPSET   HL=x B=y A=colour   plot one pixel (0..377, 0..240)
+;   SDIWAIT              wait for vertical blank
+;=====================================================================
+        .Z80
+        CSEG
+        PUBLIC  SDIINIT,SDICLR,WPSET,SDIWAIT
+
+SDICM1  EQU     80H
+SDICM2  EQU     81H
+SDICTL  EQU     82H
+SDICT2  EQU     83H
+SDIBNK  EQU     40H
+MODE48  EQU     0C0H            ; 48K nybble, screen on
+TPSCAN  EQU     01H             ; TP=1 PI=0 -> scan 48KTP page 0
+BNKPG0  EQU     20H             ; bank page 0 into 4000H-FFFFH
+BNKMEM  EQU     01H             ; main memory back
+VGBIT   EQU     01H             ; VG status bit
+YMAX    EQU     240
+
+;--- SDIINIT: palette + enable + clear (falls into SDICLR with colour 0) --
+SDIINIT:
+        CALL    SETPAL
+        LD      A,MODE48
+        OUT     (SDICTL),A
+        LD      A,TPSCAN
+        OUT     (SDICT2),A
+        XOR     A               ; clear to colour 0
+        ; fall through
+
+;--- SDICLR: A = colour.  Fill the 48K image (page 0). --------------------
+SDICLR:
+        AND     0FH
+        LD      E,A
+        RLCA
+        RLCA
+        RLCA
+        RLCA
+        OR      E               ; A = fill byte (colour in both nybbles)
+        PUSH    AF
+        LD      A,BNKPG0
+        OUT     (SDIBNK),A
+        POP     AF
+        LD      HL,4300H
+        LD      (HL),A          ; seed byte
+        LD      DE,4301H
+        LD      BC,0BCFFH       ; image length 0BD00H - 1
+        LDIR
+        LD      A,BNKMEM
+        OUT     (SDIBNK),A
+        RET
+
+;--- WPSET: HL = x (0..377), B = y (0..240), A = colour (0..15) -----------
+; addr = 4300H + (x>>1)*100H + y ; upper nybble = left pixel (even x).
+WPSET:
+        LD      C,A             ; C = colour
+        LD      A,B             ; y in range?
+        CP      YMAX+1
+        RET     NC
+        LD      A,H             ; x in range?  (H>=2 -> x>=512)
+        CP      2
+        RET     NC
+        OR      A
+        JR      Z,WPXOK         ; H==0 -> x<=255, ok
+        LD      A,L
+        CP      122             ; H==1: 377 = 256+121, so L<=121
+        RET     NC
+WPXOK:
+        LD      A,BNKPG0
+        OUT     (SDIBNK),A
+        LD      A,L
+        AND     1
+        LD      D,A             ; D = parity (0 = left/hi nybble)
+        SRL     H
+        RR      L               ; HL = x>>1 = byte column
+        LD      A,43H
+        ADD     A,L
+        LD      H,A             ; addr hi
+        LD      L,B             ; addr lo = y
+        LD      A,D
+        OR      A
+        JR      NZ,WPOD
+        LD      A,C             ; even x -> upper nybble
+        RLCA
+        RLCA
+        RLCA
+        RLCA
+        LD      D,A
+        LD      A,(HL)
+        AND     0FH
+        OR      D
+        LD      (HL),A
+        JR      WPDN
+WPOD:   LD      A,(HL)          ; odd x -> lower nybble
+        AND     0F0H
+        OR      C
+        LD      (HL),A
+WPDN:   LD      A,BNKMEM
+        OUT     (SDIBNK),A
+        RET
+
+;--- SDIWAIT: block until the start of vertical blank --------------------
+SDIWAIT:
+        IN      A,(SDICTL)
+        AND     VGBIT
+        JR      Z,SDIWAIT       ; wait for active
+SDIW2:  IN      A,(SDICTL)
+        AND     VGBIT
+        JR      NZ,SDIW2        ; wait for blank
+        RET
+
+;--- SETPAL: load the 16-slot colour map from PALTAB (r,g,b nybbles) ------
+SETPAL:
+        LD      HL,PALTAB
+        LD      C,0
+        LD      B,16
+SPLP:   LD      A,(HL)          ; red
+        RLCA
+        RLCA
+        RLCA
+        RLCA
+        AND     0F0H
+        OR      C
+        OUT     (SDICM1),A
+        INC     HL
+        LD      A,(HL)          ; green
+        LD      E,A
+        INC     HL
+        LD      A,(HL)          ; blue
+        RLCA
+        RLCA
+        RLCA
+        RLCA
+        AND     0F0H
+        OR      E
+        OUT     (SDICM2),A
+        INC     HL
+        INC     C
+        DJNZ    SPLP
+        RET
+
+; Dazzler-style 16-colour set (RGBI): 0-7 dim, 8-15 bright; bit0=R bit1=G
+; bit2=B bit3=intensity.  Loaded into SDI colour-map slots 0..15 so a
+; ported program's colour codes land on matching hues.
+PALTAB: DB      0,0,0           ; 0  black
+        DB      8,0,0           ; 1  dim red
+        DB      0,8,0           ; 2  dim green
+        DB      8,8,0           ; 3  dim yellow
+        DB      0,0,8           ; 4  dim blue
+        DB      8,0,8           ; 5  dim magenta
+        DB      0,8,8           ; 6  dim cyan
+        DB      8,8,8           ; 7  grey
+        DB      4,4,4           ; 8  dark grey (intensity, no colour)
+        DB      15,0,0          ; 9  red
+        DB      0,15,0          ; 10 green
+        DB      15,15,0         ; 11 yellow
+        DB      0,0,15          ; 12 blue
+        DB      15,0,15         ; 13 magenta
+        DB      0,15,15         ; 14 cyan
+        DB      15,15,15        ; 15 white
+
+        END
+
