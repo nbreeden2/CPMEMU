@@ -42,6 +42,8 @@ TSIZE   EQU     18
 TLIVE   EQU     90              ; frames a torpedo lives
 FIRE    EQU     45              ; frames between a ship's shots
 TORPC   EQU     13              ; torpedo colour (magenta)
+ARM     EQU     6               ; frames before a torpedo can hit
+HITR16  EQU     80              ; hit radius, 1/16-px units (~5 px)
 ; torpedo struct fields:
 TPX     EQU     0               ; pos x 1/16px (word)
 TPY     EQU     2
@@ -64,6 +66,8 @@ START:  LD      SP,STK
         LD      (HL),0
         LD      BC,NTORP*TSIZE-1
         LDIR
+        LD      A,R                 ; vary the respawn RNG per run
+        LD      (RND),A
         ; ship 0 (cyan) left of star, moving down
         LD      IX,SHIP0
         LD      HL,100*16
@@ -110,6 +114,7 @@ LOOP:   CALL    SDIBACK             ; draw the hidden page
         LD      IX,SHIP1
         CALL    PHYS
         CALL    TPHYSA              ; advance torpedoes
+        CALL    COLLIDE             ; torpedo hits -> respawn ship
         CALL    FIREGUN             ; ships fire on their timers
         CALL    DELAY
         LD      E,0FFH
@@ -507,6 +512,116 @@ FGOT:   POP     HL                  ; HL = ship base
         LD      (IX+TD1),A
         RET
 
+;--- collisions: armed torpedo vs ship -> kill torp, respawn ship ----
+COLLIDE:LD      IX,SHIP0
+        CALL    CHKSHIP
+        LD      IX,SHIP1
+        JP      CHKSHIP
+
+CHKSHIP:LD      IY,TORPS
+        LD      B,NTORP
+CSL:    PUSH    BC
+        LD      A,(IY+TLIFE)
+        OR      A
+        JP      Z,CSNX              ; dead torpedo
+        CP      TLIVE-ARM+1
+        JP      NC,CSNX             ; not armed yet (just fired)
+        LD      L,(IY+TPX)          ; |TPX - PX| < HITR16 ?
+        LD      H,(IY+TPX+1)
+        LD      E,(IX+PX)
+        LD      D,(IX+PX+1)
+        OR      A
+        SBC     HL,DE
+        CALL    ABSHL
+        LD      DE,HITR16
+        OR      A
+        SBC     HL,DE
+        JP      NC,CSNX
+        LD      L,(IY+TPY)          ; |TPY - PY| < HITR16 ?
+        LD      H,(IY+TPY+1)
+        LD      E,(IX+PY)
+        LD      D,(IX+PY+1)
+        OR      A
+        SBC     HL,DE
+        CALL    ABSHL
+        LD      DE,HITR16
+        OR      A
+        SBC     HL,DE
+        JP      NC,CSNX
+        XOR     A                   ; HIT: kill torpedo, respawn ship, stop
+        LD      (IY+TLIFE),A
+        CALL    RESPAWN
+        POP     BC
+        RET
+CSNX:   LD      DE,TSIZE
+        ADD     IY,DE
+        POP     BC
+        DJNZ    CSL
+        RET
+
+ABSHL:  BIT     7,H                 ; HL = |HL|
+        RET     Z
+        LD      A,H
+        CPL
+        LD      H,A
+        LD      A,L
+        CPL
+        LD      L,A
+        INC     HL
+        RET
+
+;--- RESPAWN: put ship IX into a fresh random orbit ------------------
+RESPAWN:CALL    RND16               ; PX pixel = 50 + rnd  (50..305)
+        LD      H,0
+        LD      L,A
+        LD      DE,50
+        ADD     HL,DE
+        ADD     HL,HL
+        ADD     HL,HL
+        ADD     HL,HL
+        ADD     HL,HL               ; *16
+        LD      (IX+PX),L
+        LD      (IX+PX+1),H
+        CALL    RND16               ; PY pixel = 50 + rnd/2 (50..177)
+        SRL     A
+        LD      H,0
+        LD      L,A
+        LD      DE,50
+        ADD     HL,DE
+        ADD     HL,HL
+        ADD     HL,HL
+        ADD     HL,HL
+        ADD     HL,HL
+        LD      (IX+PY),L
+        LD      (IX+PY+1),H
+        CALL    RND16               ; VX = signed rnd byte (1/16 px)
+        LD      L,A
+        ADD     A,A
+        SBC     A,A
+        LD      H,A                 ; sign-extend
+        LD      (IX+VX),L
+        LD      (IX+VX+1),H
+        CALL    RND16               ; VY = signed rnd byte
+        LD      L,A
+        ADD     A,A
+        SBC     A,A
+        LD      H,A
+        LD      (IX+VY),L
+        LD      (IX+VY+1),H
+        RET
+
+;--- RND16: 16-bit Galois LFSR (taps 0B400H); A = next byte ----------
+RND16:  LD      HL,(RND)
+        SRL     H
+        RR      L
+        JR      NC,RND1
+        LD      A,H
+        XOR     0B4H
+        LD      H,A
+RND1:   LD      (RND),HL
+        LD      A,L
+        RET
+
 DELAY:  LD      BC,DELAYV
 DLY:    DEC     BC
         LD      A,B
@@ -526,6 +641,7 @@ BLR:    DB      0
 BLCT:   DB      0
 FTIM0:  DB      FIRE
 FTIM1:  DB      FIRE/2
+RND:    DW      0AC1DH
 SHIP0:  DS      14
 SHIP1:  DS      14
 TORPS:  DS      NTORP*TSIZE
