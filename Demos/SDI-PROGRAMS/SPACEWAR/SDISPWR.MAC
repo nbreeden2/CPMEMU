@@ -25,6 +25,7 @@ STARX   EQU     189*16          ; star centre, 1/16-px units
 STARY   EQU     120*16
 STARC   EQU     11              ; star colour (yellow)
 DELAYV  EQU     1800H           ; per-frame pace
+ROTV    EQU     3               ; auto-rotate rate (demo)
 
 ; ship struct (14 bytes):
 PX      EQU     0               ; position x, 1/16 px (word)
@@ -35,6 +36,9 @@ O0X     EQU     8               ; old pixel pos on page 0 (word,byte)
 O0Y     EQU     10
 O1X     EQU     11              ; old pixel pos on page 1
 O1Y     EQU     13
+ANG     EQU     14              ; heading, 0..255 = 0..360 deg
+SHSIZE  EQU     15              ; ship struct size
+EBOX    EQU     15              ; erase box side (covers the rotated dart)
 
 ; torpedo pool
 NTORP   EQU     6
@@ -85,6 +89,8 @@ START:  LD      SP,STK
         LD      HL,100              ; seed old-pos (both pages) at start pixel
         LD      A,120
         CALL    SEEDOLD
+        XOR     A
+        LD      (IX+ANG),A
         ; ship 1 (red) right of star, moving up
         LD      IX,SHIP1
         LD      HL,278*16
@@ -102,6 +108,8 @@ START:  LD      SP,STK
         LD      HL,278
         LD      A,120
         CALL    SEEDOLD
+        LD      A,64
+        LD      (IX+ANG),A
 
 LOOP:   CALL    SDIBACK             ; draw the hidden page
         CALL    DOFRAME
@@ -113,6 +121,12 @@ LOOP:   CALL    SDIBACK             ; draw the hidden page
         CALL    PHYS
         LD      IX,SHIP1
         CALL    PHYS
+        LD      A,(SHIP0+ANG)       ; auto-rotate the ships (demo)
+        ADD     A,ROTV
+        LD      (SHIP0+ANG),A
+        LD      A,(SHIP1+ANG)
+        SUB     ROTV
+        LD      (SHIP1+ANG),A
         CALL    TPHYSA              ; advance torpedoes
         CALL    COLLIDE             ; torpedo hits -> respawn ship
         CALL    FIREGUN             ; ships fire on their timers
@@ -162,55 +176,210 @@ SEEDOLD:LD      (IX+O0X),L
         LD      (IX+O1Y),A
         RET
 
-;--- ERASESH: black out ship IX's old blob for this page -------------
-ERASESH:LD      A,3
+;--- ERASESH: black a box over ship IX's old dart on this page -------
+ERASESH:LD      A,EBOX
         LD      (BLSZ),A
-        CALL    OLDPTR
+        CALL    OLDPTR              ; HL -> old x(word), y(byte)
         LD      E,(HL)
         INC     HL
         LD      D,(HL)              ; DE = old x
         INC     HL
-        LD      A,(HL)              ; A = old y
+        LD      A,(HL)              ; old y
+        SUB     EBOX/2              ; box top
         LD      (BLY),A
-        LD      A,E
-        LD      (BLX),A
-        LD      A,D
-        LD      (BLX+1),A
+        EX      DE,HL               ; HL = old x
+        LD      DE,EBOX/2
+        OR      A
+        SBC     HL,DE               ; box left
+        LD      (BLX),HL
         XOR     A
         LD      (BLC),A             ; black
         JP      BLOB
 
 ;--- DRAWSH: A=colour; draw ship IX at (PX>>4,PY>>4), record old-pos --
 DRAWSH: LD      (SHCOL),A
-        LD      A,3
-        LD      (BLSZ),A
-        LD      L,(IX+PX)           ; pixel x = PX>>4
+        LD      L,(IX+PX)           ; SX = PX>>4
         LD      H,(IX+PX+1)
         LD      B,4
 DSX:    SRL     H
         RR      L
         DJNZ    DSX
-        LD      (BLX),HL
-        LD      L,(IX+PY)           ; pixel y = PY>>4
+        LD      (SX),HL
+        LD      L,(IX+PY)           ; SY = PY>>4 (word, <=240)
         LD      H,(IX+PY+1)
         LD      B,4
 DSY:    SRL     H
         RR      L
         DJNZ    DSY
-        LD      A,L
-        LD      (BLY),A
-        CALL    OLDPTR              ; record new pos as this page's old
-        LD      A,(BLX)
+        LD      (SYW),HL
+        CALL    OLDPTR              ; record centre as this page's old
+        LD      A,(SX)
         LD      (HL),A
         INC     HL
-        LD      A,(BLX+1)
+        LD      A,(SX+1)
         LD      (HL),A
         INC     HL
-        LD      A,(BLY)
+        LD      A,(SYW)
         LD      (HL),A
+        LD      A,(IX+ANG)          ; SHIPPTS + (ANG>>3)*6
+        SRL     A
+        SRL     A
+        SRL     A
+        LD      B,A
+        ADD     A,A
+        ADD     A,B
+        ADD     A,A
+        LD      E,A
+        LD      D,0
+        LD      IY,SHIPPTS
+        ADD     IY,DE
+        CALL    MKPT                ; the 3 corners -> screen
+        LD      (TRX0),HL
+        LD      (TRY0),DE
+        CALL    MKPT
+        LD      (TRX1),HL
+        LD      (TRY1),DE
+        CALL    MKPT
+        LD      (TRX2),HL
+        LD      (TRY2),DE
         LD      A,(SHCOL)
-        LD      (BLC),A
-        JP      BLOB
+        LD      (LCLR),A
+        LD      HL,(TRX0)           ; edge nose->back-left
+        LD      (LX0),HL
+        LD      HL,(TRY0)
+        LD      (LY0),HL
+        LD      HL,(TRX1)
+        LD      (LX1),HL
+        LD      HL,(TRY1)
+        LD      (LY1),HL
+        CALL    LINE
+        LD      HL,(TRX1)           ; back-left->back-right
+        LD      (LX0),HL
+        LD      HL,(TRY1)
+        LD      (LY0),HL
+        LD      HL,(TRX2)
+        LD      (LX1),HL
+        LD      HL,(TRY2)
+        LD      (LY1),HL
+        CALL    LINE
+        LD      HL,(TRX2)           ; back-right->nose
+        LD      (LX0),HL
+        LD      HL,(TRY2)
+        LD      (LY0),HL
+        LD      HL,(TRX0)
+        LD      (LX1),HL
+        LD      HL,(TRY0)
+        LD      (LY1),HL
+        JP      LINE
+
+;--- MKPT: IY->(dx,dy signed); HL = SX+dx, DE = SY+dy (words); IY+=2 --
+MKPT:   LD      A,(IY+0)
+        LD      E,A
+        ADD     A,A
+        SBC     A,A
+        LD      D,A                 ; DE = signext dx
+        LD      HL,(SX)
+        ADD     HL,DE
+        PUSH    HL
+        LD      A,(IY+1)
+        LD      E,A
+        ADD     A,A
+        SBC     A,A
+        LD      D,A                 ; DE = signext dy
+        LD      HL,(SYW)
+        ADD     HL,DE
+        EX      DE,HL               ; DE = y
+        POP     HL                  ; HL = x
+        INC     IY
+        INC     IY
+        RET
+
+;--- LINE: (LX0,LY0)-(LX1,LY1) in LCLR (signed coords; WPSETB clips) --
+LINE:   LD      HL,(LX1)
+        LD      DE,(LX0)
+        OR      A
+        SBC     HL,DE               ; dx signed
+        LD      DE,1
+        BIT     7,H
+        JR      Z,LNX
+        LD      DE,-1
+        CALL    NEGHL
+LNX:    LD      (LSX),DE
+        LD      (LDX),HL
+        LD      HL,(LY1)
+        LD      DE,(LY0)
+        OR      A
+        SBC     HL,DE               ; dy signed
+        LD      DE,1
+        BIT     7,H
+        JR      Z,LNY
+        LD      DE,-1
+        CALL    NEGHL
+LNY:    LD      (LSY),DE
+        LD      (LDY),HL
+        LD      HL,(LDX)
+        LD      DE,(LDY)
+        OR      A
+        SBC     HL,DE
+        LD      (LERR),HL           ; err = dx - dy
+LNLOOP: LD      HL,(LX0)
+        LD      A,(LY0)
+        LD      B,A
+        LD      A,(LCLR)
+        CALL    WPSETB
+        LD      HL,(LX0)            ; done? both equal
+        LD      DE,(LX1)
+        OR      A
+        SBC     HL,DE
+        JR      NZ,LNC
+        LD      HL,(LY0)
+        LD      DE,(LY1)
+        OR      A
+        SBC     HL,DE
+        RET     Z
+LNC:    LD      HL,(LERR)           ; e2 = 2*err
+        ADD     HL,HL
+        LD      (LE2),HL
+        LD      DE,(LDY)            ; e2 >= -dy ?  (e2 + dy >= 0)
+        ADD     HL,DE
+        BIT     7,H
+        JR      NZ,LNSKX
+        LD      HL,(LERR)
+        LD      DE,(LDY)
+        OR      A
+        SBC     HL,DE
+        LD      (LERR),HL           ; err -= dy
+        LD      HL,(LX0)
+        LD      DE,(LSX)
+        ADD     HL,DE
+        LD      (LX0),HL            ; x0 += sx
+LNSKX:  LD      HL,(LE2)            ; e2 <= dx ?  (e2 - dx <= 0)
+        LD      DE,(LDX)
+        OR      A
+        SBC     HL,DE
+        BIT     7,H
+        JR      NZ,LNDOY
+        LD      A,H
+        OR      L
+        JR      NZ,LNSKY
+LNDOY:  LD      HL,(LERR)
+        LD      DE,(LDX)
+        ADD     HL,DE
+        LD      (LERR),HL           ; err += dx
+        LD      HL,(LY0)
+        LD      DE,(LSY)
+        ADD     HL,DE
+        LD      (LY0),HL            ; y0 += sy
+LNSKY:  JP      LNLOOP
+
+NEGHL:  LD      A,H                 ; HL = -HL
+        CPL
+        LD      H,A
+        LD      A,L
+        CPL
+        LD      L,A
+        INC     HL
+        RET
 
 ;--- PHYS: gravity + integrate for ship at IX ------------------------
 PHYS:   LD      DE,STARX            ; VX += (STARX - PX) >> GS
@@ -608,6 +777,8 @@ RESPAWN:CALL    RND16               ; PX pixel = 50 + rnd  (50..305)
         LD      H,A
         LD      (IX+VY),L
         LD      (IX+VY+1),H
+        CALL    RND16               ; random heading
+        LD      (IX+ANG),A
         RET
 
 ;--- RND16: 16-bit Galois LFSR (taps 0B400H); A = next byte ----------
@@ -642,8 +813,61 @@ BLCT:   DB      0
 FTIM0:  DB      FIRE
 FTIM1:  DB      FIRE/2
 RND:    DW      0AC1DH
-SHIP0:  DS      14
-SHIP1:  DS      14
+SX:     DW      0
+SYW:    DW      0
+TRX0:   DW      0
+TRY0:   DW      0
+TRX1:   DW      0
+TRY1:   DW      0
+TRX2:   DW      0
+TRY2:   DW      0
+LX0:    DW      0
+LY0:    DW      0
+LX1:    DW      0
+LY1:    DW      0
+LSX:    DW      0
+LSY:    DW      0
+LDX:    DW      0
+LDY:    DW      0
+LERR:   DW      0
+LE2:    DW      0
+LCLR:   DB      0
+; rotated dart corners (nose, back-left, back-right) at 32 headings
+SHIPPTS:
+        DB      007H,000H,0FCH,004H,0FCH,0FCH
+        DB      007H,001H,0FBH,003H,0FDH,0FBH
+        DB      006H,003H,0FBH,002H,0FEH,0FBH
+        DB      006H,004H,0FAH,001H,0FFH,0FAH
+        DB      005H,005H,0FAH,000H,000H,0FAH
+        DB      004H,006H,0FAH,0FFH,001H,0FAH
+        DB      003H,006H,0FBH,0FEH,002H,0FBH
+        DB      001H,007H,0FBH,0FDH,003H,0FBH
+        DB      000H,007H,0FCH,0FCH,004H,0FCH
+        DB      0FFH,007H,0FDH,0FBH,005H,0FDH
+        DB      0FDH,006H,0FEH,0FBH,005H,0FEH
+        DB      0FCH,006H,0FFH,0FAH,006H,0FFH
+        DB      0FBH,005H,000H,0FAH,006H,000H
+        DB      0FAH,004H,001H,0FAH,006H,001H
+        DB      0FAH,003H,002H,0FBH,005H,002H
+        DB      0F9H,001H,003H,0FBH,005H,003H
+        DB      0F9H,000H,004H,0FCH,004H,004H
+        DB      0F9H,0FFH,005H,0FDH,003H,005H
+        DB      0FAH,0FDH,005H,0FEH,002H,005H
+        DB      0FAH,0FCH,006H,0FFH,001H,006H
+        DB      0FBH,0FBH,006H,000H,000H,006H
+        DB      0FCH,0FAH,006H,001H,0FFH,006H
+        DB      0FDH,0FAH,005H,002H,0FEH,005H
+        DB      0FFH,0F9H,005H,003H,0FDH,005H
+        DB      000H,0F9H,004H,004H,0FCH,004H
+        DB      001H,0F9H,003H,005H,0FBH,003H
+        DB      003H,0FAH,002H,005H,0FBH,002H
+        DB      004H,0FAH,001H,006H,0FAH,001H
+        DB      005H,0FBH,000H,006H,0FAH,000H
+        DB      006H,0FCH,0FFH,006H,0FAH,0FFH
+        DB      006H,0FDH,0FEH,005H,0FBH,0FEH
+        DB      007H,0FFH,0FDH,005H,0FBH,0FDH
+SHIP0:  DS      SHSIZE
+SHIP1:  DS      SHSIZE
 TORPS:  DS      NTORP*TSIZE
         DS      60
 STK:
