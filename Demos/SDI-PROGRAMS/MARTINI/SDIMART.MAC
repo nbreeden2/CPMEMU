@@ -1,0 +1,539 @@
+;=====================================================================
+; SDIMART - "MARTINI" (the classic Cromemco Dazzler demo) reimagined
+;           natively for the SDI, 378 x 241 16-colour nybble via 48KTP.
+;
+; The original vector-draws a 64x64 "pour a martini" loop: a green bottle
+; empties magenta liquid into a blue martini glass with a red olive.  This
+; port redraws the scene as smooth full-resolution shapes and re-animates
+; the pour: the glass fills as the bottle drains, then holds with the
+; olive, then resets and loops.  Only the changing liquid is redrawn each
+; frame (the outlines are drawn once), so it stays quick.
+;
+;   SPACE = restart the pour        ESC = return to CP/M
+;
+; Whole program is below 4000H: page 0 is banked in once, the frame is
+; drawn with the batched WPSETB, main memory is banked back only to poll
+; the console.
+;
+; Build:  build-sdi.bat SDIMART MARTINI
+;=====================================================================
+        .Z80
+        CSEG
+        EXTRN   SDIINIT,SDICLR,WPSETB,SDIBIN,SDIBOUT
+
+BDOS    EQU     5
+PRINT   EQU     9
+DIRCON  EQU     6
+
+; --- glass (blue) ---
+GLASC   EQU     12
+GRX0    EQU     70              ; rim left
+GRX1    EQU     180             ; rim right
+GRY     EQU     80              ; rim y
+GAPX    EQU     125             ; apex x
+GAPY    EQU     135             ; apex y  (bowl depth = 55)
+GSTY    EQU     200             ; stem bottom
+GBX0    EQU     92              ; base left
+GBX1    EQU     158             ; base right
+; glass liquid level: GLYE (empty, at apex) rises to GLYF (full, near rim)
+GLYE    EQU     GAPY            ; 135
+GLYF    EQU     83
+LIQC    EQU     13              ; magenta liquid
+
+; --- bottle (green) ---
+BOTC    EQU     10
+BBX0    EQU     175             ; body left
+BBX1    EQU     310             ; body right
+BBY0    EQU     26              ; body top
+BBY1    EQU     72              ; body bottom
+BNX0    EQU     150             ; neck left (spout)
+BNY0    EQU     46              ; neck top
+BNY1    EQU     60              ; neck bottom
+; bottle liquid level: BLYF (full, top) recedes to BLYE (empty, bottom)
+BLYF    EQU     28
+BLYE    EQU     71
+
+; --- olive (red) + splash (white) ---
+OLC     EQU     9
+OLX     EQU     140
+OLY     EQU     97
+SPLC    EQU     15
+
+DELAYV  EQU     0900H           ; per-frame pace
+HOLDV   EQU     45              ; frames to hold the full glass
+
+START:
+        LD      SP,STK
+        LD      DE,SIGNON
+        LD      C,PRINT
+        CALL    BDOS
+        CALL    SDIINIT         ; palette + 48K nybble + clear (leaves main)
+        XOR     A
+        LD      (PHASE),A
+MLOOP:
+        CALL    SDIBIN
+        CALL    DOFRAME
+        CALL    DELAY
+        CALL    SDIBOUT
+        LD      E,0FFH
+        LD      C,DIRCON
+        CALL    BDOS
+        CP      1BH
+        JP      Z,0             ; ESC -> warm boot
+        CP      ' '
+        JR      NZ,MLOOP
+        LD      A,3             ; SPACE -> jump to reset phase
+        LD      (PHASE),A
+        JR      MLOOP
+
+;---------------------------------------------------------------------
+; DOFRAME - advance the animation by one frame (page 0 banked).
+;---------------------------------------------------------------------
+DOFRAME:
+        LD      A,(PHASE)
+        OR      A
+        JP      Z,PH0
+        CP      1
+        JP      Z,PH1
+        CP      2
+        JP      Z,PH2
+        JP      PH3
+
+; -- PHASE 0: first-time setup: outlines + full bottle + stream --------
+PH0:    CALL    OUTLIN
+        CALL    FILLBO          ; bottle full of magenta
+        CALL    STREAM          ; draw the pour stream
+        LD      A,GLYE
+        LD      (GLY),A
+        LD      A,BLYF
+        LD      (BLY),A
+        LD      A,1
+        LD      (STRON),A
+        LD      A,1
+        LD      (PHASE),A
+        RET
+
+; -- PHASE 1: pour: raise glass liquid, drain bottle -------------------
+PH1:    LD      A,(GLY)         ; glass rises until GLYF
+        CP      GLYF+1
+        JR      C,PH1B          ; GLY <= GLYF -> glass full
+        DEC     A
+        LD      (GLY),A
+        CALL    GLASROW         ; draw new liquid scanline at GLY
+PH1B:   LD      A,(BLY)         ; bottle drains until BLYE
+        CP      BLYE
+        JR      NC,PH1C
+        CALL    BOTROW          ; erase the vacated bottle scanline at BLY
+        LD      A,(BLY)
+        INC     A
+        LD      (BLY),A
+PH1C:   CALL    SPLASH          ; flicker splash dots near the glass
+        LD      A,(GLY)         ; both done?  -> hold
+        CP      GLYF+1
+        RET     NC
+        LD      A,(BLY)
+        CP      BLYE
+        RET     C
+        LD      A,2
+        LD      (PHASE),A
+        RET
+
+; -- PHASE 2: hold the full glass; drop the olive once -----------------
+PH2:    LD      A,(STRON)       ; first entry: kill stream, splash, olive
+        OR      A
+        JR      Z,PH2H
+        CALL    ESTREAM
+        CALL    ESPLASH
+        CALL    OLIVE
+        XOR     A
+        LD      (STRON),A
+        LD      A,HOLDV
+        LD      (HOLD),A
+        RET
+PH2H:   LD      A,(HOLD)
+        DEC     A
+        LD      (HOLD),A
+        RET     NZ
+        LD      A,3
+        LD      (PHASE),A
+        RET
+
+; -- PHASE 3: reset: empty glass, refill bottle, restart ---------------
+PH3:    CALL    CLRBOW          ; black-fill the bowl (clears liquid+olive)
+        CALL    FILLBO          ; bottle full again
+        CALL    STREAM
+        LD      A,GLYE
+        LD      (GLY),A
+        LD      A,BLYF
+        LD      (BLY),A
+        LD      A,1
+        LD      (STRON),A
+        LD      A,1
+        LD      (PHASE),A
+        RET
+
+;---------------------------------------------------------------------
+; GLASROW - magenta scanline of the bowl at y=GLY, span [GLY-9, 259-GLY]
+;---------------------------------------------------------------------
+GLASROW:LD      A,(GLY)
+        SUB     9
+        LD      L,A
+        LD      H,0
+        LD      (SPX0),HL       ; x0 = GLY-9
+        LD      HL,259
+        LD      A,(GLY)
+        LD      E,A
+        LD      D,0
+        OR      A
+        SBC     HL,DE
+        LD      (SPX1),HL       ; x1 = 259-GLY
+        LD      A,(GLY)
+        LD      (SPY0),A
+        LD      A,LIQC
+        LD      (SPC),A
+        JP      HSPAN
+
+;---------------------------------------------------------------------
+; BOTROW - erase (black) the bottle scanline at y=BLY, span [176,309]
+;---------------------------------------------------------------------
+BOTROW: LD      HL,BBX0+1
+        LD      (SPX0),HL
+        LD      HL,BBX1-1
+        LD      (SPX1),HL
+        LD      A,(BLY)
+        LD      (SPY0),A
+        XOR     A
+        LD      (SPC),A
+        JP      HSPAN
+
+;---------------------------------------------------------------------
+; OUTLIN - draw the static glass + bottle outlines once.
+;---------------------------------------------------------------------
+OUTLIN:
+        ; glass rim
+        LD      A,GLASC
+        LD      (SPC),A
+        LD      HL,GRX0
+        LD      (SPX0),HL
+        LD      HL,GRX1
+        LD      (SPX1),HL
+        LD      A,GRY
+        LD      (SPY0),A
+        CALL    HSPAN
+        ; glass bowl sides (45 deg)
+        LD      HL,GRX0
+        LD      (DX0),HL
+        LD      A,GRY
+        LD      (DY0),A
+        LD      A,56
+        LD      (DN),A
+        XOR     A
+        LD      (DDIR),A
+        LD      A,GLASC
+        LD      (SPC),A
+        CALL    DIAG45
+        LD      HL,GRX1
+        LD      (DX0),HL
+        LD      A,GRY
+        LD      (DY0),A
+        LD      A,56
+        LD      (DN),A
+        LD      A,1
+        LD      (DDIR),A
+        CALL    DIAG45
+        ; stem
+        LD      HL,GAPX
+        LD      (SPX0),HL
+        LD      A,GAPY
+        LD      (SPY0),A
+        LD      A,GSTY
+        LD      (SPY1),A
+        CALL    VSPAN
+        ; base
+        LD      HL,GBX0
+        LD      (SPX0),HL
+        LD      HL,GBX1
+        LD      (SPX1),HL
+        LD      A,GSTY
+        LD      (SPY0),A
+        CALL    HSPAN
+        ; bottle body: top, bottom, right, left(upper+lower)
+        LD      A,BOTC
+        LD      (SPC),A
+        LD      HL,BBX0
+        LD      (SPX0),HL
+        LD      HL,BBX1
+        LD      (SPX1),HL
+        LD      A,BBY0
+        LD      (SPY0),A
+        CALL    HSPAN
+        LD      HL,BBX0
+        LD      (SPX0),HL
+        LD      HL,BBX1
+        LD      (SPX1),HL
+        LD      A,BBY1
+        LD      (SPY0),A
+        CALL    HSPAN
+        LD      HL,BBX1
+        LD      (SPX0),HL
+        LD      A,BBY0
+        LD      (SPY0),A
+        LD      A,BBY1
+        LD      (SPY1),A
+        CALL    VSPAN
+        LD      HL,BBX0
+        LD      (SPX0),HL
+        LD      A,BBY0
+        LD      (SPY0),A
+        LD      A,BNY0-1
+        LD      (SPY1),A
+        CALL    VSPAN
+        LD      HL,BBX0
+        LD      (SPX0),HL
+        LD      A,BNY1+1
+        LD      (SPY0),A
+        LD      A,BBY1
+        LD      (SPY1),A
+        CALL    VSPAN
+        ; bottle neck: top, bottom, spout(left)
+        LD      HL,BNX0
+        LD      (SPX0),HL
+        LD      HL,BBX0
+        LD      (SPX1),HL
+        LD      A,BNY0
+        LD      (SPY0),A
+        CALL    HSPAN
+        LD      HL,BNX0
+        LD      (SPX0),HL
+        LD      HL,BBX0
+        LD      (SPX1),HL
+        LD      A,BNY1
+        LD      (SPY0),A
+        CALL    HSPAN
+        LD      HL,BNX0
+        LD      (SPX0),HL
+        LD      A,BNY0
+        LD      (SPY0),A
+        LD      A,BNY1
+        LD      (SPY1),A
+        JP      VSPAN
+
+;---------------------------------------------------------------------
+; FILLBO / CLRBOW - fill bottle body magenta / clear bowl to black.
+;---------------------------------------------------------------------
+FILLBO: LD      A,BLYF          ; rows BLYF..BLYE, span [176,309], magenta
+        LD      (FY),A
+FBL:    LD      HL,BBX0+1
+        LD      (SPX0),HL
+        LD      HL,BBX1-1
+        LD      (SPX1),HL
+        LD      A,(FY)
+        LD      (SPY0),A
+        LD      A,LIQC
+        LD      (SPC),A
+        CALL    HSPAN
+        LD      A,(FY)
+        CP      BLYE
+        RET     Z
+        INC     A
+        LD      (FY),A
+        JR      FBL
+
+CLRBOW: LD      A,GLYF          ; rows GLYF..GAPY-1, triangle span, black
+        LD      (FY),A
+CBL:    LD      A,(FY)
+        SUB     9
+        LD      L,A
+        LD      H,0
+        LD      (SPX0),HL
+        LD      HL,259
+        LD      A,(FY)
+        LD      E,A
+        LD      D,0
+        OR      A
+        SBC     HL,DE
+        LD      (SPX1),HL
+        LD      A,(FY)
+        LD      (SPY0),A
+        XOR     A
+        LD      (SPC),A
+        CALL    HSPAN
+        LD      A,(FY)
+        CP      GAPY-1
+        RET     Z
+        INC     A
+        LD      (FY),A
+        JR      CBL
+
+;---------------------------------------------------------------------
+; STREAM / ESTREAM - draw / erase the pour stream (spout -> bowl).
+;---------------------------------------------------------------------
+STREAM: LD      A,LIQC
+        JR      STRC
+ESTREAM:XOR     A
+STRC:   LD      (SPC),A
+        LD      HL,BNX0         ; 45 deg from spout down-left
+        LD      (DX0),HL
+        LD      A,BNY1
+        LD      (DY0),A
+        LD      A,8
+        LD      (DN),A
+        LD      A,1
+        LD      (DDIR),A
+        CALL    DIAG45
+        LD      HL,BNX0-8       ; then straight down into the bowl
+        LD      (SPX0),HL
+        LD      A,BNY1+8
+        LD      (SPY0),A
+        LD      A,GRY+4
+        LD      (SPY1),A
+        JP      VSPAN
+
+;---------------------------------------------------------------------
+; OLIVE - filled red circle in the bowl.
+;---------------------------------------------------------------------
+OLIVE:  LD      A,OLC
+        LD      (SPC),A
+        LD      B,OLY-2
+        LD      C,1
+        CALL    OROW
+        LD      B,OLY-1
+        LD      C,2
+        CALL    OROW
+        LD      B,OLY
+        LD      C,3
+        CALL    OROW
+        LD      B,OLY+1
+        LD      C,2
+        CALL    OROW
+        LD      B,OLY+2
+        LD      C,1
+        JP      OROW
+; OROW: horizontal olive span, B=y, C=half-width
+OROW:   LD      A,OLX
+        SUB     C
+        LD      L,A
+        LD      H,0
+        LD      (SPX0),HL
+        LD      A,OLX
+        ADD     A,C
+        LD      L,A
+        LD      H,0
+        LD      (SPX1),HL
+        LD      A,B
+        LD      (SPY0),A
+        JP      HSPAN
+
+;---------------------------------------------------------------------
+; SPLASH / ESPLASH - a few white dots above the glass (drawn/erased).
+;---------------------------------------------------------------------
+SPLASH: LD      A,SPLC
+        JR      SPLC0
+ESPLASH:XOR     A
+SPLC0:  LD      (SPC),A
+        LD      HL,52
+        LD      B,72
+        CALL    DOT
+        LD      HL,60
+        LD      B,64
+        CALL    DOT
+        LD      HL,46
+        LD      B,66
+        ; fall through
+DOT:    LD      A,(SPC)
+        JP      WPSETB          ; single pixel (HL=x, B=y)
+
+;---------------------------------------------------------------------
+; HSPAN - horizontal run SPX0..SPX1 at y=SPY0, colour SPC.  (SPX0<=SPX1)
+;---------------------------------------------------------------------
+HSPAN:  LD      HL,(SPX0)
+        LD      A,(SPY0)
+        LD      B,A
+        LD      A,(SPC)
+        CALL    WPSETB
+        LD      HL,(SPX0)
+        LD      DE,(SPX1)
+        OR      A
+        SBC     HL,DE
+        RET     Z
+        LD      HL,(SPX0)
+        INC     HL
+        LD      (SPX0),HL
+        JR      HSPAN
+
+;---------------------------------------------------------------------
+; VSPAN - vertical run SPY0..SPY1 at x=SPX0, colour SPC.  (SPY0<=SPY1)
+;---------------------------------------------------------------------
+VSPAN:  LD      HL,(SPX0)
+        LD      A,(SPY0)
+        LD      B,A
+        LD      A,(SPC)
+        CALL    WPSETB
+        LD      A,(SPY0)
+        LD      B,A
+        LD      A,(SPY1)
+        CP      B
+        RET     Z
+        LD      A,(SPY0)
+        INC     A
+        LD      (SPY0),A
+        JR      VSPAN
+
+;---------------------------------------------------------------------
+; DIAG45 - DN pixels from (DX0,DY0), x steps -1 if DDIR else +1, y +1.
+;---------------------------------------------------------------------
+DIAG45: LD      HL,(DX0)
+        LD      A,(DY0)
+        LD      B,A
+        LD      A,(SPC)
+        CALL    WPSETB
+        LD      A,(DN)
+        DEC     A
+        LD      (DN),A
+        RET     Z
+        LD      A,(DDIR)
+        OR      A
+        JR      Z,D45R
+        LD      HL,(DX0)
+        DEC     HL
+        LD      (DX0),HL
+        JR      D45Y
+D45R:   LD      HL,(DX0)
+        INC     HL
+        LD      (DX0),HL
+D45Y:   LD      A,(DY0)
+        INC     A
+        LD      (DY0),A
+        JR      DIAG45
+
+;---------------------------------------------------------------------
+DELAY:  LD      BC,DELAYV
+DLY1:   DEC     BC
+        LD      A,B
+        OR      C
+        JR      NZ,DLY1
+        RET
+
+SIGNON: DB      0DH,0AH,'SDI MARTINI (Dazzler port).  SPACE restarts, '
+        DB      'ESC quits.',0DH,0AH,0AH,'$'
+
+PHASE:  DB      0
+GLY:    DB      0               ; glass liquid level
+BLY:    DB      0               ; bottle liquid level
+STRON:  DB      0               ; stream currently drawn?
+HOLD:   DB      0               ; hold countdown
+FY:     DB      0               ; fill loop row
+SPX0:   DW      0
+SPY0:   DB      0
+SPX1:   DW      0
+SPY1:   DB      0
+SPC:    DB      0
+DX0:    DW      0
+DY0:    DB      0
+DN:     DB      0
+DDIR:   DB      0
+        DS      40
+STK:
+
+        END     START
+
