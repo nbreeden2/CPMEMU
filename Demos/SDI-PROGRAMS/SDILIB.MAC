@@ -18,6 +18,7 @@
         .Z80
         CSEG
         PUBLIC  SDIINIT,SDICLR,WPSET,WPSETB,WPXORB,SDIBIN,SDIBOUT,SDIWAIT
+        PUBLIC  SDIINI2,SDIBACK,SDICLB,SDIFLIP
 
 SDICM1  EQU     80H
 SDICM2  EQU     81H
@@ -26,7 +27,10 @@ SDICT2  EQU     83H
 SDIBNK  EQU     40H
 MODE48  EQU     0C0H            ; 48K nybble, screen on
 TPSCAN  EQU     01H             ; TP=1 PI=0 -> scan 48KTP page 0
+PISCAN  EQU     03H             ; TP=1 PI=1 -> scan 48KTP page 1
+PIBIT   EQU     02H
 BNKPG0  EQU     20H             ; bank page 0 into 4000H-FFFFH
+BNKPG1  EQU     40H             ; bank page 1 into 4000H-FFFFH
 BNKMEM  EQU     01H             ; main memory back
 VGBIT   EQU     01H             ; VG status bit
 YMAX    EQU     240
@@ -62,6 +66,77 @@ SDICLR:
         LD      A,BNKMEM
         OUT     (SDIBNK),A
         RET
+
+;=====================================================================
+; Double-buffering (needs SDI_48KTP = 2).  Two 48KTP pages: the CPU's
+; write page (port 40H) is independent of the displayed page (PI bit,
+; port 83H).  Draw the back page, then SDIFLIP to show it.  The flip is
+; immediate (no vblank wait) so it adds no input latency; because the
+; back page is a complete frame when shown, there is no flicker.
+;   SDIINI2              palette + 48K nybble, clear both pages, show pg0
+;   SDIBACK              bank the back page into 4000H for drawing
+;   SDICLB   A=colour    fill the currently-banked page
+;   SDIFLIP              show the back page (swap front/back), main back
+;=====================================================================
+SDIINI2:
+        CALL    SETPAL
+        LD      A,MODE48
+        OUT     (SDICTL),A
+        LD      A,BNKPG0        ; clear page 0
+        OUT     (SDIBNK),A
+        XOR     A
+        CALL    SDICLB
+        LD      A,BNKPG1        ; clear page 1
+        OUT     (SDIBNK),A
+        XOR     A
+        CALL    SDICLB
+        LD      A,TPSCAN        ; display page 0 (PI=0)
+        OUT     (SDICT2),A
+        LD      A,BNKPG1        ; back = page 1
+        LD      (CURBACK),A
+        LD      A,BNKMEM
+        OUT     (SDIBNK),A
+        RET
+
+SDIBACK:
+        LD      A,(CURBACK)
+        OUT     (SDIBNK),A
+        RET
+
+;--- SDICLB: A = colour.  Fill the CURRENTLY-BANKED page (no banking). ----
+SDICLB:
+        AND     0FH
+        LD      E,A
+        RLCA
+        RLCA
+        RLCA
+        RLCA
+        OR      E
+        LD      HL,4300H
+        LD      (HL),A
+        LD      DE,4301H
+        LD      BC,0BCFFH
+        LDIR
+        RET
+
+SDIFLIP:
+        LD      A,(CURBACK)
+        CP      BNKPG0          ; is the back page (about to show) page 0?
+        JR      Z,SFLP0
+        LD      A,PISCAN        ; back = page 1 -> show page 1
+        OUT     (SDICT2),A
+        LD      A,BNKPG0        ; new back = page 0
+        LD      (CURBACK),A
+        JR      SFLPD
+SFLP0:  LD      A,TPSCAN        ; back = page 0 -> show page 0
+        OUT     (SDICT2),A
+        LD      A,BNKPG1        ; new back = page 1
+        LD      (CURBACK),A
+SFLPD:  LD      A,BNKMEM
+        OUT     (SDIBNK),A
+        RET
+
+CURBACK:DB      BNKPG1          ; bank value of the current back page
 
 ;--- SDIBIN / SDIBOUT: bank page 0 into 4000H-FFFFH / main memory back ----
 ; For batch plotting: SDIBIN once, many WPSETB, SDIBOUT once.  Keep the

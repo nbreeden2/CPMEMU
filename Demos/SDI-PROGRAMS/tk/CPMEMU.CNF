@@ -26,7 +26,7 @@ SOUND   = off
 SDI          = on
 SDI_HOST     = 127.0.0.1
 SDI_PORT_TCP = 13752
-SDI_48KTP    = 1
+SDI_48KTP = 2
 
 # 4 MHz so the kaleidoscope evolves at eye-speed (at unlimited it blurs to
 # noise).  cpmemutk ignores this for builds; the interactive run honours it.

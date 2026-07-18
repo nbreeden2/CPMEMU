@@ -1,0 +1,215 @@
+;=====================================================================
+; SDISPWR - SPACEWAR reimagined for the SDI, double-buffered (48KTP x2).
+; SELF-RUNNING DEMO (first cut): two ships orbit a central star under
+; gravity.  Drawn to the hidden page and flipped in - flicker-free.
+; This cut full-clears each frame (slow ~4fps); erase-old/draw-new +
+; torpedoes + controls come next.  ESC quits.
+;
+; Positions/velocities are 16-bit fixed point in 1/16-pixel units
+; (pixel = value >> 4).  Gravity is a linear central force toward the
+; star (simple harmonic orbits): v += (star - pos) >> GS.
+;
+; Build:  build-sdi.bat SDISPWR SPACEWAR
+;=====================================================================
+        .Z80
+        CSEG
+        EXTRN   SDIINI2,SDIBACK,SDICLB,SDIFLIP,WPSETB
+
+BDOS    EQU     5
+DIRCON  EQU     6
+GS      EQU     9               ; gravity shift (force = displacement>>GS)
+STARX   EQU     189*16          ; star centre, 1/16-px units
+STARY   EQU     120*16
+STARC   EQU     11              ; star colour (yellow)
+
+; ship struct: PX PY VX VY (all 16-bit) = 8 bytes
+PX      EQU     0
+PY      EQU     2
+VX      EQU     4
+VY      EQU     6
+
+START:  LD      SP,STK
+        CALL    SDIINI2
+        ; ship 0 (cyan) left of star, moving down
+        LD      IX,SHIP0
+        LD      HL,100*16
+        LD      (IX+PX),L
+        LD      (IX+PX+1),H
+        LD      HL,120*16
+        LD      (IX+PY),L
+        LD      (IX+PY+1),H
+        LD      HL,0
+        LD      (IX+VX),L
+        LD      (IX+VX+1),H
+        LD      HL,64
+        LD      (IX+VY),L
+        LD      (IX+VY+1),H
+        ; ship 1 (red) right of star, moving up
+        LD      IX,SHIP1
+        LD      HL,278*16
+        LD      (IX+PX),L
+        LD      (IX+PX+1),H
+        LD      HL,120*16
+        LD      (IX+PY),L
+        LD      (IX+PY+1),H
+        LD      HL,0
+        LD      (IX+VX),L
+        LD      (IX+VX+1),H
+        LD      HL,-64
+        LD      (IX+VY),L
+        LD      (IX+VY+1),H
+
+LOOP:   CALL    SDIBACK             ; draw the hidden page
+        XOR     A
+        CALL    SDICLB              ; clear it (slow - first cut)
+        CALL    DRAWSTAR
+        LD      IX,SHIP0
+        LD      A,14
+        CALL    DRAWSHIP
+        LD      IX,SHIP1
+        LD      A,9
+        CALL    DRAWSHIP
+        CALL    SDIFLIP             ; show it
+        LD      IX,SHIP0
+        CALL    PHYS
+        LD      IX,SHIP1
+        CALL    PHYS
+        LD      E,0FFH
+        LD      C,DIRCON
+        CALL    BDOS
+        CP      1BH
+        JP      Z,0
+        JR      LOOP
+
+;--- PHYS: gravity + integrate for ship at IX ------------------------
+PHYS:   LD      DE,STARX            ; VX += (STARX - PX) >> GS
+        CALL    GRAV
+        LD      L,(IX+VX)
+        LD      H,(IX+VX+1)
+        ADD     HL,DE
+        LD      (IX+VX),L
+        LD      (IX+VX+1),H
+        LD      E,(IX+VX)           ; PX += VX
+        LD      D,(IX+VX+1)
+        LD      L,(IX+PX)
+        LD      H,(IX+PX+1)
+        ADD     HL,DE
+        LD      (IX+PX),L
+        LD      (IX+PX+1),H
+        LD      DE,STARY            ; VY += (STARY - PY) >> GS
+        CALL    GRAVY
+        LD      L,(IX+VY)
+        LD      H,(IX+VY+1)
+        ADD     HL,DE
+        LD      (IX+VY),L
+        LD      (IX+VY+1),H
+        LD      E,(IX+VY)           ; PY += VY
+        LD      D,(IX+VY+1)
+        LD      L,(IX+PY)
+        LD      H,(IX+PY+1)
+        ADD     HL,DE
+        LD      (IX+PY),L
+        LD      (IX+PY+1),H
+        RET
+
+;--- GRAV: DE=star coord (X); returns DE = (star - PX) >> GS (signed) --
+GRAV:   LD      L,(IX+PX)
+        LD      H,(IX+PX+1)
+        EX      DE,HL               ; HL=star, DE=PX
+        OR      A
+        SBC     HL,DE               ; HL = star - PX (signed)
+        LD      B,GS
+GRSH:   SRA     H
+        RR      L
+        DJNZ    GRSH
+        EX      DE,HL               ; DE = force
+        RET
+;--- GRAVY: same for Y (DE=STARY on entry) ---------------------------
+GRAVY:  LD      L,(IX+PY)
+        LD      H,(IX+PY+1)
+        EX      DE,HL
+        OR      A
+        SBC     HL,DE
+        LD      B,GS
+GRSHY:  SRA     H
+        RR      L
+        DJNZ    GRSHY
+        EX      DE,HL
+        RET
+
+;--- DRAWSHIP: A=colour, IX=ship; 3x3 blob at (PX>>4, PY>>4) ----------
+DRAWSHIP:
+        LD      (SHCOL),A
+        LD      L,(IX+PX)           ; pixel x = PX>>4
+        LD      H,(IX+PX+1)
+        LD      B,4
+DSX:    SRL     H
+        RR      L
+        DJNZ    DSX
+        LD      (BLX),HL
+        LD      L,(IX+PY)           ; pixel y = PY>>4
+        LD      H,(IX+PY+1)
+        LD      B,4
+DSY:    SRL     H
+        RR      L
+        DJNZ    DSY
+        LD      A,L
+        LD      (BLY),A
+        LD      A,(SHCOL)
+        LD      (BLC),A
+        JP      BLOB
+
+;--- DRAWSTAR: a small cross at the centre ---------------------------
+DRAWSTAR:
+        LD      HL,187
+        LD      (BLX),HL
+        LD      A,118
+        LD      (BLY),A
+        LD      A,STARC
+        LD      (BLC),A
+        JP      BLOB
+
+;--- BLOB: 3x3 block at (BLX,BLY) in colour BLC (page banked) ---------
+BLOB:   LD      A,(BLY)
+        LD      (BLYC),A
+        LD      A,3
+        LD      (BLR),A
+BLBR:   LD      HL,(BLX)
+        LD      (BLXC),HL
+        LD      A,3
+        LD      (BLCT),A
+BLBC:   LD      HL,(BLXC)
+        LD      A,(BLYC)
+        LD      B,A
+        LD      A,(BLC)
+        CALL    WPSETB
+        LD      HL,(BLXC)
+        INC     HL
+        LD      (BLXC),HL
+        LD      A,(BLCT)
+        DEC     A
+        LD      (BLCT),A
+        JR      NZ,BLBC
+        LD      A,(BLYC)
+        INC     A
+        LD      (BLYC),A
+        LD      A,(BLR)
+        DEC     A
+        LD      (BLR),A
+        JR      NZ,BLBR
+        RET
+
+SHCOL:  DB      0
+BLX:    DW      0
+BLY:    DB      0
+BLC:    DB      0
+BLXC:   DW      0
+BLYC:   DB      0
+BLR:    DB      0
+BLCT:   DB      0
+SHIP0:  DS      8
+SHIP1:  DS      8
+        DS      60
+STK:
+        END     START
+
