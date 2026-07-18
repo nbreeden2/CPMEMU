@@ -1,0 +1,201 @@
+;=====================================================================
+; SDIDMAT - "Dazzlemation" (Cromemco D-MATION) ported to the Cromemco
+;           SDI, 378 x 241 16-colour nybble mode via the 48KTP.
+;
+; The original bounces a point around the 64x64 Dazzler buffer and each
+; frame XOR-complements a small figure at it in a rotating colour - the
+; XOR interference is what paints the evolving patterns.  This native
+; port keeps that idea at full SDI resolution and adds 4-way mirroring
+; so the pattern is a kaleidoscope:
+;
+;   - a point bounces inside the top-left quadrant (0..188 x 0..120)
+;   - each frame a 2x2 figure is XOR-plotted at it AND its 3 mirror
+;     images (kaleidoscopic symmetry), in a colour that cycles 1..15
+;   - XOR = reversible trails that build up and evolve forever
+;
+;   SPACE = wipe and start fresh        ESC = return to CP/M
+;
+; The whole program lives below 4000H, so page 0 is banked in once and
+; the frame is drawn with the batched WPXORB; main memory is banked back
+; only to poll the console.
+;
+; Build:  build-sdi.bat SDIDMAT D-MATION
+;=====================================================================
+        .Z80
+        CSEG
+        EXTRN   SDIINIT,SDICLR,WPXORB,SDIBIN,SDIBOUT
+
+BDOS    EQU     5
+PRINT   EQU     9
+DIRCON  EQU     6
+
+QXMAX   EQU     188             ; point roams x = 0..188 (left half)
+QYMAX   EQU     120             ; point roams y = 0..120 (top half)
+XMIR    EQU     377             ; x mirror: right pixel = 377 - x
+YMIR    EQU     240             ; y mirror: bottom pixel = 240 - y
+DELAYV  EQU     0A00H           ; per-frame delay (tune for pace)
+
+START:
+        LD      SP,STK
+        LD      DE,SIGNON
+        LD      C,PRINT
+        CALL    BDOS
+        CALL    SDIINIT         ; palette + 48K nybble + clear (leaves main)
+        LD      A,94            ; starting point / velocity / colour
+        LD      (X),A
+        LD      A,60
+        LD      (Y),A
+        LD      A,3
+        LD      (DX),A
+        LD      A,2
+        LD      (DY),A
+        LD      A,1
+        LD      (COL),A
+        CALL    SDIBIN          ; page 0 in for the whole run
+
+LOOP:
+        CALL    FIG             ; XOR the mirrored figure (page banked)
+        CALL    MOVE            ; advance the point + bounce + cycle colour
+        CALL    DELAY
+        CALL    SDIBOUT         ; poll the console (BDOS reachable)
+        LD      E,0FFH
+        LD      C,DIRCON
+        CALL    BDOS
+        CP      1BH
+        JP      Z,0             ; ESC -> warm boot (image stays up)
+        CP      ' '
+        JR      NZ,LCONT
+        XOR     A
+        CALL    SDICLR          ; SPACE -> wipe (self-banks, leaves main)
+LCONT:  CALL    SDIBIN
+        JR      LOOP
+
+;---------------------------------------------------------------------
+; FIG - XOR a 2x2 block at (X,Y), each pixel 4-way mirrored, in COL.
+;---------------------------------------------------------------------
+FIG:    LD      A,(X)           ; (X, Y)
+        LD      L,A
+        LD      H,0
+        LD      (PX),HL
+        LD      A,(Y)
+        LD      (PY),A
+        CALL    PLOT4
+        LD      HL,(PX)         ; (X+1, Y)
+        INC     HL
+        LD      (PX),HL
+        CALL    PLOT4
+        LD      A,(X)           ; (X, Y+1)
+        LD      L,A
+        LD      H,0
+        LD      (PX),HL
+        LD      A,(Y)
+        INC     A
+        LD      (PY),A
+        CALL    PLOT4
+        LD      HL,(PX)         ; (X+1, Y+1)
+        INC     HL
+        LD      (PX),HL
+        CALL    PLOT4
+        RET
+
+;---------------------------------------------------------------------
+; PLOT4 - XOR COL into (PX,PY) and its three mirror images.
+; Page 0 must be banked.  WPXORB wants HL=x, B=y, A=colour.
+;---------------------------------------------------------------------
+PLOT4:  LD      HL,(PX)         ; (PX, PY)
+        LD      A,(PY)
+        LD      B,A
+        LD      A,(COL)
+        CALL    WPXORB
+        LD      HL,XMIR         ; (XMIR-PX, PY)
+        LD      DE,(PX)
+        OR      A
+        SBC     HL,DE
+        LD      A,(PY)
+        LD      B,A
+        LD      A,(COL)
+        CALL    WPXORB
+        LD      A,(PY)          ; (PX, YMIR-PY)
+        LD      B,A
+        LD      A,YMIR
+        SUB     B
+        LD      B,A
+        LD      HL,(PX)
+        LD      A,(COL)
+        CALL    WPXORB
+        LD      A,(PY)          ; (XMIR-PX, YMIR-PY)
+        LD      B,A
+        LD      A,YMIR
+        SUB     B
+        LD      B,A
+        LD      HL,XMIR
+        LD      DE,(PX)
+        OR      A
+        SBC     HL,DE
+        LD      A,(COL)
+        CALL    WPXORB
+        RET
+
+;---------------------------------------------------------------------
+; MOVE - X += DX, Y += DY; reverse velocity at the quadrant edges;
+;        cycle COL through 1..15.
+;---------------------------------------------------------------------
+MOVE:   LD      A,(X)           ; X + DX
+        LD      B,A
+        LD      A,(DX)
+        ADD     A,B
+        CP      QXMAX+1         ; in 0..QXMAX ? (unsigned: 189..255 = out)
+        JR      C,MVXOK
+        LD      A,(DX)          ; out: reverse, step the other way
+        NEG
+        LD      (DX),A
+        LD      B,A
+        LD      A,(X)
+        ADD     A,B
+MVXOK:  LD      (X),A
+        LD      A,(Y)           ; Y + DY
+        LD      B,A
+        LD      A,(DY)
+        ADD     A,B
+        CP      QYMAX+1
+        JR      C,MVYOK
+        LD      A,(DY)
+        NEG
+        LD      (DY),A
+        LD      B,A
+        LD      A,(Y)
+        ADD     A,B
+MVYOK:  LD      (Y),A
+        LD      A,(COL)         ; colour 1..15
+        INC     A
+        AND     0FH
+        JR      NZ,MVCOK
+        LD      A,1
+MVCOK:  LD      (COL),A
+        RET
+
+;---------------------------------------------------------------------
+; DELAY - simple busy wait so the animation is watchable.
+;---------------------------------------------------------------------
+DELAY:  LD      BC,DELAYV
+DLY1:   DEC     BC
+        LD      A,B
+        OR      C
+        JR      NZ,DLY1
+        RET
+
+SIGNON: DB      0DH,0AH,'SDI DAZZLEMATION.  SPACE wipes, ESC quits.'
+        DB      0DH,0AH,0AH,'$'
+
+X:      DB      0               ; point x (0..188)
+Y:      DB      0               ; point y (0..120)
+DX:     DB      0               ; x velocity (signed)
+DY:     DB      0               ; y velocity (signed)
+COL:    DB      0               ; current colour (1..15)
+PX:     DW      0               ; figure pixel x (mirror source)
+PY:     DB      0               ; figure pixel y (mirror source)
+        DS      40
+STK:
+
+        END     START
+

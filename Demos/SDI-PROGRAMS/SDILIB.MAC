@@ -17,7 +17,7 @@
 ;=====================================================================
         .Z80
         CSEG
-        PUBLIC  SDIINIT,SDICLR,WPSET,WPSETB,SDIBIN,SDIBOUT,SDIWAIT
+        PUBLIC  SDIINIT,SDICLR,WPSET,WPSETB,WPXORB,SDIBIN,SDIBOUT,SDIWAIT
 
 SDICM1  EQU     80H
 SDICM2  EQU     81H
@@ -119,6 +119,48 @@ WPXOK:  LD      A,L
 WPOD:   LD      A,(HL)          ; odd x -> lower nybble
         AND     0F0H
         OR      C
+        LD      (HL),A
+        RET
+
+;--- WPXORB: XOR colour into pixel (page 0 already banked) ----------------
+; Same args/addressing as WPSETB, but XORs the colour nybble instead of
+; replacing it - draws reversible, interference-pattern trails.
+WPXORB: LD      C,A
+        LD      A,B
+        CP      YMAX+1
+        RET     NC
+        LD      A,H
+        CP      2
+        RET     NC
+        OR      A
+        JR      Z,WXOK
+        LD      A,L
+        CP      122
+        RET     NC
+WXOK:   LD      A,L
+        AND     1
+        LD      D,A
+        SRL     H
+        RR      L
+        LD      A,43H
+        ADD     A,L
+        LD      H,A
+        LD      L,B
+        LD      A,D
+        OR      A
+        JR      NZ,WXOD
+        LD      A,C             ; even x -> XOR upper nybble
+        RLCA
+        RLCA
+        RLCA
+        RLCA
+        LD      D,A
+        LD      A,(HL)
+        XOR     D
+        LD      (HL),A
+        RET
+WXOD:   LD      A,(HL)          ; odd x -> XOR lower nybble
+        XOR     C
         LD      (HL),A
         RET
 
