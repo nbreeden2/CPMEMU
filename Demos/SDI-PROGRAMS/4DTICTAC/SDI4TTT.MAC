@@ -7,26 +7,25 @@
         .Z80
         ASEG
         ORG     0100H
-; ---- stage 1: lift the shim body above the game, then enter it -------
-START:  LD      HL,S2LOAD
+START:  LD      HL,S2LOAD           ; stage 1: lift shim above the game
         LD      DE,2000H
         LD      BC,S2LEN
         LDIR
         JP      INIT2
 S2LOAD:
         .PHASE  2000H
-; ---- stage 2: place the game at 0000H, patch it, run it -------------
-INIT2:  LD      HL,OBODY            ; relocate original body -> 0000H
+INIT2:
+        LD      HL,OBODY            ; relocate original body -> 0000H
         LD      DE,0000H
         LD      BC,1735
         LDIR
-        LD      HL,0800H           ; clear the framebuffer first: the game
-        LD      (HL),0              ; prompts (and we mirror) BEFORE it draws
-        LD      DE,0801H           ; the grid, so 0800H still holds stale
-        LD      BC,511         ; .COM bytes = garbage on the 1st mirror
+        LD      HL,0800H           ; clear the FB (the game prompts, and we
+        LD      (HL),0              ; mirror, BEFORE it draws) so the first
+        LD      DE,0801H           ; mirror shows black, not stale bytes
+        LD      BC,511
         LDIR
-        LD      HL,SHADOW           ; shadow matches cleared FB -> 1st mirror
-        LD      (HL),0              ; is a clean no-op, then the grid draws
+        LD      HL,SHADOW           ; shadow matches -> 1st mirror is a no-op
+        LD      (HL),0
         LD      DE,SHADOW+1
         LD      BC,511
         LDIR
@@ -39,11 +38,9 @@ INIT2:  LD      HL,OBODY            ; relocate original body -> 0000H
         LD      HL,MYCOUT
         LD      (05C8H),HL
         CALL    MYINIT              ; SDI palette + 48K nybble + clear
-        JP      0000H              ; enter the game
+        JP      0000H
 
-; ---- console input (replaces the game's port-00/01 CONIN) -----------
-; contract: block for a key, return 7-bit char in A, preserve BC/DE/HL.
-; mirror the framebuffer first (board is stable whenever it prompts).
+; ---- console input: mirror the board, then block for a key ----------
 MYCONIN:PUSH    BC
         PUSH    DE
         PUSH    HL
@@ -60,54 +57,54 @@ MCIW:   IN      A,(03H)             ; SIO status: RX ready = bit 1
         CP      20H                 ; echo printable chars
         JR      C,MCINE
         CALL    MYCOUT
-MCINE:  LD      A,(CHSAV)
+MCINE:
+        LD      A,(CHSAV)
         RET
 
-; ---- console output (replaces the game's port-00/01 COUT) -----------
-MYCOUT: OUT     (02H),A             ; SIO TX always ready
+; ---- console output -------------------------------------------------
+MYCOUT: OUT     (02H),A
         RET
 
-; ---- MIRROR: dirty-copy the Dazzler framebuffer to the SDI ----------
+; ---- MIRROR: dirty-copy the 32x32 Dazzler framebuffer to the SDI ------
 MIRROR: CALL    MYBIN
         XOR     A
         LD      (MY),A
 MRYL:   XOR     A
         LD      (MX),A
-MRXL:   LD      A,(MY)              ; off_lo C = (y&0F)*8
+MRXL:   LD      A,(MY)              ; off = (y&0F)*8 + xquad + yquad + (x>>1)&07
         AND     0FH
-        ADD     A,A
-        ADD     A,A
-        ADD     A,A
-        LD      C,A
-        LD      A,(MX)              ; + (x&10 -> +80H)
+        LD      L,A
+        LD      H,0
+        ADD     HL,HL
+        ADD     HL,HL
+        ADD     HL,HL
+        LD      A,(MX)
         AND     10H
         JR      Z,MRX1
-        LD      A,C
-        ADD     A,80H
-        LD      C,A
-MRX1:   LD      A,(MX)              ; + (x>>1)&7
+        LD      DE,0080H
+        ADD     HL,DE
+MRX1:   LD      A,(MY)
+        AND     10H
+        JR      Z,MRX2
+        LD      DE,0100H
+        ADD     HL,DE
+MRX2:   LD      A,(MX)
         SRL     A
         AND     07H
-        ADD     A,C
-        LD      C,A
-        LD      A,(MY)              ; off_hi B = (y&10 -> 1)
-        AND     10H
-        LD      B,0
-        JR      Z,MRX2
-        LD      B,1
-MRX2:   LD      A,08H              ; FB byte at fb + off
-        ADD     A,B
-        LD      H,A
-        LD      L,C
+        LD      E,A
+        LD      D,0
+        ADD     HL,DE
+        LD      (MOFF),HL
+        LD      DE,0800H           ; FB byte
+        ADD     HL,DE
         LD      A,(HL)
         LD      (FBB),A
-        LD      HL,SHADOW           ; shadow byte at SHADOW + off
-        LD      D,B
-        LD      E,C
+        LD      HL,(MOFF)           ; shadow byte
+        LD      DE,SHADOW
         ADD     HL,DE
         LD      A,(FBB)
         CP      (HL)
-        JP      Z,MRNX              ; unchanged cell -> skip
+        JP      Z,MRNX
         LD      A,(MX)              ; nybble: even x = low, odd x = high
         AND     01H
         LD      A,(FBB)
@@ -142,7 +139,7 @@ BLK:    LD      A,(MX)              ; BX = XOFF + MX*6
         LD      HL,0
         LD      B,6
 BLKMX:  ADD     HL,DE
-        DJNZ    BLKMX               ; HL = MX*6
+        DJNZ    BLKMX
         LD      DE,93
         ADD     HL,DE
         LD      (BX),HL
@@ -151,7 +148,7 @@ BLKMX:  ADD     HL,DE
         XOR     A
         LD      B,6
 BMY:    ADD     A,E
-        DJNZ    BMY                 ; A = MY*6
+        DJNZ    BMY
         ADD     A,24
         LD      (BYC0),A
         LD      A,6
@@ -288,6 +285,7 @@ MPAL:   DB      0,0,0
 
 MX:     DB      0
 MY:     DB      0
+MOFF:   DW      0
 FBB:    DB      0
 MCOL:   DB      0
 CHSAV:  DB      0
