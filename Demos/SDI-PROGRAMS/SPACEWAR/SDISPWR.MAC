@@ -1,13 +1,16 @@
 ;=====================================================================
 ; SDISPWR - SPACEWAR reimagined for the SDI, double-buffered (48KTP x2).
-; SELF-RUNNING DEMO (first cut): two ships orbit a central star under
-; gravity.  Drawn to the hidden page and flipped in - flicker-free.
-; This cut full-clears each frame (slow ~4fps); erase-old/draw-new +
-; torpedoes + controls come next.  ESC quits.
+; SELF-RUNNING DEMO: two ships orbit a central star under gravity,
+; drawn to the hidden page and flipped in (flicker-free).
+;
+; Fast render: no full-page clear.  Each frame, on the back page, erase
+; each ship's OLD position (2 frames stale - per-page tracked), redraw
+; the star, then draw the ships at their new positions.  The black-space
+; background persists; only what moves is repainted.
 ;
 ; Positions/velocities are 16-bit fixed point in 1/16-pixel units
 ; (pixel = value >> 4).  Gravity is a linear central force toward the
-; star (simple harmonic orbits): v += (star - pos) >> GS.
+; star (v += (star - pos) >> GS -> elliptical/SHM orbits).  ESC quits.
 ;
 ; Build:  build-sdi.bat SDISPWR SPACEWAR
 ;=====================================================================
@@ -21,15 +24,22 @@ GS      EQU     9               ; gravity shift (force = displacement>>GS)
 STARX   EQU     189*16          ; star centre, 1/16-px units
 STARY   EQU     120*16
 STARC   EQU     11              ; star colour (yellow)
+DELAYV  EQU     1800H           ; per-frame pace
 
-; ship struct: PX PY VX VY (all 16-bit) = 8 bytes
-PX      EQU     0
+; ship struct (14 bytes):
+PX      EQU     0               ; position x, 1/16 px (word)
 PY      EQU     2
-VX      EQU     4
+VX      EQU     4               ; velocity x (word, signed)
 VY      EQU     6
+O0X     EQU     8               ; old pixel pos on page 0 (word,byte)
+O0Y     EQU     10
+O1X     EQU     11              ; old pixel pos on page 1
+O1Y     EQU     13
 
 START:  LD      SP,STK
         CALL    SDIINI2
+        LD      A,1
+        LD      (PAGEIDX),A         ; SDIINI2 leaves back = page 1
         ; ship 0 (cyan) left of star, moving down
         LD      IX,SHIP0
         LD      HL,100*16
@@ -44,6 +54,9 @@ START:  LD      SP,STK
         LD      HL,64
         LD      (IX+VY),L
         LD      (IX+VY+1),H
+        LD      HL,100              ; seed old-pos (both pages) at start pixel
+        LD      A,120
+        CALL    SEEDOLD
         ; ship 1 (red) right of star, moving up
         LD      IX,SHIP1
         LD      HL,278*16
@@ -58,28 +71,109 @@ START:  LD      SP,STK
         LD      HL,-64
         LD      (IX+VY),L
         LD      (IX+VY+1),H
+        LD      HL,278
+        LD      A,120
+        CALL    SEEDOLD
 
 LOOP:   CALL    SDIBACK             ; draw the hidden page
-        XOR     A
-        CALL    SDICLB              ; clear it (slow - first cut)
-        CALL    DRAWSTAR
-        LD      IX,SHIP0
-        LD      A,14
-        CALL    DRAWSHIP
-        LD      IX,SHIP1
-        LD      A,9
-        CALL    DRAWSHIP
+        CALL    DOFRAME
         CALL    SDIFLIP             ; show it
+        LD      A,(PAGEIDX)         ; back page toggled
+        XOR     1
+        LD      (PAGEIDX),A
         LD      IX,SHIP0
         CALL    PHYS
         LD      IX,SHIP1
         CALL    PHYS
+        CALL    DELAY
         LD      E,0FFH
         LD      C,DIRCON
         CALL    BDOS
         CP      1BH
         JP      Z,0
         JR      LOOP
+
+;--- DOFRAME: erase old ships, redraw star, draw ships (back page) ----
+DOFRAME:
+        LD      IX,SHIP0
+        CALL    ERASESH
+        LD      IX,SHIP1
+        CALL    ERASESH
+        CALL    DRAWSTAR
+        LD      IX,SHIP0
+        LD      A,14
+        CALL    DRAWSH
+        LD      IX,SHIP1
+        LD      A,9
+        JP      DRAWSH
+
+;--- OLDPTR: HL -> old pixel (X word, Y byte) of ship IX on page PAGEIDX
+OLDPTR: LD      A,(PAGEIDX)
+        LD      B,A
+        ADD     A,A
+        ADD     A,B                 ; PAGEIDX*3
+        ADD     A,O0X               ; + base offset (8)
+        PUSH    IX
+        POP     HL
+        LD      E,A
+        LD      D,0
+        ADD     HL,DE
+        RET
+
+;--- SEEDOLD: HL=pixel x, A=pixel y -> both pages' old-pos for ship IX -
+SEEDOLD:LD      (IX+O0X),L
+        LD      (IX+O0X+1),H
+        LD      (IX+O0Y),A
+        LD      (IX+O1X),L
+        LD      (IX+O1X+1),H
+        LD      (IX+O1Y),A
+        RET
+
+;--- ERASESH: black out ship IX's old blob for this page -------------
+ERASESH:CALL    OLDPTR
+        LD      E,(HL)
+        INC     HL
+        LD      D,(HL)              ; DE = old x
+        INC     HL
+        LD      A,(HL)              ; A = old y
+        LD      (BLY),A
+        LD      A,E
+        LD      (BLX),A
+        LD      A,D
+        LD      (BLX+1),A
+        XOR     A
+        LD      (BLC),A             ; black
+        JP      BLOB
+
+;--- DRAWSH: A=colour; draw ship IX at (PX>>4,PY>>4), record old-pos --
+DRAWSH: LD      (SHCOL),A
+        LD      L,(IX+PX)           ; pixel x = PX>>4
+        LD      H,(IX+PX+1)
+        LD      B,4
+DSX:    SRL     H
+        RR      L
+        DJNZ    DSX
+        LD      (BLX),HL
+        LD      L,(IX+PY)           ; pixel y = PY>>4
+        LD      H,(IX+PY+1)
+        LD      B,4
+DSY:    SRL     H
+        RR      L
+        DJNZ    DSY
+        LD      A,L
+        LD      (BLY),A
+        CALL    OLDPTR              ; record new pos as this page's old
+        LD      A,(BLX)
+        LD      (HL),A
+        INC     HL
+        LD      A,(BLX+1)
+        LD      (HL),A
+        INC     HL
+        LD      A,(BLY)
+        LD      (HL),A
+        LD      A,(SHCOL)
+        LD      (BLC),A
+        JP      BLOB
 
 ;--- PHYS: gravity + integrate for ship at IX ------------------------
 PHYS:   LD      DE,STARX            ; VX += (STARX - PX) >> GS
@@ -112,19 +206,17 @@ PHYS:   LD      DE,STARX            ; VX += (STARX - PX) >> GS
         LD      (IX+PY+1),H
         RET
 
-;--- GRAV: DE=star coord (X); returns DE = (star - PX) >> GS (signed) --
-GRAV:   LD      L,(IX+PX)
+GRAV:   LD      L,(IX+PX)           ; DE=STARX -> DE=(STARX-PX)>>GS signed
         LD      H,(IX+PX+1)
-        EX      DE,HL               ; HL=star, DE=PX
+        EX      DE,HL
         OR      A
-        SBC     HL,DE               ; HL = star - PX (signed)
+        SBC     HL,DE
         LD      B,GS
 GRSH:   SRA     H
         RR      L
         DJNZ    GRSH
-        EX      DE,HL               ; DE = force
+        EX      DE,HL
         RET
-;--- GRAVY: same for Y (DE=STARY on entry) ---------------------------
 GRAVY:  LD      L,(IX+PY)
         LD      H,(IX+PY+1)
         EX      DE,HL
@@ -137,28 +229,6 @@ GRSHY:  SRA     H
         EX      DE,HL
         RET
 
-;--- DRAWSHIP: A=colour, IX=ship; 3x3 blob at (PX>>4, PY>>4) ----------
-DRAWSHIP:
-        LD      (SHCOL),A
-        LD      L,(IX+PX)           ; pixel x = PX>>4
-        LD      H,(IX+PX+1)
-        LD      B,4
-DSX:    SRL     H
-        RR      L
-        DJNZ    DSX
-        LD      (BLX),HL
-        LD      L,(IX+PY)           ; pixel y = PY>>4
-        LD      H,(IX+PY+1)
-        LD      B,4
-DSY:    SRL     H
-        RR      L
-        DJNZ    DSY
-        LD      A,L
-        LD      (BLY),A
-        LD      A,(SHCOL)
-        LD      (BLC),A
-        JP      BLOB
-
 ;--- DRAWSTAR: a small cross at the centre ---------------------------
 DRAWSTAR:
         LD      HL,187
@@ -167,7 +237,7 @@ DRAWSTAR:
         LD      (BLY),A
         LD      A,STARC
         LD      (BLC),A
-        JP      BLOB
+        ; fall into BLOB
 
 ;--- BLOB: 3x3 block at (BLX,BLY) in colour BLC (page banked) ---------
 BLOB:   LD      A,(BLY)
@@ -199,6 +269,14 @@ BLBC:   LD      HL,(BLXC)
         JR      NZ,BLBR
         RET
 
+DELAY:  LD      BC,DELAYV
+DLY:    DEC     BC
+        LD      A,B
+        OR      C
+        JR      NZ,DLY
+        RET
+
+PAGEIDX:DB      1
 SHCOL:  DB      0
 BLX:    DW      0
 BLY:    DB      0
@@ -207,8 +285,8 @@ BLXC:   DW      0
 BLYC:   DB      0
 BLR:    DB      0
 BLCT:   DB      0
-SHIP0:  DS      8
-SHIP1:  DS      8
+SHIP0:  DS      14
+SHIP1:  DS      14
         DS      60
 STK:
         END     START
