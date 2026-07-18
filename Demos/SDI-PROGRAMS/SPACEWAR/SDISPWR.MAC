@@ -36,10 +36,34 @@ O0Y     EQU     10
 O1X     EQU     11              ; old pixel pos on page 1
 O1Y     EQU     13
 
+; torpedo pool
+NTORP   EQU     6
+TSIZE   EQU     18
+TLIVE   EQU     90              ; frames a torpedo lives
+FIRE    EQU     45              ; frames between a ship's shots
+TORPC   EQU     13              ; torpedo colour (magenta)
+; torpedo struct fields:
+TPX     EQU     0               ; pos x 1/16px (word)
+TPY     EQU     2
+TVX     EQU     4               ; vel (word)
+TVY     EQU     6
+TLIFE   EQU     8               ; frames left (0 = free)
+TD0     EQU     9               ; drawn-on-page0 flag + old pixel pos
+TX0     EQU     10
+TY0     EQU     12
+TD1     EQU     13              ; drawn-on-page1
+TX1     EQU     14
+TY1     EQU     16
+
 START:  LD      SP,STK
         CALL    SDIINI2
         LD      A,1
         LD      (PAGEIDX),A         ; SDIINI2 leaves back = page 1
+        LD      HL,TORPS            ; clear the torpedo pool (TLIFE=0=free)
+        LD      DE,TORPS+1
+        LD      (HL),0
+        LD      BC,NTORP*TSIZE-1
+        LDIR
         ; ship 0 (cyan) left of star, moving down
         LD      IX,SHIP0
         LD      HL,100*16
@@ -85,6 +109,8 @@ LOOP:   CALL    SDIBACK             ; draw the hidden page
         CALL    PHYS
         LD      IX,SHIP1
         CALL    PHYS
+        CALL    TPHYSA              ; advance torpedoes
+        CALL    FIREGUN             ; ships fire on their timers
         CALL    DELAY
         LD      E,0FFH
         LD      C,DIRCON
@@ -99,13 +125,15 @@ DOFRAME:
         CALL    ERASESH
         LD      IX,SHIP1
         CALL    ERASESH
+        CALL    TERASEA             ; erase old torpedoes
         CALL    DRAWSTAR
         LD      IX,SHIP0
         LD      A,14
         CALL    DRAWSH
         LD      IX,SHIP1
         LD      A,9
-        JP      DRAWSH
+        CALL    DRAWSH
+        JP      TDRAWA              ; draw live torpedoes
 
 ;--- OLDPTR: HL -> old pixel (X word, Y byte) of ship IX on page PAGEIDX
 OLDPTR: LD      A,(PAGEIDX)
@@ -130,7 +158,9 @@ SEEDOLD:LD      (IX+O0X),L
         RET
 
 ;--- ERASESH: black out ship IX's old blob for this page -------------
-ERASESH:CALL    OLDPTR
+ERASESH:LD      A,3
+        LD      (BLSZ),A
+        CALL    OLDPTR
         LD      E,(HL)
         INC     HL
         LD      D,(HL)              ; DE = old x
@@ -147,6 +177,8 @@ ERASESH:CALL    OLDPTR
 
 ;--- DRAWSH: A=colour; draw ship IX at (PX>>4,PY>>4), record old-pos --
 DRAWSH: LD      (SHCOL),A
+        LD      A,3
+        LD      (BLSZ),A
         LD      L,(IX+PX)           ; pixel x = PX>>4
         LD      H,(IX+PX+1)
         LD      B,4
@@ -231,6 +263,8 @@ GRSHY:  SRA     H
 
 ;--- DRAWSTAR: a small cross at the centre ---------------------------
 DRAWSTAR:
+        LD      A,3
+        LD      (BLSZ),A
         LD      HL,187
         LD      (BLX),HL
         LD      A,118
@@ -242,11 +276,11 @@ DRAWSTAR:
 ;--- BLOB: 3x3 block at (BLX,BLY) in colour BLC (page banked) ---------
 BLOB:   LD      A,(BLY)
         LD      (BLYC),A
-        LD      A,3
+        LD      A,(BLSZ)
         LD      (BLR),A
 BLBR:   LD      HL,(BLX)
         LD      (BLXC),HL
-        LD      A,3
+        LD      A,(BLSZ)
         LD      (BLCT),A
 BLBC:   LD      HL,(BLXC)
         LD      A,(BLYC)
@@ -269,6 +303,210 @@ BLBC:   LD      HL,(BLXC)
         JR      NZ,BLBR
         RET
 
+;--- torpedoes -------------------------------------------------------
+; TPTR: HL -> torpedo IX's (drawn-flag, oldX word, oldY byte) for PAGEIDX
+TPTR:   LD      A,(PAGEIDX)
+        ADD     A,A
+        ADD     A,A                 ; PAGEIDX*4
+        ADD     A,TD0               ; + 9
+        PUSH    IX
+        POP     HL
+        LD      E,A
+        LD      D,0
+        ADD     HL,DE
+        RET
+
+; TERASEA: erase every torpedo's old blob on this page
+TERASEA:LD      A,2
+        LD      (BLSZ),A
+        LD      IX,TORPS
+        LD      B,NTORP
+TEL:    PUSH    BC
+        CALL    TPTR
+        LD      A,(HL)
+        OR      A
+        JR      Z,TENX
+        INC     HL
+        LD      E,(HL)
+        INC     HL
+        LD      D,(HL)
+        INC     HL
+        LD      A,(HL)
+        LD      (BLY),A
+        LD      A,E
+        LD      (BLX),A
+        LD      A,D
+        LD      (BLX+1),A
+        XOR     A
+        LD      (BLC),A
+        CALL    BLOB
+TENX:   LD      DE,TSIZE
+        ADD     IX,DE
+        POP     BC
+        DJNZ    TEL
+        RET
+
+; TDRAWA: draw every live torpedo + record old-pos; clear flag if dead
+TDRAWA: LD      A,2
+        LD      (BLSZ),A
+        LD      IX,TORPS
+        LD      B,NTORP
+TDL:    PUSH    BC
+        LD      A,(IX+TLIFE)
+        OR      A
+        JR      Z,TDDEAD
+        LD      L,(IX+TPX)
+        LD      H,(IX+TPX+1)
+        LD      B,4
+TDSX:   SRL     H
+        RR      L
+        DJNZ    TDSX
+        LD      (BLX),HL
+        LD      L,(IX+TPY)
+        LD      H,(IX+TPY+1)
+        LD      B,4
+TDSY:   SRL     H
+        RR      L
+        DJNZ    TDSY
+        LD      A,L
+        LD      (BLY),A
+        CALL    TPTR
+        LD      (HL),1
+        INC     HL
+        LD      A,(BLX)
+        LD      (HL),A
+        INC     HL
+        LD      A,(BLX+1)
+        LD      (HL),A
+        INC     HL
+        LD      A,(BLY)
+        LD      (HL),A
+        LD      A,TORPC
+        LD      (BLC),A
+        CALL    BLOB
+        JR      TDNX
+TDDEAD: CALL    TPTR
+        LD      (HL),0
+TDNX:   LD      DE,TSIZE
+        ADD     IX,DE
+        POP     BC
+        DJNZ    TDL
+        RET
+
+; TPHYSA: advance live torpedoes (straight line, wrap, expire)
+TPHYSA: LD      IX,TORPS
+        LD      B,NTORP
+TPL:    PUSH    BC
+        LD      A,(IX+TLIFE)
+        OR      A
+        JR      Z,TPNX
+        DEC     A
+        LD      (IX+TLIFE),A
+        LD      L,(IX+TPX)
+        LD      H,(IX+TPX+1)
+        LD      E,(IX+TVX)
+        LD      D,(IX+TVX+1)
+        ADD     HL,DE
+        CALL    WRAPX
+        LD      (IX+TPX),L
+        LD      (IX+TPX+1),H
+        LD      L,(IX+TPY)
+        LD      H,(IX+TPY+1)
+        LD      E,(IX+TVY)
+        LD      D,(IX+TVY+1)
+        ADD     HL,DE
+        CALL    WRAPY
+        LD      (IX+TPY),L
+        LD      (IX+TPY+1),H
+TPNX:   LD      DE,TSIZE
+        ADD     IX,DE
+        POP     BC
+        DJNZ    TPL
+        RET
+
+WRAPX:  BIT     7,H
+        JR      Z,WX1
+        LD      HL,377*16
+        RET
+WX1:    LD      DE,378*16
+        OR      A
+        SBC     HL,DE
+        RET     NC
+        ADD     HL,DE
+        RET
+WRAPY:  BIT     7,H
+        JR      Z,WY1
+        LD      HL,240*16
+        RET
+WY1:    LD      DE,241*16
+        OR      A
+        SBC     HL,DE
+        RET     NC
+        ADD     HL,DE
+        RET
+
+; FIREGUN: each ship's fire timer; on 0, spawn a torpedo + reset
+FIREGUN:LD      IX,SHIP0
+        LD      HL,FTIM0
+        CALL    FIRE1
+        LD      IX,SHIP1
+        LD      HL,FTIM1
+FIRE1:  DEC     (HL)
+        RET     NZ
+        LD      (HL),FIRE
+        PUSH    IX                  ; save ship ptr
+        LD      IX,TORPS            ; find a TRULY free slot: dead AND
+        LD      B,NTORP             ; already erased from both pages (else
+FFL:    LD      A,(IX+TLIFE)        ; reusing it orphans a leftover blob)
+        OR      A
+        JR      NZ,FFNX
+        LD      A,(IX+TD0)
+        OR      (IX+TD1)
+        JR      Z,FGOT
+FFNX:   LD      DE,TSIZE
+        ADD     IX,DE
+        DJNZ    FFL
+        POP     IX
+        RET
+FGOT:   POP     HL                  ; HL = ship base
+        LD      A,(HL)              ; torp pos = ship pos
+        LD      (IX+TPX),A
+        INC     HL
+        LD      A,(HL)
+        LD      (IX+TPX+1),A
+        INC     HL
+        LD      A,(HL)
+        LD      (IX+TPY),A
+        INC     HL
+        LD      A,(HL)
+        LD      (IX+TPY+1),A
+        INC     HL                  ; HL -> ship VX
+        LD      E,(HL)
+        INC     HL
+        LD      D,(HL)
+        INC     HL
+        PUSH    HL                  ; save ptr to ship VY
+        EX      DE,HL               ; HL = VX
+        ADD     HL,HL
+        ADD     HL,HL               ; *4
+        LD      (IX+TVX),L
+        LD      (IX+TVX+1),H
+        POP     HL
+        LD      E,(HL)
+        INC     HL
+        LD      D,(HL)
+        EX      DE,HL
+        ADD     HL,HL
+        ADD     HL,HL
+        LD      (IX+TVY),L
+        LD      (IX+TVY+1),H
+        LD      A,TLIVE
+        LD      (IX+TLIFE),A
+        XOR     A
+        LD      (IX+TD0),A
+        LD      (IX+TD1),A
+        RET
+
 DELAY:  LD      BC,DELAYV
 DLY:    DEC     BC
         LD      A,B
@@ -281,12 +519,16 @@ SHCOL:  DB      0
 BLX:    DW      0
 BLY:    DB      0
 BLC:    DB      0
+BLSZ:   DB      3
 BLXC:   DW      0
 BLYC:   DB      0
 BLR:    DB      0
 BLCT:   DB      0
+FTIM0:  DB      FIRE
+FTIM1:  DB      FIRE/2
 SHIP0:  DS      14
 SHIP1:  DS      14
+TORPS:  DS      NTORP*TSIZE
         DS      60
 STK:
         END     START
