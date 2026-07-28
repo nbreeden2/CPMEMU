@@ -25,7 +25,9 @@ STARX   EQU     189*16          ; star centre, 1/16-px units
 STARY   EQU     120*16
 STARC   EQU     11              ; star colour (yellow)
 DELAYV  EQU     1800H           ; per-frame pace
-ROTV    EQU     3               ; auto-rotate rate (demo)
+ROTSTEP EQU     8               ; heading change per rotate key (1 render step)
+TFAC    EQU     4               ; thrust accel per key (x nose vector)
+TORPV   EQU     16              ; torpedo speed (x nose vector)
 
 ; ship struct (14 bytes):
 PX      EQU     0               ; position x, 1/16 px (word)
@@ -121,22 +123,162 @@ LOOP:   CALL    SDIBACK             ; draw the hidden page
         CALL    PHYS
         LD      IX,SHIP1
         CALL    PHYS
-        LD      A,(SHIP0+ANG)       ; auto-rotate the ships (demo)
-        ADD     A,ROTV
-        LD      (SHIP0+ANG),A
-        LD      A,(SHIP1+ANG)
-        SUB     ROTV
-        LD      (SHIP1+ANG),A
         CALL    TPHYSA              ; advance torpedoes
         CALL    COLLIDE             ; torpedo hits -> respawn ship
-        CALL    FIREGUN             ; ships fire on their timers
         CALL    DELAY
-        LD      E,0FFH
+        LD      E,0FFH              ; one key per frame (CP/M char stream)
         LD      C,DIRCON
         CALL    BDOS
+        OR      A
+        JR      Z,LOOP              ; no key
         CP      1BH
-        JP      Z,0
+        JP      Z,0                 ; ESC -> quit
+        OR      20H                 ; fold to lower case
+        CALL    INPUT
         JR      LOOP
+
+;--- INPUT: dispatch a key to a player action ------------------------
+; P1 (ship0): A/D rotate, W thrust, S fire.  P2 (ship1): J/L, I, K.
+INPUT:  CP      'a'
+        JR      Z,P1L
+        CP      'd'
+        JR      Z,P1R
+        CP      'w'
+        JR      Z,P1T
+        CP      's'
+        JR      Z,P1F
+        CP      'j'
+        JR      Z,P2L
+        CP      'l'
+        JR      Z,P2R
+        CP      'i'
+        JR      Z,P2T
+        CP      'k'
+        JR      Z,P2F
+        RET
+P1L:    LD      A,(SHIP0+ANG)
+        SUB     ROTSTEP
+        LD      (SHIP0+ANG),A
+        RET
+P1R:    LD      A,(SHIP0+ANG)
+        ADD     A,ROTSTEP
+        LD      (SHIP0+ANG),A
+        RET
+P1T:    LD      IX,SHIP0
+        JP      THRUST
+P1F:    LD      IY,SHIP0
+        JP      SHFIRE
+P2L:    LD      A,(SHIP1+ANG)
+        SUB     ROTSTEP
+        LD      (SHIP1+ANG),A
+        RET
+P2R:    LD      A,(SHIP1+ANG)
+        ADD     A,ROTSTEP
+        LD      (SHIP1+ANG),A
+        RET
+P2T:    LD      IX,SHIP1
+        JP      THRUST
+P2F:    LD      IY,SHIP1
+        JP      SHFIRE
+
+;--- NOSEV: IX or IY ship's ANG -> HL points at nose (dx,dy) in SHIPPTS
+NOSEP:  SRL     A                   ; A = ANG on entry -> HL = SHIPPTS + (A>>3)*6
+        SRL     A
+        SRL     A
+        LD      C,A
+        ADD     A,A
+        ADD     A,C
+        ADD     A,A
+        LD      E,A
+        LD      D,0
+        LD      HL,SHIPPTS
+        ADD     HL,DE
+        RET
+
+;--- THRUST: accelerate ship IX along its nose ----------------------
+THRUST: LD      A,(IX+ANG)
+        CALL    NOSEP               ; HL -> nose dx,dy
+        LD      A,(HL)              ; nose dx
+        PUSH    HL
+        LD      C,TFAC
+        CALL    VSCALE              ; HL = dx * TFAC
+        LD      E,(IX+VX)
+        LD      D,(IX+VX+1)
+        ADD     HL,DE
+        LD      (IX+VX),L
+        LD      (IX+VX+1),H
+        POP     HL
+        INC     HL
+        LD      A,(HL)              ; nose dy
+        LD      C,TFAC
+        CALL    VSCALE
+        LD      E,(IX+VY)
+        LD      D,(IX+VY+1)
+        ADD     HL,DE
+        LD      (IX+VY),L
+        LD      (IX+VY+1),H
+        RET
+
+;--- FIRE: launch a torpedo from ship IY along its nose -------------
+SHFIRE: LD      IX,TORPS
+        LD      B,NTORP
+FFL2:   LD      A,(IX+TLIFE)
+        OR      A
+        JR      NZ,FF2N
+        LD      A,(IX+TD0)
+        OR      (IX+TD1)
+        JR      Z,FF2G
+FF2N:   LD      DE,TSIZE
+        ADD     IX,DE
+        DJNZ    FFL2
+        RET                         ; no free slot
+FF2G:   LD      A,(IY+PX)
+        LD      (IX+TPX),A
+        LD      A,(IY+PX+1)
+        LD      (IX+TPX+1),A
+        LD      A,(IY+PY)
+        LD      (IX+TPY),A
+        LD      A,(IY+PY+1)
+        LD      (IX+TPY+1),A
+        LD      A,(IY+ANG)
+        CALL    NOSEP               ; HL -> nose dx,dy
+        LD      A,(HL)
+        PUSH    HL
+        LD      C,TORPV
+        CALL    VSCALE              ; HL = dx * TORPV
+        LD      E,(IY+VX)           ; + ship momentum
+        LD      D,(IY+VX+1)
+        ADD     HL,DE
+        LD      (IX+TVX),L
+        LD      (IX+TVX+1),H
+        POP     HL
+        INC     HL
+        LD      A,(HL)
+        LD      C,TORPV
+        CALL    VSCALE
+        LD      E,(IY+VY)
+        LD      D,(IY+VY+1)
+        ADD     HL,DE
+        LD      (IX+TVY),L
+        LD      (IX+TVY+1),H
+        LD      A,TLIVE
+        LD      (IX+TLIFE),A
+        XOR     A
+        LD      (IX+TD0),A
+        LD      (IX+TD1),A
+        RET
+
+;--- VSCALE: A = signed byte, C = factor -> HL = A * C (small C) -----
+VSCALE: LD      L,A                 ; HL = signext(A)
+        ADD     A,A
+        SBC     A,A
+        LD      H,A
+        EX      DE,HL               ; DE = signext(A)
+        LD      HL,0
+VSL:    ADD     HL,DE               ; HL += A, C times
+        DEC     C
+        JR      NZ,VSL
+        RET
 
 ;--- DOFRAME: erase old ships, redraw star, draw ships (back page) ----
 DOFRAME:
