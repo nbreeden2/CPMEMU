@@ -347,8 +347,28 @@ pages are just sourced from the board now.
 **Streaming.** A CPU write to banked vram goes straight to the page
 buffer and bypasses the normal region dirty-tracking, so a global
 `g_48ktp_dirty` flag (set in the write path, cleared by the card tick)
-plus a PI-flip check drive frame pushes: a static screen streams nothing
-after the first frame, a changing one streams at the frame cadence.
+plus a PI-flip check decide *when* a push happens: a static screen
+streams nothing after the first frame, a changing one at the frame
+cadence.
+
+*What* gets pushed is decided by a diff, not by those flags. The card
+keeps a shadow of the bytes the display was last sent and, on each
+flush, compares the current source against it - main memory, 48KTP page
+0, or page 1 - emitting only the runs that differ, batched into a single
+write. Comparing the destination rather than tracking writes to the
+source is what makes double-buffering cheap: a game rewrites its whole
+back page every frame, so any write-tracking scheme flags everything
+dirty and still ships 48K on each flip, whereas a diff against what the
+display already holds yields just the moving sprite. It also covers the
+two cases write-tracking cannot see at all - Cromemco-banked writes, and
+direct 48KTP vram writes.
+
+Measured effect on a Tetris-like workload (64 bytes changed per frame,
+48KTP): 1024.5 KB/s -> 1.8 KB/s. A page flip between two frames that
+share a background costs the differing bytes only. See
+`_bench_work/results.md` for the full before/after, and
+`_bench_work/verify_live.py` for the correctness proof (the display's
+image is compared byte-for-byte against the emulator's framebuffer).
 
 **Not yet.** Driving a 48KTP from the same profile as the CP/M-3 MMU or
 Cromemco banking (both also own port 40h) is unsupported - the card

@@ -84,9 +84,38 @@ typedef struct {
     uint8_t  dirty_page[0xC000 / 256];   /* 192 pages */
     int      any_dirty;
 
-    /* Scratch for reading a span out of main memory before sending
+    /* Scratch for materialising main memory before comparing/sending
      * (via mem_read, so bank mapping is honoured). */
-    uint8_t  fb[0xC000];
+    uint8_t  scratch[0xC000];
+
+    /* What the display last saw, per message stream: [0] = FRAME (the
+     * single visible page, or window page 0), [1] = FRAME1 (window page
+     * 1). Every flush diffs the current source against this and sends
+     * only the bytes that actually changed, whatever the source was -
+     * main memory, 48KTP page 0, or 48KTP page 1.
+     *
+     * Diffing the *destination* rather than tracking writes to the
+     * source is what makes double-buffering cheap: a game rewrites its
+     * whole back page every frame, so any write-tracking scheme flags
+     * everything dirty and still ships 48K on each flip. Comparing
+     * against what the display already has yields just the moving
+     * sprite. It also covers the cases write-tracking cannot see at all
+     * (Cromemco-banked writes, and direct 48KTP vram writes, which
+     * bypass the mem_write watcher entirely).
+     *
+     * shadow_valid[] = 0 forces the next flush to send the whole buffer
+     * and reseed - used on connect and on snapshot restore, where the
+     * display's contents are unknown. */
+    uint8_t  shadow[2][0xC000];
+    int      shadow_valid[2];
+
+    /* Coalescing transmit buffer. A flush can produce many small spans;
+     * every send() becomes its own packet on a healthy link (Nagle only
+     * holds back while data is unacked, which on a keeping-up receiver
+     * is almost never), so packing a whole flush into one write is what
+     * keeps the packet rate down. */
+    uint8_t  txbuf[65536];
+    int      txlen;
 
     /* The two 48KTP video pages (page 0 = bank 5, page 1 = bank 6). Also
      * used by window mode. Owned by the card, so the video buffer lives
@@ -231,6 +260,9 @@ static void close_socket(void) {
         sdi.sock = INVALID_SOCKET;
     }
     sdi.connected = 0;
+    /* Drop anything still queued: it belonged to the old link, and
+     * shipping it to whatever connects next would desync the stream. */
+    sdi.txlen = 0;
 }
 
 static void warn_unreach(void) {
@@ -413,54 +445,133 @@ static int send_all(const uint8_t *buf, int len) {
     return 0;
 }
 
-/* Dirty-region frame streaming (S4). The card watches the 48K window
- * for CPU writes; a static screen sends nothing after the first frame,
- * a changing one sends only the pages that moved. Reads spans via
- * mem_read so bank mapping is honoured. Only 48K nybble mode streams;
- * 12K + bit-mapped modes render in S5.
+/* Frame streaming (S4). Every flush diffs the current source against a
+ * shadow of what the display last received and sends only the bytes that
+ * actually changed - see the shadow[] comment in sdi_t for why comparing
+ * the destination beats tracking writes to the source. A static screen
+ * sends nothing; a page flip sends only the moving sprite. Only 48K
+ * nybble mode streams; 12K + bit-mapped modes render in S5.
  *
- * A periodic full resync (SDI_FULL_MS) backstops the fact that the
- * mem-write watcher only fires on the non-banked write path - under
- * Cromemco banking the flags would never set, so we refresh the whole
- * buffer every couple of seconds regardless. */
+ * The periodic full rescan (SDI_FULL_MS) still backstops the fact that
+ * the mem-write watcher misses Cromemco-banked writes, but it is now
+ * nearly free: it re-reads main memory and compares, so an unchanged
+ * screen costs a 48K memcmp and zero bytes on the wire. */
 #define SDI_FRAME_CHUNK 8192
-#define SDI_FRAME_MS      33    /* min gap between dirty flushes (~30 Hz) */
-#define SDI_FULL_MS     2000    /* full-buffer resync interval */
+#define SDI_FRAME_MS      33    /* min gap between flushes (~30 Hz) */
+#define SDI_FULL_MS     2000    /* full-buffer rescan interval */
 #define SDI_WINDOW_MS    100    /* window-mode both-pages push (~10 Hz) */
 #define SDI_PAGE         256
 #define SDI_NPAGES       (0xC000 / SDI_PAGE)   /* 192 */
+#define SDI_FB_SIZE      0xC000
 
-/* Stream pages [page0, page0+npages) as FRAME messages (<= 8K each). */
-static int sdi_send_span(int page0, int npages) {
-    int start = page0 * SDI_PAGE;
-    int total = npages * SDI_PAGE;
-    for (int i = 0; i < total; i++)
-        sdi.fb[start + i] = mem_read((uint16_t)(0x4000 + start + i));
+/* Compare granularity. Scanning in 16-byte units keeps the compare loop
+ * cheap; each differing unit is then trimmed to its exact changed byte
+ * range, so the coarse scan costs no extra payload. */
+#define SDI_DIFF_GRAIN   16
 
-    for (int o = 0; o < total; o += SDI_FRAME_CHUNK) {
-        int n = total - o;
+/* Merge two changed runs separated by this many unchanged bytes or
+ * fewer. A span costs 6 bytes of framing (4 header + 2 offset), so
+ * bridging a shorter gap ships fewer bytes than starting a new span.
+ * This threshold is small only because a whole flush leaves in ONE
+ * write: were each span its own send(), a bridged gap would also be
+ * buying back a whole packet and merging much harder would pay. */
+#define SDI_SPAN_MERGE   6
+
+/* ------------------------------------------------------- transmit batching */
+
+/* Queue spans and ship them as one write. Every send() becomes its own
+ * packet on a healthy link - Nagle only holds a small segment back while
+ * data is unacked, which against a receiver that keeps up is almost
+ * never - so batching is what keeps the packet rate down, and it is what
+ * makes fine-grained spans affordable in the first place.
+ *
+ * Must not interleave with sdi_send_msg (RESET/MODE/PALETTE) while
+ * anything is queued; sdi_tick sends those before it streams, so the
+ * queue is empty at that point. */
+static int sdi_tx_flush(void) {
+    if (sdi.txlen == 0) return 0;
+    int rc = send_all(sdi.txbuf, sdi.txlen);
+    sdi.txlen = 0;
+    return rc;
+}
+
+static int sdi_tx_span(uint8_t msg, int off, const uint8_t *data, int n) {
+    int need = 4 + 2 + n;
+    if (need > (int)sizeof sdi.txbuf) return -1;    /* n <= SDI_FRAME_CHUNK */
+    if (sdi.txlen + need > (int)sizeof sdi.txbuf && sdi_tx_flush() != 0)
+        return -1;
+    sdi_hdr_t h = { SDI_WIRE_MAGIC, msg, (uint16_t)(2 + n) };
+    memcpy(sdi.txbuf + sdi.txlen, &h, 4);
+    sdi.txlen += 4;
+    sdi.txbuf[sdi.txlen++] = (uint8_t)(off & 0xFF);
+    sdi.txbuf[sdi.txlen++] = (uint8_t)((off >> 8) & 0xFF);
+    memcpy(sdi.txbuf + sdi.txlen, data, (size_t)n);
+    sdi.txlen += n;
+    return 0;
+}
+
+/* ------------------------------------------------------------ shadow diff */
+
+/* Queue [start, end] (inclusive) of src, chunked to SDI_FRAME_CHUNK, and
+ * bring the shadow up to date with what was just sent. */
+static int sdi_emit_span(uint8_t msg, int stream, const uint8_t *src,
+                         int start, int end) {
+    uint8_t *shadow = sdi.shadow[stream];
+    int off = start;
+    while (off <= end) {
+        int n = end - off + 1;
         if (n > SDI_FRAME_CHUNK) n = SDI_FRAME_CHUNK;
-        int off = start + o;
-        sdi_hdr_t h = { SDI_WIRE_MAGIC, SDI_MSG_FRAME, (uint16_t)(2 + n) };
-        uint8_t ob[2] = { (uint8_t)(off & 0xFF), (uint8_t)((off >> 8) & 0xFF) };
-        if (send_all((const uint8_t *)&h, 4) != 0 ||
-            send_all(ob, 2) != 0 ||
-            send_all(sdi.fb + off, n) != 0)
-            return -1;
+        if (sdi_tx_span(msg, off, src + off, n) != 0) return -1;
+        memcpy(shadow + off, src + off, (size_t)n);
+        off += n;
     }
     return 0;
 }
 
-/* Flush every dirty page, coalescing contiguous runs into one span. */
-static int sdi_flush_dirty(void) {
-    int p = 0;
-    while (p < SDI_NPAGES) {
-        if (!sdi.dirty_page[p]) { p++; continue; }
-        int start = p;
-        while (p < SDI_NPAGES && sdi.dirty_page[p]) { sdi.dirty_page[p] = 0; p++; }
-        if (sdi_send_span(start, p - start) != 0) return -1;
+/* Send whatever differs between src[from,to) and the display's copy.
+ *
+ * While the shadow is invalid the range goes out unconditionally and
+ * reseeds; the valid flag is only set once a whole-buffer pass has run,
+ * so a partial reseed can never leave the shadow claiming to know bytes
+ * it was never shown. */
+static int sdi_stream_diff(const uint8_t *src, int stream, uint8_t msg,
+                           int from, int to) {
+    uint8_t *shadow = sdi.shadow[stream];
+
+    if (!sdi.shadow_valid[stream]) {
+        for (int off = from; off < to; off += SDI_FRAME_CHUNK) {
+            int n = to - off;
+            if (n > SDI_FRAME_CHUNK) n = SDI_FRAME_CHUNK;
+            if (sdi_tx_span(msg, off, src + off, n) != 0) return -1;
+        }
+        memcpy(shadow + from, src + from, (size_t)(to - from));
+        if (from == 0 && to == SDI_FB_SIZE) sdi.shadow_valid[stream] = 1;
+        return 0;
     }
-    sdi.any_dirty = 0;
+
+    int i = from, rs = -1, re = -1;
+    while (i < to) {
+        int unit = to - i;
+        if (unit > SDI_DIFF_GRAIN) unit = SDI_DIFF_GRAIN;
+        if (memcmp(src + i, shadow + i, (size_t)unit) != 0) {
+            /* Trim to the bytes that actually changed inside this unit.
+             * memcmp already proved one differs, so both scans stop
+             * inside the unit without running off either end. */
+            int a = i, b = i + unit - 1;
+            while (src[a] == shadow[a]) a++;
+            while (src[b] == shadow[b]) b--;
+            if (rs < 0) {
+                rs = a; re = b;
+            } else if (a - re - 1 <= SDI_SPAN_MERGE) {
+                re = b;                      /* bridge a tiny clean gap */
+            } else {
+                if (sdi_emit_span(msg, stream, src, rs, re) != 0) return -1;
+                rs = a; re = b;
+            }
+        }
+        i += unit;
+    }
+    if (rs >= 0 && sdi_emit_span(msg, stream, src, rs, re) != 0) return -1;
     return 0;
 }
 
@@ -469,30 +580,18 @@ static void sdi_mark_all_dirty(void) {
     sdi.any_dirty = 1;
 }
 
-/* Stream one card-owned page buffer (sdi.page[src], 48K) as `msg`
- * frames. Used for 48KTP display (the PI page sent as FRAME so the
- * display decodes it as the single page) and for window mode (page 0 as
- * FRAME, page 1 as FRAME1). Card-owned pages aren't dirty-tracked per
- * region, so each is pushed whole. */
-static int sdi_send_page(int src, uint8_t msg) {
-    const int size = 0xC000;
-    const uint8_t *buf = sdi.page[src ? 1 : 0];
-    for (int off = 0; off < size; off += SDI_FRAME_CHUNK) {
-        int n = size - off;
-        if (n > SDI_FRAME_CHUNK) n = SDI_FRAME_CHUNK;
-        sdi_hdr_t h = { SDI_WIRE_MAGIC, msg, (uint16_t)(2 + n) };
-        uint8_t ob[2] = { (uint8_t)(off & 0xFF), (uint8_t)((off >> 8) & 0xFF) };
-        if (send_all((const uint8_t *)&h, 4) != 0 ||
-            send_all(ob, 2) != 0 ||
-            send_all(buf + off, n) != 0)
-            return -1;
-    }
-    return 0;
+/* Forget what the display holds, so the next flush resends everything.
+ * Used when a display connects (its framebuffer starts empty) and after a
+ * snapshot restore. NOT needed on CPU reset: MSG_RESET only clears the
+ * display's control registers, it keeps its framebuffer. */
+static void sdi_invalidate_shadow(void) {
+    sdi.shadow_valid[0] = sdi.shadow_valid[1] = 0;
 }
 
-/* window mode: page 0 -> FRAME, page 1 -> FRAME1. */
-static int sdi_send_win_page(int page) {
-    return sdi_send_page(page ? 1 : 0, page ? SDI_MSG_FRAME1 : SDI_MSG_FRAME);
+/* Materialise main memory into scratch via mem_read, honouring banking. */
+static void sdi_materialise(int from, int to) {
+    for (int i = from; i < to; i++)
+        sdi.scratch[i] = mem_read((uint16_t)(0x4000 + i));
 }
 
 /* Memory-write watcher: a CPU write anywhere in the 48K window marks
@@ -543,6 +642,7 @@ static void sdi_tick(void) {
             }
             sdi.mode_dirty = 0;
             sdi.palette_dirty = 0;
+            sdi_invalidate_shadow();   /* new display: it holds nothing yet */
             sdi_mark_all_dirty();      /* first flush sends the whole buffer */
             g_48ktp_dirty = 1;         /* ... and the 48KTP display page too */
             sdi.last_disp_page = -1;
@@ -579,25 +679,29 @@ static void sdi_tick(void) {
              * region dirty-tracking); a PI page flip also forces a redraw. */
             int dpage = CTRL2_PI(sdi.ctrl2) ? 1 : 0;
             int flip  = (dpage != sdi.last_disp_page);
-            if ((g_48ktp_dirty || flip) &&
+            if ((g_48ktp_dirty || flip || !sdi.shadow_valid[0]) &&
                 now - sdi.last_frame_ms >= SDI_FRAME_MS) {
                 sdi.last_frame_ms  = now;
                 sdi.last_disp_page = dpage;
                 g_48ktp_dirty      = 0;
+                int rc;
                 if (CTRL2_IN(sdi.ctrl2)) {
-                    /* Window mode: send both pages; the display composites
+                    /* Window mode: both pages; the display composites
                      * them via page 0's control area. */
-                    if (sdi_send_page(0, SDI_MSG_FRAME) != 0 ||
-                        sdi_send_page(1, SDI_MSG_FRAME1) != 0) {
-                        close_socket(); return;
-                    }
+                    rc = sdi_stream_diff(sdi.page[0], 0, SDI_MSG_FRAME,
+                                         0, SDI_FB_SIZE);
+                    if (rc == 0)
+                        rc = sdi_stream_diff(sdi.page[1], 1, SDI_MSG_FRAME1,
+                                             0, SDI_FB_SIZE);
                 } else {
-                    /* Single page: send the display (PI) page as FRAME so
-                     * the display decodes it as its one visible page. */
-                    if (sdi_send_page(dpage, SDI_MSG_FRAME) != 0) {
-                        close_socket(); return;
-                    }
+                    /* Single page: whichever page PI selects is diffed
+                     * against the same FRAME shadow, so a flip costs only
+                     * the bytes that differ between the two pages - not
+                     * 48K just because the source pointer moved. */
+                    rc = sdi_stream_diff(sdi.page[dpage], 0, SDI_MSG_FRAME,
+                                         0, SDI_FB_SIZE);
                 }
+                if (rc != 0 || sdi_tx_flush() != 0) { close_socket(); return; }
             }
         } else if (sdi.n_boards == 0 && CTRL2_IN(sdi.ctrl2)) {
             /* Window mode WITHOUT a 48KTP: the S8 emulation crutch - two
@@ -606,23 +710,52 @@ static void sdi_tick(void) {
              * TP=1 branch above handles windowing from real vram instead. */
             if (now - sdi.last_win_ms >= SDI_WINDOW_MS) {
                 sdi.last_win_ms = now;
-                if (sdi_send_win_page(0) != 0 || sdi_send_win_page(1) != 0) {
-                    close_socket(); return;
-                }
+                int rc = sdi_stream_diff(sdi.page[0], 0, SDI_MSG_FRAME,
+                                         0, SDI_FB_SIZE);
+                if (rc == 0)
+                    rc = sdi_stream_diff(sdi.page[1], 1, SDI_MSG_FRAME1,
+                                         0, SDI_FB_SIZE);
+                if (rc != 0 || sdi_tx_flush() != 0) { close_socket(); return; }
             }
         } else {
-            /* The mem-write watcher only fires on the non-banked write
-             * path, so under Cromemco banking it misses framebuffer
-             * writes - back that up with a periodic full resync. With
-             * banking off, dirty tracking is exact and a static screen
-             * sends nothing. */
+            /* Main memory. The mem-write watcher only fires on the
+             * non-banked write path, so under Cromemco banking it misses
+             * framebuffer writes - a periodic full rescan backs that up.
+             * The rescan is cheap now: it re-reads and compares, so an
+             * unchanged screen puts nothing on the wire. */
+            int full = !sdi.shadow_valid[0];
             if (g_cromemco_bank && now - sdi.last_full_ms >= SDI_FULL_MS) {
                 sdi.last_full_ms = now;
-                sdi_mark_all_dirty();
+                full = 1;
             }
-            if (sdi.any_dirty && now - sdi.last_frame_ms >= SDI_FRAME_MS) {
+            if ((full || sdi.any_dirty) &&
+                now - sdi.last_frame_ms >= SDI_FRAME_MS) {
                 sdi.last_frame_ms = now;
-                if (sdi_flush_dirty() != 0) { close_socket(); return; }
+                int rc = 0;
+                if (full) {
+                    sdi_materialise(0, SDI_FB_SIZE);
+                    rc = sdi_stream_diff(sdi.scratch, 0, SDI_MSG_FRAME,
+                                         0, SDI_FB_SIZE);
+                    memset(sdi.dirty_page, 0, sizeof sdi.dirty_page);
+                } else {
+                    /* Only materialise the pages the watcher flagged, so
+                     * the common case stays proportional to what moved. */
+                    int p = 0;
+                    while (p < SDI_NPAGES && rc == 0) {
+                        if (!sdi.dirty_page[p]) { p++; continue; }
+                        int s = p;
+                        while (p < SDI_NPAGES && sdi.dirty_page[p]) {
+                            sdi.dirty_page[p] = 0;
+                            p++;
+                        }
+                        int from = s * SDI_PAGE, to = p * SDI_PAGE;
+                        sdi_materialise(from, to);
+                        rc = sdi_stream_diff(sdi.scratch, 0, SDI_MSG_FRAME,
+                                             from, to);
+                    }
+                }
+                sdi.any_dirty = 0;
+                if (rc != 0 || sdi_tx_flush() != 0) { close_socket(); return; }
             }
         }
     }
@@ -735,9 +868,13 @@ static void sdi_deserialize(FILE *f) {
     }
     sdi.pend_armed = 0;
 
-    /* Push the restored state to the display on the next tick. */
+    /* Push the restored state to the display on the next tick. The
+     * shadow describes what the display was shown before the restore,
+     * which now bears no relation to the restored framebuffer - drop it
+     * and resend in full. */
     sdi.mode_dirty = 1;
     sdi.palette_dirty = 1;
+    sdi_invalidate_shadow();
     sdi_mark_all_dirty();
     g_48ktp_dirty = 1;
     sdi.last_disp_page = -1;
