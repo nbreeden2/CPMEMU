@@ -93,9 +93,22 @@ and retries every second if the display isn't up yet. You should see:
 dazzler: connected to display at 127.0.0.1:13750
 ```
 
-Once connected, every ~33 ms `cpmemu` sends a state+framebuffer
-packet. The display program paints whatever's in RAM at the DAZZLER's
+Once connected, `cpmemu` sends a state+framebuffer packet at up to
+~30 Hz. The display program paints whatever's in RAM at the DAZZLER's
 current FBBASE.
+
+A tick that would rebuild a byte-identical packet sends nothing, so a
+motionless screen costs no traffic at all (it used to push all 2054
+bytes every 33 ms regardless). This is all-or-nothing - the wire format
+has no partial-update message, so one changed pixel still costs a whole
+packet, and only a genuinely static screen saves anything.
+
+Because an idle link now carries no data, the emulator can no longer
+learn that the display died from a failing `send()`. It instead polls
+the socket for a close: the display is receive-only, so anything
+readable there can only be a shutdown or an error. Killing the display
+while the picture is frozen is still noticed within a tick, and
+restarting it gets a full repaint.
 
 ---
 

@@ -257,7 +257,9 @@ flush leaves in one `write()`. Logs: `logs/after-*.jsonl`.
 | SDI main-mem sparse | 21.8 | 1.8 | 12x |
 | SDI main-mem full-churn | 190.5 | 186.1 | 1.0x |
 | SDI main-mem whole run | 59.9 | 53.7 | 1.1x |
-| DAZZLER (untouched) | 42.1 | 42.1 | 1.0x |
+| DAZZLER **static** | 42.8 | **0.4** | **107x** |
+| DAZZLER sparse | 42.6 | 42.9 | 1.0x |
+| DAZZLER full-churn | 41.6 | 42.2 | 1.0x |
 
 KB/s. The two flip phases, previously indistinguishable at 895.0 vs 865.7,
 now differ by **26x** - the protocol finally responds to content. Section
@@ -326,13 +328,52 @@ to 178.5, and a Tetris-like workload from 1024.5 KB/s / 1024 pkt/s to
 **1.8 KB/s / 21 pkt/s**. That is comfortably inside any plausible WiFi
 budget, and the remaining peak is a phase no real program will execute.
 
-### 6.5 Still open
+### 6.5 DAZZLER skip-if-unchanged
+
+The heartbeat worry in §3 turned out to be unfounded. dazzler-display
+repaints every loop iteration, vsync-capped, independent of message
+arrival; the texture is only re-uploaded when a packet lands. There is no
+watchdog and no inter-frame timing anywhere - the only connection logic
+is `recv() == 0` or a recv error.
+
+So the card now skips a tick whose packet would be byte-identical:
+
+```
+static      42.8 -> 0.4 KB/s   (103 packets over the phase -> 1)
+sparse      42.6 -> 42.9 KB/s
+full-churn  41.6 -> 42.2 KB/s
+```
+
+Exactly the right shape: it saves where the screen is motionless and
+nowhere else. Unlike the SDI this is all-or-nothing - the wire format has
+no partial-update message, so one changed pixel still costs 2054 bytes.
+Delta behaviour there would need a format change on both ends.
+
+The real catch was on the emulator side. The unconditional push doubled
+as the *only* liveness check - cpmemu never reads this socket, so a dead
+display surfaced as a failing `send()`. With an idle link carrying
+nothing, a display dying behind a static picture would go unnoticed
+indefinitely, and restarting dazzler-display would leave it sitting
+unconnected. Since the display is receive-only, a non-blocking `recv()`
+is a free probe: a readable socket can only mean shutdown or error. It
+costs zero bytes and is prompter than waiting for a send to fail.
+Verified end to end - display killed with the screen frozen and no
+frames in flight is detected within a tick (`err 10054`), and a
+replacement listener gets exactly one 2054-byte repaint.
+
+Fixing a latent bug was unavoidable on the way: the old code fired the
+packet and forgot, on the reasoning that a short write of 2 KB was
+unlikely and "the next frame overwrites". It does not - the display
+reads fixed 2054-byte blocks, so a partial send shifts it permanently
+and every later packet parses misaligned. Deduping removes even the
+illusion of self-healing, since there may be no next frame. `deliver()`
+now resumes at the exact byte offset, still without ever blocking.
+
+### 6.6 Still open
 
 - **RLE** is now clearly not worth it. The flat payloads that compress well
   are largely the ones no longer being sent; the residue is small deltas
   that will not compress much and would cost a wire-format change.
-- **DAZZLER skip-if-unchanged** is untouched and still worth ~42 KB/s when
-  idle - pending the heartbeat question in §3.
 - **Window mode still pushes at 10 Hz** (`SDI_WINDOW_MS`). That cadence was
   a bandwidth compromise; now that both pages are diffed it could go to
   30 Hz nearly free. Left alone deliberately - it changes visible behaviour,

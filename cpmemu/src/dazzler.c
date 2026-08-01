@@ -14,6 +14,21 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 
+/* ---------------------------------------------------------- wire protocol */
+
+/* One message type for now: 'D', ver 1, a fixed-layout state+frame
+ * packet. 2054 bytes. Fixed size keeps the display's read loop trivial. */
+#pragma pack(push, 1)
+typedef struct {
+    uint8_t  magic;             /* 'D' = 0x44 */
+    uint8_t  version;           /* 1 */
+    uint8_t  enable;
+    uint8_t  mode;
+    uint16_t fbbase;            /* little-endian, informational */
+    uint8_t  framebuffer[2048];
+} dazzler_msg_t;
+#pragma pack(pop)
+
 /* ----------------------------------------------------------------- state */
 
 typedef struct {
@@ -37,24 +52,27 @@ typedef struct {
 
     /* V-sync phase reference — used to drive bit 6 of port 0E read */
     DWORD     start_tick_ms;
+
+    /* The packet the display already holds. A tick that would rebuild a
+     * byte-identical packet sends nothing, so a motionless screen costs
+     * no traffic at all - the card used to push all 2054 bytes every
+     * 33 ms regardless of whether anything had changed.
+     *
+     * Note this is all-or-nothing: the wire format has no partial-update
+     * message, so a single changed pixel still costs a whole packet.
+     * Only a genuinely static screen saves anything.
+     *
+     * last_sent_valid is only set once a packet is out *in full* - a
+     * half-delivered packet must never be deduped against, and must be
+     * finished before anything else goes out, or the display's
+     * fixed-size read loop desyncs permanently. */
+    dazzler_msg_t last_sent;
+    int           last_sent_valid;
+    int           tx_active;    /* last_sent queued but not fully delivered */
+    int           pending_off;  /* bytes of last_sent already delivered */
 } dazzler_t;
 
 static dazzler_t dz;
-
-/* ---------------------------------------------------------- wire protocol */
-
-/* One message type for now: 'D', ver 1, a fixed-layout state+frame
- * packet. 2054 bytes. Fixed size keeps the display's read loop trivial. */
-#pragma pack(push, 1)
-typedef struct {
-    uint8_t  magic;             /* 'D' = 0x44 */
-    uint8_t  version;           /* 1 */
-    uint8_t  enable;
-    uint8_t  mode;
-    uint16_t fbbase;            /* little-endian, informational */
-    uint8_t  framebuffer[2048];
-} dazzler_msg_t;
-#pragma pack(pop)
 
 /* --------------------------------------------------------------- port I/O */
 
@@ -119,6 +137,11 @@ static void close_socket(void) {
         dz.sock = INVALID_SOCKET;
     }
     dz.connected = 0;
+    /* Whatever the old display had seen is irrelevant to the next one,
+     * and a half-delivered packet dies with the link. */
+    dz.last_sent_valid = 0;
+    dz.tx_active       = 0;
+    dz.pending_off     = 0;
 }
 
 /* Warn once per disconnection, then stay quiet on repeated retries. */
@@ -222,6 +245,11 @@ static void poll_connect(void) {
                        (char *)&sockerr, &len) == 0 && sockerr == 0) {
             dz.connected      = 1;
             dz.warned_unreach = 0;
+            /* A fresh display shows nothing yet, so the first frame must
+             * go out even if the guest has not touched the screen. */
+            dz.last_sent_valid = 0;
+            dz.tx_active       = 0;
+            dz.pending_off     = 0;
             trace_printf("DAZZLER: connected to %s:%d", dz.host, dz.port_tcp);
             return;
         }
@@ -231,7 +259,71 @@ static void poll_connect(void) {
     }
 }
 
+/* Is the display still on the other end? Returns 1 if the link looks
+ * live, 0 if it was torn down (socket already closed by this call).
+ * See the call site in dazzler_tick for why this exists. */
+static int poll_peer_alive(void) {
+    char b;
+    int rc = recv(dz.sock, &b, 1, 0);
+    if (rc == 0) {
+        trace_printf("DAZZLER: display closed the connection");
+        fprintf(stderr, "dazzler: display disconnected\n");
+        close_socket();
+        return 0;
+    }
+    if (rc == SOCKET_ERROR) {
+        int err = WSAGetLastError();
+        if (err != WSAEWOULDBLOCK) {
+            trace_printf("DAZZLER: display link error %d", err);
+            fprintf(stderr, "dazzler: display disconnected (err %d)\n", err);
+            close_socket();
+            return 0;
+        }
+    }
+    /* rc > 0 would be unexpected chatter from a receive-only peer.
+     * Harmless - drop it and carry on. */
+    return 1;
+}
+
+/* Push whatever of dz.last_sent has not gone out yet. Never blocks: a
+ * WOULDBLOCK just leaves the rest queued for the next tick, so CP/M is
+ * never stalled by a slow display.
+ *
+ * The card used to fire and forget, on the reasoning that a partial send
+ * of 2 KB was unlikely and "the next frame overwrites". It does not: the
+ * display reads fixed 2054-byte blocks, so a short write shifts it by
+ * the shortfall and every later packet is parsed misaligned. Resuming at
+ * the exact byte offset is what keeps that from happening - and it
+ * matters more now, because a deduped stream may have no next frame to
+ * paper over the damage. */
+static void deliver(void) {
+    const uint8_t *p = (const uint8_t *)&dz.last_sent;
+    const int total = (int)sizeof dz.last_sent;
+
+    while (dz.pending_off < total) {
+        int rc = send(dz.sock, (const char *)p + dz.pending_off,
+                      total - dz.pending_off, 0);
+        if (rc == SOCKET_ERROR) {
+            int err = WSAGetLastError();
+            if (err == WSAEWOULDBLOCK) return;   /* resume on a later tick */
+            trace_printf("DAZZLER: send failed, err=%d, dropping display", err);
+            fprintf(stderr, "dazzler: display disconnected (err %d)\n", err);
+            close_socket();
+            return;
+        }
+        dz.pending_off += rc;
+    }
+    dz.tx_active      = 0;
+    dz.last_sent_valid = 1;      /* out in full: safe to dedup against */
+}
+
 static void send_frame(void) {
+    /* Finish an in-flight packet before building a new one. */
+    if (dz.tx_active) {
+        deliver();
+        return;
+    }
+
     dazzler_msg_t msg;
     msg.magic   = 'D';
     msg.version = 1;
@@ -242,21 +334,16 @@ static void send_frame(void) {
         msg.framebuffer[i] = mem_read((uint16_t)(dz.fbbase + i));
     }
 
-    int rc = send(dz.sock, (const char *)&msg, sizeof msg, 0);
-    if (rc == SOCKET_ERROR) {
-        int err = WSAGetLastError();
-        if (err == WSAEWOULDBLOCK) {
-            /* Display isn't keeping up — drop this frame. Not an error. */
-            return;
-        }
-        /* Real failure: display gone. Drop connection, let tick retry. */
-        trace_printf("DAZZLER: send failed, err=%d, dropping display", err);
-        fprintf(stderr, "dazzler: display disconnected (err %d)\n", err);
-        close_socket();
+    /* Nothing changed - enable, mode, base and every pixel - so the
+     * display already shows exactly this. Say nothing. */
+    if (dz.last_sent_valid && memcmp(&msg, &dz.last_sent, sizeof msg) == 0)
         return;
-    }
-    /* Partial sends on a non-blocking socket are technically possible but
-     * unlikely for 2KB. Accept whatever went; the next frame overwrites. */
+
+    dz.last_sent       = msg;
+    dz.last_sent_valid = 0;
+    dz.tx_active       = 1;
+    dz.pending_off     = 0;
+    deliver();
 }
 
 /* --------------------------------------------------------- card callbacks */
@@ -283,6 +370,20 @@ static void dazzler_tick(void) {
         }
         return;
     }
+
+    /* Liveness. The old unconditional 30 Hz push doubled as the only
+     * check that the display was still there: a dead peer surfaced as a
+     * send() error. Now that an unchanged screen sends nothing, a
+     * display that dies while the picture is static would otherwise go
+     * unnoticed indefinitely - cpmemu would still believe it was
+     * connected and never re-enter the reconnect path, so restarting
+     * dazzler-display would leave it sitting unconnected.
+     *
+     * The display is receive-only, so anything readable on this socket
+     * can only be a close (FIN -> 0) or an error. Polling for it costs
+     * nothing and is prompter than the old scheme, which had to wait for
+     * a send to fail. */
+    if (!poll_peer_alive()) return;
 
     /* ~30Hz cadence. Send state regardless of enable so the display
      * sees disable transitions promptly and can blank the window. */
