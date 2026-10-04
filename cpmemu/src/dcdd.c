@@ -25,6 +25,7 @@
 #define DCDD_SECTOR_BYTES 137
 #define DCDD_TRACK_BYTES  (DCDD_SECTORS_PER * DCDD_SECTOR_BYTES)
 #define DCDD_FLOPPY_TRACKS 77
+#define DCDD_8MB_TRACKS    2048   /* FDC+ "8Mb Altair 8 inch" drive */
 
 /* Status bits (port 08h IN). All active-LOW: 0 = condition true. */
 #define ST_ENWD   (1u << 0)   /* enter new write data (write path) */
@@ -59,6 +60,7 @@ typedef struct {
     int     data_offset;       /* 0..136 within current sector */
     int     write_enabled;     /* mirror of last cWRTEN */
     int     track_loaded;      /* track_buf matches current_track */
+    int     dirty_sec;         /* sector written but not yet flushed, or -1 */
     uint8_t track_buf[DCDD_TRACK_BYTES];
 } dcdd_drive_t;
 
@@ -89,6 +91,40 @@ static int ensure_track_loaded(dcdd_drive_t *d) {
     }
     d->track_loaded = 1;
     return 1;
+}
+
+/* Write the pending (partially or fully) written sector back to the
+ * image. A sector's write ends when the head leaves it, not at a fixed
+ * byte count: data-track sectors are 137 bytes, but the 8MB BIOS
+ * writes system-format sectors (track & 7Fh < 6, every 128 tracks) as
+ * 133 bytes + a trailing zero, so a fixed 137-byte trigger never fired
+ * for them. Called on sector advance, head unload, step, deselect,
+ * unmount, snapshot and shutdown. */
+static void flush_sector(dcdd_drive_t *d) {
+    int sec = d->dirty_sec;
+    if (sec < 0) return;
+    d->dirty_sec = -1;
+    if (!d->fp) return;
+    long off = (long)d->current_track * DCDD_TRACK_BYTES
+             + sec * DCDD_SECTOR_BYTES;
+    if (fseek(d->fp, off, SEEK_SET) == 0) {
+        size_t w = fwrite(d->track_buf + sec * DCDD_SECTOR_BYTES,
+                          1, DCDD_SECTOR_BYTES, d->fp);
+        if (w != DCDD_SECTOR_BYTES) {
+            trace_printf("DCDD: drive %d track %d sec %d "
+                         "short write (%zu/%d)",
+                         (int)(d - g_drv), d->current_track, sec,
+                         w, DCDD_SECTOR_BYTES);
+        }
+        fflush(d->fp);
+    } else {
+        trace_printf("DCDD: drive %d track %d sec %d seek failed",
+                     (int)(d - g_drv), d->current_track, sec);
+    }
+}
+
+static void flush_all(void) {
+    for (int i = 0; i < DCDD_NUM_DRIVES; i++) flush_sector(&g_drv[i]);
 }
 
 static uint8_t dcdd_port_in(uint8_t port) {
@@ -156,6 +192,7 @@ static uint8_t dcdd_port_in(uint8_t port) {
         d->phase = (d->phase + 1) & 0x03;
         if (d->phase == 0) {
             /* About to report LOW (boundary) - new sector under head. */
+            flush_sector(d);
             d->sector_counter = (d->sector_counter + 1) & 0x1F;
             d->data_offset = 0;
         }
@@ -179,6 +216,7 @@ static uint8_t dcdd_port_in(uint8_t port) {
 static void dcdd_port_out(uint8_t port, uint8_t val) {
     switch (port) {
     case 0x08:  /* DRVSLCT */
+        flush_all();
         if (val & 0x80) {
             g_selected = -1;
         } else {
@@ -190,6 +228,7 @@ static void dcdd_port_out(uint8_t port, uint8_t val) {
     case 0x09: {  /* DRVCMD */
         if (g_selected < 0) return;
         dcdd_drive_t *d = &g_drv[g_selected];
+        if (val & (CMD_STEPI | CMD_STEPO | CMD_HDUNLD)) flush_sector(d);
         if (val & CMD_STEPI) {
             if (d->tracks_per_disk > 0 &&
                 d->current_track < d->tracks_per_disk - 1) {
@@ -236,37 +275,24 @@ static void dcdd_port_out(uint8_t port, uint8_t val) {
         int sec = d->sector_counter;
         d->track_buf[sec * DCDD_SECTOR_BYTES + d->data_offset] = val;
         d->data_offset++;
+        d->dirty_sec = sec;
 
-        if (d->data_offset == DCDD_SECTOR_BYTES) {
-            /* Sector complete - flush the 137 bytes to file.
-             * cWRTEN stays armed (sticky) so the BIOS can stream more
-             * sectors without re-issuing the command. */
-            long off = (long)d->current_track * DCDD_TRACK_BYTES
-                     + sec * DCDD_SECTOR_BYTES;
-            if (fseek(d->fp, off, SEEK_SET) == 0) {
-                size_t w = fwrite(d->track_buf + sec * DCDD_SECTOR_BYTES,
-                                  1, DCDD_SECTOR_BYTES, d->fp);
-                if (w != DCDD_SECTOR_BYTES) {
-                    trace_printf("DCDD: drive %d track %d sec %d "
-                                 "short write (%zu/%d)",
-                                 g_selected, d->current_track, sec,
-                                 w, DCDD_SECTOR_BYTES);
-                }
-                fflush(d->fp);
-            } else {
-                trace_printf("DCDD: drive %d track %d sec %d seek failed",
-                             g_selected, d->current_track, sec);
-            }
-        }
+        /* A full 137-byte sector can go out now; shorter writes (8MB
+         * system-format sectors) are flushed when the head moves on.
+         * cWRTEN stays armed (sticky) so the BIOS can stream more
+         * sectors without re-issuing the command. */
+        if (d->data_offset == DCDD_SECTOR_BYTES) flush_sector(d);
         return;
     }
     }
 }
 
 static void dcdd_reset(void) {
+    flush_all();
     g_selected = -1;
     g_interrupts_enabled = 0;
     for (int i = 0; i < DCDD_NUM_DRIVES; i++) {
+        g_drv[i].dirty_sec = -1;
         g_drv[i].current_track = 0;
         g_drv[i].head_loaded = 0;
         g_drv[i].sector_counter = 0;
@@ -278,6 +304,7 @@ static void dcdd_reset(void) {
 }
 
 static void dcdd_shutdown(void) {
+    flush_all();
     for (int i = 0; i < DCDD_NUM_DRIVES; i++) {
         if (g_drv[i].fp) { fclose(g_drv[i].fp); g_drv[i].fp = NULL; }
         free(g_drv[i].path);
@@ -324,6 +351,7 @@ static int get_lpstr(FILE *f, char *buf, size_t cap) {
 }
 
 static void dcdd_serialize(FILE *f) {
+    flush_all();   /* the image file must hold everything the snapshot implies */
     /* Header: version (LE uint16) + global state. */
     fputc(DCDD_SNAPSHOT_VERSION & 0xFF, f);
     fputc((DCDD_SNAPSHOT_VERSION >> 8) & 0xFF, f);
@@ -447,6 +475,7 @@ static void dcdd_deserialize(FILE *f) {
         /* Runtime state - only apply if the drive ended up mounted
          * (mount could have failed above, leaving d->mounted == 0). */
         if (d->mounted) {
+            flush_sector(d);   /* pending write belongs to the pre-restore position */
             d->current_track  = (t_lo | (t_hi << 8)) & 0x7FF;
             d->head_loaded    = hl ? 1 : 0;
             d->sector_counter = sc & 0x1F;
@@ -523,6 +552,8 @@ int dcdd_mount(int idx, const char *path,
 
     /* If something is already on this slot, close it first. */
     dcdd_drive_t *d = &g_drv[idx];
+    flush_sector(d);
+    d->dirty_sec = -1;
     if (d->fp) { fclose(d->fp); d->fp = NULL; }
     free(d->path); d->path = NULL;
     d->mounted = 0;
@@ -544,22 +575,26 @@ int dcdd_mount(int idx, const char *path,
         return -1;
     }
 
-    /* Validate geometry: only canonical 77-track 8" floppy images are
-     * accepted. Each track is 32 sectors x 137 bytes = 4,384 bytes; a
-     * stock image is 337,568 bytes, and the FDC+ variants in the wild
-     * carry a 96-byte trailer (337,664) which still integer-truncates
-     * to 77 tracks. Minidisks (75K), 8MB HDDs (2048 tracks, serial-
-     * server-only synthetic format), and corrupt/truncated images all
-     * fail this check - see altair-fdc-status memory for rationale. */
+    /* Validate geometry. Each track is 32 sectors x 137 bytes = 4,384
+     * bytes. Accepted:
+     *   - 77-track 8" floppy: 337,568 bytes (FDC+ images in the wild
+     *     carry a 96-byte trailer, 337,664, which still truncates to 77)
+     *   - 2048-track FDC+ "8Mb Altair 8 inch" drive: 8,978,432 bytes.
+     *     Same sector formats as the floppy; system-format sectors
+     *     recur wherever (track & 7Fh) < 6. 8Mb CP/M expects these on
+     *     drives A/B and floppies on C/D - not enforced here, matching
+     *     real hardware (the BIOS's DPH decides).
+     * Minidisks (75K) and corrupt/truncated images fail this check. */
     fseek(d->fp, 0, SEEK_END);
     long size = ftell(d->fp);
     fseek(d->fp, 0, SEEK_SET);
     int tracks = (int)(size / DCDD_TRACK_BYTES);
-    if (tracks != DCDD_FLOPPY_TRACKS) {
+    if (tracks != DCDD_FLOPPY_TRACKS && tracks != DCDD_8MB_TRACKS) {
         set_err(err_buf, err_len,
                 "'%s': illegal disk image format "
-                "(%ld bytes, %d tracks; expected %d-track 8\" floppy)",
-                full_path, size, tracks, DCDD_FLOPPY_TRACKS);
+                "(%ld bytes, %d tracks; expected %d-track 8\" floppy "
+                "or %d-track 8Mb drive)",
+                full_path, size, tracks, DCDD_FLOPPY_TRACKS, DCDD_8MB_TRACKS);
         fclose(d->fp); d->fp = NULL;
         free(full_path);
         return -1;
@@ -579,6 +614,8 @@ int dcdd_unmount(int idx, char *err_buf, size_t err_len) {
     }
     dcdd_drive_t *d = &g_drv[idx];
     if (!d->mounted) return 0;     /* already unmounted, no-op */
+
+    flush_sector(d);
 
     if (d->fp) { fclose(d->fp); d->fp = NULL; }
     free(d->path); d->path = NULL;
@@ -688,6 +725,8 @@ void dcdd_persist(void) {
 void dcdd_init(void) {
     static const uint8_t dcdd_ports[] = { 0x08, 0x09, 0x0A };
     s100_register(&dcdd_card, dcdd_ports, sizeof dcdd_ports, 0, 0);
+
+    for (int i = 0; i < DCDD_NUM_DRIVES; i++) g_drv[i].dirty_sec = -1;
 
     for (int i = 0; i < DCDD_NUM_DRIVES; i++) {
         if (!g_config.dcdd_drive_path[i]) continue;

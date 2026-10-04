@@ -579,29 +579,31 @@ future-us doesn't accidentally re-litigate the decision.
    the latter — the card serves what's on disk, the BIOS does the
    logical-to-physical map. To confirm.
 
-4. **8MB HDD writes — DEFERRED.** Reads + boot work fine on the
-   2048-track 8MB image; auto-detected geometry handles the larger
-   step range. **Writes are deferred** because the 8MB CP/M BIOS
-   uses a materially different write protocol than the 8" floppy
-   BIOS:
-   - System-track sector writes are **134 bytes**, not 137 (133
-     payload + 1 trailer byte). Our flush triggers at exactly 137
-     and never fires for 134-byte writes.
-   - There's a logical-vs-physical track mapping the BIOS uses
-     internally. Captured cmd traces show the BIOS issuing 47x
-     STEPO (HOME), then writing sectors with sync byte = `0x82`
-     (track 2). That means after HOME the BIOS believes it's at
-     "logical track 2" but our `current_track` is 0. Enabling
-     partial-sector flush without resolving this mapping would
-     corrupt the boot tracks at file offset 0.
-   - Workaround: HDD images (>77 tracks per file size) are
-     **auto-mounted R/O**. The boot ROM is unchanged; the system
-     boots, reads work, writes are silently rejected by being
-     opened R/O at the host filesystem level.
-   - To fix: study `HDBL.ASM` + the deferred-write commit path in
-     the BIOS, decode the cylinder/head mapping, then add a
-     per-drive "HDD mode" flag that uses 134-byte system + 137-byte
-     data flushes and translates logical→physical track offsets.
+4. **8MB drive — RESOLVED 2026-10-04 (read/write).** The FDC+ "8Mb
+   Altair 8 inch" drive (2,048 tracks, 8,978,432-byte image) mounts
+   and reads/writes like a floppy. What it took:
+   - The 8Mb BIOS picks the sector format from `track AND 7Fh`:
+     system format (data at +3) wherever that is < 6, i.e. tracks
+     0-5, 128-133, 256-261, ... and writes those sectors as **133
+     bytes + a trailing zero (134)**, not 137. `dcdd.c` used to flush
+     a sector only at byte 137, so those writes never reached the
+     file. Sectors are now marked dirty and flushed when the head
+     leaves them (sector advance, step, head unload, deselect,
+     unmount, snapshot, shutdown); full 137-byte sectors still flush
+     immediately.
+   - The earlier "logical vs physical track mapping" concern was a
+     misreading: the header sync byte holds only `track AND 7Fh`
+     (`0x82` = any track 2 mod 128). The card's step counter was
+     always right and needs no translation.
+   - Usage per the FDC+ manual: 8Mb CP/M (`CPM22-8MB-56K.DSK`)
+     expects **8MB images on A:/B: and 77-track floppies on C:/D:**.
+     Not enforced by the card (the BIOS's DPH table decides, as on
+     real hardware).
+   - Verified by booting `CPM22-8MB-56K.DSK` and running PIP `[V]` on
+     14 x 40K files to the blank 8MB B: (crossing the 128-133 system
+     band), a cold restart, and an independent decode. All 65,536
+     sectors pass the BIOS checksum rule and every file is
+     byte-identical.
 
 5. **Coexistence with FIF in a single profile.** Can the same
    CPMEMU instance have both DCDD and FIF cards active? They claim

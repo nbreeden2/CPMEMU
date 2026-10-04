@@ -168,6 +168,7 @@ boot code — at the `MON>` prompt, `GO <addr>` *is* the front-panel operation
 | `dazzler` `tek4010` `mandel` `comms` `midi` `midi2` `GameNight` `quiet` | IMSAI 8080 · FIF (each adds a card/demo) | `disks\FIF\` | `GO F800` then `BO` |
 | `altair` | MITS Altair 8800 · **88-DCDD** | `disks\DCDD\` | `GO F800` (ALTMON) then `*BOOT` |
 | `altair63k` | Altair 8800, 63 K build · 88-DCDD | `disks\DCDD\` | `GO FF00` (CDBL direct) |
+| `altair8mb` | Altair 8800, 56 K CP/M for the FDC+ **8 MB drive** · 88-DCDD (8 MB on A:/B:, floppy on C:) | `disks\DCDD\` | `GO F800` (ALTMON) then `*BOOT`; prompt is `A0>` |
 | `cromemco` | Cromemco System Two/Three · **16FDC** | `disks\CFDC\` | `GO C000` (RDOS → CP/M 2.2) |
 | `cdos` | Cromemco System Two/Three · 16FDC, **CDOS 2.58** | `disks\CFDC\` | auto-boots to the CDOS `A.` prompt |
 | `cromix` | Cromemco · 16FDC **+ WDI-II hard disk**, **Cromix 11.27** | `disks\CFDC\` | auto-boots; answer device `2`/`0`, date/time, then `Login: system` |
@@ -468,11 +469,12 @@ DCDD_DRIVE_B  = blank.dsk
 DCDD_READONLY = A                    ; comma-separated read-only drives
 ```
 
-It coexists with FIF (disjoint ports). Note: **8 MB "HDD" images are read-only**.
-That capacity is a **Mike Douglas FDC+** extension (FDC+ format); Z80pack's raw
-8 MB HDD format is a different thing and isn't used here, and we don't ship a
-CP/M built with 8 MB disk-control tables — so 8 MB serves for reading, not
-writing. Deep dive: [ALTAIR_FDC.md](ALTAIR_FDC.md).
+It coexists with FIF (disjoint ports). **8 MB images** (the **Mike Douglas FDC+**
+"8Mb Altair 8 inch" drive: 2,048 tracks, 8,978,432 bytes) mount read/write.
+Boot them with the FDC+ 8Mb CP/M (`CPM22-8MB-56K.DSK`), which expects
+8 MB images on A:/B: and normal 77-track floppies on C:/D:. Z80pack's raw 8 MB
+HDD format is a different thing and isn't used here. Deep dive:
+[ALTAIR_FDC.md](ALTAIR_FDC.md).
 
 ### Cromemco 16FDC floppy controller
 

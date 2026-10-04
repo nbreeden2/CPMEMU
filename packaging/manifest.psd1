@@ -72,8 +72,8 @@
             'cromemco.cnf', 'cdos.cnf', 'cromix.cnf', 'comms.cnf',
             'cromemco-sdi.cnf', 'sdi-demo.cnf',
             'midi.cnf', 'midi2.cnf',
-            'altair.cnf', 'altair63k.cnf', 'DCDD.disks.cnf',
-            'DCDD.disks-63k.cnf', 'GameNight.cnf', 'z1.cnf',
+            'altair.cnf', 'altair63k.cnf', 'altair8mb.cnf', 'DCDD.disks.cnf',
+            'DCDD.disks-63k.cnf', 'DCDD.disks-8mb.cnf', 'GameNight.cnf', 'z1.cnf',
             'CFDC.disks.cnf', 'CFDC.disks-cdos.cnf', 'CFDC.disks-cromix.cnf'
         )
     }
