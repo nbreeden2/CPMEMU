@@ -5,16 +5,16 @@
 .DESCRIPTION
     Stages the allow-listed artifacts named in manifest.psd1 into
     dist\cpmemu-<version>-win64\, generates the launchers / LICENSES /
-    VERSION / CHANGELOG, and (by default) zips the result.
+    VERSION, copies packaging\CHANGELOG.md, and (by default) zips the result.
 
     The packager STAGES pre-built artifacts. It does not build them - if
     something listed in the manifest is missing, it aborts and tells you which
     build.bat to run. Nothing is picked up implicitly, so the package can't
     drift from the manifest.
 
-.PARAMETER Version
-    Package version string, e.g. 1.0. Default: read from packaging\VERSION, or
-    '0.0-dev' if that file is absent.
+    The version comes from CPMEMU_VERSION in cpmemu\src\config.h - the same
+    string the emulator prints - so the zip can't disagree with the binary.
+    packaging\CHANGELOG.md must have a "## <version>" section for it.
 
 .PARAMETER NoZip
     Stage only; skip creating the .zip.
@@ -23,11 +23,10 @@
     Keep the staging folder (default: kept anyway; the zip is built from it).
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File packaging\make-dist.ps1 -Version 1.0
+    powershell -ExecutionPolicy Bypass -File packaging\make-dist.ps1
 #>
 [CmdletBinding()]
 param(
-    [string] $Version,
     [switch] $NoZip
 )
 
@@ -38,10 +37,16 @@ Set-StrictMode -Version Latest
 $PackagingDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoRoot     = Split-Path -Parent $PackagingDir
 
-if (-not $Version) {
-    $vfile = Join-Path $PackagingDir 'VERSION'
-    if (Test-Path $vfile) { $Version = (Get-Content $vfile -Raw).Trim() }
-    else                  { $Version = '0.0-dev' }
+# --- Version: CPMEMU_VERSION in config.h is the single source --------------
+$ConfigH = Join-Path $RepoRoot 'cpmemu\src\config.h'
+$vm = Select-String -LiteralPath $ConfigH -Pattern '^\s*#define\s+CPMEMU_VERSION\s+"([^"]+)"'
+if (-not $vm) { throw "CPMEMU_VERSION not found in $ConfigH" }
+$Version = $vm.Matches[0].Groups[1].Value
+
+$ChangelogSrc = Join-Path $PackagingDir 'CHANGELOG.md'
+if (-not (Test-Path $ChangelogSrc)) { throw "changelog not found: $ChangelogSrc" }
+if (-not (Select-String -LiteralPath $ChangelogSrc -Pattern "^##\s+$([regex]::Escape($Version))\b" -Quiet)) {
+    throw "packaging\CHANGELOG.md has no '## $Version' section - add one before packaging"
 }
 
 # --- Load manifest ---------------------------------------------------------
@@ -310,16 +315,7 @@ Set-Content -LiteralPath (Dst 'README.txt') -Value $readme -Encoding Ascii
 # --- VERSION + CHANGELOG ---------------------------------------------------
 Set-Content -LiteralPath (Dst 'VERSION') -Value $Version -Encoding Ascii
 
-$changelog = @"
-CPMEMU changelog
-================
-
-$Version
-  - First runtime (unzip-and-run) package.
-  - Disks served in-process by the built-in FIF core (no server, no Python).
-  - VC++ runtime DLLs bundled; nothing to install.
-"@
-Set-Content -LiteralPath (Dst 'CHANGELOG.md') -Value $changelog -Encoding Ascii
+Copy-Item -LiteralPath $ChangelogSrc -Destination (Dst 'CHANGELOG.md') -Force
 
 # --- Normalize pre-1980 timestamps -----------------------------------------
 # The ZIP format can't represent dates before 1980; some disk-image files carry
