@@ -1,6 +1,6 @@
 # tk.cnf - CPMEMUTK turnkey config: boot CP/M from local .unpacked disks
 # with the in-process FIF core (FIF=local), NO fdcServer process.
-# Installed to build-local\CPMEMU.CNF by build-local.bat.
+# Installed to build-tk\CPMEMU.CNF by build-tk.bat (first build only).
 
 VERBOSE = 1
 
@@ -11,8 +11,8 @@ AUTOSTART = F800
 
 # In-process disk core: serve the drives in this diskmap.json directly,
 # no socket, no fdcServer. Paths inside the map resolve relative to it.
-FIF = on
-FIF_LOCAL = ..\..\CPMEMUTK\diskmap.json
+FIF = internal
+FIF_LOCAL = ..\tk-diskmap.json
 
 # Minimal card set for a CP/M boot.
 DCDD = off

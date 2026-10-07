@@ -21,6 +21,12 @@ echo [build] staging source + doc onto B:
 copy /Y "%HERE%SDIMAND.MAC" "%WORK%\" >NUL || goto stage_fail
 copy /Y "%HERE%SDIMAND.DOC" "%WORK%\" >NUL || goto stage_fail
 
+REM always run the current build: copy it fresh from cpmemu\build-tk
+if not exist "%HERE%..\..\cpmemu\build-tk\cpmemutk.exe" (
+    echo cpmemutk.exe not found - build it with cpmemu\build-tk.bat, then re-run.
+    popd & exit /b 2
+)
+copy /Y "%HERE%..\..\cpmemu\build-tk\cpmemutk.exe" "%HERE%tk\" >NUL
 echo [build] running cpmemutk
 "%HERE%tk\cpmemutk.exe" --script "%HERE%tk\build.tks" --log "%HERE%tk\build.log" --report "%HERE%tk\build.xml"
 set "RC=%ERRORLEVEL%"

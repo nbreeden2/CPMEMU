@@ -122,8 +122,10 @@ this; only a local build opts in. Add to cpmemu's `cl` line:
    ..\fifc\fif_local_glue.c
 ```
 
-**This is wired up and PROVEN (F7b, 2026-06-14):** `cpmemu/build-local.bat`
-builds `build-local/cpmemutk.exe` (`-DFIF_LOCAL` + the 7 fifc sources) and
+**This is wired up and PROVEN (F7b, 2026-06-14).** *(History: `build-local.bat`
+was retired 2026-10-07; `build.bat` and `build-tk.bat` now link fifc and select
+it with `FIF = internal`.)* `cpmemu/build-local.bat`
+built `build-local/cpmemutk.exe` (`-DFIF_LOCAL` + the 7 fifc sources) and
 installs `cpmemu/tk.cnf` as its `CPMEMU.CNF`. That CNF sets `ROM=memon80`,
 `AUTOSTART=F800`, and `FIF_LOCAL=..\..\CPMEMUTK\diskmap.json`. Launching it (no
 fdcServer) and sending `BO` at the MEMON/80 prompt boots **qpm22d01 CP/M 2.2 to

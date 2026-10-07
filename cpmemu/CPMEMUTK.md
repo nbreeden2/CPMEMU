@@ -13,7 +13,7 @@ to the public domain, so CPMEMUTK is freely distributable.
 cpmemu\build-tk.bat        ->  build-tk\cpmemutk.exe  (+ CPMEMU.CNF, sample.tks)
 ```
 
-Same object set as `build-local.bat` but `main.c` -> `main_tk.c` (headless,
+Same object set as `build.bat` but `main.c` -> `main_tk.c` (headless,
 scriptable) and `-DFIF_LOCAL`. The default cpmemu build is untouched.
 
 ## Run
@@ -39,8 +39,11 @@ build-tk\cpmemutk.exe --script build.tks [--log out.log] [--report r.xml|.tap]
   halts unexpectedly. Branch on `%ERRORLEVEL%` in your `.BAT`.
 
 The CNF next to the exe (`build-tk\CPMEMU.CNF`, installed from `tk.cnf`) sets
-`ROM=memon80`, `AUTOSTART=F800`, `FIF_LOCAL=..\..\CPMEMUTK\diskmap.json`, and
-`SIO2 CHA/CHB=cmd`. Edit it to point at your project's diskmap.
+`ROM=memon80`, `AUTOSTART=F800`, `FIF=internal`, `FIF_LOCAL=..\tk-diskmap.json`
+(A: = qpm22d01, I: = hd-sutil from `build\disks`), and `SIO2 CHA/CHB=cmd`.
+`build-tk.bat` installs it only on the first build; after editing `tk.cnf`,
+delete `build-tk\CPMEMU.CNF` to re-install. For your own project, copy the exe
+next to a CNF + diskmap of its own (see `Demos\SDI-Mandel\tk`).
 
 ## Script language (`.tks`) — RAW MODE
 
@@ -187,11 +190,12 @@ catches M80 *stranding at its prompt* (missing file → exit fast), the second
 catches *fatal assembly errors* when M80 ran to completion. Each catches a case
 the other misses.
 
-## Worked example — the Mandelbrot demo
+## Worked example — a project build script
 
-A complete, runnable build lives in [`CPMEMUTK\`](../CPMEMUTK): `demo.bat` +
-`mandel.scr` assemble+link the Tek-4010 Mandelbrot demo whose source is in
-`Demos\mandel`. Run `CPMEMUTK\demo.bat`:
+The pattern below stages source onto a CP/M work disk, builds it headless and
+copies the `.COM` out on success. Complete, runnable examples live in
+`Demos\SDI-Mandel` and `Demos\SDI-KSCOPE` (`build.bat` + `tk\build.tks`), and the
+CPU regression test in `cpmemu\tests\cpu` (`run-zex.bat`).
 
 ```bat
 @echo off
@@ -212,8 +216,9 @@ copy the `.COM` out only when the build succeeded. **`.bat` files must be CRLF**
 and capture `set "RC=%ERRORLEVEL%"` on its own line (a one-line `%ERRORLEVEL%`
 expands at parse time and reads stale).
 
-> `CPMEMUTK\cpmemutk.exe` is a deployed copy of `build-tk\cpmemutk.exe`; after
-> rebuilding with `build-tk.bat`, copy the fresh exe into the demo folder.
+> A project's `tk\cpmemutk.exe` is a copy of `build-tk\cpmemutk.exe`. Have the
+> project's `.bat` copy it fresh on every run (as `run-zex.bat` does) so it
+> never goes stale.
 
 ## How it works (the driver model)
 

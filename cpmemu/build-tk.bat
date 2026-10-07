@@ -3,7 +3,7 @@ setlocal enableextensions
 
 rem ---------------------------------------------------------------
 rem build-tk.bat - LOCAL-USE-ONLY build of the CPMEMUTK turnkey driver.
-rem Same object set as build-local.bat but main.c -> main_tk.c (headless,
+rem Same object set as build.bat but main.c -> main_tk.c (headless,
 rem scriptable). Produces build-tk\cpmemutk.exe + installs tk.cnf.
 rem Links the local-use-only fifc disk core (FIF=local). Not for redistribution.
 rem ---------------------------------------------------------------

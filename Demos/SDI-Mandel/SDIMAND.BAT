@@ -21,12 +21,12 @@ if not exist "%HERE%tk\src.unpacked\0\SDIMAND.COM" (
     echo SDIMAND.COM is not built yet - run build.bat first.
     exit /b 1
 )
-REM interactive emulator: bring in the current repo build if absent
-if not exist "%HERE%tk\cpmemu.exe" copy /Y "%HERE%..\..\cpmemu\build\cpmemu.exe" "%HERE%tk\" >NUL
-if not exist "%HERE%tk\cpmemu.exe" (
+REM always run the current build: copy it fresh from cpmemu\build
+if not exist "%HERE%..\..\cpmemu\build\cpmemu.exe" (
     echo cpmemu.exe not found - build it with cpmemu\build.bat, then re-run.
-    exit /b 1
+    exit /b 2
 )
+copy /Y "%HERE%..\..\cpmemu\build\cpmemu.exe" "%HERE%tk\" >NUL
 if not exist "%SDIDISP%" (
     echo sdi-display.exe not found - build it with sdi-display\build.bat.
     exit /b 1

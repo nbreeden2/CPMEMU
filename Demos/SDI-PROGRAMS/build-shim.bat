@@ -34,6 +34,12 @@ copy /Y "%HERE%%FOLDER%\%PROG%.MAC" "%WORK%\" >NUL || goto fail
 >> "%HERE%tk\build.tks" echo .PRINT === BUILD OK ===
 >> "%HERE%tk\build.tks" echo .EXIT 0
 
+REM always run the current build: copy it fresh from cpmemu\build-tk
+if not exist "%HERE%..\..\cpmemu\build-tk\cpmemutk.exe" (
+    echo cpmemutk.exe not found - build it with cpmemu\build-tk.bat, then re-run.
+    popd & exit /b 2
+)
+copy /Y "%HERE%..\..\cpmemu\build-tk\cpmemutk.exe" "%HERE%tk\" >NUL
 echo [build] running cpmemutk
 "%HERE%tk\cpmemutk.exe" --script "%HERE%tk\build.tks" --log "%HERE%tk\build.log"
 if not "%ERRORLEVEL%"=="0" (

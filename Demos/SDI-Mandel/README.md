@@ -100,9 +100,9 @@ B = `src.unpacked` work disk with `M80.COM` / `L80.COM`).
 - `CPMEMU.CNF` - the machine: APU on, SDI on, `SDI_48KTP = 2`, console.
 
 The build tool, the CP/M system disk and the M80/L80 binaries are
-local-use (git-ignored).  `tk\cpmemutk.exe` must be current (48KTP
-support): rebuild it from the CPMEMU repo with `cpmemu\build-tk.bat` and
-copy `cpmemu\build-tk\cpmemutk.exe` into `tk\`.
+local-use (git-ignored).  `build.bat` copies the current
+`cpmemu\build-tk\cpmemutk.exe` into `tk\` on every run (and `SDIMAND.BAT` does the
+same for `cpmemu.exe`), so rebuild with `cpmemu\build-tk.bat` / `build.bat` first.
 
 ## Build (on CP/M, with M80/L80)
 

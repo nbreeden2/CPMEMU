@@ -30,6 +30,13 @@ if errorlevel 1 (
     echo.
 )
 
+REM always run the current build: copy it fresh from cpmemu\build
+if not exist "%HERE%..\..\cpmemu\build\cpmemu.exe" (
+    echo cpmemu.exe not found - build it with cpmemu\build.bat, then re-run.
+    exit /b 2
+)
+copy /Y "%HERE%..\..\cpmemu\build\cpmemu.exe" "%HERE%tk\" >NUL
+
 echo === Launching cpmemu (SDI + 48KTP).  BO to boot, then  B:  then  %PROG% ===
 pushd "%HERE%tk"
 cpmemu.exe
