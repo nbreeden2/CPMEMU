@@ -201,6 +201,13 @@ Notes:
   password) → a `# ` shell (`ls`, `cat`, `who`, …). Early bring-up notes: the
   year may display as 19xx, and its ~10 MB HDD image makes this the one
   profile that ships a hard-disk file.
+  Two more ~10 MB WDI drives, `hd1.hdd` and `hd2.hdd`, hold empty Cromix
+  filesystems that `/etc/startup.cmd` mounts at `/hd1` and `/hd2` on every
+  boot (`mount` lists them). Leave Cromix with `shutdown` before closing the
+  window: closing it mid-session leaves the filesystem unclean, and the next
+  boot asks for `check -s` (which repairs it and restarts). Don't run `flush`
+  by hand - it is the buffer-flush daemon that startup already runs in the
+  background, so in the foreground it never returns (Ctrl-C stops it).
 - Each profile's `.cnf` header documents its own launch + boot steps.
 
 ---
