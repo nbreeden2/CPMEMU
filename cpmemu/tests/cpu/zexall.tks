@@ -1,0 +1,15 @@
+# zexall.tks - ZEXDOC then ZEXALL (all flags incl. undocumented X/Y).
+# Both must report every group OK. A few minutes unthrottled.
+.PRINT === Z80 CPU regression: ZEXDOC + ZEXALL ===
+.TIMEOUT 1200
+I:
+USER 15
+ZEXDOC
+.CHECK    "Tests complete"
+.CHECKNOT "ERROR"
+.PRINT === ZEXDOC PASS ===
+ZEXALL
+.CHECK    "Tests complete"
+.CHECKNOT "ERROR"
+.PRINT === ZEXALL PASS ===
+.EXIT 0

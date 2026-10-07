@@ -103,16 +103,14 @@ static int z80_only_opcode(uint8_t op) {
  * Pending flags + data byte set by cpu_irq()/cpu_nmi(); sampled at the
  * top of cpu_step(). See cpu.h for semantics.
  *
- * NB: the EI-delay nuance of real Z80 hardware (interrupts deferred
- * one instruction after EI to make `EI; RET` atomic) is NOT modeled.
- * The pattern that matters most — `EI; HALT` waking on next IRQ —
- * works anyway because IFF1 is set immediately by EI, and HALT is
- * the next instruction we execute, and the IRQ check at the start of
- * the cpu_step *after* HALT correctly fires. Add EI delay if anything
- * is observed to depend on it. */
+ * EI delay: a maskable interrupt is not accepted at the boundary right
+ * after EI, so `EI; RETI` at the end of a handler returns before a
+ * still-pending request can nest (real Z80 behaviour). g_ei_block is
+ * set by EI and consumed at the top of the next cpu_step. */
 static int     g_irq_pending = 0;
 static uint8_t g_irq_data    = 0xFF;   /* default RST 38h on IM 0 */
 static int     g_nmi_pending = 0;
+static int     g_ei_block    = 0;
 
 void cpu_irq(uint8_t data) {
     g_irq_pending = 1;
@@ -416,6 +414,7 @@ static void op_bit(int b, uint8_t v, uint8_t yx_src) {
 }
 
 /* Forward decls for prefix dispatchers */
+static int exec_op(uint8_t op);
 static int exec_cb(void);
 static int exec_ed(void);
 static int exec_xy(uint16_t *ireg);
@@ -426,28 +425,35 @@ static int exec_xy(uint16_t *ireg);
 int cpu_step(void) {
     if (!parity_initialized) parity_init();
 
-    /* Interrupt sampling at the instruction boundary.
-     *
-     * NMI is non-maskable: always delivered if pending. Pushes PC,
-     * IFF2 saves IFF1 (so RETN can restore it), IFF1 clears, vector
-     * to 0x0066. Cost: 11 T-states. Wakes from HALT. */
+    /* Interrupt sampling at the instruction boundary. EI blocks the
+     * maskable check for one boundary (see g_ei_block). */
+    int ei_blocked = g_ei_block;
+    g_ei_block = 0;
+
+    /* NMI is non-maskable: always delivered if pending. Pushes PC,
+     * IFF1 clears, IFF2 keeps the pre-NMI IFF1 so RETN can restore it
+     * (it is not overwritten, so a nested NMI keeps the original
+     * state). Vector to 0x0066. Cost: 11 T-states. Wakes from HALT.
+     * The acknowledge is an M1 cycle, so R counts it. */
     if (g_nmi_pending) {
         g_nmi_pending = 0;
-        cpu.iff2 = cpu.iff1;
         cpu.iff1 = 0;
         cpu.halted = 0;
+        inc_r();
         push16(cpu.pc);
         cpu.pc = 0x0066;
         cpu.cycles += 11;
         return 11;
     }
 
-    /* Maskable IRQ — delivered only when IFF1 is set. Pushes PC,
-     * clears both IFFs, dispatches per cpu.im. Wakes from HALT. */
-    if (g_irq_pending && cpu.iff1) {
+    /* Maskable IRQ — delivered only when IFF1 is set and the previous
+     * instruction was not EI. Pushes PC, clears both IFFs, dispatches
+     * per cpu.im. Wakes from HALT. */
+    if (g_irq_pending && cpu.iff1 && !ei_blocked) {
         g_irq_pending = 0;
         cpu.iff1 = cpu.iff2 = 0;
         cpu.halted = 0;
+        inc_r();
         push16(cpu.pc);
         switch (cpu.im) {
         default:
@@ -510,6 +516,15 @@ int cpu_step(void) {
     uint8_t op = fetch8();
     inc_r();
 
+    int t = exec_op(op);
+    cpu.cycles += t;
+    return t;
+}
+
+/* Execute one unprefixed opcode (already fetched, R already counted).
+ * Also the target of an index prefix that does not apply to the opcode
+ * after it, so prefix + opcode stay one instruction. Returns T-states. */
+static int exec_op(uint8_t op) {
     int t = 4;
 
     switch (op) {
@@ -668,7 +683,7 @@ int cpu_step(void) {
     case 0xF9: cpu.sp = HL(); t = 6; break;                     /* LD SP,HL */
 
     case 0xF3: cpu.iff1 = cpu.iff2 = 0; t = 4; break;           /* DI */
-    case 0xFB: cpu.iff1 = cpu.iff2 = 1; t = 4; break;           /* EI (immediate; no interrupt source emulated) */
+    case 0xFB: cpu.iff1 = cpu.iff2 = 1; g_ei_block = 1; t = 4; break; /* EI */
 
     /* Immediate-operand ALU */
     case 0xC6: cpu.a = add8(cpu.a, fetch8(), 0); t = 7; break;
@@ -721,7 +736,6 @@ int cpu_step(void) {
         break;
     }
 
-    cpu.cycles += t;
     return t;
 }
 
@@ -766,6 +780,105 @@ static int exec_cb(void) {
     if (z == 6) mem_write(a, r);
     else        *reg8(z) = r;
     return t;
+}
+
+/* ====================================================================== */
+/* Block instructions (LDxx / CPxx / INxx / OUTxx).                        */
+/* Flags follow the documented Z80 plus the undocumented X/Y and block-I/O */
+/* rules (Sean Young; David Banks 2018 for an I/O repeat), as in the       */
+/* MSXEMU core, which passes ZEXALL and z80test.                           */
+/* ====================================================================== */
+
+/* A repeating op that runs again: back PC up over the ED xx; X/Y then
+ * come from the high byte of that PC. */
+static void blk_repeat(void) {
+    cpu.pc -= 2;
+    cpu.f = (uint8_t)((cpu.f & ~(FY | FX)) | ((cpu.pc >> 8) & (FY | FX)));
+}
+
+static int blk_ld(uint8_t op) {                     /* LDI LDD LDIR LDDR */
+    uint16_t step = (op & 0x08) ? 0xFFFF : 1;
+    uint8_t v = mem_read(HL());
+    mem_write(DE(), v);
+    SET_HL(HL() + step);
+    SET_DE(DE() + step);
+    SET_BC(BC() - 1);
+    uint8_t n = (uint8_t)(v + cpu.a);
+    cpu.f = (uint8_t)((cpu.f & (FS | FZ | FC)) | (BC() ? FV : 0)
+                      | (n & FX) | ((n << 4) & FY));
+    if ((op & 0x10) && BC()) { blk_repeat(); return 21; }
+    return 16;
+}
+
+static int blk_cp(uint8_t op) {                     /* CPI CPD CPIR CPDR */
+    uint16_t step = (op & 0x08) ? 0xFFFF : 1;
+    uint8_t m = mem_read(HL());
+    uint8_t r = (uint8_t)(cpu.a - m);
+    SET_HL(HL() + step);
+    SET_BC(BC() - 1);
+    uint8_t h = ((cpu.a ^ m ^ r) & 0x10) ? FH : 0;
+    uint8_t n = (uint8_t)(r - (h ? 1 : 0));
+    cpu.f = (uint8_t)((cpu.f & FC) | FN | (r & FS) | (r ? 0 : FZ) | h
+                      | (BC() ? FV : 0) | (n & FX) | ((n << 4) & FY));
+    if ((op & 0x10) && BC() && r) { blk_repeat(); return 21; }
+    return 16;
+}
+
+/* INxx/OUTxx flags: S/Z/Y/X from the decremented B, N from bit 7 of the
+ * byte moved, H and C when k (byte + C+-1 or + L) carries out of 8 bits,
+ * P from the parity of ((k & 7) ^ B). */
+static void blk_io_flags(uint8_t v, unsigned k) {
+    uint8_t f = (uint8_t)((cpu.b & (FS | FY | FX)) | (cpu.b ? 0 : FZ));
+    if (v & 0x80) f |= FN;
+    if (k > 255)  f |= FH | FC;
+    f |= parity_tbl[(uint8_t)((k & 7) ^ cpu.b)];
+    cpu.f = f;
+}
+
+/* Extra adjustment of H and P when an INxR/OTxR repeats. */
+static void blk_io_repeat(uint8_t v) {
+    blk_repeat();
+    uint8_t f = cpu.f;
+    int p = (f & FP) ? 1 : 0;
+    if (f & FC) {
+        f &= (uint8_t)~FH;
+        if (v & 0x80) {
+            p ^= (parity_tbl[(cpu.b - 1) & 7] ? 1 : 0) ^ 1;
+            if ((cpu.b & 0x0F) == 0x00) f |= FH;
+        } else {
+            p ^= (parity_tbl[(cpu.b + 1) & 7] ? 1 : 0) ^ 1;
+            if ((cpu.b & 0x0F) == 0x0F) f |= FH;
+        }
+    } else {
+        p ^= (parity_tbl[cpu.b & 7] ? 1 : 0) ^ 1;
+    }
+    cpu.f = (uint8_t)((f & ~FP) | (p ? FP : 0));
+}
+
+/* Block I/O. Capture g_io_wait_states right after the io_in/io_out call
+ * so the wait count survives the bookkeeping and is included in the
+ * returned cycle count. */
+static int blk_in(uint8_t op) {                     /* INI IND INIR INDR */
+    int dec = op & 0x08;
+    uint8_t v = io_in(cpu.c);
+    int w = g_io_wait_states;
+    mem_write(HL(), v);
+    cpu.b--;
+    SET_HL(HL() + (dec ? 0xFFFF : 1));
+    blk_io_flags(v, (unsigned)v + (uint8_t)(dec ? cpu.c - 1 : cpu.c + 1));
+    if ((op & 0x10) && cpu.b) { blk_io_repeat(v); return 21 + w; }
+    return 16 + w;
+}
+
+static int blk_out(uint8_t op) {                    /* OUTI OUTD OTIR OTDR */
+    uint8_t v = mem_read(HL());
+    io_out(cpu.c, v);
+    int w = g_io_wait_states;
+    cpu.b--;
+    SET_HL(HL() + ((op & 0x08) ? 0xFFFF : 1));
+    blk_io_flags(v, (unsigned)v + cpu.l);
+    if ((op & 0x10) && cpu.b) { blk_io_repeat(v); return 21 + w; }
+    return 16 + w;
 }
 
 /* ====================================================================== */
@@ -858,183 +971,13 @@ static int exec_ed(void) {
                  cpu.f = (cpu.f & FC) | (cpu.a & (FS | FY | FX)) | parity_tbl[cpu.a] | (cpu.a == 0 ? FZ : 0);
                  return 18; }
 
-    /* Block ops: implemented as "one iteration per step" with PC-backup
-     * for the R-suffixed forms, which correctly interleaves with interrupts
-     * (if we ever wire them up) and keeps cycle accounting simple. */
-    case 0xA0: { /* LDI */
-        uint8_t v = mem_read(HL());
-        mem_write(DE(), v);
-        SET_HL(HL() + 1);
-        SET_DE(DE() + 1);
-        SET_BC(BC() - 1);
-        cpu.f = (cpu.f & (FS | FZ | FC)) | (BC() ? FV : 0);
-        return 16;
-    }
-    case 0xA8: { /* LDD */
-        uint8_t v = mem_read(HL());
-        mem_write(DE(), v);
-        SET_HL(HL() - 1);
-        SET_DE(DE() - 1);
-        SET_BC(BC() - 1);
-        cpu.f = (cpu.f & (FS | FZ | FC)) | (BC() ? FV : 0);
-        return 16;
-    }
-    case 0xB0: { /* LDIR */
-        uint8_t v = mem_read(HL());
-        mem_write(DE(), v);
-        SET_HL(HL() + 1);
-        SET_DE(DE() + 1);
-        SET_BC(BC() - 1);
-        if (BC() != 0) { cpu.pc -= 2; cpu.f |= FV; return 21; }
-        cpu.f = (cpu.f & (FS | FZ | FC));
-        return 16;
-    }
-    case 0xB8: { /* LDDR */
-        uint8_t v = mem_read(HL());
-        mem_write(DE(), v);
-        SET_HL(HL() - 1);
-        SET_DE(DE() - 1);
-        SET_BC(BC() - 1);
-        if (BC() != 0) { cpu.pc -= 2; cpu.f |= FV; return 21; }
-        cpu.f = (cpu.f & (FS | FZ | FC));
-        return 16;
-    }
-    case 0xA1: { /* CPI */
-        uint8_t m = mem_read(HL());
-        uint8_t r = (uint8_t)(cpu.a - m);
-        SET_HL(HL() + 1);
-        SET_BC(BC() - 1);
-        uint8_t f = (cpu.f & FC) | FN;
-        if (r == 0) f |= FZ;
-        if (r & 0x80) f |= FS;
-        if (((cpu.a & 0x0F) - (m & 0x0F)) & 0x10) f |= FH;
-        if (BC() != 0) f |= FV;
-        cpu.f = f;
-        return 16;
-    }
-    case 0xA9: { /* CPD */
-        uint8_t m = mem_read(HL());
-        uint8_t r = (uint8_t)(cpu.a - m);
-        SET_HL(HL() - 1);
-        SET_BC(BC() - 1);
-        uint8_t f = (cpu.f & FC) | FN;
-        if (r == 0) f |= FZ;
-        if (r & 0x80) f |= FS;
-        if (((cpu.a & 0x0F) - (m & 0x0F)) & 0x10) f |= FH;
-        if (BC() != 0) f |= FV;
-        cpu.f = f;
-        return 16;
-    }
-    case 0xB1: { /* CPIR */
-        uint8_t m = mem_read(HL());
-        uint8_t r = (uint8_t)(cpu.a - m);
-        SET_HL(HL() + 1);
-        SET_BC(BC() - 1);
-        uint8_t f = (cpu.f & FC) | FN;
-        if (r == 0) f |= FZ;
-        if (r & 0x80) f |= FS;
-        if (((cpu.a & 0x0F) - (m & 0x0F)) & 0x10) f |= FH;
-        if (BC() != 0) f |= FV;
-        cpu.f = f;
-        if (BC() != 0 && r != 0) { cpu.pc -= 2; return 21; }
-        return 16;
-    }
-    case 0xB9: { /* CPDR */
-        uint8_t m = mem_read(HL());
-        uint8_t r = (uint8_t)(cpu.a - m);
-        SET_HL(HL() - 1);
-        SET_BC(BC() - 1);
-        uint8_t f = (cpu.f & FC) | FN;
-        if (r == 0) f |= FZ;
-        if (r & 0x80) f |= FS;
-        if (((cpu.a & 0x0F) - (m & 0x0F)) & 0x10) f |= FH;
-        if (BC() != 0) f |= FV;
-        cpu.f = f;
-        if (BC() != 0 && r != 0) { cpu.pc -= 2; return 21; }
-        return 16;
-    }
-
-    /* Block I/O. Capture g_io_wait_states right after the io_in/
-     * io_out call so the wait count survives the surrounding
-     * bookkeeping and gets included in the returned cycle count. */
-    case 0xA2: { /* INI */
-        uint8_t v = io_in(cpu.c);
-        int w = g_io_wait_states;
-        mem_write(HL(), v);
-        cpu.b--;
-        SET_HL(HL() + 1);
-        cpu.f = (cpu.b == 0 ? FZ : 0) | FN;
-        return 16 + w;
-    }
-    case 0xAA: { /* IND */
-        uint8_t v = io_in(cpu.c);
-        int w = g_io_wait_states;
-        mem_write(HL(), v);
-        cpu.b--;
-        SET_HL(HL() - 1);
-        cpu.f = (cpu.b == 0 ? FZ : 0) | FN;
-        return 16 + w;
-    }
-    case 0xB2: { /* INIR */
-        uint8_t v = io_in(cpu.c);
-        int w = g_io_wait_states;
-        mem_write(HL(), v);
-        cpu.b--;
-        SET_HL(HL() + 1);
-        cpu.f = FZ | FN;
-        if (cpu.b != 0) { cpu.pc -= 2; cpu.f &= ~FZ; return 21 + w; }
-        (void)v;
-        return 16 + w;
-    }
-    case 0xBA: { /* INDR */
-        uint8_t v = io_in(cpu.c);
-        int w = g_io_wait_states;
-        mem_write(HL(), v);
-        cpu.b--;
-        SET_HL(HL() - 1);
-        cpu.f = FZ | FN;
-        if (cpu.b != 0) { cpu.pc -= 2; cpu.f &= ~FZ; return 21 + w; }
-        (void)v;
-        return 16 + w;
-    }
-    case 0xA3: { /* OUTI */
-        uint8_t v = mem_read(HL());
-        io_out(cpu.c, v);
-        int w = g_io_wait_states;
-        cpu.b--;
-        SET_HL(HL() + 1);
-        cpu.f = (cpu.b == 0 ? FZ : 0) | FN;
-        return 16 + w;
-    }
-    case 0xAB: { /* OUTD */
-        uint8_t v = mem_read(HL());
-        io_out(cpu.c, v);
-        int w = g_io_wait_states;
-        cpu.b--;
-        SET_HL(HL() - 1);
-        cpu.f = (cpu.b == 0 ? FZ : 0) | FN;
-        return 16 + w;
-    }
-    case 0xB3: { /* OTIR */
-        uint8_t v = mem_read(HL());
-        io_out(cpu.c, v);
-        int w = g_io_wait_states;
-        cpu.b--;
-        SET_HL(HL() + 1);
-        cpu.f = FZ | FN;
-        if (cpu.b != 0) { cpu.pc -= 2; cpu.f &= ~FZ; return 21 + w; }
-        return 16 + w;
-    }
-    case 0xBB: { /* OTDR */
-        uint8_t v = mem_read(HL());
-        io_out(cpu.c, v);
-        int w = g_io_wait_states;
-        cpu.b--;
-        SET_HL(HL() - 1);
-        cpu.f = FZ | FN;
-        if (cpu.b != 0) { cpu.pc -= 2; cpu.f &= ~FZ; return 21 + w; }
-        return 16 + w;
-    }
+    /* Block ops: one iteration per step, with PC backed up over the
+     * ED xx for a repeating form so interrupts interleave between
+     * iterations. Bit 3 of the opcode = decrement, bit 4 = repeat. */
+    case 0xA0: case 0xA8: case 0xB0: case 0xB8: return blk_ld(op);
+    case 0xA1: case 0xA9: case 0xB1: case 0xB9: return blk_cp(op);
+    case 0xA2: case 0xAA: case 0xB2: case 0xBA: return blk_in(op);
+    case 0xA3: case 0xAB: case 0xB3: case 0xBB: return blk_out(op);
 
     default:
         /* Unimplemented/reserved ED opcode — Zilog hardware NOPs (8 T-states).
@@ -1096,8 +1039,8 @@ static void xy_set_r(int idx, uint16_t *ireg, int8_t d, uint8_t v) {
 static int exec_xy_cb(uint16_t *ireg) {
     int8_t d = (int8_t)fetch8();
     uint8_t op = fetch8();
-    /* R is NOT incremented for the displacement byte, but IS for the op byte */
-    inc_r();
+    /* Neither the displacement nor the op byte is an M1 cycle, so R
+     * counts only the DD/FD and CB prefixes (already done by callers). */
     uint16_t a = (uint16_t)(*ireg + d);
     uint8_t v = mem_read(a);
     uint8_t r = v;
@@ -1243,10 +1186,11 @@ static int exec_xy(uint16_t *ireg) {
         return t;
     }
 
-    /* Prefix had no effect on this opcode — back up so the main dispatcher
-     * re-handles it; charge 4 T-states for the consumed prefix. */
-    cpu.pc--;
-    return 4;
+    /* Prefix had no effect on this opcode — run it as the unprefixed
+     * form in the same step (no interrupt can land between prefix and
+     * opcode, and R is not counted twice), plus 4 T-states for the
+     * prefix. A further DD/FD lands back here: the last prefix wins. */
+    return 4 + exec_op(op);
 }
 
 /* ====================================================================== */
@@ -1267,6 +1211,7 @@ void cpu_reset(uint16_t start_pc) {
     /* Drop any pending interrupt requests — RESET clears the line. */
     g_irq_pending = 0;
     g_nmi_pending = 0;
+    g_ei_block    = 0;
     g_irq_data    = 0xFF;
     mmu_reset();
 }

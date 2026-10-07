@@ -1,0 +1,10 @@
+# zexdoc.tks - ZEXDOC (documented flags only). About a minute unthrottled.
+.PRINT === Z80 CPU regression: ZEXDOC ===
+.TIMEOUT 1200
+I:
+USER 15
+ZEXDOC
+.CHECK    "Tests complete"
+.CHECKNOT "ERROR"
+.PRINT === ZEXDOC PASS ===
+.EXIT 0

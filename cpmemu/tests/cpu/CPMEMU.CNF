@@ -1,0 +1,31 @@
+# CPMEMU.CNF - CPMEMUTK config for the Z80 CPU regression test (ZEXDOC/ZEXALL).
+# run-zex.bat copies build-tk\cpmemutk.exe next to this file and runs it.
+# Paths are relative to this file. ASCII only.
+
+VERBOSE = 1
+
+# IMSAI boot ROM (MEMON/80 at F800); the driver injects "BO" to boot drive A.
+ROM = ..\..\..\rom\memon80.hex
+AUTOSTART = F800
+
+# In-process disk core: A = CP/M 2.2 boot disk, I = hd-sutil (ZEX in user 15).
+FIF = internal
+FIF_LOCAL = .\diskmap.json
+
+# Minimal card set; nothing but the CPU is under test.
+DCDD = off
+MMU  = off
+RTC  = off
+APU  = off
+DAZZLER = off
+SOUND   = off
+
+# Unthrottled: the exercisers run billions of T-states.
+CPU_SPEED = 0
+
+[SIO2]
+CHA = cmd
+CHB = cmd
+[SIO2B]
+CHA = cmd
+[]
