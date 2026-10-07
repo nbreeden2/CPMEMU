@@ -4,6 +4,9 @@
 cpmemu/build/*
 !cpmemu/build/disks/
 cpmemu/build/disks/*.*
+# Cromemco / Altair disk sets seeded by build.bat from dist\Disks\.
+cpmemu/build/disks/CFDC/
+cpmemu/build/disks/DCDD/
 
 # FDC+ reference disk images. Sources / HEXes / docs ARE tracked
 # (they're small text + ROM artifacts); the .dsk binary images are

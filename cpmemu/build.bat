@@ -107,6 +107,17 @@ if %RC% equ 0 (
             if not exist build\rom\%%~nxR copy /Y %%R build\rom\%%~nxR >NUL
         )
     )
+    rem Seed the Cromemco 16FDC/WDI and Altair 88-DCDD disk sets from the
+    rem curated corpus the packager ships (dist\Disks\, local-only), so the
+    rem cromemco/cdos/cromix/z1 and altair profiles find ..\disks\CFDC and
+    rem ..\disks\DCDD. First build only: an existing folder is never touched
+    rem (the images are writable and hold the user's work).
+    for %%D in (CFDC DCDD) do (
+        if exist ..\dist\Disks\%%D if not exist build\disks\%%D (
+            xcopy /E /I /Q /Y ..\dist\Disks\%%D build\disks\%%D >NUL
+            echo Seeded build\disks\%%D from dist\Disks\%%D
+        )
+    )
 )
 
 popd
