@@ -54,7 +54,7 @@ goes quiet — the emulator keeps running.
 Disks are served **in-process** by the shipped configs (`FIF = internal`) — the
 standard `cpmemu.exe` contains a built-in disk core, so nothing extra is needed
 to boot CP/M (see
-[§6](#6-disks-fdcserver-diskmapjson-dsk-vs-unpacked)). **fdcServer**, the
+[§6](#6-disks-fif-backend-diskmapjson-dsk-vs-unpacked)). **fdcServer**, the
 external disk server, is optional and only used if you switch the FIF backend to
 `fdcserver` (its live-`/reload` developer workflow). The graphics/audio
 companions are optional and per-task.
@@ -241,9 +241,11 @@ D7A      = on            ; enable the Cromemco D+7A (off by default — opt-in)
 DAZZLER  = on            ; enable the Dazzler card
 ```
 
-Most cards default to **on**; the notable opt-in is **`D7A = off`** by default.
-Turning a card off unregisters its I/O ports entirely, as if you'd pulled the
-board from the cage.
+**Every card defaults to off.** A machine has only the cards its config turns
+on, so each shipped profile (and `CPMEMU.CNF`) lists its whole card set
+explicitly. A card that is off has no I/O ports registered at all, as if the
+board had been pulled from the cage. The one key you *must* set is `FIF` (the
+disk backend, §6). It has no default.
 
 The full key reference is in [Appendix A](#appendix-a-cpmemucnf-key-reference).
 
@@ -344,7 +346,7 @@ SIO-2 channel) and `--profile midi2` → `MIDPLAY2` (via the on-board 6850). See
 
 ### Am9511 APU (math coprocessor)
 
-`APU = on` (default) enables the Am9511 floating-point coprocessor at ports
+`APU = on` (off by default) enables the Am9511 floating-point coprocessor at ports
 0xA2/0xA3. Note CPMEMU's APU is **zero-latency** (results are instantaneous), so
 it's great for getting correct numbers but is not a cycle-accurate timing model.
 Deep dive: [APU_CARD.md](APU_CARD.md).
@@ -764,7 +766,8 @@ Backends: `cmd` · `tcp-listen:PORT` · `tcp:HOST:PORT` · `com:COMn[:baud[,DPS]
 
 > **Every card defaults OFF.** Each shipped profile (and `CPMEMU.CNF`)
 > lists all cards explicitly, so a machine's card set is complete and
-> reviewable at a glance.
+> reviewable at a glance. The exception is `FIF`, which has no default: a
+> loaded config must set it (§6).
 >
 > **The disk controllers `FIF` / `DCDD` / `CFDC` are mutually exclusive** —
 > only one may be active. If a config enables more than one, the **last one
@@ -775,7 +778,7 @@ Backends: `cmd` · `tcp-listen:PORT` · `tcp:HOST:PORT` · `com:COMn[:baud[,DPS]
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `FIF` | **off** | FIF disk controller (port 0xFD) backend: `internal` (built-in disk core, no server), `fdcserver` (fdcServer over TCP), or `off`. A profile that boots from FIF must set it. |
+| `FIF` | **required** (no default) | FIF disk controller (port 0xFD) backend: `internal` (built-in disk core, no server), `fdcserver` (fdcServer over TCP), or `off`. A loaded config without a `FIF =` line exits with code 2; `--no-config` runs RAM-only with FIF off. |
 | `FIF_DISKMAP` | `disks\diskmap.json` | `internal` backend: path to the `diskmap.json` served in-process (alias `FIF_LOCAL`). |
 | `FIF_HOST` | `127.0.0.1` | `fdcserver` backend: fdcServer host (CLI `--host` overrides). |
 | `FIF_PORT` | `13740` | `fdcserver` backend: fdcServer TCP port (CLI `--port` overrides). |
@@ -802,6 +805,7 @@ Backends: `cmd` · `tcp-listen:PORT` · `tcp:HOST:PORT` · `com:COMn[:baud[,DPS]
 | 8000  | fdcServer web/HTTP UI |
 | 13750 | dazzler-display |
 | 13751 | sound-player |
+| 13752 | sdi-display |
 | 13753 | d7a-player |
 | 13760 | cpmemu control port (JSON-RPC) |
 | 13770 | tek-display / serial-over-TCP wire |

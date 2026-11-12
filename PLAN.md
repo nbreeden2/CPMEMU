@@ -1,75 +1,50 @@
-# CPMEMU — Feature Roadmap
+# CPMEMU - Roadmap and Design Principles
 
-Forward-looking notes on what's next for cpmemu. For the current
-state of any specific subsystem, the code itself is authoritative;
-this doc only describes work that has not landed yet or design
-principles that govern how new work should land.
+This doc covers only work that has not landed yet, plus the design principles
+new work should follow. For the current state of any subsystem, the code and
+its card doc are authoritative. For what shipped in each release, see
+[packaging/CHANGELOG.md](packaging/CHANGELOG.md). For using the emulator, see
+[GUIDE.md](GUIDE.md).
 
-## Current state (as of 2026-05-22)
+## Current state (as of 2026-11-12, release 1.1)
 
-All of the original six-phase roadmap is shipped:
+The original six-phase roadmap (serial framework, MCP bridge, sound card,
+modem, MMU + CP/M 3, Tek 40xx) is complete. Everything added since is also
+shipped and documented in [GUIDE.md](GUIDE.md) and the card docs: Altair
+88-DCDD (including the FDC+ 8 MB drive), the Am9511 APU, the Cromemco machines
+(16FDC, WDI-II, CP/M 2.2, CDOS, Cromix, Z-1), the Cromemco SDI with 48KTP
+boards, the D+7A, MIDI, save/restore, CPMEMUTK and the unzip-and-run
+distribution.
 
-- **Phase 2** — Serial framework (2A backend vtable, 2B SIO-2,
-  2C 88-2SIO, 2D standalone VT terminal).
-- **Phase 2.5** — MCP bridge (control protocol in
-  `cpmemu/src/control.c`, Python bridge in `mcp-bridge/`, push
-  events, workflow tools).
-- **Phase 3** — Sound card (see [SOUND_CARD.md](SOUND_CARD.md)).
-- **Phase 4** — Modem card (see [MODEM_CARD.md](MODEM_CARD.md)).
-- **Phase 5** — MMU + CP/M 3 (Z80pack-compatible bank-select).
-- **Phase 6** — Tek 40xx emulator (see [TEK_DISPLAY.md](TEK_DISPLAY.md)).
+## Possible future work (not scheduled)
 
-Several pieces of work happened after the original plan was
-written and are now also shipped:
-
-- **Altair FDC (88-DCDD card)** — see [ALTAIR_FDC.md](ALTAIR_FDC.md).
-- **Am9511 APU floating-point card** — see [APU_CARD.md](APU_CARD.md);
-  benchmark in [BENCHMARKS.md](BENCHMARKS.md).
-- **Per-card on/off CNF keys** (`FIF`, `MMU`, `RTC`, `DCDD`,
-  `DAZZLER`, `SOUND`, `CPA`, `APU`) — see `CPMEMU.CNF`.
-- **MCP bridge XMODEM file transfer** workflow via port-B
-  `tcp-listen` + PCGET / PCPUT.
-- **Save/restore emulator state** — `MON> SAVE` / `RESTORE`,
-  `emulator.save` / `emulator.restore` MCP tools.
-  See [SNAPSHOT.md](SNAPSHOT.md).
-- **RTC, printer (PTR-300), config profiles** — the three
-  smaller "additional items" from the original plan.
-
-## Outstanding work
-
-### Possible future (not scheduled)
-
-- **DERAMP track-buffer / burst-mode extension to DCDD.** Would
-  let "fast" Altair CP/M builds like `cpm22b23-56k.dsk` use
-  writes correctly. Real new feature, not a bug fix.
-- **8MB HDD support.** HDD images are currently rejected at
-  mount because they use a different BIOS write protocol than
-  the streaming 88-DCDD card emulates. Re-enabling means
-  implementing the synthetic-format write path from scratch.
+- **DERAMP track-buffer / burst mode for the 88-DCDD.** This would let "fast"
+  Altair CP/M builds such as `cpm22b23-56k.dsk` write correctly. It is a new
+  feature, not a bug fix. The spec is at deramp.com/fdc_plus.html.
+- **SDI window-mode refresh rate.** Window mode still pushes frames at 10 Hz
+  (`SDI_WINDOW_MS`). Now that both pages are diffed, 30 Hz costs almost
+  nothing, but it would change visible behaviour.
+- **Dazzler partial-update wire message.** At present one changed pixel costs a
+  full 2054-byte frame. Fixing that needs a wire-format change on both ends.
 
 ## Cross-cutting principles
 
-These have held up across all the work so far and should keep
-shaping new work:
-
-- **Separate-process for each UI / peripheral surface.**
-  fdcServer, dazzler-display, tek-display, sound-player are all
-  external programs that talk to cpmemu over TCP. Keeps
-  `cpmemu.exe` console-only and lets each peripheral be iterated
-  on without rebuilding the emulator.
-- **Match Z80pack where free or cheap, not as a goal.** Interop
-  wins (disk images, ported binaries, vendored chip emulations)
-  matter, but don't compromise the design chasing parity.
-- **Novel designs get a design-doc spike first.** The card-
-  specific `*_CARD.md` files are precedent; reach for that
-  format when a new device is non-trivial.
-- **Period-correct user responsibility over over-protection.**
-  Real S-100 hardware made it easy to misconfigure (wrong
-  jumpers, conflicting port claims); the emulator matches that
-  posture. Errors and warnings only when something prevents the
-  emulator from running.
-- **Retire stale docs rather than rewriting them.** When a doc
-  has drifted significantly from the code, the code is the
-  truth; lean toward deletion or a fresh short rewrite over a
-  long patch-up pass. (See `CONTROL_PROTOCOL.md`, retired
-  `0964475`.)
+- **Each UI or peripheral surface is a separate process.** fdcServer,
+  dazzler-display, sdi-display, tek-display, sound-player and d7a-player are
+  separate programs that talk to cpmemu over loopback TCP. This keeps
+  `cpmemu.exe` console-only and lets each peripheral change without a rebuild
+  of the emulator.
+- **Match Z80pack where it is free or cheap, but don't make parity the goal.**
+  Interop wins (disk images, ported binaries, vendored chip emulations) matter,
+  but don't compromise the design to chase parity.
+- **Every card defaults off.** A profile lists its complete card set, so the
+  `.cnf` is the single source of truth for a machine.
+- **Novel designs get a design doc first.** The `*_CARD.md` files set the
+  pattern; use that format whenever a new device is non-trivial.
+- **Give users period-correct responsibility instead of over-protecting
+  them.** Real S-100 hardware made it easy to misconfigure (wrong jumpers,
+  conflicting port claims), and the emulator takes the same stance. It reports
+  errors and warnings only when something stops it from running.
+- **Retire stale docs instead of patching them.** When a doc has drifted
+  far from the code, the code is the truth. Prefer deleting the doc, or a
+  short fresh rewrite, over a long patch-up pass.

@@ -265,9 +265,6 @@ int config_load(const char *path) {
     g_config.control_port = 13760;  /* default; overridden by CNF */
     g_config.sound_port   = 0xB0;   /* default; overridden by CNF */
     g_config.ptr300_port  = 0xF6;   /* default; overridden by CNF */
-    /* Per-card enables default on so an unchanged CNF behaves as
-     * before. CNF can flip any of these to off to free the card's
-     * ports for something else (or just keep MON> CARDS tidy). */
     g_disk_seq = 0;
     g_fif_order = g_dcdd_order = g_cfdc_order = 0;
     g_config.fif_enabled     = 0;        /* no default - a loaded config must pick */
