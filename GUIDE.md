@@ -150,10 +150,11 @@ the config file (§4–§5). All flags are optional.
 **Exit codes:** `0` normal · `1` bad argument · `2` config/ROM error · `3` console
 init failure · `4` trace-file error.
 
-**Profiles** are complete alternate configurations (not overlays). The repo ships
-example launchers like `COMMs.bat` and `GameNight.bat` that simply do
-`cpmemu --profile <name>`. Use them to keep distinct machine setups side by
-side — a comms terminal, a games machine, a Cromemco — each in its own `.cnf`.
+**Profiles** are complete alternate configurations (not overlays). Use them to
+keep distinct machine setups side by side — a comms terminal, a games machine, a
+Cromemco — each in its own `.cnf`, and start one with `cpmemu --profile <name>`.
+The distribution package includes `GameNight.bat`, which starts every companion
+program the `GameNight` profile uses and then cpmemu.
 
 ### Machine profiles and how to boot each
 

@@ -2,7 +2,7 @@
 #
 # The full showcase: graphics (Dazzler + SDI), sound, Tek 4010, D+7A
 # analog, and a modem - all at once. Launch the companion windows first
-# (or just run GameNight.bat, which starts everything):
+# (or, in the distribution package, run GameNight.bat, which starts everything):
 #     dazzler-display.exe
 #     sdi-display.exe
 #     sound-player.exe --cart carts\<cart>
