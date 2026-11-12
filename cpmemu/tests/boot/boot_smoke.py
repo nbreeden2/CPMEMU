@@ -95,9 +95,7 @@ CASES = {
 
 # Profiles that fail at the HEAD baseline for reasons unrelated to the change
 # under test. Reported as XFAIL; they don't fail the run.
-KNOWN_FAIL = {
-    "z1": "hangs at RDOS 'Standby' (16FDC handshake) - also in the 1.1 package",
-}
+KNOWN_FAIL = {}
 
 
 class Ctl:

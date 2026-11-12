@@ -10,8 +10,8 @@ ROM = ..\rom\z1-boot.hex
 
 # ----- S-100 cards (all default OFF; this profile enables what it needs) -----
 # Disk controllers FIF / DCDD / CFDC are mutually exclusive - only one active.
-MMU     = on    # ports 40, F3    - binary bank-select (used by this ROM)
-CROMEMCO_BANK = off  # port 40     - Cromemco one-hot banking (using MMU here)
+MMU     = off   # ports 40, F3    - binary Z80pack bank-select (NOT for Cromemco)
+CROMEMCO_BANK = on   # port 40     - Cromemco one-hot banking (RDOS/z1mon OUT 40h)
 RTC     = off   # ports 41, 42    - real-time clock
 FIF     = off   # port FD         - IMSAI FIF disk (internal | fdcserver | off)
 DCDD    = off   # ports 08-0A     - Altair 88-DCDD floppy

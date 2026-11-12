@@ -31,9 +31,10 @@ Phase 1 of [PROFILE_EDITOR.md](../../../PROFILE_EDITOR.md); diff the
 - **Windows open minimized and without focus**, so typing elsewhere can't
   land in the emulator mid-test.
 - **Companion programs are not started.** Their cards go quiet.
-- **Known failures** are listed in `KNOWN_FAIL` and reported as XFAIL:
-  - `z1` hangs at RDOS "Standby"; the 1.1 package does the same.
-  - `GameNight` crawls with no companions running (a few console
+- **Known failures** go in `KNOWN_FAIL` and are reported as XFAIL (the
+  list is empty now; z1 was on it until its profile moved from the binary
+  MMU to `CROMEMCO_BANK`).
+- **GameNight:** `GameNight` crawls with no companions running (a few console
     characters per second), so its case boots to `A>` only and its
     `CARDS` capture is clipped at the top.
 
