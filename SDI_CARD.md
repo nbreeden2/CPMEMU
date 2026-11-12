@@ -370,10 +370,20 @@ share a background costs the differing bytes only. See
 `_bench_work/verify_live.py` for the correctness proof (the display's
 image is compared byte-for-byte against the emulator's framebuffer).
 
-**Not yet.** Driving a 48KTP from the same profile as the CP/M-3 MMU or
-Cromemco banking (both also own port 40h) is unsupported - the card
-warns and disables the 48KTP. See `tests/sdi/sdi48ktp.py` for the
-coexistence proof (result byte `2000` = `A5`).
+**With Cromemco banking (CDOS, Cromix).** Port 40h is shared by design:
+on a real Cromemco system every bank-switched memory board listens to
+`OUT 40h`. The bus broadcasts the write to both the bank-select card and
+the 48KTP, and a banked-in 48KTP page covers 4000-FFFF. `IN 40h` returns
+the bank card's value, because the SDI reads FF there and the bus
+wire-ANDs. `MON> CARDS` lists the port as `shared 40: ... [by design]`.
+Proof: `cpmemu\tests\boot\bus_check.py` (CDOS + SDI + two 48KTP boards).
+
+**With the Z80pack MMU (CP/M 3).** This combination runs, but the binary
+MMU is not part of the Cromemco bank-select group, so cpmemu warns
+`bus: port 40 decoded by Cromemco SDI and Z80pack MMU` at startup.
+
+See `tests/sdi/sdi48ktp.py` for the CP/M 2.2 coexistence proof (result
+byte `2000` = `A5`).
 
 ---
 
@@ -440,10 +450,10 @@ DMAing the frame buffer from main memory.
 ### `s100_card_t` registration
 
 - Ports claimed: `0x80, 0x81, 0x82, 0x83` - plus `0x40` when
-  `SDI_48KTP > 0` (the 48KTP bank select; only when no MMU / Cromemco
-  banking owns 40h). Last-writer-wins on port collisions per
-  `s100_register` semantics. None of the current cards (DAZZLER,
-  SIO-2, etc.) use these ports.
+  `SDI_48KTP > 0` (the 48KTP bank select), registered with
+  `s100_register_shared(..., "cromemco-bank")` so it can share the port
+  with Cromemco banking. None of the current cards (DAZZLER, SIO-2,
+  etc.) use 80-83h.
 - `reset` zeroes the control register (E=0 → display off),
   clears the Mapping RAM, clears autofill state.
 - `tick` (called ~1 ms cadence from the run loop) updates

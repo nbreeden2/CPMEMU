@@ -1622,8 +1622,8 @@ static void cmd_bp(const char *p) {
 /* List every registered S-100 card with the I/O ports it claims.
  * Output one line per card; the port list is contiguous-range-
  * collapsed (e.g., "02-05 08") so a card with many ports stays
- * readable. Memory ranges aren't shown today — no card uses them
- * yet; add when one does. */
+ * readable. Then one "shared" line per port that more than one card
+ * decodes. Memory ranges aren't shown today. */
 static void cmd_cards(const char *p) {
     while (*p == ' ' || *p == '\t') p++;
     if (*p != 0) { mon_puts("?\r\n"); return; }
@@ -1639,8 +1639,7 @@ static void cmd_cards(const char *p) {
 
         int run_start = -1, last = -1, any = 0;
         for (int port = 0; port < 256; port++) {
-            int owner = s100_port_owner((uint8_t)port);
-            if (owner == i) {
+            if (s100_port_owned_by((uint8_t)port, i)) {
                 if (run_start < 0) { run_start = port; }
                 last = port;
             } else if (run_start >= 0) {
@@ -1666,6 +1665,23 @@ static void cmd_cards(const char *p) {
             }
         }
         mon_puts("\r\n");
+    }
+
+    /* Ports more than one card decodes: wire-AND reads, writes reach
+     * every card. "by design" = all owners in one share group (e.g. the
+     * Cromemco bank-select port 40h); anything else is an overlap. */
+    for (int port = 0; port < 256; port++) {
+        int k, cnt = s100_port_owner_count((uint8_t)port);
+        if (cnt < 2) continue;
+        mon_printf("  shared %02X:", port);
+        for (k = 0; k < cnt; k++) {
+            const s100_card_t *c =
+                s100_card_at(s100_port_owner_at((uint8_t)port, k));
+            mon_printf("%s %s", k ? "," : "",
+                       (c && c->name) ? c->name : "(unnamed)");
+        }
+        mon_puts(s100_port_shared_by_design((uint8_t)port)
+                 ? "  [by design]\r\n" : "  [OVERLAP]\r\n");
     }
 }
 

@@ -59,14 +59,33 @@ typedef struct s100_card {
 /* Prepare the registry. Called once at startup before any cards. */
 void s100_init(void);
 
+/* Most cards one I/O port may have (a real bus allows any number; four
+ * covers every configuration we model). */
+#define S100_MAX_SHARE 4
+
 /* Register a card. ports is an array of port numbers claimed by this
  * card (may be NULL if nports==0). mem_base/mem_size describes a
- * memory range to watch for writes (may be 0/0 to opt out). Later
- * registrations silently overwrite earlier port claims — last writer
- * wins. */
+ * memory range to watch for writes (may be 0/0 to opt out).
+ *
+ * Several cards may claim the same port, as on a real S-100 bus: an OUT
+ * reaches every one, an IN returns the AND of their values (low wins,
+ * an idle bus reads FF). */
 void s100_register(s100_card_t *card,
                    const uint8_t *ports, int nports,
                    uint16_t mem_base, uint16_t mem_size);
+
+/* As s100_register, but marks these ports as shared by design under
+ * `group` (e.g. "cromemco-bank"). A port whose owners all carry the same
+ * group is not reported as an overlap. */
+void s100_register_shared(s100_card_t *card,
+                          const uint8_t *ports, int nports,
+                          uint16_t mem_base, uint16_t mem_size,
+                          const char *group);
+
+/* Warn on stderr about every port claimed by more than one card that is
+ * not shared by design (one line per run of ports with the same owner
+ * set). Call once after all cards register. Returns the warning count. */
+int  s100_check_overlaps(void);
 
 /* Broadcast reset / shutdown / tick to every registered card, in
  * registration order. */
@@ -78,8 +97,13 @@ void s100_tick_all    (void);
  * Order matches s100_register call order. */
 int                  s100_card_count(void);
 const s100_card_t   *s100_card_at(int idx);
-/* Index 0..count-1 of the card claiming `port`, or -1 if unmapped. */
-int                  s100_port_owner(uint8_t port);
+/* Cards claiming `port`: how many, the card index (0..count-1) of the
+ * k-th one (-1 if none), whether card `idx` is among them, and whether
+ * the port is shared by design (all owners in one share group). */
+int                  s100_port_owner_count(uint8_t port);
+int                  s100_port_owner_at(uint8_t port, int k);
+int                  s100_port_owned_by(uint8_t port, int idx);
+int                  s100_port_shared_by_design(uint8_t port);
 
 /* CPU I/O entry points — used by io.c's io_in/io_out. Unmapped ports
  * read as 0xFF and discard writes. */

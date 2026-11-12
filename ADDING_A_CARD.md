@@ -313,7 +313,14 @@ For cards with non-trivial behavior, also add:
   because the card name won't appear.
 - **`port_in` returning `0x00` for "no response"** — some BIOSes
   interpret `0x00` as "card present but error." Use `0xFF` to mean
-  "bus pull-up, no card."
+  "bus pull-up, no card." This matters even more on a shared port:
+  the bus ANDs every decoding card's value, so a card that answers
+  `0x00` on a port it doesn't implement blanks out the other card.
+- **Two cards on one port** — allowed, as on real hardware: every card
+  that claims the port gets each `OUT`, and an `IN` returns the AND of
+  their `port_in` values. Unless the port is shared by design (register
+  it with `s100_register_shared(..., "<group>")` on every card in the
+  group), cpmemu prints a `bus:` overlap warning at startup.
 - **Tick callback doing work every call** — `tick` fires
   ~1000 Hz. Cards with their own pacing (DAZZLER's 30 Hz frame
   emit) must self-throttle via `GetTickCount()` or similar.

@@ -753,8 +753,11 @@ void io_init(void) {
         /* Cromemco banking claims port 40h, so it replaces the binary MMU.
          * Switch the memory core into 64K-bank + common mode. */
         g_cromemco_bank = 1;
-        s100_register(&cromemco_bank_card, cromemco_bank_ports,
-                      sizeof cromemco_bank_ports, 0, 0);
+        /* Port 40h is shared by design: every Cromemco bank-switched
+         * memory board (and the SDI's 48KTP) listens to it. */
+        s100_register_shared(&cromemco_bank_card, cromemco_bank_ports,
+                             sizeof cromemco_bank_ports, 0, 0,
+                             "cromemco-bank");
         log_status("cromemco-bank: on (64K banks, one-hot port 40h + common flag)\n");
         /* Cromemco banking deliberately replaces the binary MMU on port 40h;
          * MMU=on is the default, so this is normal, not worth a warning. */

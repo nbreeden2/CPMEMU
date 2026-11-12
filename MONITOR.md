@@ -355,6 +355,20 @@ their status string appended after the port list. Memory ranges
 aren't shown today — no card claims one yet; the column will
 appear when one does.
 
+After the card list, one line per port that more than one card
+decodes. On a real S-100 bus every selected board sees an `OUT`, and an
+`IN` returns the wire-AND of every board driving the bus; the emulator
+does the same.
+
+```
+  shared 40: Cromemco SDI, Cromemco bank  [by design]
+  shared 22: IMSAI SIO-2, Cromemco TU-ART 1A  [OVERLAP]
+```
+
+`[by design]` means the cards declare the port shared, as Cromemco
+bank select on 40h is. `[OVERLAP]` is a configuration clash; cpmemu also
+prints a `bus:` warning for it at startup, and still runs the machine.
+
 `CA` alone is ambiguous (CARDS vs CART); type `CARD`, `CARDS`,
 or `CART` as appropriate.
 

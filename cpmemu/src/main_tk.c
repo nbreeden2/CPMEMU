@@ -969,6 +969,7 @@ int main(int argc, char **argv) {
 
     s100_init();
     io_init();
+    (void)s100_check_overlaps();              /* warn on port overlaps */
     (void)fif_init("127.0.0.1", 13740);       /* harmless probe; FIF=local overrides */
 #ifdef FIF_LOCAL
     if (g_config.fif_local_diskmap) {

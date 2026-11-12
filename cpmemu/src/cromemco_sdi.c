@@ -911,29 +911,26 @@ void cromemco_sdi_card_init(const char *host, uint16_t port, int n_48ktp) {
         sdi.port_tcp = port ? port : 13752;
     }
 
-    /* 48KTP dual-port video RAM. Its bank select is the one-hot OUT 40h,
-     * the same port the CP/M-3 MMU and Cromemco banking use - so the
-     * 48KTP only claims 40h when neither of those owns it (the CP/M 2.2 +
-     * SDI case). Driving both from one profile is not supported yet. */
+    /* 48KTP dual-port video RAM. Its bank select is the one-hot OUT 40h -
+     * the port every Cromemco bank-switched memory board listens to - so
+     * it joins the "cromemco-bank" share group there: with CROMEMCO_BANK
+     * on, both cards see every OUT 40h (the bus broadcasts writes), and
+     * the memory core lets a banked-in 48KTP page cover 4000-FFFF. The
+     * binary Z80pack MMU is not part of that group, so MMU + 48KTP runs
+     * but is reported as a port-40h overlap at startup. */
     sdi.n_boards = n_48ktp;
-    if (sdi.n_boards > 0 &&
-        (g_config.mmu_enabled || g_config.cromemco_bank_enabled)) {
-        fprintf(stderr, "sdi: SDI_48KTP with MMU/CROMEMCO_BANK is not "
-                        "supported yet - 48KTP disabled (both want port 40h)\n");
-        sdi.n_boards = 0;
-    }
 
     /* Watch the whole 48K DMA window (0x4000-0xFFFF) for CPU writes so
      * the tick can stream only the dirty regions (S4). When the 48KTP is
-     * present, also claim OUT 40h for its bank select. */
+     * present, also claim OUT 40h for its bank select. The SDI reads
+     * back FF on 40h, so a shared IN 40h returns the bank card's value. */
     static const uint8_t ports_base[]  = { 0x80, 0x81, 0x82, 0x83 };
-    static const uint8_t ports_48ktp[] = { 0x80, 0x81, 0x82, 0x83, 0x40 };
+    static const uint8_t ports_bank[]  = { 0x40 };
+    s100_register(&sdi_card, ports_base, (int)sizeof ports_base,
+                  0x4000, 0xC000);
     if (sdi.n_boards > 0)
-        s100_register(&sdi_card, ports_48ktp, (int)sizeof ports_48ktp,
-                      0x4000, 0xC000);
-    else
-        s100_register(&sdi_card, ports_base, (int)sizeof ports_base,
-                      0x4000, 0xC000);
+        s100_register_shared(&sdi_card, ports_bank, (int)sizeof ports_bank,
+                             0, 0, "cromemco-bank");
 
     if (sdi.host)
         log_status("sdi: card registered, display target %s:%d, 48KTP=%d\n",

@@ -2,12 +2,30 @@
 #include "memory.h"
 #include "bpio.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #define MAX_CARDS 16
 
-/* Per-port owning card; NULL means the port is unmapped. */
-static s100_card_t *port_cards[256];
+/* Per-port list of every card that decodes the port. A real S-100 bus
+ * lets several boards answer one address: every selected board sees an
+ * OUT, and an IN returns the wire-AND of everything driving the data
+ * lines (low wins; idle lines are pulled up to FF). Almost every port
+ * has zero or one owner, so the dispatch keeps a direct path for that
+ * case and only loops on a shared port.
+ *
+ * `group` names a share-by-design group (e.g. "cromemco-bank" for the
+ * Cromemco bank-select port 40h, which every banked memory board and the
+ * 48KTP listen to). A port whose owners all carry the same non-NULL
+ * group is expected to be shared; any other multi-owner port is reported
+ * by s100_check_overlaps() as a configuration overlap. */
+typedef struct {
+    s100_card_t *card;
+    const char  *group;
+} port_owner_t;
+
+static port_owner_t port_owners[256][S100_MAX_SHARE];
+static uint8_t      port_nowners[256];
 
 /* List of every registered card, in registration order. */
 static s100_card_t *all_cards[MAX_CARDS];
@@ -39,7 +57,8 @@ static uint16_t g_port_last_read [256];
 static uint16_t g_port_last_write[256];
 
 void s100_init(void) {
-    memset(port_cards, 0, sizeof port_cards);
+    memset(port_owners, 0, sizeof port_owners);
+    memset(port_nowners, 0, sizeof port_nowners);
     memset(all_cards, 0, sizeof all_cards);
     memset(watch_entries, 0, sizeof watch_entries);
     memset(g_watch_bits, 0, sizeof g_watch_bits);
@@ -53,6 +72,13 @@ void s100_init(void) {
 void s100_register(s100_card_t *card,
                    const uint8_t *ports, int nports,
                    uint16_t mem_base, uint16_t mem_size) {
+    s100_register_shared(card, ports, nports, mem_base, mem_size, NULL);
+}
+
+void s100_register_shared(s100_card_t *card,
+                          const uint8_t *ports, int nports,
+                          uint16_t mem_base, uint16_t mem_size,
+                          const char *group) {
     if (!card) return;
 
     /* Add to the broadcast list (tick/reset/shutdown). De-dup so a
@@ -68,10 +94,29 @@ void s100_register(s100_card_t *card,
         all_cards[all_count++] = card;
     }
 
-    /* Claim ports. Last registration for a given port wins, which
-     * lets tests or optional cards override defaults. */
+    /* Claim ports. A card is listed once per port even if it registers
+     * that port again (the SIO-2 driver shares one card_t across its
+     * instances and demuxes by port); a later registration with a group
+     * updates the group. Further cards on the same port join the list. */
     for (int i = 0; i < nports; i++) {
-        port_cards[ports[i]] = card;
+        uint8_t p = ports[i];
+        int k, n = port_nowners[p];
+        for (k = 0; k < n; k++) {
+            if (port_owners[p][k].card == card) {
+                if (group) port_owners[p][k].group = group;
+                break;
+            }
+        }
+        if (k < n) continue;
+        if (n >= S100_MAX_SHARE) {
+            fprintf(stderr, "bus: port %02X has more than %d cards - '%s' "
+                            "not attached\n", p, S100_MAX_SHARE,
+                    card->name ? card->name : "(unnamed)");
+            continue;
+        }
+        port_owners[p][n].card  = card;
+        port_owners[p][n].group = group;
+        port_nowners[p] = (uint8_t)(n + 1);
     }
 
     /* Set watch bits for the claimed memory range and record the card
@@ -110,17 +155,34 @@ void s100_tick_all(void) {
 }
 
 uint8_t s100_port_in(uint8_t port) {
-    s100_card_t *c = port_cards[port];
-    uint8_t v = (c && c->port_in) ? c->port_in(port) : 0xFF;
+    /* Unmapped ports float high (0xFF). A shared port returns the
+     * wire-AND of every decoding card: each card's port_in runs (read
+     * side effects happen on every board, as on the real bus) and low
+     * bits win. A card with no port_in leaves the bus at 0xFF. */
+    int n = port_nowners[port];
+    uint8_t v = 0xFF;
+    if (n == 1) {
+        s100_card_t *c = port_owners[port][0].card;
+        if (c->port_in) v = c->port_in(port);
+    } else {
+        for (int k = 0; k < n; k++) {
+            s100_card_t *c = port_owners[port][k].card;
+            if (c->port_in) v &= c->port_in(port);
+        }
+    }
     g_port_last_read[port] = (uint16_t)(0x100u | v);
-    return v;          /* unmapped ports float high (0xFF) */
+    return v;
 }
 
 void s100_port_out(uint8_t port, uint8_t val) {
     g_port_last_write[port] = (uint16_t)(0x100u | val);
-    s100_card_t *c = port_cards[port];
-    if (c && c->port_out) c->port_out(port, val);
-    /* writes to unmapped ports are silently dropped */
+    /* Every card that decodes the port sees the write strobe. Writes
+     * to unmapped ports are silently dropped. */
+    int n = port_nowners[port];
+    for (int k = 0; k < n; k++) {
+        s100_card_t *c = port_owners[port][k].card;
+        if (c->port_out) c->port_out(port, val);
+    }
 }
 
 uint16_t s100_port_last_read (uint8_t port) { return g_port_last_read [port]; }
@@ -140,13 +202,81 @@ const s100_card_t *s100_card_at(int idx) {
     return all_cards[idx];
 }
 
-int s100_port_owner(uint8_t port) {
-    s100_card_t *c = port_cards[port];
-    if (!c) return -1;
+int s100_port_owner_count(uint8_t port) {
+    return port_nowners[port];
+}
+
+int s100_port_owner_at(uint8_t port, int k) {
+    if (k < 0 || k >= port_nowners[port]) return -1;
+    s100_card_t *c = port_owners[port][k].card;
     for (int i = 0; i < all_count; i++) {
         if (all_cards[i] == c) return i;
     }
     return -1;     /* unreachable: every claimed port's owner is in all_cards */
+}
+
+int s100_port_owned_by(uint8_t port, int idx) {
+    for (int k = 0; k < port_nowners[port]; k++) {
+        if (s100_port_owner_at(port, k) == idx) return 1;
+    }
+    return 0;
+}
+
+int s100_port_shared_by_design(uint8_t port) {
+    int n = port_nowners[port];
+    if (n < 2) return 0;
+    const char *g = port_owners[port][0].group;
+    if (!g) return 0;
+    for (int k = 1; k < n; k++) {
+        const char *gk = port_owners[port][k].group;
+        if (!gk || strcmp(gk, g) != 0) return 0;
+    }
+    return 1;
+}
+
+/* Same owner set (order-insensitive) on two ports? Used to collapse a
+ * run of overlapping ports into one warning line. */
+static int same_owners(uint8_t a, uint8_t b) {
+    if (port_nowners[a] != port_nowners[b]) return 0;
+    for (int i = 0; i < port_nowners[a]; i++) {
+        int found = 0;
+        for (int j = 0; j < port_nowners[b]; j++) {
+            if (port_owners[a][i].card == port_owners[b][j].card) {
+                found = 1; break;
+            }
+        }
+        if (!found) return 0;
+    }
+    return 1;
+}
+
+int s100_check_overlaps(void) {
+    int warned = 0;
+    int p = 0;
+    while (p < 256) {
+        if (port_nowners[p] < 2 || s100_port_shared_by_design((uint8_t)p)) {
+            p++;
+            continue;
+        }
+        int end = p;
+        while (end + 1 < 256 && port_nowners[end + 1] >= 2 &&
+               !s100_port_shared_by_design((uint8_t)(end + 1)) &&
+               same_owners((uint8_t)p, (uint8_t)(end + 1))) {
+            end++;
+        }
+        if (end == p) fprintf(stderr, "bus: port %02X decoded by", p);
+        else          fprintf(stderr, "bus: ports %02X-%02X decoded by", p, end);
+        for (int k = 0; k < port_nowners[p]; k++) {
+            const s100_card_t *c = port_owners[p][k].card;
+            fprintf(stderr, "%s %s", k == 0 ? "" :
+                    (k == port_nowners[p] - 1 ? " and" : ","),
+                    c->name ? c->name : "(unnamed)");
+        }
+        fprintf(stderr, " (reads wire-AND, writes reach every card)\n");
+        warned++;
+        p = end + 1;
+    }
+    return warned;
 }
 
 void s100_mem_write_notify(uint16_t addr, uint8_t val) {

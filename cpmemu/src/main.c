@@ -331,6 +331,12 @@ int main(int argc, char **argv) {
         log_status("dazzler: disabled by config\n");
     }
 
+    /* Every card is registered now: report any port two or more cards
+     * decode outside a share-by-design group. The machine still runs
+     * (period-correct: real S-100 let you strap two boards onto one
+     * port) - reads wire-AND, writes reach every card. */
+    (void)s100_check_overlaps();
+
     /* Control protocol — TCP listener for programmatic access (MCP
      * bridge, test scripts). Disabled if CONTROL_PORT = 0. */
     (void)control_init(g_config.control_port);
