@@ -1,0 +1,39 @@
+
+Memon/GO F800
+80 2.6 by M.Eberhard
+RAM: F78F
+>BO
+Booting
+62K CP/M VERS 2.2 D01
+
+A>DIR
+ASM     .COM : BYE     .COM : CD      .COM : CLS     .COM
+COL132  .COM : COL80   .COM : CPM62   .SYS : D       .COM
+DDT     .COM : DHORIZ  .COM : DUMP    .COM : EI      .COM
+GDEMO   .COM : HEDIT   .COM : HELLO   .TXT : KSCOPE  .COM
+LOAD    .COM : MAC     .COM : MEMMAP  .COM : MOVCPM  .COM
+PIP     .COM : PLOT2   .C   : PORTA   .SUB : PORTB   .SUB
+QPIP    .COM : QSTAT   .COM : QSUB    .COM : SATTR   .COM
+SCOPY   .COM : SDIR    .COM : SEDIT-A .COM : SEDIT   .COM
+SID     .COM : STAT    .COM : SURVEY  .COM : SYSGEN  .COM
+VIEW    .COM : VMODE   .COM : XSUB    .COM
+A>
+*** MONITOR ***
+Z80 STOPPED at PC=F441
+F441  E6 02        AND 02
+MON> CARDS
+  IMSAI SIO-2         ports: 02-05 08
+  IMSAI FIF           ports: FD
+  Am9511 APU          ports: A2-A3
+MON> 
+
+[step] send='GO F800\r' expect='>' -> OK
+[step] send='BO\r' expect='A>' -> OK
+[step] send='DIR\r' expect='A>' -> OK
+[cards]
+CARDS
+  IMSAI SIO-2         ports: 02-05 08
+  IMSAI FIF           ports: FD
+  Am9511 APU          ports: A2-A3
+MON> 
+[note] killed (no clean exit)

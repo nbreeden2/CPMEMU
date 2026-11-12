@@ -1,0 +1,40 @@
+GO C000
+
+Preparing to boot, ESC to abort
+
+Standby
+
+CDOS version 02.58
+Cromemco Disk Operating System
+Copyright (C) 1977, 1983 Cromemco, Inc. 
+
+A.DIR
+CDOS      COM    14K           CDOSGEN   COM    33K       
+BATCH     COM     3K           DUMP      COM     4K       
+XFER      COM     8K           EDIT      COM     7K       
+INIT282   COM    12K           RDOS      COM     5K       
+STAT      COM     9K           WRTSYS    COM     2K       
+INIT271   COM    11K           BASIC     COM    19K       
+BYE       COM     1K           WM        HLP     3K       
+CLS       COM     1K           WM        COM    11K       
+W         COM     1K           R         COM     1K       
+*** 18 Files, 21 Entries, 145 K Displayed, 96 K Left ***
+A.
+*** MONITOR ***
+Z80 STOPPED at PC=EEC9
+EEC9  46           LD B,(HL)
+MON> CARDS
+  Cromemco TU-ART 0A  ports: 00-03 05-09
+  Cromemco 16FDC      ports: 04 30-34
+  Cromemco bank       ports: 40
+MON> 
+
+[step] send='GO C000\r' expect='A\\.' -> OK
+[step] send='DIR\r' expect='A\\.' -> OK
+[cards]
+CARDS
+  Cromemco TU-ART 0A  ports: 00-03 05-09
+  Cromemco 16FDC      ports: 04 30-34
+  Cromemco bank       ports: 40
+MON> 
+[note] killed (no clean exit)

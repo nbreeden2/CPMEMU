@@ -1,0 +1,66 @@
+GO C000
+
+Preparing to boot, ESC to abort
+
+Standby
+
+Floppy = 1, Hard disk = 2
+Enter major root device number: 2
+hd0 = 0, hd1 = 1, hd2 = 2
+Enter minor root device number: 0
+
+CROMIX Operating System version 11.27
+Copyright (c) 1980, 1984 Cromemco, Inc.
+	   Friday, November 12, 1926		12:00:02
+DATE (mm/dd/yy): 11/12/26
+TIME (hh:mm:ss): 12:00:00
+	   Friday, November 12, 1926		12:00:00
+PID = 8
+
+CROMIX Operating System version 11.27
+Copyright (c) 1980, 1984 Cromemco, Inc.
+
+Login: system
+
+Logged in system Nov-12-1926 12:00:00 on tty1
+
+Welcome to Cromix 11.27
+# mount
+/dev/root        /
+/dev/hd1         /hd1
+/dev/hd2         /hd2
+# shutdown
+
+Broadcast message ....
+System shutdown in 5 seconds
+
+Time until system shutdown: 5 4 3 2 1 0 
+System shutdown in progress
+System shutdown complete
+
+*** MONITOR ***
+Z80 STOPPED at PC=2964
+2964  FD 19        ADD IY,DE
+MON> CARDS
+  Cromemco TU-ART 0A  ports: 00-03 05-09
+  Cromemco 16FDC      ports: 04 30-34
+  Cromemco WDI-II     ports: E0-EF
+  Cromemco bank       ports: 40
+MON> 
+
+[step] send='GO C000\r' expect='major root device number:' -> OK
+[step] send='2\r' expect='minor root device number:' -> OK
+[step] send='0\r' expect='DATE \\(mm/dd/yy\\):' -> OK
+[step] send='11/12/26\r' expect='(?i)time.*:' -> OK
+[step] send='12:00:00\r' expect='(?i)login:' -> OK
+[step] send='system\r' expect='# ' -> OK
+[step] send='mount\r' expect='# ' -> OK
+[step] send='shutdown\r' expect='System shutdown complete' -> OK
+[cards]
+CARDS
+  Cromemco TU-ART 0A  ports: 00-03 05-09
+  Cromemco 16FDC      ports: 04 30-34
+  Cromemco WDI-II     ports: E0-EF
+  Cromemco bank       ports: 40
+MON> 
+[note] killed (no clean exit)

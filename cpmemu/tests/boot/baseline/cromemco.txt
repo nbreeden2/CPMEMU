@@ -1,0 +1,39 @@
+GO C000
+
+Preparing to boot, ESC to abort
+
+Standby
+
+
+64k CP/M version 2.2
+
+A>DIR
+A: CROBIOS  ASM : CROBOOT  ASM : CROBOOT  PRN : CROBOOT  HEX
+A: CROBOOT  SYM : CROBIOS  PRN : CROBIOS  HEX : PIP      COM
+A: MAC      COM : CROBIOS  SYM : SYSGEN   SUB : ASM      COM
+A: DDT      COM : MOVCPM   COM : SYSGEN   COM : CPM64    SYS
+A: SUBMIT   COM : XSUB     COM : CLS      COM : DUMP     COM
+A: ED       COM : LOAD     COM : SDIR     COM : STAT     COM
+A: XDIR     COM : WM       HLP : SURVEY   MAC : SURVEY   COM
+A: CDOSCPM  COM : CDOSCPM  DOC : CDOSCPM  Z80 : RDOS     COM
+A: INIT     COM : WM       COM : VIEW     COM : BYE      COM
+A: R        COM : W        COM : A        $$$
+A>
+*** MONITOR ***
+Z80 STOPPED at PC=FCD4
+FCD4  C8           RET Z
+MON> CARDS
+  Cromemco TU-ART 0A  ports: 00-03 05-09
+  Cromemco 16FDC      ports: 04 30-34
+MON> 
+
+[step] send='GO C000\r' expect='C000' -> OK
+[step] send='\r' expect='Preparing' -> OK
+[step] send=None expect='A>' -> OK
+[step] send='DIR\r' expect='A>' -> OK
+[cards]
+CARDS
+  Cromemco TU-ART 0A  ports: 00-03 05-09
+  Cromemco 16FDC      ports: 04 30-34
+MON> 
+[note] killed (no clean exit)

@@ -1,0 +1,39 @@
+
+
+ALTMON 1.1 
+*GO F800
+BOOT 
+
+48K CP/M
+Version 2.2mits (07/28/80)
+Copyright 1980 by Burcon Inc.
+
+A>OOT
+OOT?
+
+A>DIR
+A: L80      COM : LADDER   COM : ED       COM : ASM      COM
+A: DUMP     COM : XSUB     COM : FORMAT   COM : LS       COM
+A: SUBMIT   COM : LOAD     COM : SURVEY   COM : VIEW     COM
+A: LADDER   DAT : LUNAR    BAS : M80      COM : MAC      COM
+A: MBASIC   COM : PIP      COM : STAT     COM : DDT      COM
+A: PCPUT    COM : NSWP     COM : SYSGEN   COM : PCGET    COM
+A: IOTEST   BAS : OTHELLO  COM : STARTRK  BAS : TICTAK   BAS
+A: WM       COM : WM       HLP : CRC      COM
+*** MONITOR ***
+Z80 STOPPED at PC=BB0C
+BB0C  E6 08        AND 08
+MON> CARDS
+  Altair 88-2SIO      ports: 10-13
+  Altair 88-DCDD      ports: 08-0A
+MON> 
+
+[step] send='GO F800\r' expect='\\*' -> OK
+[step] send='BOOT\r' expect='A>' -> OK
+[step] send='DIR\r' expect='A>' -> OK
+[cards]
+CARDS
+  Altair 88-2SIO      ports: 10-13
+  Altair 88-DCDD      ports: 08-0A
+MON> 
+[note] killed (no clean exit)

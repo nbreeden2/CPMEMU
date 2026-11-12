@@ -1,0 +1,27 @@
+GO C000
+
+Preparing to boot, ESC to abort
+
+Standby
+
+*** MONITOR ***
+Z80 STOPPED at PC=C2AB
+C2AB  B3           OR E
+MON> CARDS
+  Cromemco TU-ART 0A  ports: 00-03 05-09
+  Cromemco 16FDC      ports: 04 30-34
+  IMSAI CP-A          ports: FF
+  Z80pack MMU         ports: 40 F3
+MON> 
+
+[step] send='GO C000\r' expect='C000' -> OK
+[step] send='\r' expect='Preparing' -> OK
+[step] send=None expect='A>' -> TIMEOUT
+[cards]
+CARDS
+  Cromemco TU-ART 0A  ports: 00-03 05-09
+  Cromemco 16FDC      ports: 04 30-34
+  IMSAI CP-A          ports: FF
+  Z80pack MMU         ports: 40 F3
+MON> 
+[note] killed (no clean exit)
