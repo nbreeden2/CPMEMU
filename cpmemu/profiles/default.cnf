@@ -4,11 +4,13 @@
 #
 # The machine it sets up is the minimal console machine (like quiet.cnf):
 # the built-in FIF disk core, an IMSAI SIO-2 with channel A on the cpmemu
-# window, every other card off.
+# window. Every card is off unless the profile switches it on, so a
+# profile only needs the cards it fits and their settings.
 #     cpmemu --profile default
 # At MON> type GO F800, then BO, to boot CP/M.
 #
-# Lines starting with # are comments; remove the # to use a setting.
+# Lines starting with # are comments; remove the # to use a setting
+# (for a card, its "# NAME = on" line fits it).
 # Booleans take on/off, yes/no, true/false or 1/0. Hex values may be
 # written 18 or 0x18. INCLUDE <file> pulls in another file; [NAME] starts a
 # section whose keys get the NAME_ prefix ([SIO2] CHA = cmd is SIO2_CHA).
@@ -68,7 +70,7 @@ SIO2_CHA_BAUD = 9600
 # SIO2_CHB_BAUD = 0
 # --- SIO2B: ports 22-25 28 ---
 # Install this SIO-2 (needs a channel backend that is not off).  [on | off]
-SIO2B = off
+# SIO2B = on
 # Jumpered 16-port block (00, 10, ... F0). Default: SIO2 00, SIO2B 20; SIO2C/SIO2D must set it.  [hex 00-F0]
 # SIO2B_BASE = 20
 # Channel A backend.  [serial backend, see the top of this file]
@@ -81,7 +83,7 @@ SIO2B = off
 # SIO2B_CHB_BAUD = 0
 # --- SIO2C: no default address - set SIO2C_BASE ---
 # Install this SIO-2 (needs a channel backend that is not off).  [on | off]
-SIO2C = off
+# SIO2C = on
 # Jumpered 16-port block (00, 10, ... F0). Default: SIO2 00, SIO2B 20; SIO2C/SIO2D must set it.  [hex 00-F0]
 # SIO2C_BASE =
 # Channel A backend.  [serial backend, see the top of this file]
@@ -94,7 +96,7 @@ SIO2C = off
 # SIO2C_CHB_BAUD = 0
 # --- SIO2D: no default address - set SIO2D_BASE ---
 # Install this SIO-2 (needs a channel backend that is not off).  [on | off]
-SIO2D = off
+# SIO2D = on
 # Jumpered 16-port block (00, 10, ... F0). Default: SIO2 00, SIO2B 20; SIO2C/SIO2D must set it.  [hex 00-F0]
 # SIO2D_BASE =
 # Channel A backend.  [serial backend, see the top of this file]
@@ -110,7 +112,7 @@ SIO2D = off
 # Decodes a 4-port block.
 # --- SIO88: ports 10-13 ---
 # Install this 88-2SIO (needs a channel backend that is not off).  [on | off]
-SIO88 = off
+# SIO88 = on
 # Jumpered 4-port base (00, 04, ... FC). Default: SIO88 10, SIO88B 14; SIO88C/SIO88D must set it.  [hex 00-FC]
 # SIO88_BASE = 10
 # Channel A backend.  [serial backend, see the top of this file]
@@ -123,7 +125,7 @@ SIO88 = off
 # SIO88_CHB_BAUD = 0
 # --- SIO88B: ports 14-17 ---
 # Install this 88-2SIO (needs a channel backend that is not off).  [on | off]
-SIO88B = off
+# SIO88B = on
 # Jumpered 4-port base (00, 04, ... FC). Default: SIO88 10, SIO88B 14; SIO88C/SIO88D must set it.  [hex 00-FC]
 # SIO88B_BASE = 14
 # Channel A backend.  [serial backend, see the top of this file]
@@ -136,7 +138,7 @@ SIO88B = off
 # SIO88B_CHB_BAUD = 0
 # --- SIO88C: no default address - set SIO88C_BASE ---
 # Install this 88-2SIO (needs a channel backend that is not off).  [on | off]
-SIO88C = off
+# SIO88C = on
 # Jumpered 4-port base (00, 04, ... FC). Default: SIO88 10, SIO88B 14; SIO88C/SIO88D must set it.  [hex 00-FC]
 # SIO88C_BASE =
 # Channel A backend.  [serial backend, see the top of this file]
@@ -149,7 +151,7 @@ SIO88C = off
 # SIO88C_CHB_BAUD = 0
 # --- SIO88D: no default address - set SIO88D_BASE ---
 # Install this 88-2SIO (needs a channel backend that is not off).  [on | off]
-SIO88D = off
+# SIO88D = on
 # Jumpered 4-port base (00, 04, ... FC). Default: SIO88 10, SIO88B 14; SIO88C/SIO88D must set it.  [hex 00-FC]
 # SIO88D_BASE =
 # Channel A backend.  [serial backend, see the top of this file]
@@ -164,25 +166,31 @@ SIO88D = off
 # ===== Cromemco TU-ART serial (Cromemco) =====
 # Each instance is one TU-ART channel; 0A carries the timers.
 # --- TUART0A: ports 00-03 05-09 ---
-# Channel backend; installs the channel when not off.  [serial backend, see the top of this file]
-# TUART0A =
+# Fit this TU-ART. (The older form, a backend here such as TUART0A = cmd, also fits it and sets its channel backend.)  [on | off]
+# TUART0A = on
+# Channel backend. Not set = nothing attached (the channel is idle).  [serial backend, see the top of this file]
+# TUART0A_CHA =
 # TX throttle in baud (0 = unthrottled).  [0-1000000]
 # TUART0A_BAUD = 0
 # --- TUART1A: ports 20-24 ---
-# Channel backend; installs the channel when not off.  [serial backend, see the top of this file]
-# TUART1A =
+# Fit this TU-ART. (The older form, a backend here such as TUART0A = cmd, also fits it and sets its channel backend.)  [on | off]
+# TUART1A = on
+# Channel backend. Not set = nothing attached (the channel is idle).  [serial backend, see the top of this file]
+# TUART1A_CHA =
 # TX throttle in baud (0 = unthrottled).  [0-1000000]
 # TUART1A_BAUD = 0
 # --- TUART1B: ports 50-54 ---
-# Channel backend; installs the channel when not off.  [serial backend, see the top of this file]
-# TUART1B =
+# Fit this TU-ART. (The older form, a backend here such as TUART0A = cmd, also fits it and sets its channel backend.)  [on | off]
+# TUART1B = on
+# Channel backend. Not set = nothing attached (the channel is idle).  [serial backend, see the top of this file]
+# TUART1B_CHA =
 # TX throttle in baud (0 = unthrottled).  [0-1000000]
 # TUART1B_BAUD = 0
 
 # ===== IMSAI FIF floppy interface (IMSAI) =====
 # Ports: FD
 # One disk controller at a time: FIF / DCDD / CFDC.
-# Disk backend: internal (built-in disk core), fdcserver (fdcServer over TCP) or off. Required: without it cpmemu stops (exit 2); --no-config runs RAM-only.  [internal | fdcserver | off]
+# Disk backend: internal (built-in disk core), fdcserver (fdcServer over TCP) or off. No FIF line = no FIF controller, like any card.  [internal | fdcserver | off]
 FIF = internal
 # internal backend: the diskmap.json to serve (default disks\diskmap.json).  [path, relative to this file]
 FIF_DISKMAP = ..\disks\FIF\diskmap.json
@@ -195,7 +203,7 @@ FIF_DISKMAP = ..\disks\FIF\diskmap.json
 # ===== IMSAI CP-A front panel (IMSAI) =====
 # Ports: FF
 # Install the front panel.  [on | off]
-CPA = off
+# CPA = on
 # Preset the data switches at startup. RDOS reads them as boot options (10 = fixed baud, used by the cdos profile); MON> KEY sets them live.  [hex 00-FF]
 # SWITCHES =
 
@@ -203,7 +211,7 @@ CPA = off
 # Ports: 08-0A
 # Port 08 is also SIO-2 card 1's control port.
 # Install the 88-DCDD floppy controller.  [on | off]
-DCDD = off
+# DCDD = on
 # Folder prefix for bare DCDD_DRIVE_* filenames.  [path, relative to this file]
 # DCDD_PATH =
 # Drive A .dsk image.  [path, relative to this file]
@@ -221,7 +229,7 @@ DCDD = off
 # Ports: 04 30-34
 # Port 04 sits in SIO-2 block 00-0F.
 # Install the 16FDC floppy controller.  [on | off]
-CFDC = off
+# CFDC = on
 # Folder of the .dsk images.  [path, relative to this file]
 # CFDC_DISKS_DIR =
 # Drive A image in CFDC_DISKS_DIR (format from its size). MON> CFDC mounts are saved to a file that holds only CFDC keys, e.g. CFDC.disks.cnf.  [text]
@@ -238,7 +246,7 @@ CFDC = off
 # Decodes a 16-port block.
 # Coexists with any floppy controller.
 # Install the WDI-II hard-disk controller. Coexists with the floppy controller (cromix boots from hd0.hdd).  [on | off]
-WDI = off
+# WDI = on
 # Folder of hd0..hd2.hdd (default: CFDC_DISKS_DIR).  [path, relative to this file]
 # WDI_DISKS_DIR =
 
@@ -246,7 +254,7 @@ WDI = off
 # Ports: 0E-0F (moves with the base)
 # Stock software expects 0E/0F; moving it needs patched software.
 # Install the Dazzler.  [on | off]
-DAZZLER = off
+# DAZZLER = on
 # Strapped port pair. Stock Dazzler software expects 0E; moving it needs patched software.  [hex 00-FE]
 # DAZZLER_BASE = 0E
 # dazzler-display address, e.g. 127.0.0.1:13750.  [host:port]
@@ -256,7 +264,7 @@ DAZZLER = off
 # Ports: 80-83
 # Port 40 is used only with SDI_48KTP; the 48KTP pages sit at 4000-FFFF when banked in.
 # Install the SDI.  [on | off]
-SDI = off
+# SDI = on
 # sdi-display host (unset = no display).  [IPv4 host]
 # SDI_HOST =
 # sdi-display TCP port.  [1-65535]
@@ -267,13 +275,13 @@ SDI = off
 # ===== Cromemco bank select (Cromemco) =====
 # Ports: 40
 # Cromemco one-hot banking on 40h + C000-DFFF boot-ROM overlay (replaces MMU).  [on | off]
-CROMEMCO_BANK = off
+# CROMEMCO_BANK = on
 
 # ===== Cromemco D+7A analog I/O (Cromemco) =====
 # Ports: 18-1F (moves with the base)
 # Decodes an 8-port block.
 # Install the D+7A analog I/O card.  [on | off]
-D7A = off
+# D7A = on
 # Jumpered 8-port block (00, 08, ... F8).  [hex 00-F8]
 # D7A_BASE = 18
 #   (D7A_PORT_BASE is an older name for D7A_BASE.)
@@ -287,12 +295,12 @@ D7A = off
 # ===== Am9511 APU =====
 # Ports: A2-A3
 # Install the Am9511 floating-point coprocessor.  [on | off]
-APU = off
+# APU = on
 
 # ===== Chiptune sound card =====
 # Ports: B0 (moves with the base)
 # Install the sound card.  [on | off]
-SOUND = off
+# SOUND = on
 # Bus port the card answers on.  [hex 00-FF]
 # SOUND_BASE = B0
 #   (SOUND_PORT is an older name for SOUND_BASE.)
@@ -305,7 +313,7 @@ SOUND = off
 # Ports: B2-B3 (moves with the base)
 # Optional section of the sound card.
 # Fit the sound card's MIDI UART (needs SOUND = on).  [on | off]
-SOUND_MIDI = off
+# SOUND_MIDI = on
 # UART base (base = control, +1 = data).  [hex 00-FE]
 # SOUND_MIDI_BASE = B2
 #   (SOUND_MIDI_PORT is an older name for SOUND_MIDI_BASE.)
@@ -316,7 +324,9 @@ SOUND_MIDI = off
 
 # ===== IMSAI PTR-300 printer interface (IMSAI) =====
 # Ports: F6 (moves with the base)
-# Printer output backend; installs the card when not off.  [serial backend, see the top of this file]
+# Fit the printer interface. (Without a PTR300 line, a PTR300_BACKEND that isn't off also fits it - the older form.)  [on | off]
+# PTR300 = on
+# Where printed output goes. Not set = no printer attached (the port reads FF).  [serial backend, see the top of this file]
 # PTR300_BACKEND =
 # Bus port the card answers on.  [hex 00-FF]
 # PTR300_BASE = F6
@@ -328,9 +338,9 @@ SOUND_MIDI = off
 # Ports: 40 F3
 # Shares port 40 with CROMEMCO_BANK (which wins) and the SDI's 48KTP (cpmemu warns).
 # Z80pack binary bank-select MMU (CP/M 3). Not for Cromemco software.  [on | off]
-MMU = off
+# MMU = on
 
 # ===== Z80pack real-time clock =====
 # Ports: 41-42
 # Z80pack real-time clock.  [on | off]
-RTC = off
+# RTC = on

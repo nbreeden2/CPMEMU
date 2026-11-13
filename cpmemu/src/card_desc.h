@@ -100,6 +100,13 @@ typedef struct {
                                        the schema and the editor        */
 } card_desc_t;
 
+/* Starting values the profile editor writes when a card instance is
+ * switched on (TUART0A -> TUART0A_CHA = cmd). Editor-only: cpmemu never
+ * applies them. */
+typedef struct { const char *inst, *key, *value; } card_start_t;
+int                 card_desc_start_count(void);
+const card_start_t *card_desc_start_at(int i);
+
 int                card_desc_count(void);
 const card_desc_t *card_desc_at(int idx);
 const card_desc_t *card_desc_find(const char *id);

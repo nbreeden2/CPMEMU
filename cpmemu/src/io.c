@@ -598,26 +598,27 @@ void io_init(void) {
      * the rationale is that a profile composed by includes shouldn't
      * have its card-level decision silently re-enabled by a stray
      * channel spec further down. */
-    /* Serial card instances (SIO2..SIO2D, SIO88..SIO88D): install when
-     * enabled and a channel is not off; base from <name>_BASE or the
-     * descriptor default (config_load already rejected a missing one). */
+    /* Serial card instances (SIO2..SIO2D, SIO88..SIO88D): a card that is
+     * switched on is fitted and answers its ports, like a real board on
+     * the bus, even with nothing attached to its channels (they stay
+     * idle). Base from <name>_BASE or the descriptor default (config_load
+     * already rejected a missing one). */
     const card_desc_t *d_sio2  = card_desc_find("SIO2");
     const card_desc_t *d_sio88 = card_desc_find("SIO88");
     int install_sio2[CFG_UART_INSTANCES], install_sio88[CFG_UART_INSTANCES];
     int any_uart = 0;
     for (int i = 0; i < CFG_UART_INSTANCES; i++) {
-        const cfg_uart_card_t *c2 = &g_config.sio2[i], *c8 = &g_config.sio88[i];
-        install_sio2[i]  = c2->enabled &&
-            (!spec_is_off(c2->cha_spec) || !spec_is_off(c2->chb_spec)) &&
-            card_desc_effective_base(d_sio2, i) >= 0;
-        install_sio88[i] = c8->enabled &&
-            (!spec_is_off(c8->cha_spec) || !spec_is_off(c8->chb_spec)) &&
-            card_desc_effective_base(d_sio88, i) >= 0;
+        install_sio2[i]  = g_config.sio2[i].enabled &&
+                           card_desc_effective_base(d_sio2, i) >= 0;
+        install_sio88[i] = g_config.sio88[i].enabled &&
+                           card_desc_effective_base(d_sio88, i) >= 0;
         any_uart |= install_sio2[i] | install_sio88[i];
     }
-    int install_tuart0a = !spec_is_off(g_config.tuart0a_spec);
-    int install_tuart1a = !spec_is_off(g_config.tuart1a_spec);
-    int install_tuart1b = !spec_is_off(g_config.tuart1b_spec);
+    /* TU-ARTs: TUARTxx = on fits one (the older TUARTxx = <backend> form
+     * sets the same flag); TUARTxx_CHA attaches a backend. */
+    int install_tuart0a = g_config.tuart0a_enabled;
+    int install_tuart1a = g_config.tuart1a_enabled;
+    int install_tuart1b = g_config.tuart1b_enabled;
 
     /* has_proper = any per-channel UART card or TU-ART will install.
      * Suppresses the SIO placeholder fallback so the user's chosen
@@ -665,18 +666,17 @@ void io_init(void) {
      * has_proper above so any TUART install suppresses the SIO
      * fallback. Backend = NULL is legal (card registers, channel
      * reads as no-carrier). */
-    if (install_tuart0a) {
-        serial_backend_t *be = io_pick_backend(g_config.tuart0a_spec);
-        cromemco_tuart_0a_init(be);
-    }
-    if (install_tuart1a) {
-        serial_backend_t *be = io_pick_backend(g_config.tuart1a_spec);
-        cromemco_tuart_1a_init(be);
-    }
-    if (install_tuart1b) {
-        serial_backend_t *be = io_pick_backend(g_config.tuart1b_spec);
-        cromemco_tuart_1b_init(be);
-    }
+    /* No backend given = nothing attached (NULL), NOT the console:
+     * io_pick_backend(NULL) would return cmd. */
+    if (install_tuart0a)
+        cromemco_tuart_0a_init(spec_is_off(g_config.tuart0a_spec) ? NULL
+                               : io_pick_backend(g_config.tuart0a_spec));
+    if (install_tuart1a)
+        cromemco_tuart_1a_init(spec_is_off(g_config.tuart1a_spec) ? NULL
+                               : io_pick_backend(g_config.tuart1a_spec));
+    if (install_tuart1b)
+        cromemco_tuart_1b_init(spec_is_off(g_config.tuart1b_spec) ? NULL
+                               : io_pick_backend(g_config.tuart1b_spec));
 
     /* VT100/VT132 AUX-port relay. When CON_AUX names a backend, wire it
      * onto the console (CMD) backend: console TX bytes bracketed by the
@@ -769,16 +769,21 @@ void io_init(void) {
     if (g_config.apu_enabled) am9511_card_init();
     else                       log_status("apu: disabled by config\n");
 
-    /* PTR-300 line printer card. Only installed if the user wired
-     * a backend in CPMEMU.CNF; otherwise the printer port stays
-     * unmapped and the BIOS sees the bus pull-up 0xFF (= "no
-     * printer attached"). PTR300_BACKEND=off also skips install. */
-    if (!spec_is_off(g_config.ptr300_backend_spec)) {
-        serial_backend_t *pb = io_pick_backend(g_config.ptr300_backend_spec);
-        if (pb) ptr300_init(g_config.ptr300_port, pb, g_config.ptr300_idle_ms);
-        else fprintf(stderr,
-                "ptr-300: backend spec '%s' failed; printer not installed\n",
-                g_config.ptr300_backend_spec);
+    /* PTR-300 line printer card. PTR300 = on fits it; with no
+     * PTR300 key, a PTR300_BACKEND that isn't off fits it (the older
+     * form). Fitted with no backend = no printer attached: the port
+     * reads FF, which the BIOS takes as "no printer". */
+    int has_ptr_backend = !spec_is_off(g_config.ptr300_backend_spec);
+    int fit_ptr = g_config.ptr300_enabled == 1 ||
+                  (g_config.ptr300_enabled == -1 && has_ptr_backend);
+    if (fit_ptr) {
+        serial_backend_t *pb = has_ptr_backend ? io_pick_backend(g_config.ptr300_backend_spec)
+                                               : NULL;
+        if (has_ptr_backend && !pb)
+            fprintf(stderr, "ptr-300: backend spec '%s' failed; printer not installed\n",
+                    g_config.ptr300_backend_spec);
+        else
+            ptr300_init(g_config.ptr300_port, pb, g_config.ptr300_idle_ms);
     }
 
     if (g_config.sound_enabled) {

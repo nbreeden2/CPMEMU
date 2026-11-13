@@ -427,6 +427,13 @@ static int check_uart_instances(void) {
     return bad;
 }
 
+/* The TU-ART instance a TUARTxx / TUARTxx_CHA key names. */
+static void tuart_fields(const char *key, int **en, char ***spec) {
+    if (_strnicmp(key, "TUART0A", 7) == 0) { *en = &g_config.tuart0a_enabled; *spec = &g_config.tuart0a_spec; }
+    else if (_strnicmp(key, "TUART1A", 7) == 0) { *en = &g_config.tuart1a_enabled; *spec = &g_config.tuart1a_spec; }
+    else { *en = &g_config.tuart1b_enabled; *spec = &g_config.tuart1b_spec; }
+}
+
 int config_instance_base(const char *name) {
     for (int f = 0; f < (int)(sizeof g_uart_fam / sizeof g_uart_fam[0]); f++) {
         const card_desc_t *d = card_desc_find(g_uart_fam[f].id);
@@ -448,9 +455,11 @@ int config_load(const char *path) {
     g_config.control_port = 13760;  /* default; overridden by CNF */
     g_config.sound_port   = 0xB0;   /* default; overridden by CNF */
     g_config.ptr300_port  = 0xF6;   /* default; overridden by CNF */
+    g_config.ptr300_enabled = -1;   /* no PTR300 key yet */
+    g_config.tuart0a_enabled = g_config.tuart1a_enabled = g_config.tuart1b_enabled = 0;
     g_disk_seq = 0;
     g_fif_order = g_dcdd_order = g_cfdc_order = 0;
-    g_config.fif_enabled     = 0;        /* no default - a loaded config must pick */
+    g_config.fif_enabled     = 0;        /* off unless a FIF = line picks a backend */
     g_config.fif_specified   = 0;
     g_config.fif_backend     = FIF_BACKEND_INTERNAL; /* meaningful once specified */
     g_config.fif_local_diskmap = NULL;   /* default resolved at init if unset */
@@ -754,15 +763,27 @@ static int parse_one(const char *path, int depth) {
         } else if (uart_instance_key(key, val, path, lineno, &had_error)) {
             /* SIO2 / SIO2B..D / SIO88 / SIO88B..D and their _CHA, _CHB,
              * _CHA_BAUD, _CHB_BAUD, _BASE keys - handled above. */
-        } else if (ieq(key, "TUART0A")) {
-            free(g_config.tuart0a_spec);
-            g_config.tuart0a_spec = dup_str(val);
-        } else if (ieq(key, "TUART1A")) {
-            free(g_config.tuart1a_spec);
-            g_config.tuart1a_spec = dup_str(val);
-        } else if (ieq(key, "TUART1B")) {
-            free(g_config.tuart1b_spec);
-            g_config.tuart1b_spec = dup_str(val);
+        } else if (ieq(key, "TUART0A") || ieq(key, "TUART1A") || ieq(key, "TUART1B")) {
+            /* on/off fits the card. Anything else is the older form, a
+             * backend, which also fits it (off/none/disabled: not fitted). */
+            int *en; char **spec;
+            tuart_fields(key, &en, &spec);
+            int v;
+            if (parse_on_off(val, &v) == 0) {
+                *en = v;
+            } else if (ieq(val, "none") || ieq(val, "disabled")) {
+                *en = 0;
+            } else {
+                free(*spec);
+                *spec = dup_str(val);
+                *en = 1;
+            }
+        } else if (ieq(key, "TUART0A_CHA") || ieq(key, "TUART1A_CHA") ||
+                   ieq(key, "TUART1B_CHA")) {
+            int *en; char **spec;
+            tuart_fields(key, &en, &spec);
+            free(*spec);
+            *spec = dup_str(val);
         } else if (ieq(key, "CFDC_DISKS_DIR")) {
             /* Resolved against the CNF dir (like FIF_DISKMAP / DCDD_PATH)
              * so a profile's "..\disks\CFDC" points into the package's own
@@ -976,7 +997,7 @@ static int parse_one(const char *path, int depth) {
              *   internal    built-in in-process disk core (no server)
              *   fdcserver   David McNaughton's fdcServer over TCP
              *   off         no FIF disk controller
-             * No aliases and no default: a loaded config must pick one. */
+             * No aliases. No FIF line at all = no FIF, like any card. */
             if (ieq(val, "internal")) {
                 g_config.fif_enabled = 1;
                 g_config.fif_backend = FIF_BACKEND_INTERNAL;
@@ -997,6 +1018,7 @@ static int parse_one(const char *path, int depth) {
                    ieq(key, "DAZZLER") || ieq(key, "SOUND") ||
                    ieq(key, "SOUND_MIDI") ||
                    ieq(key, "CPA")     || ieq(key, "APU")   ||
+                   ieq(key, "PTR300")  ||
                    ieq(key, "CFDC")    || ieq(key, "WDI")   ||
                    ieq(key, "SDI")     ||
                    ieq(key, "CROMEMCO_BANK") ||
@@ -1015,6 +1037,7 @@ static int parse_one(const char *path, int depth) {
             else if (ieq(key, "SOUND"))   g_config.sound_enabled   = v;
             else if (ieq(key, "CPA"))     g_config.cpa_enabled     = v;
             else if (ieq(key, "APU"))     g_config.apu_enabled     = v;
+            else if (ieq(key, "PTR300"))  g_config.ptr300_enabled  = v;
             else if (ieq(key, "CFDC"))    g_config.cfdc_enabled    = v;
             else if (ieq(key, "WDI"))     g_config.wdi_enabled     = v;
             else if (ieq(key, "SDI"))     g_config.sdi_enabled     = v;

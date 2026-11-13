@@ -27,6 +27,14 @@ Cards and profiles
     multiple of 08.
   - z1 profile: boots again (it hung at RDOS "Standby"). It now uses
     Cromemco banking on port 40h instead of the Z80pack MMU.
+  - FIF is no longer required: like every other card, no FIF line means no
+    FIF controller (it used to stop cpmemu at start-up).
+  - A serial card that is switched on is fitted even with nothing attached:
+    SIO2 = on with no channel backend now answers its ports (the channels
+    stay idle), like a real board on the bus. Before, it was left out.
+  - TU-ART and PTR-300 have on/off keys like the other cards: TUART0A = on
+    with TUART0A_CHA = <backend>, and PTR300 = on with PTR300_BACKEND. The
+    older TUART0A = cmd and PTR300_BACKEND-only forms still work.
   - New profiles\default.cnf: every setting cpmemu understands, card by
     card, with its ports, allowed values and help, set up as a minimal
     console machine. Copy it to start a profile of your own.

@@ -114,13 +114,19 @@ typedef struct {
     cfg_uart_card_t sio88[CFG_UART_INSTANCES];
     /* Cromemco TU-ART. Up to three independent cards, each at its
      * own port base. 0a is the master (with five timers) at ports
-     * 0x00-0x09; 1a at 0x20-0x24; 1b at 0x50-0x54. Same spec syntax
-     * as SIO2_CHA. NULL = card not installed. Baud throttle is
-     * informational only — the HAL doesn't gate TBE on it yet. */
+     * 0x00-0x09; 1a at 0x20-0x24; 1b at 0x50-0x54. TUARTxx = on/off
+     * fits the card; TUARTxx_CHA is its backend (same syntax as
+     * SIO2_CHA; NULL = fitted with nothing attached). The older form
+     * TUARTxx = <backend> still works: it sets the backend and fits the
+     * card. Baud throttle is informational only - the HAL doesn't gate
+     * TBE on it yet. */
+    int       tuart0a_enabled;
     char     *tuart0a_spec;
     int       tuart0a_baud;
+    int       tuart1a_enabled;
     char     *tuart1a_spec;
     int       tuart1a_baud;
+    int       tuart1b_enabled;
     char     *tuart1b_spec;
     int       tuart1b_baud;
     /* Cromemco 4FDC/16FDC. CFDC=on/off card-level enable (default on
@@ -181,6 +187,10 @@ typedef struct {
      * different port. */
     char     *ptr300_backend_spec;
     uint8_t   ptr300_port;          /* 0 ⇒ use default 0xF6 */
+    /* PTR300 = on/off fits the card (a printer that isn't attached
+     * reads FF). -1 = no PTR300 key: then, as before, a PTR300_BACKEND
+     * that isn't off fits it. */
+    int       ptr300_enabled;
     /* Auto-FF idle timeout in milliseconds. 0 (default, key absent) =
      * disabled, bytes pass through verbatim. Non-zero arms an idle
      * timer per LST byte; when the timer expires without further

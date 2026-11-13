@@ -176,7 +176,16 @@ int tooling_dump_schema(void) {
             printf("%s\n        {\"name\": ", i ? "," : ""); jstr(d->inst[i].name);
             printf(", \"base_default\": "); jhex2(d->inst[i].base);
             printf(", \"ports_at_default\": "); jstr(d->inst[i].base >= 0 && d->n_ports ? pr : NULL);
-            printf("}");
+            /* Editor-only starting values for when this instance is switched on. */
+            printf(", \"start\": {");
+            int sf = 1;
+            for (int s = 0; s < card_desc_start_count(); s++) {
+                const card_start_t *st = card_desc_start_at(s);
+                if (_stricmp(st->inst, d->inst[i].name) != 0) continue;
+                printf("%s", sf ? "" : ", "); jstr(st->key); printf(": "); jstr(st->value);
+                sf = 0;
+            }
+            printf("}}");
         }
         printf("]");
         if (d->base_step >= 4) {
@@ -294,7 +303,7 @@ static void cnf_key(const key_desc_t *k, const char *name, int inst_base) {
     if (mv)
         printf("%s = %s\n", name, mv);
     else if ((k->flags & KF_ENABLE) && k->type == KT_BOOL)
-        printf("%s = off\n", name);
+        printf("# %s = on\n", name);        /* cards are off unless listed */
     else {
         char def[16];
         const char *dv = k->def;
@@ -320,11 +329,13 @@ int tooling_dump_default_cnf(void) {
 "#\n"
 "# The machine it sets up is the minimal console machine (like quiet.cnf):\n"
 "# the built-in FIF disk core, an IMSAI SIO-2 with channel A on the cpmemu\n"
-"# window, every other card off.\n"
+"# window. Every card is off unless the profile switches it on, so a\n"
+"# profile only needs the cards it fits and their settings.\n"
 "#     cpmemu --profile default\n"
 "# At MON> type GO F800, then BO, to boot CP/M.\n"
 "#\n"
-"# Lines starting with # are comments; remove the # to use a setting.\n"
+"# Lines starting with # are comments; remove the # to use a setting\n"
+"# (for a card, its \"# NAME = on\" line fits it).\n"
 "# Booleans take on/off, yes/no, true/false or 1/0. Hex values may be\n"
 "# written 18 or 0x18. INCLUDE <file> pulls in another file; [NAME] starts a\n"
 "# section whose keys get the NAME_ prefix ([SIO2] CHA = cmd is SIO2_CHA).\n"
@@ -448,15 +459,15 @@ static int spec_off(const char *s) { return !s || !*s || spec_explicit_off(s); }
 static int uart_installed(const char *id, int i) {
     const cfg_uart_card_t *c = strcmp(id, "SIO2") == 0 ? &g_config.sio2[i]
                                                        : &g_config.sio88[i];
+    /* Switched on = fitted, channels or not (io_init). */
     return i < CFG_UART_INSTANCES && c->enabled &&
-           (!spec_off(c->cha_spec) || !spec_off(c->chb_spec)) &&
            card_desc_effective_base(card_desc_find(id), i) >= 0;
 }
 
-static const char *tuart_spec(const char *inst) {
-    if (_stricmp(inst, "TUART0A") == 0) return g_config.tuart0a_spec;
-    if (_stricmp(inst, "TUART1A") == 0) return g_config.tuart1a_spec;
-    return g_config.tuart1b_spec;
+static int tuart_on(const char *inst) {
+    if (_stricmp(inst, "TUART0A") == 0) return g_config.tuart0a_enabled;
+    if (_stricmp(inst, "TUART1A") == 0) return g_config.tuart1a_enabled;
+    return g_config.tuart1b_enabled;
 }
 
 /* Would io_init / main install instance i of card d under g_config?
@@ -464,12 +475,12 @@ static const char *tuart_spec(const char *inst) {
 static int card_installed(const card_desc_t *d, int i) {
     const char *id = d->id;
     if (!strcmp(id, "SIO2") || !strcmp(id, "SIO88")) return uart_installed(id, i);
-    if (!strcmp(id, "TUART"))    return !spec_off(tuart_spec(d->inst[i].name));
+    if (!strcmp(id, "TUART"))    return tuart_on(d->inst[i].name);
     if (!strcmp(id, "SIO")) {
         for (int k = 0; k < CFG_UART_INSTANCES; k++)
             if (uart_installed("SIO2", k) || uart_installed("SIO88", k)) return 0;
-        if (!spec_off(g_config.tuart0a_spec) || !spec_off(g_config.tuart1a_spec) ||
-            !spec_off(g_config.tuart1b_spec)) return 0;
+        if (g_config.tuart0a_enabled || g_config.tuart1a_enabled ||
+            g_config.tuart1b_enabled) return 0;
         return !spec_explicit_off(g_config.sio_backend_spec);
     }
     if (!strcmp(id, "FIF"))      return g_config.fif_enabled;
@@ -488,7 +499,9 @@ static int card_installed(const card_desc_t *d, int i) {
     if (!strcmp(id, "SOUND_MIDI"))
         return g_config.sound_enabled && g_config.sound_midi_enabled &&
                !spec_explicit_off(g_config.sound_midi_backend_spec);
-    if (!strcmp(id, "PTR300"))   return !spec_off(g_config.ptr300_backend_spec);
+    if (!strcmp(id, "PTR300"))
+        return g_config.ptr300_enabled == 1 ||
+               (g_config.ptr300_enabled == -1 && !spec_off(g_config.ptr300_backend_spec));
     return 0;
 }
 
@@ -557,10 +570,6 @@ int tooling_dry_run(const char *cnf_path, int is_profile) {
         } else {
             add_diag(0, cnf_path, 0, "no CPMEMU.CNF here; built-in defaults apply");
         }
-    }
-    if (code == 0 && !g_config.fif_specified) {
-        add_diag(1, NULL, 0, "no FIF = line: pick internal, fdcserver or off");
-        code = 2;
     }
 
     /* ROM: the real start-up loads it and stops on failure. */
@@ -670,8 +679,16 @@ int tooling_dry_run(const char *cnf_path, int is_profile) {
 #define MEM(s, e, what) do { printf("%s\n    {\"start\": \"%04X\", \"end\": \"%04X\", \"what\": ", \
                               first ? "" : ",", (unsigned)(s), (unsigned)(e)); \
                               jstr(what); printf("}"); first = 0; } while (0)
-    if (rom_ok)
-        MEM(rom.first_addr, rom.last_addr, "ROM (first to last byte loaded; read-only)");
+    if (rom_ok) {
+        /* The ROM entry also names its image file. */
+        printf("%s\n    {\"start\": \"%04X\", \"end\": \"%04X\", \"what\": ",
+               first ? "" : ",", (unsigned)rom.first_addr, (unsigned)rom.last_addr);
+        jstr("ROM (first to last byte loaded; read-only)");
+        printf(", \"file\": ");
+        jstr(g_config.rom_path);
+        printf("}");
+        first = 0;
+    }
     if (g_config.cromemco_bank_enabled)
         MEM(0xC000, 0xDFFF, "Cromemco boot-ROM overlay until the first OUT 40h; "
                             "64K banks then selected one-hot by OUT 40h");

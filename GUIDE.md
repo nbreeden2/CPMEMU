@@ -254,10 +254,12 @@ DAZZLER  = on            ; enable the Dazzler card
 ```
 
 **Every card defaults to off.** A machine has only the cards its config turns
-on, so each shipped profile (and `CPMEMU.CNF`) lists its whole card set
-explicitly. A card that is off has no I/O ports registered at all, as if the
-board had been pulled from the cage. The one key you *must* set is `FIF` (the
-disk backend, §6). It has no default.
+on, so a profile only needs to list the cards it fits and their settings
+(the shipped profiles also list the cards they leave off, so each machine is
+reviewable at a glance). A card that is off has no I/O ports registered at
+all, as if the board had been pulled from the cage. A card that is on is
+fitted even with nothing attached to it: a serial card with no channel
+backend still answers its ports, its channels just stay idle.
 
 The full key reference is in [Appendix A](#appendix-a-cpmemucnf-key-reference).
 
@@ -300,7 +302,7 @@ serial boards, and each channel can be wired to one of a handful of **backends**
 | `SIO2B_CHA` / `SIO2B_CHB` | Second SIO-2 | 2× 8251 | 0x22–0x25 |
 | `SIO88_CHA` / `SIO88_CHB` | MITS/Altair 88-2SIO | 2× Motorola 6850 | 0x10–0x13 |
 | `SIO88B_CHA` / `SIO88B_CHB` | Second 88-2SIO | 2× 6850 | 0x14–0x17 |
-| `TUART0A` / `TUART1A` / `TUART1B` | Cromemco TU-ART | UART + timers/parallel | 0x00.., 0x20.., 0x50.. |
+| `TUART0A_CHA` / `TUART1A_CHA` / `TUART1B_CHA` | Cromemco TU-ART (fitted by `TUART0A = on` etc.; the older `TUART0A = cmd` form also works) | UART + timers/parallel | 0x00.., 0x20.., 0x50.. |
 
 Each card also has a bare enable key (`SIO2 = on`, `SIO88 = off`, …) and the
 SIO-2 / 88-2SIO channels support a `*_BAUD` TX throttle (e.g.
@@ -367,8 +369,9 @@ SIO-2 channel) and `--profile midi2` → `MIDPLAY2` (via the on-board 6850). See
 
 | Key | Default | Notes |
 |-----|---------|-------|
-| `PTR300_BACKEND` | none | Same backend syntax as a serial channel — `file:` to spool to disk, `tcp:` to a JetDirect-style network printer, `com:` to a serial printer. |
-| `PTR300_PORT` | 0xF6 | Port the card answers on (matches the cpm2260k BIOS `LST:`). |
+| `PTR300` | off | `on` fits the card. Without a `PTR300` line, a `PTR300_BACKEND` that isn't `off` also fits it (the older form). |
+| `PTR300_BACKEND` | none | Same backend syntax as a serial channel — `file:` to spool to disk, `tcp:` to a JetDirect-style network printer, `com:` to a serial printer. None = no printer attached (the port reads FF). |
+| `PTR300_BASE` | 0xF6 | Port the card answers on (matches the cpm2260k BIOS `LST:`). `PTR300_PORT` still works. |
 | `PTR300_IDLE_MS` | 0 | Auto form-feed after this many idle ms (flushes a network printer page). `0` = off. |
 
 ### Am9511 APU (math coprocessor)
@@ -384,9 +387,9 @@ Deep dive: [APU_CARD.md](APU_CARD.md).
 
 CP/M needs drives. The emulated **FIF** disk controller (port 0xFD) reads and
 writes disk images through one of three backends, selected by the `FIF` key in
-the config (§5). **You must pick one — there is no default:** a config with no
-`FIF =` line makes cpmemu exit with an error (use `--no-config` for a RAM-only
-machine). The shipped configs use `internal`.
+the config (§5). Like every card it is off unless the config sets it: with
+no `FIF =` line (or `FIF = off`) there is no FIF controller, so `GO F800`
+then `BO` finds no disk to boot. The shipped configs use `internal`.
 
 | `FIF =` | Backend | Needs a server? |
 |---------|---------|-----------------|
@@ -733,10 +736,9 @@ in order.
 `cpmemu --dump-schema` prints them as JSON. To check a profile without
 starting it, run `cpmemu --dry-run --profile NAME`.
 
-> **Every card defaults OFF.** Each shipped profile (and `CPMEMU.CNF`)
-> lists all cards explicitly, so a machine's card set is complete and
-> reviewable at a glance. The exception is `FIF`, which has no default: a
-> loaded config must set it (§6).
+> **Every card defaults OFF.** A profile only needs the cards it fits and
+> their settings; a missing key means the card is not fitted, `FIF`
+> included.
 >
 > **The disk controllers `FIF` / `DCDD` / `CFDC` are mutually exclusive**:
 > only one may be active. If a config enables more than one, the **last one
@@ -812,7 +814,8 @@ Each instance is one TU-ART channel; 0A carries the timers.
 
 | Key | Values | Default | Meaning |
 |-----|--------|---------|---------|
-| `TUART0A` / `TUART1A` / `TUART1B` | serial backend | none | Channel backend; installs the channel when not off. |
+| `TUART0A` / `TUART1A` / `TUART1B` | on / off | `off` | Fit this TU-ART. (The older form, a backend here such as TUART0A = cmd, also fits it and sets its channel backend.) |
+| `TUART0A_CHA` / `TUART1A_CHA` / `TUART1B_CHA` | serial backend | none | Channel backend. Not set = nothing attached (the channel is idle). |
 | `TUART0A_BAUD` / `TUART1A_BAUD` / `TUART1B_BAUD` | 0–1000000 | `0` | TX throttle in baud (0 = unthrottled). |
 
 ### IMSAI FIF floppy interface
@@ -822,7 +825,7 @@ One disk controller at a time: FIF / DCDD / CFDC.
 
 | Key | Values | Default | Meaning |
 |-----|--------|---------|---------|
-| `FIF` | `internal` / `fdcserver` / `off` | **required** | Disk backend: internal (built-in disk core), fdcserver (fdcServer over TCP) or off. Required: without it cpmemu stops (exit 2); --no-config runs RAM-only. |
+| `FIF` | `internal` / `fdcserver` / `off` | none | Disk backend: internal (built-in disk core), fdcserver (fdcServer over TCP) or off. No FIF line = no FIF controller, like any card. |
 | `FIF_DISKMAP` | path (relative to the .cnf) | none | internal backend: the diskmap.json to serve (default disks\diskmap.json). Also accepted: `FIF_LOCAL`. |
 | `FIF_HOST` | IPv4 host | `127.0.0.1` | fdcserver backend: fdcServer host (--host overrides). |
 | `FIF_PORT` | 1–65535 | `13740` | fdcserver backend: fdcServer TCP port (--port overrides). |
@@ -955,7 +958,8 @@ IMSAI; ports F6.
 
 | Key | Values | Default | Meaning |
 |-----|--------|---------|---------|
-| `PTR300_BACKEND` | serial backend | none | Printer output backend; installs the card when not off. |
+| `PTR300` | on / off | `off` | Fit the printer interface. (Without a PTR300 line, a PTR300_BACKEND that isn't off also fits it - the older form.) |
+| `PTR300_BACKEND` | serial backend | none | Where printed output goes. Not set = no printer attached (the port reads FF). |
 | `PTR300_BASE` | hex 00–FF | `F6` | Bus port the card answers on. Also accepted: `PTR300_PORT`. |
 | `PTR300_IDLE_MS` | 0–600000 | `0` | Idle auto form-feed, ms (0 = off). |
 

@@ -125,8 +125,11 @@ static const port_role_t tuart_ports[] = {
     { 0x05, 5, PR_RW, 0, 0x01, "timers 1-5" },
 };
 static const key_desc_t tuart_keys[] = {
-    KSTR("@", KT_BACKEND, NULL, KF_ENABLE,
-         "Channel backend; installs the channel when not off."),
+    KBOOL("@", "off", KF_ENABLE,
+          "Fit this TU-ART. (The older form, a backend here such as TUART0A = cmd, "
+          "also fits it and sets its channel backend.)"),
+    KSTR("@_CHA", KT_BACKEND, NULL, 0,
+         "Channel backend. Not set = nothing attached (the channel is idle)."),
     KINT("@_BAUD", "0", 0, 1000000, BAUD_HELP),
 };
 
@@ -137,8 +140,9 @@ static const port_role_t fif_ports[] = {
 };
 static const key_desc_t fif_keys[] = {
     { "FIF", KT_ENUM, NULL, "internal|fdcserver|off", 0, 0,
-      KF_ENABLE | KF_REQUIRED, NULL,
-      "Disk backend: internal (built-in disk core), fdcserver (fdcServer over TCP) or off. Required: without it cpmemu stops (exit 2); --no-config runs RAM-only." },
+      KF_ENABLE, NULL,
+      "Disk backend: internal (built-in disk core), fdcserver (fdcServer over TCP) or off. "
+      "No FIF line = no FIF controller, like any card." },
     KSTR("FIF_DISKMAP", KT_PATH, NULL, KF_REL_CNF,
          "internal backend: the diskmap.json to serve (default disks\\diskmap.json)."),
     KALIAS("FIF_LOCAL", KT_PATH, "FIF_DISKMAP", KF_REL_CNF),
@@ -310,8 +314,11 @@ static const port_role_t ptr_ports[] = {
     { 0x00, 0, PR_RW, 0, 0, "data (out) / status (in)" },
 };
 static const key_desc_t ptr_keys[] = {
-    KSTR("PTR300_BACKEND", KT_BACKEND, NULL, KF_ENABLE,
-         "Printer output backend; installs the card when not off."),
+    KBOOL("PTR300", "off", KF_ENABLE,
+          "Fit the printer interface. (Without a PTR300 line, a PTR300_BACKEND "
+          "that isn't off also fits it - the older form.)"),
+    KSTR("PTR300_BACKEND", KT_BACKEND, NULL, 0,
+         "Where printed output goes. Not set = no printer attached (the port reads FF)."),
     KHEX8("PTR300_BASE", "F6", 0x00, 0xFF, "Bus port the card answers on."),
     KALIAS("PTR300_PORT", KT_HEX8, "PTR300_BASE", 0),
     KINT("PTR300_IDLE_MS", "0", 0, 600000, "Idle auto form-feed, ms (0 = off)."),
@@ -410,6 +417,21 @@ static const card_desc_t g_cards[] = {
       DECODE_NONE, 0, NULL, CARD_ARRAYS(rtc_inst, rtc_ports, rtc_keys),
       "", NULL },
 };
+
+/* Starting values: what the profile editor writes alongside a card's
+ * enable key when you switch the card on and the key isn't set yet.
+ * cpmemu itself never applies these (a card with no backend is fitted
+ * with nothing attached). Only TU-ART 0A, the Cromemco master console,
+ * starts on the console; 1A/1B would fight it for the window. */
+static const card_start_t g_start[] = {
+    { "TUART0A", "TUART0A_CHA",    "cmd" },
+    { "PTR300",  "PTR300_BACKEND", "file:printer.txt" },
+};
+
+int card_desc_start_count(void) { return N(g_start); }
+const card_start_t *card_desc_start_at(int i) {
+    return (i >= 0 && i < N(g_start)) ? &g_start[i] : NULL;
+}
 
 int card_desc_count(void) { return N(g_cards); }
 
