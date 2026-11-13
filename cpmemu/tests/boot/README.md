@@ -9,7 +9,14 @@ build.bat
 python tests\boot\boot_smoke.py            every profile family (~4 min)
 python tests\boot\boot_smoke.py quiet cdos just these
 python tests\boot\bus_check.py             shared-port bus model (~1 min)
+python tests\config\keys.py               descriptor keys vs config.c (build.bat runs it)
 ```
+
+Both boot scripts also fail on any startup `desc:` line: a card claimed
+ports its descriptor in `src\card_desc.c` doesn't list, or the reverse.
+`boot_smoke.py` gets them from a short extra start of each profile with
+its output piped (the boot run itself must keep its own console), saved to
+`out\<name>.startup.txt`.
 
 ## boot_smoke.py
 

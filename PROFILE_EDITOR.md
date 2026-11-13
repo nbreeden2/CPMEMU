@@ -7,8 +7,8 @@ from `cpmemu.exe`. Building it starts with some groundwork in the core
 emulator: a real S-100 bus model, per-card descriptors, and one driver able
 to run several instances of a card.
 
-Status: Phase 1 (bus model, §4) implemented 2026-11-12. Phases 2-7 are
-still design.
+Status: Phase 1 (bus model, §4) implemented 2026-11-12; Phase 2 (card
+descriptors, §5) 2026-11-13. Phases 3-7 are still design.
 
 ## Contents
 
@@ -184,50 +184,49 @@ passes.
 
 ## 5. Card descriptors
 
-Each card's C file declares one `card_desc_t` beside its `s100_card_t`. A
-registry (`card_desc.c`) lists every descriptor. The descriptor is what
-`--dump-schema` emits, what overlap reporting reads, and what the editor
-enforces.
+Every card has one `card_desc_t`, and all of them live in one data file,
+`cpmemu\src\card_desc.c` (types in `card_desc.h`). One file rather than one
+per card keeps the descriptors linkable from both cpmemu and cpmemutk
+without tying them to a card's code. The descriptor is what
+`--dump-schema` will emit, what overlap reporting reads, and what the
+editor enforces.
 
-Sketch (final field names to be settled in code):
+As built in Phase 2 (see `card_desc.h` for the full comments):
 
 ```c
-typedef enum { DECODE_FULL,      /* every listed port fully decoded     */
-               DECODE_BLOCK16,   /* A4-A7 only: selects 16-port block   */
-               DECODE_BLOCK8,    /* A3-A7: 8-port block                 */
-               DECODE_BLOCK4,    /* A2-A7: 4-port block                 */
-               DECODE_NONE       /* emulator construct, no real board   */
-} decode_t;
-
-typedef struct {
-    uint8_t     offset;          /* from the instance base              */
-    const char *role;            /* "chA data", "chA status", ...       */
-    uint8_t     rw;              /* R, W or RW                          */
-} port_role_t;
-
-typedef struct {
-    const char *key;             /* CNF key, e.g. "CHA_BAUD"            */
-    key_type_t  type;            /* bool, hex8, int, enum, path, host:port,
-                                    backend, drive-list, ...            */
-    const char *def;             /* default, as CNF text                */
-    const char *choices;         /* enum / allowed-values list, or NULL */
-    int         min, max;        /* for int types                       */
-    const char *help;            /* one line, used in GUI + generated docs */
-    unsigned    flags;           /* PATH_REL_CNF, GLOBAL_ONLY, ...      */
+typedef struct {            /* one CNF key                                */
+    const char *key;        /* "@_CHA": '@' = instance name (SIO2, SIO2B) */
+    key_type_t  type;       /* KT_BOOL, KT_ENUM, KT_INT, KT_HEX8, KT_HEX16,
+                               KT_STRING, KT_PATH, KT_HOST, KT_HOSTPORT,
+                               KT_BACKEND, KT_DRIVES                      */
+    const char *def;        /* default as CNF text, NULL = none           */
+    const char *choices;    /* KT_ENUM: "internal|fdcserver|off"          */
+    long        min, max;
+    unsigned    flags;      /* KF_ENABLE, KF_REQUIRED, KF_REL_CNF,
+                               KF_ALIAS, KF_GLOBAL                        */
+    const char *alias_of;   /* KF_ALIAS: canonical key                    */
+    const char *help;       /* one line                                   */
 } key_desc_t;
 
+typedef struct {            /* one implemented port (or a run of them)   */
+    uint8_t offset, count;  /* from the instance base; count 0 = 1        */
+    uint8_t rw, flags;      /* PR_R/PR_W/PR_RW; PR_OPTIONAL, PR_SHARED    */
+    uint8_t inst_mask;      /* instances that have it; 0 = all            */
+    const char *role;       /* "chA 8251 data"                            */
+} port_role_t;
+
+typedef struct { const char *name; uint8_t base; const char *s100_name; }
+    card_inst_t;            /* "SIO2B", 0x20                              */
+
 typedef struct {
-    const char        *id;            /* "SIO2"                          */
-    const char        *title;         /* "IMSAI SIO-2 serial"            */
-    const char        *maker;         /* "IMSAI"                         */
-    decode_t           decode;
-    uint8_t            base_default;  /* block base, e.g. 0x00           */
-    const uint8_t     *base_choices;  /* allowed jumpered bases, or NULL */
-    const port_role_t *ports;         /* implemented ports               */
-    const char        *share_group;   /* e.g. "cromemco-bank", or NULL   */
-    int                max_instances; /* 1 .. 4                          */
-    const key_desc_t  *keys;          /* this card's CNF keys            */
-    const char        *verified;      /* who/when the facts were checked */
+    const char *id, *title, *maker, *s100_name;
+    decode_t    decode;     /* FULL, BLOCK16, BLOCK8, BLOCK4, NONE        */
+    uint8_t     base_step;  /* strap granularity; 0 = fixed               */
+    const char *share_group;            /* "cromemco-bank" or NULL        */
+    const card_inst_t *inst;  int n_inst;
+    const port_role_t *ports; int n_ports;
+    const key_desc_t  *keys;  int n_keys;
+    const char *verified, *notes;
 } card_desc_t;
 ```
 
@@ -236,11 +235,18 @@ typedef struct {
 - **Global keys** (`ROM`, `CPU`, `CPU_SPEED`, `FIF_DISKMAP`, `CON_AUX`,
   `CONTROL_PORT`, ...) live in a pseudo-card descriptor `SYSTEM` with
   `DECODE_NONE`.
+- **Fixed-address cards** use base 00 with absolute offsets (FIF at FD,
+  MMU at 40 + F3). Strappable cards use their real default base.
 - **Keeping the parser honest.** The hand-written `ieq(key, "...")` chain
-  in `config.c` stays for now. A build-time test (`tests\config\keys.py`)
-  fails the build if any key literal in `config.c` has no `key_desc_t`, or
-  if any `key_desc_t` names a key the parser does not handle. Simple keys
-  can move to table-driven parsing later; that is not a v1 requirement.
+  in `config.c` stays for now. A build-time test (`tests\config\keys.py`,
+  run by `build.bat`) fails the build if any key literal in `config.c` has
+  no `key_desc_t`, or if any `key_desc_t` names a key the parser does not
+  handle. Simple keys can move to table-driven parsing later; that is not
+  a v1 requirement.
+- **Keeping the ports honest.** At startup `card_desc_check_registered()`
+  compares each installed card's bus claims with its descriptor and prints
+  a `desc:` line for any port one has and the other doesn't. Silent when
+  they agree; `testsoot` fails on any `desc:` line.
 - **`verified`** records who checked the hardware facts and when, e.g.
   `"Neil 2026-11-12"`. Unverified descriptors are flagged in the editor and
   in `--dump-schema`.
@@ -249,24 +255,27 @@ typedef struct {
 
 The **ports now** column comes from the code today. Every other column is
 a proposal. Entries marked **?** are unverified; ✔ means Neil has
-confirmed the fact.
+confirmed the fact. Neil keeps a working copy in `card_info.xlsx`.
+
+Where a decode is still **?**, the descriptor assumes `FULL` (the board
+decodes only the ports it uses). Neil: a safe assumption for most cards.
 
 | Card (key) | Maker | Ports now | Decode | Base jumper | Notes / questions |
 |---|---|---|---|---|---|
 | SIO-2 (`SIO2`, `SIO2B`) | IMSAI | 02-05 + 08 / 22-25 + 28 | BLOCK16 ✔ | block 00-F0 ? | 8251 A at +2/+3, B at +4/+5, card control at +8 (code: `port_base + 6`). Unused offsets read FF ✔. Baud jumper set 110, 150, 300, 600, 1200, 2400, 4800, 9600 ? Is the control port at +8 right? |
-| 88-2SIO (`SIO88`, `SIO88B`) | MITS | 10-13 / 14-17 | BLOCK4 ? | any 4-port base ? | Two cards at 10 and 14 share one 16-port block, so the board can't be BLOCK16. 6850 A at +0/+1, B at +2/+3. Baud set ? |
+| 88-2SIO (`SIO88`, `SIO88B`) | MITS | 10-13 / 14-17 | BLOCK4 ✔ | any 4-port base ? | Two cards at 10 and 14 share one 16-port block, so the board can't be BLOCK16. 6850 A at +0/+1, B at +2/+3. Baud set ? |
 | TU-ART 0A / 1A / 1B (`TUART0A`, `TUART1A`, `TUART1B`) | Cromemco | 00-03, 05-09 / 20-24 / 50-54 | ? | ? | 0A leaves port 04 unclaimed on purpose (16FDC uses 04). Timer ports 05-09 on 0A. Decode ? |
 | FIF (`FIF`) | IMSAI | FD | FULL ? | fixed ? | Disk controllers FIF/DCDD/CFDC are mutually exclusive (existing rule). |
 | CP-A front panel (`CPA`) | IMSAI | FF | FULL ? | fixed | Switches read / LEDs written at FF. |
 | 88-DCDD (`DCDD`) | MITS | 08-0A | ? | fixed ? | Port 08 = SIO-2 card-1 control port: a conflict if both are on. |
 | 16FDC (`CFDC`) | Cromemco | 04, 30-34 | ? | ? | 04 sits in block 00-0F, so it overlaps an SIO-2 at block 00. |
-| WDI-II (`WDI`) | Cromemco | E0-EF | BLOCK16 ? | ? | Coexists with any floppy controller. |
+| WDI-II (`WDI`) | Cromemco | E0-EF | BLOCK16 ✔ | ? | Coexists with any floppy controller. |
 | Dazzler (`DAZZLER`) | Cromemco | 0E-0F | ? | strappable ✔ | Stock software expects 0E/0F; moving it needs patched software (period practice: DDT patches). Overlaps an SIO-2 at block 00 (GameNight). |
 | SDI (`SDI`) | Cromemco | 80-83 (+40 with 48KTP) | ? | ? | 48KTP: share group `cromemco-bank` on 40h; memory window 4000-FFFF. |
 | Cromemco bank select (`CROMEMCO_BANK`) | Cromemco | 40 | FULL | fixed | Share group `cromemco-bank`. Also the C000-DFFF boot-ROM overlay. |
-| D+7A (`D7A`) | Cromemco | 18-1F (`D7A_PORT_BASE`) | BLOCK8 ? | any 8-port base ? | Base is already configurable. |
-| Am9511 APU (`APU`) | (various) | A2-A3 | ? | ? | Which real board is this modelled on? |
-| Sound card (`SOUND`) | project original | B0 (`SOUND_PORT`) | ours to define | configurable | Optional 6850 MIDI UART at B2/B3 (`SOUND_MIDI_PORT`). |
+| D+7A (`D7A`) | Cromemco | 18-1F (`D7A_PORT_BASE`) | BLOCK8 ✔ | any 8-port base ? | Base is already configurable. |
+| Am9511 APU (`APU`) | emulator construct ✔ | A2-A3 | NONE | fixed | No physical board is modelled ✔. |
+| Sound card (`SOUND`) | emulator construct ✔ | B0 (`SOUND_PORT`) | NONE | configurable | No physical board; one port ✔. The optional 6850 MIDI UART at B2/B3 (`SOUND_MIDI_PORT`) is a separate descriptor, `SOUND_MIDI`. |
 | PTR-300 (`PTR300_*`) | IMSAI | F6 (`PTR300_PORT`) | ? | configurable | |
 | MMU (`MMU`) | Z80pack construct | 40, F3 | NONE | fixed | Not in `cromemco-bank`: MMU + 48KTP on 40h gives an overlap warning. |
 | RTC (`RTC`) | Z80pack construct | 41-42 | NONE | fixed | |
@@ -514,10 +523,11 @@ Each phase is its own commit (or commits). Every core phase ends with the
    warnings, `s100_register_shared()` for port 40h. The
    48KTP/`CROMEMCO_BANK` exclusion is gone and CDOS + SDI + 48KTP is
    proven by `tests\boot\bus_check.py`.
-2. **Descriptors** (§5, §6): the `card_desc_t` registry for every card,
-   seeded from §6 with `verified` left empty; `tests\config\keys.py` wired
-   into `build.bat`. Neil corrects §6 in parallel; corrections are applied
-   as data-only edits.
+2. **Descriptors** (§5, §6) - DONE 2026-11-13: `card_desc.c` holds 20
+   descriptors (19 cards + `SYSTEM`) covering all 84 CNF keys;
+   `tests\config\keys.py` runs in `build.bat`; the startup `desc:` check
+   runs in every boot test. Neil corrects §6 in parallel; corrections are
+   data-only edits to `card_desc.c`.
 3. **Multi-instance cards** (§7): `_BASE` keys and up to N instances, with
    old names kept as aliases. Every shipped profile must boot unchanged.
 4. **Tooling flags** (§8): `--dump-schema`, `--dry-run`,

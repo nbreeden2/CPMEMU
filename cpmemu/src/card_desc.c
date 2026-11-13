@@ -1,0 +1,486 @@
+/* card_desc.c - descriptors for every card cpmemu can install.
+ *
+ * See card_desc.h and PROFILE_EDITOR.md §5/§6. The hardware facts here
+ * (decode width, strap granularity) are the seed table from §6: anything
+ * Neil hasn't confirmed is noted in `verified` / `notes`. Correct the data
+ * here; nothing else needs to change.
+ *
+ * Fixed-address cards use base 00 with absolute offsets. Cards whose base
+ * is strappable use the real base, so offsets are relative to it. */
+
+#include "card_desc.h"
+#include "s100.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#define N(a) ((int)(sizeof(a) / sizeof((a)[0])))
+#define CARD_ARRAYS(i, p, k) i, N(i), p, N(p), k, N(k)
+
+/* Shorthand for key rows. */
+#define KBOOL(k, def, fl, help)        { k, KT_BOOL,  def, NULL, 0, 0, fl, NULL, help }
+#define KINT(k, def, lo, hi, help)     { k, KT_INT,   def, NULL, lo, hi, 0, NULL, help }
+#define KHEX8(k, def, lo, hi, help)    { k, KT_HEX8,  def, NULL, lo, hi, 0, NULL, help }
+#define KSTR(k, t, def, fl, help)      { k, t,        def, NULL, 0, 0, fl, NULL, help }
+#define KALIAS(k, t, of, fl)           { k, t,        NULL, NULL, 0, 0, (fl) | KF_ALIAS, of, "Legacy spelling of " of "." }
+
+#define BAUD_HELP "TX throttle in baud (0 = unthrottled)."
+
+/* ---- SYSTEM (global keys, no ports) ---------------------------------- */
+static const card_inst_t sys_inst[] = { { "SYSTEM", 0x00, NULL } };
+static const key_desc_t sys_keys[] = {
+    KSTR("ROM", KT_PATH, NULL, KF_REL_CNF,
+         "Boot ROM image (Intel HEX); the rest of memory is RAM. Missing file = exit 2."),
+    { "AUTOSTART", KT_HEX16, NULL, NULL, 0, 0xFFFF, 0, NULL,
+         "Start the CPU here at power-on; unset = stop at MON>." },
+    KINT("VERBOSE", "1", 0, 2, "Startup message level: 0 quiet, 1 default, 2 extra."),
+    KINT("CONTROL_PORT", "13760", 0, 65535,
+         "JSON-RPC control port on 127.0.0.1 (0 = off)."),
+    { "CPU", KT_ENUM, "Z80", "Z80|8080|8080-NOP|8080-TRAP", 0, 0, 0, NULL,
+         "CPU personality." },
+    KINT("CPU_SPEED", "0", 0, 1000, "Emulated clock in MHz; 0 = unlimited."),
+    KINT("CATCHUP_MS", "100", 0, 60000,
+         "Throttle catch-up cap after a host stall, ms (0 = always catch up)."),
+    KSTR("DISKS_ROOT", KT_PATH, NULL, KF_REL_CNF,
+         "Root of the .unpacked disk tree shown to the control port (default <exe>\\disks)."),
+    KSTR("CON_AUX", KT_BACKEND, NULL, KF_GLOBAL,
+         "VT100/VT132 AUX-port relay: console ESC[?38h..ESC<ETX> runs go to this backend."),
+};
+
+/* ---- Legacy console placeholder ------------------------------------- */
+static const card_inst_t sio_inst[] = { { "SIO", 0x00, NULL } };
+static const port_role_t sio_ports[] = {
+    { 0x02, 4, PR_RW, 0, 0, "console (data/status pairs)" },
+    { 0x22, 4, PR_RW, 0, 0, "console (data/status pairs)" },
+};
+static const key_desc_t sio_keys[] = {
+    KSTR("SIO_BACKEND", KT_BACKEND, "cmd", KF_ENABLE,
+         "Legacy one-channel console; ignored when any SIO2/SIO88/TUART card installs."),
+};
+
+/* ---- IMSAI SIO-2 ----------------------------------------------------- */
+static const card_inst_t sio2_inst[] = {
+    { "SIO2",  0x00, NULL },
+    { "SIO2B", 0x20, NULL },
+};
+static const port_role_t sio2_ports[] = {
+    { 0x02, 0, PR_RW, 0, 0, "chA 8251 data" },
+    { 0x03, 0, PR_RW, 0, 0, "chA 8251 status/command" },
+    { 0x04, 0, PR_RW, 0, 0, "chB 8251 data" },
+    { 0x05, 0, PR_RW, 0, 0, "chB 8251 status/command" },
+    { 0x08, 0, PR_RW, 0, 0, "card control" },
+};
+static const key_desc_t sio2_keys[] = {
+    KBOOL("@", "off", KF_ENABLE,
+          "Install this SIO-2 (needs a channel backend that is not off)."),
+    KSTR("@_CHA", KT_BACKEND, NULL, 0, "Channel A backend."),
+    KSTR("@_CHB", KT_BACKEND, NULL, 0, "Channel B backend."),
+    KINT("@_CHA_BAUD", "0", 0, 1000000, BAUD_HELP),
+    KINT("@_CHB_BAUD", "0", 0, 1000000, BAUD_HELP),
+};
+
+/* ---- MITS 88-2SIO ---------------------------------------------------- */
+static const card_inst_t sio88_inst[] = {
+    { "SIO88",  0x10, NULL },
+    { "SIO88B", 0x14, NULL },
+};
+static const port_role_t sio88_ports[] = {
+    { 0x00, 0, PR_RW, 0, 0, "chA 6850 status/control" },
+    { 0x01, 0, PR_RW, 0, 0, "chA 6850 data" },
+    { 0x02, 0, PR_RW, 0, 0, "chB 6850 status/control" },
+    { 0x03, 0, PR_RW, 0, 0, "chB 6850 data" },
+};
+static const key_desc_t sio88_keys[] = {
+    KBOOL("@", "off", KF_ENABLE,
+          "Install this 88-2SIO (needs a channel backend that is not off)."),
+    KSTR("@_CHA", KT_BACKEND, NULL, 0, "Channel A backend."),
+    KSTR("@_CHB", KT_BACKEND, NULL, 0, "Channel B backend."),
+    KINT("@_CHA_BAUD", "0", 0, 1000000, BAUD_HELP),
+    KINT("@_CHB_BAUD", "0", 0, 1000000, BAUD_HELP),
+};
+
+/* ---- Cromemco TU-ART ------------------------------------------------- */
+static const card_inst_t tuart_inst[] = {
+    { "TUART0A", 0x00, "Cromemco TU-ART 0A" },
+    { "TUART1A", 0x20, "Cromemco TU-ART 1A" },
+    { "TUART1B", 0x50, "Cromemco TU-ART 1B" },
+};
+static const port_role_t tuart_ports[] = {
+    { 0x00, 0, PR_RW, 0, 0,    "status / baud rate" },
+    { 0x01, 0, PR_RW, 0, 0,    "data" },
+    { 0x02, 0, PR_RW, 0, 0,    "interrupt address / command" },
+    { 0x03, 0, PR_RW, 0, 0,    "interrupt mask" },
+    { 0x04, 0, PR_RW, 0, 0x06, "parallel port (not on 0A: 16FDC uses 04)" },
+    { 0x05, 5, PR_RW, 0, 0x01, "timers 1-5" },
+};
+static const key_desc_t tuart_keys[] = {
+    KSTR("@", KT_BACKEND, NULL, KF_ENABLE,
+         "Channel backend; installs the channel when not off."),
+    KINT("@_BAUD", "0", 0, 1000000, BAUD_HELP),
+};
+
+/* ---- IMSAI FIF ------------------------------------------------------- */
+static const card_inst_t fif_inst[] = { { "FIF", 0x00, NULL } };
+static const port_role_t fif_ports[] = {
+    { 0xFD, 0, PR_RW, 0, 0, "command / status" },
+};
+static const key_desc_t fif_keys[] = {
+    { "FIF", KT_ENUM, NULL, "internal|fdcserver|off", 0, 0,
+      KF_ENABLE | KF_REQUIRED, NULL,
+      "Disk backend: internal (built-in), fdcserver (TCP), or off. No default." },
+    KSTR("FIF_DISKMAP", KT_PATH, NULL, KF_REL_CNF,
+         "internal backend: diskmap.json to serve (default disks\\diskmap.json)."),
+    KALIAS("FIF_LOCAL", KT_PATH, "FIF_DISKMAP", KF_REL_CNF),
+    KSTR("FIF_HOST", KT_HOST, "127.0.0.1", 0, "fdcserver backend: fdcServer host."),
+    KINT("FIF_PORT", "13740", 1, 65535, "fdcserver backend: fdcServer TCP port."),
+};
+
+/* ---- IMSAI CP-A front panel ----------------------------------------- */
+static const card_inst_t cpa_inst[] = { { "CPA", 0x00, NULL } };
+static const port_role_t cpa_ports[] = {
+    { 0xFF, 0, PR_RW, 0, 0, "data switches (in) / programmed LEDs (out)" },
+};
+static const key_desc_t cpa_keys[] = {
+    KBOOL("CPA", "off", KF_ENABLE, "Install the front panel."),
+    KHEX8("SWITCHES", NULL, 0, 0xFF,
+          "Preset the data switches at startup (RDOS reads them as boot options)."),
+};
+
+/* ---- MITS 88-DCDD ---------------------------------------------------- */
+static const card_inst_t dcdd_inst[] = { { "DCDD", 0x08, NULL } };
+static const port_role_t dcdd_ports[] = {
+    { 0x00, 0, PR_RW, 0, 0, "drive select / status" },
+    { 0x01, 0, PR_RW, 0, 0, "drive control / sector position" },
+    { 0x02, 0, PR_RW, 0, 0, "data" },
+};
+static const key_desc_t dcdd_keys[] = {
+    KBOOL("DCDD", "off", KF_ENABLE, "Install the 88-DCDD floppy controller."),
+    KSTR("DCDD_PATH", KT_PATH, NULL, KF_REL_CNF,
+         "Folder prefix for bare DCDD_DRIVE_* filenames."),
+    KSTR("DCDD_DRIVE_A", KT_PATH, NULL, KF_REL_CNF, "Drive A .dsk image."),
+    KSTR("DCDD_DRIVE_B", KT_PATH, NULL, KF_REL_CNF, "Drive B .dsk image."),
+    KSTR("DCDD_DRIVE_C", KT_PATH, NULL, KF_REL_CNF, "Drive C .dsk image."),
+    KSTR("DCDD_DRIVE_D", KT_PATH, NULL, KF_REL_CNF, "Drive D .dsk image."),
+    KSTR("DCDD_READONLY", KT_DRIVES, NULL, 0, "Read-only drive letters, e.g. A,C."),
+};
+
+/* ---- Cromemco 16FDC -------------------------------------------------- */
+static const card_inst_t cfdc_inst[] = { { "CFDC", 0x00, NULL } };
+static const port_role_t cfdc_ports[] = {
+    { 0x04, 0, PR_RW, 0, 0, "aux status / disk control" },
+    { 0x30, 0, PR_RW, 0, 0, "FDC status / command" },
+    { 0x31, 0, PR_RW, 0, 0, "track" },
+    { 0x32, 0, PR_RW, 0, 0, "sector" },
+    { 0x33, 0, PR_RW, 0, 0, "data" },
+    { 0x34, 0, PR_RW, 0, 0, "flags / control" },
+};
+static const key_desc_t cfdc_keys[] = {
+    KBOOL("CFDC", "off", KF_ENABLE, "Install the 16FDC floppy controller."),
+    KSTR("CFDC_DISKS_DIR", KT_PATH, NULL, KF_REL_CNF, "Folder of the .dsk images."),
+    KSTR("CFDC_DRIVE_A", KT_STRING, NULL, 0, "Drive A image (in CFDC_DISKS_DIR)."),
+    KSTR("CFDC_DRIVE_B", KT_STRING, NULL, 0, "Drive B image (in CFDC_DISKS_DIR)."),
+    KSTR("CFDC_DRIVE_C", KT_STRING, NULL, 0, "Drive C image (in CFDC_DISKS_DIR)."),
+    KSTR("CFDC_DRIVE_D", KT_STRING, NULL, 0, "Drive D image (in CFDC_DISKS_DIR)."),
+};
+
+/* ---- Cromemco WDI-II ------------------------------------------------- */
+static const card_inst_t wdi_inst[] = { { "WDI", 0xE0, NULL } };
+static const port_role_t wdi_ports[] = {
+    { 0x00, 16, PR_RW, 0, 0, "controller registers" },
+};
+static const key_desc_t wdi_keys[] = {
+    KBOOL("WDI", "off", KF_ENABLE, "Install the WDI-II hard-disk controller."),
+    KSTR("WDI_DISKS_DIR", KT_PATH, NULL, KF_REL_CNF,
+         "Folder of hd0..hd2.hdd (default: CFDC_DISKS_DIR)."),
+};
+
+/* ---- Cromemco Dazzler ------------------------------------------------ */
+static const card_inst_t dazzler_inst[] = { { "DAZZLER", 0x0E, NULL } };
+static const port_role_t dazzler_ports[] = {
+    { 0x00, 0, PR_RW, 0, 0, "picture address / enable (out), frame status (in)" },
+    { 0x01, 0, PR_W,  0, 0, "picture format / colour" },
+};
+static const key_desc_t dazzler_keys[] = {
+    KBOOL("DAZZLER", "off", KF_ENABLE, "Install the Dazzler."),
+    KSTR("DAZZLER_DISPLAY", KT_HOSTPORT, NULL, 0,
+         "dazzler-display address, e.g. 127.0.0.1:13750."),
+};
+
+/* ---- Cromemco SDI (+ 48KTP) ----------------------------------------- */
+static const card_inst_t sdi_inst[] = { { "SDI", 0x00, NULL } };
+static const port_role_t sdi_ports[] = {
+    { 0x80, 0, PR_W,  0, 0, "colour map: slot + red" },
+    { 0x81, 0, PR_W,  0, 0, "colour map: blue + green" },
+    { 0x82, 0, PR_RW, 0, 0, "control (out) / scan status (in)" },
+    { 0x83, 0, PR_W,  0, 0, "control 2 (two-port / window)" },
+    { 0x40, 0, PR_W,  PR_OPTIONAL | PR_SHARED, 0,
+      "48KTP bank select (only with SDI_48KTP > 0)" },
+};
+static const key_desc_t sdi_keys[] = {
+    KBOOL("SDI", "off", KF_ENABLE, "Install the SDI."),
+    KSTR("SDI_HOST", KT_HOST, NULL, 0, "sdi-display host (unset = no display)."),
+    KINT("SDI_PORT_TCP", "13752", 1, 65535, "sdi-display TCP port."),
+    KINT("SDI_48KTP", "0", 0, 2,
+         "48KTP dual-port RAM boards (banks 5/6 on port 40h, 4000-FFFF)."),
+};
+
+/* ---- Cromemco bank select ------------------------------------------- */
+static const card_inst_t cbank_inst[] = { { "CROMEMCO_BANK", 0x00, NULL } };
+static const port_role_t cbank_ports[] = {
+    { 0x40, 0, PR_RW, PR_SHARED, 0, "one-hot bank select" },
+};
+static const key_desc_t cbank_keys[] = {
+    KBOOL("CROMEMCO_BANK", "off", KF_ENABLE,
+          "Cromemco one-hot banking on 40h + C000-DFFF boot-ROM overlay (replaces MMU)."),
+};
+
+/* ---- Cromemco D+7A --------------------------------------------------- */
+static const card_inst_t d7a_inst[] = { { "D7A", 0x18, NULL } };
+static const port_role_t d7a_ports[] = {
+    { 0x00, 0, PR_RW, 0, 0, "digital in / out" },
+    { 0x01, 7, PR_RW, 0, 0, "analog channels 1-7" },
+};
+static const key_desc_t d7a_keys[] = {
+    KBOOL("D7A", "off", KF_ENABLE, "Install the D+7A analog I/O card."),
+    KHEX8("D7A_PORT_BASE", "18", 0x00, 0xF8, "First of the card's 8 ports."),
+    KSTR("D7A_HOST", KT_HOST, "127.0.0.1", 0, "d7a-player host."),
+    KINT("D7A_PORT_TCP", "13753", 1, 65535, "d7a-player TCP port."),
+    KHEX8("D7A_DIG_IN_DEFAULT", "00", 0x00, 0xFF,
+          "Digital-in value while the player is offline."),
+};
+
+/* ---- Am9511 APU (no physical board modelled) ------------------------- */
+static const card_inst_t apu_inst[] = { { "APU", 0x00, NULL } };
+static const port_role_t apu_ports[] = {
+    { 0xA2, 0, PR_RW, 0, 0, "data stack" },
+    { 0xA3, 0, PR_RW, 0, 0, "status (in) / command (out)" },
+};
+static const key_desc_t apu_keys[] = {
+    KBOOL("APU", "off", KF_ENABLE, "Install the Am9511 floating-point coprocessor."),
+};
+
+/* ---- Sound card (project original) ----------------------------------- */
+static const card_inst_t sound_inst[] = { { "SOUND", 0xB0, NULL } };
+static const port_role_t sound_ports[] = {
+    { 0x00, 0, PR_RW, 0, 0, "register stream to sound-player" },
+};
+static const key_desc_t sound_keys[] = {
+    KBOOL("SOUND", "off", KF_ENABLE, "Install the sound card."),
+    KHEX8("SOUND_PORT", "B0", 0x00, 0xFF, "Bus port the card answers on."),
+    KSTR("SOUND_HOST", KT_HOST, "127.0.0.1", 0, "sound-player host."),
+    KINT("SOUND_PORT_TCP", "13751", 1, 65535, "sound-player TCP port."),
+};
+
+/* ---- Sound card's optional 6850 MIDI UART ---------------------------- */
+static const card_inst_t smidi_inst[] = { { "SOUND_MIDI", 0xB2, NULL } };
+static const port_role_t smidi_ports[] = {
+    { 0x00, 0, PR_RW, 0, 0, "6850 status / control" },
+    { 0x01, 0, PR_RW, 0, 0, "6850 data" },
+};
+static const key_desc_t smidi_keys[] = {
+    KBOOL("SOUND_MIDI", "off", KF_ENABLE,
+          "Fit the sound card's MIDI UART (needs SOUND = on)."),
+    KHEX8("SOUND_MIDI_PORT", "B2", 0x00, 0xFE, "UART base (base = control, +1 = data)."),
+    KSTR("SOUND_MIDI_BACKEND", KT_BACKEND, "midi:", 0, "Where the MIDI bytes go."),
+    KINT("SOUND_MIDI_BAUD", "31250", 0, 1000000, "TX throttle (0 = unthrottled)."),
+};
+
+/* ---- IMSAI PTR-300 printer ------------------------------------------- */
+static const card_inst_t ptr_inst[] = { { "PTR300", 0xF6, NULL } };
+static const port_role_t ptr_ports[] = {
+    { 0x00, 0, PR_RW, 0, 0, "data (out) / status (in)" },
+};
+static const key_desc_t ptr_keys[] = {
+    KSTR("PTR300_BACKEND", KT_BACKEND, NULL, KF_ENABLE,
+         "Printer output backend; installs the card when not off."),
+    KHEX8("PTR300_PORT", "F6", 0x00, 0xFF, "Bus port the card answers on."),
+    KINT("PTR300_IDLE_MS", "0", 0, 600000, "Idle auto form-feed, ms (0 = off)."),
+};
+
+/* ---- Z80pack MMU ----------------------------------------------------- */
+static const card_inst_t mmu_inst[] = { { "MMU", 0x00, NULL } };
+static const port_role_t mmu_ports[] = {
+    { 0x40, 0, PR_RW, 0, 0, "binary bank select" },
+    { 0xF3, 0, PR_W,  0, 0, "MEMCTL (cold-boot stub)" },
+};
+static const key_desc_t mmu_keys[] = {
+    KBOOL("MMU", "off", KF_ENABLE,
+          "Z80pack binary bank-select MMU (CP/M 3). Not for Cromemco software."),
+};
+
+/* ---- Z80pack RTC ----------------------------------------------------- */
+static const card_inst_t rtc_inst[] = { { "RTC", 0x00, NULL } };
+static const port_role_t rtc_ports[] = {
+    { 0x41, 0, PR_W, 0, 0, "command" },
+    { 0x42, 0, PR_R, 0, 0, "data" },
+};
+static const key_desc_t rtc_keys[] = {
+    KBOOL("RTC", "off", KF_ENABLE, "Z80pack real-time clock."),
+};
+
+#define NO_PORTS NULL, 0
+
+static const card_desc_t g_cards[] = {
+    { "SYSTEM", "System (CPU, ROM, boot, control port)", "emulator", NULL,
+      DECODE_NONE, 0, NULL,
+      sys_inst, N(sys_inst), NO_PORTS, sys_keys, N(sys_keys),
+      "", "Global keys; no bus ports." },
+    { "SIO", "Legacy console placeholder", "emulator", "cpmemu SIO",
+      DECODE_NONE, 0, NULL, CARD_ARRAYS(sio_inst, sio_ports, sio_keys),
+      "", "Retire once multi-instance SIO-2 lands (PROFILE_EDITOR Q6)." },
+    { "SIO2", "IMSAI SIO-2 serial", "IMSAI", "IMSAI SIO-2",
+      DECODE_BLOCK16, 16, NULL, CARD_ARRAYS(sio2_inst, sio2_ports, sio2_keys),
+      "decode + unused ports read FF: Neil 2026-11-12",
+      "Block-strap set and baud jumpers unverified. Control port at +8 to confirm." },
+    { "SIO88", "MITS 88-2SIO serial", "MITS", "Altair 88-2SIO",
+      DECODE_BLOCK4, 4, NULL, CARD_ARRAYS(sio88_inst, sio88_ports, sio88_keys),
+      "decode: Neil 2026-11-13", "Base strap set and baud set unverified." },
+    { "TUART", "Cromemco TU-ART serial", "Cromemco", "Cromemco TU-ART",
+      DECODE_FULL, 0, NULL, CARD_ARRAYS(tuart_inst, tuart_ports, tuart_keys),
+      "", "Each instance is one TU-ART channel; 0A carries the timers." },
+    { "FIF", "IMSAI FIF floppy interface", "IMSAI", "IMSAI FIF",
+      DECODE_FULL, 0, NULL, CARD_ARRAYS(fif_inst, fif_ports, fif_keys),
+      "", "One disk controller at a time: FIF / DCDD / CFDC." },
+    { "CPA", "IMSAI CP-A front panel", "IMSAI", "IMSAI CP-A",
+      DECODE_FULL, 0, NULL, CARD_ARRAYS(cpa_inst, cpa_ports, cpa_keys),
+      "", NULL },
+    { "DCDD", "MITS 88-DCDD floppy controller", "MITS", "Altair 88-DCDD",
+      DECODE_FULL, 0, NULL, CARD_ARRAYS(dcdd_inst, dcdd_ports, dcdd_keys),
+      "", "Port 08 is also SIO-2 card 1's control port." },
+    { "CFDC", "Cromemco 16FDC floppy controller", "Cromemco", "Cromemco 16FDC",
+      DECODE_FULL, 0, NULL, CARD_ARRAYS(cfdc_inst, cfdc_ports, cfdc_keys),
+      "", "Port 04 sits in SIO-2 block 00-0F." },
+    { "WDI", "Cromemco WDI-II hard-disk controller", "Cromemco", "Cromemco WDI-II",
+      DECODE_BLOCK16, 0, NULL, CARD_ARRAYS(wdi_inst, wdi_ports, wdi_keys),
+      "decode: Neil 2026-11-13", "Coexists with any floppy controller." },
+    { "DAZZLER", "Cromemco Dazzler graphics", "Cromemco", "Cromemco DAZZLER",
+      DECODE_FULL, 2, NULL, CARD_ARRAYS(dazzler_inst, dazzler_ports, dazzler_keys),
+      "strappable: Neil 2026-11-12",
+      "Stock software expects 0E/0F; moving it needs patched software. "
+      "Strap granularity unverified (no base key yet)." },
+    { "SDI", "Cromemco SDI colour graphics", "Cromemco", "Cromemco SDI",
+      DECODE_FULL, 0, "cromemco-bank",
+      CARD_ARRAYS(sdi_inst, sdi_ports, sdi_keys),
+      "", "48KTP pages sit at 4000-FFFF when banked in." },
+    { "CROMEMCO_BANK", "Cromemco bank select", "Cromemco", "Cromemco bank",
+      DECODE_FULL, 0, "cromemco-bank",
+      CARD_ARRAYS(cbank_inst, cbank_ports, cbank_keys),
+      "", NULL },
+    { "D7A", "Cromemco D+7A analog I/O", "Cromemco", "Cromemco D+7AIO",
+      DECODE_BLOCK8, 8, NULL, CARD_ARRAYS(d7a_inst, d7a_ports, d7a_keys),
+      "decode: Neil 2026-11-13", NULL },
+    { "APU", "Am9511 APU", "emulator", "Am9511 APU",
+      DECODE_NONE, 0, NULL, CARD_ARRAYS(apu_inst, apu_ports, apu_keys),
+      "no physical board: Neil 2026-11-13", NULL },
+    { "SOUND", "Chiptune sound card", "emulator", "cpmemu SOUND",
+      DECODE_NONE, 1, NULL, CARD_ARRAYS(sound_inst, sound_ports, sound_keys),
+      "no physical board, one port: Neil 2026-11-13", NULL },
+    { "SOUND_MIDI", "Sound card MIDI UART (6850)", "emulator",
+      "cpmemu SOUND MIDI UART",
+      DECODE_NONE, 1, NULL, CARD_ARRAYS(smidi_inst, smidi_ports, smidi_keys),
+      "", "Optional section of the sound card." },
+    { "PTR300", "IMSAI PTR-300 printer interface", "IMSAI", "IMSAI PTR-300",
+      DECODE_FULL, 1, NULL, CARD_ARRAYS(ptr_inst, ptr_ports, ptr_keys),
+      "", NULL },
+    { "MMU", "Z80pack MMU", "emulator", "Z80pack MMU",
+      DECODE_NONE, 0, NULL, CARD_ARRAYS(mmu_inst, mmu_ports, mmu_keys),
+      "", "Not in cromemco-bank: MMU + 48KTP on 40h is an overlap." },
+    { "RTC", "Z80pack real-time clock", "emulator", "Z80pack RTC",
+      DECODE_NONE, 0, NULL, CARD_ARRAYS(rtc_inst, rtc_ports, rtc_keys),
+      "", NULL },
+};
+
+int card_desc_count(void) { return N(g_cards); }
+
+const card_desc_t *card_desc_at(int idx) {
+    return (idx >= 0 && idx < N(g_cards)) ? &g_cards[idx] : NULL;
+}
+
+const card_desc_t *card_desc_find(const char *id) {
+    for (int i = 0; i < N(g_cards); i++)
+        if (strcmp(g_cards[i].id, id) == 0) return &g_cards[i];
+    return NULL;
+}
+
+/* ---- Startup check: descriptor vs what the card claimed ------------- */
+
+static int find_card(const char *name) {
+    for (int i = 0; i < s100_card_count(); i++)
+        if (strcmp(s100_card_at(i)->name, name) == 0) return i;
+    return -1;
+}
+
+static const char *inst_s100_name(const card_desc_t *d, int i) {
+    return d->inst[i].s100_name ? d->inst[i].s100_name : d->s100_name;
+}
+
+/* Mark the ports instance `i` implements at `base`: 1 = always, 2 = optional. */
+static void mark_inst(const card_desc_t *d, int i, uint8_t base, uint8_t want[256]) {
+    for (int r = 0; r < d->n_ports; r++) {
+        const port_role_t *pr = &d->ports[r];
+        if (pr->inst_mask && !(pr->inst_mask & (1u << i))) continue;
+        int n = pr->count ? pr->count : 1;
+        for (int k = 0; k < n; k++) {
+            uint8_t p = (uint8_t)(base + pr->offset + k);
+            if (want[p] != 1) want[p] = (pr->flags & PR_OPTIONAL) ? 2 : 1;
+        }
+    }
+}
+
+int card_desc_check_registered(void) {
+    int bad = 0;
+    for (int c = 0; c < N(g_cards); c++) {
+        const card_desc_t *d = &g_cards[c];
+        if (d->n_ports == 0) continue;
+        for (int i = 0; i < d->n_inst; i++) {
+            const char *nm = inst_s100_name(d, i);
+            /* Instances sharing one s100 card are checked together, at the
+             * first of them. */
+            int first = 1;
+            for (int j = 0; j < i; j++)
+                if (strcmp(inst_s100_name(d, j), nm) == 0) first = 0;
+            if (!first) continue;
+            int idx = find_card(nm);
+            if (idx < 0) continue;                  /* not installed */
+
+            uint8_t got[256] = { 0 };
+            int lo = -1;
+            for (int p = 0; p < 256; p++)
+                if (s100_port_owned_by((uint8_t)p, idx)) {
+                    got[p] = 1;
+                    if (lo < 0) lo = p;
+                }
+
+            uint8_t want[256] = { 0 };
+            for (int j = i; j < d->n_inst; j++) {
+                if (strcmp(inst_s100_name(d, j), nm) != 0) continue;
+                uint8_t base = d->inst[j].base;
+                /* A one-instance card with a configurable base: take the
+                 * base it actually registered at. */
+                if (d->base_step && d->n_inst == 1 && lo >= 0)
+                    base = (uint8_t)(lo - d->ports[0].offset);
+                uint8_t mine[256] = { 0 };
+                mark_inst(d, j, base, mine);
+                int present = 0;
+                for (int p = 0; p < 256; p++)
+                    if (mine[p] == 1 && got[p]) present = 1;
+                if (!present) continue;             /* instance not installed */
+                for (int p = 0; p < 256; p++)
+                    if (mine[p] && want[p] != 1) want[p] = mine[p];
+            }
+
+            for (int p = 0; p < 256; p++) {
+                if (got[p] && !want[p]) {
+                    fprintf(stderr, "desc: %s claims port %02X, which descriptor "
+                            "%s does not list\n", nm, p, d->id);
+                    bad++;
+                } else if (!got[p] && want[p] == 1) {
+                    fprintf(stderr, "desc: descriptor %s lists port %02X, but "
+                            "%s did not claim it\n", d->id, p, nm);
+                    bad++;
+                }
+            }
+        }
+    }
+    return bad;
+}

@@ -185,6 +185,18 @@ def no_autostart_profile(name):
     return tname
 
 
+def startup_output(profile, secs=3):
+    """Start cpmemu with stdout+stderr piped for a few seconds and return
+    what it printed (the startup lines), then kill it."""
+    p = subprocess.Popen([EXE, "--profile", profile], cwd=os.path.dirname(EXE),
+                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT)
+    time.sleep(secs)
+    p.kill()
+    out, _ = p.communicate()
+    return out.decode("latin-1", "replace").replace("\r", "")
+
+
 def run_case(name, steps):
     log = []
     ok = True
@@ -194,6 +206,15 @@ def run_case(name, steps):
     si = subprocess.STARTUPINFO()
     si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     si.wShowWindow = 7                      # SW_SHOWMINNOACTIVE
+    # Startup messages ("bus:", "desc:") first, from a short separate run.
+    # The boot run below can't capture them: redirecting any one std handle
+    # makes Popen hand the child ALL of ours, so cpmemu's console would
+    # become our pipe (GameNight then stalls).
+    startup = startup_output(launch)
+    os.makedirs(OUT, exist_ok=True)
+    with open(os.path.join(OUT, name + ".startup.txt"), "w",
+              newline="\n") as ef:
+        ef.write(startup)
     proc = subprocess.Popen([EXE, "--profile", launch], cwd=os.path.dirname(EXE),
                             creationflags=subprocess.CREATE_NEW_CONSOLE,
                             startupinfo=si)
@@ -255,6 +276,12 @@ def run_case(name, steps):
         except subprocess.TimeoutExpired:
             proc.kill()
             log.append("[note] killed (no clean exit)")
+        desc = [ln.rstrip() for ln in startup.splitlines()
+                if ln.startswith("desc:")]
+        if desc:
+            # A card claimed ports its descriptor (card_desc.c) doesn't list.
+            ok = False
+            log.extend(desc)
         os.makedirs(OUT, exist_ok=True)
         with open(os.path.join(OUT, name + ".txt"), "w", newline="\n") as f:
             f.write("".join(c.text).replace("\r", "") + "\n\n")

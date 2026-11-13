@@ -71,6 +71,7 @@ def run_cdos48(fails):
     log = startup_stderr("_bus_cdos48")
     check("bus:" not in log, "no bus-overlap warning at startup", fails)
     check("not supported" not in log, "48KTP no longer disabled", fails)
+    check("desc:" not in log, "cards match their descriptors", fails)
 
     si = subprocess.STARTUPINFO()
     si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
@@ -132,6 +133,7 @@ def run_overlap(fails):
     check(m is not None, "warning names ports 22-24", fails)
     check(m is not None and "SIO-2" in m.group(1) and "TU-ART 1A" in m.group(1),
           "warning names both cards", fails)
+    check("desc:" not in log, "cards match their descriptors", fails)
     check("control: listening" in log, "machine still starts", fails)
 
 
@@ -141,6 +143,7 @@ def run_mmu48(fails):
     m = re.search(r"bus: port 40 decoded by (.*)", log)
     check(m is not None and "MMU" in m.group(1) and "SDI" in m.group(1),
           "port 40 overlap warning names MMU and SDI", fails)
+    check("desc:" not in log, "cards match their descriptors", fails)
     check("control: listening" in log, "machine still starts", fails)
 
 

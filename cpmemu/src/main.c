@@ -10,6 +10,7 @@
 #include "bp.h"
 #include "bpio.h"
 #include "s100.h"
+#include "card_desc.h"
 #include "dazzler.h"
 #include "control.h"
 
@@ -336,6 +337,7 @@ int main(int argc, char **argv) {
      * (period-correct: real S-100 let you strap two boards onto one
      * port) - reads wire-AND, writes reach every card. */
     (void)s100_check_overlaps();
+    (void)card_desc_check_registered();   /* descriptor vs bus (dev check) */
 
     /* Control protocol — TCP listener for programmatic access (MCP
      * bridge, test scripts). Disabled if CONTROL_PORT = 0. */

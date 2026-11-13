@@ -75,7 +75,7 @@ The required ones depend on what you're claiming:
 
 `reset`, `shutdown`, `tick`, `status` are pure quality-of-life.
 
-## 3. Recipe — minimum-viable card in six edits
+## 3. Recipe — minimum-viable card in seven edits
 
 The cheapest card is one that compiles, registers, and answers a port
 with `0xFF` (the bus-pull-up "no device" value). That's the
@@ -140,8 +140,36 @@ yourcard_init();
 ### Step 4: Add `src/yourcard.c` to `build.bat`
 
 Find the `cl ...` line listing the .c files and append `src\yourcard.c`.
+Do the same in `build-tk.bat`, so cpmemutk gets the card too.
 
-### Step 5: Build
+### Step 5: Describe the card in `src/card_desc.c`
+
+Every card has a descriptor: its ports, their roles, its decode width and
+its CNF keys ([PROFILE_EDITOR.md](PROFILE_EDITOR.md) §5). Copy an entry of
+the same shape (one fixed port: `APU`; a strappable base: `D7A`), give it
+your card's `s100_card_t.name` as `s100_name`, and add it to `g_cards[]`:
+
+```c
+static const card_inst_t your_inst[]  = { { "YOUR", 0x00, NULL } };
+static const port_role_t your_ports[] = {
+    { 0x50, 0, PR_RW, 0, 0, "data" },
+    { 0x51, 0, PR_RW, 0, 0, "status / command" },
+};
+static const key_desc_t your_keys[] = {
+    KBOOL("YOUR", "off", KF_ENABLE, "Install the YOUR card."),
+};
+/* in g_cards[]: */
+{ "YOUR", "Your card", "maker", "YOUR",
+  DECODE_FULL, 0, NULL, CARD_ARRAYS(your_inst, your_ports, your_keys),
+  "", NULL },
+```
+
+Two checks keep it honest. `build.bat` runs `tests\config\keys.py`,
+which fails the build if a key `config.c` parses is missing from the
+descriptors (or the other way round). At startup cpmemu prints
+`desc: ...` if the ports your card registers differ from the descriptor.
+
+### Step 6: Build
 
 ```
 > build.bat
@@ -150,7 +178,7 @@ Find the `cl ...` line listing the .c files and append `src\yourcard.c`.
 You should see `yourcard.c` in the compile list, no warnings, an exe
 at `build\cpmemu.exe`.
 
-### Step 6: Verify the card registered
+### Step 7: Verify the card registered
 
 Launch cpmemu, type `Ctrl-\` to get to `MON>`, then:
 
@@ -158,7 +186,8 @@ Launch cpmemu, type `Ctrl-\` to get to `MON>`, then:
 MON> CARDS
 ```
 
-Your card name should be in the list with its claimed port(s).
+Your card name should be in the list with its claimed port(s), and the
+startup output should have no `desc:` line.
 
 That's the floor. Now replace the stubs with real behavior.
 
@@ -216,6 +245,9 @@ which port to listen on, what backend to use), expose CNF keys.
    should only do so when the user has actually configured them —
    PTR-300 only installs the card if `g_config.ptr300_backend_spec`
    is non-NULL.
+5. List each key in the card's descriptor in
+   [src/card_desc.c](cpmemu/src/card_desc.c), with its type, default and
+   a one-line help. The build fails until you do.
 
 Reference: PTR-300 ([src/ptr300.c](cpmemu/src/ptr300.c)) for a
 config-gated card. Sound card ([src/sound.c](cpmemu/src/sound.c))

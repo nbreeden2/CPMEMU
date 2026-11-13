@@ -76,11 +76,23 @@ rem catering to the union of both cards' needs.
 cl /nologo /W3 /O2 /D_CRT_SECURE_NO_WARNINGS /DFIF_LOCAL ^
    /I src\cromemco_fdc /I src\cromemco_tuart /I src\cromemco_wdi /I ..\fifc ^
    /Fe:build\cpmemu.exe /Fo:build\\ ^
-   src\main.c src\cpu.c src\memory.c src\io.c src\tty.c src\hex.c src\fif.c src\trace.c src\monitor.c src\config.c src\bp.c src\bpio.c src\disasm.c src\s100.c src\dazzler.c src\control.c src\serial_cmd.c src\serial_tcp.c src\serial_com.c src\serial_file.c src\serial_modem.c src\serial_midi.c src\midi_parse.c src\sio2.c src\sio88.c src\ptr300.c src\sound.c src\sound_midi.c src\rtc.c src\dcdd.c src\am9511_card.c src\snapshot.c src\am9511\am9511.c src\am9511\floatcnv.c src\am9511\ova.c src\cromemco_tuart_card.c src\cromemco_tuart\cromemco-tu-art.c src\cromemco_tuart\cromemco-hal.c src\cromemco_fdc_card.c src\cromemco_fdc\cromemco-fdc.c src\cromemco_fdc\cromemco-fdc-stubs.c src\cromemco_d7a_card.c src\cromemco_sdi.c src\cromemco_wdi_card.c src\cromemco_wdi\cromemco-wdi.c ^
+   src\main.c src\cpu.c src\memory.c src\io.c src\tty.c src\hex.c src\fif.c src\trace.c src\monitor.c src\config.c src\bp.c src\bpio.c src\disasm.c src\s100.c src\card_desc.c src\dazzler.c src\control.c src\serial_cmd.c src\serial_tcp.c src\serial_com.c src\serial_file.c src\serial_modem.c src\serial_midi.c src\midi_parse.c src\sio2.c src\sio88.c src\ptr300.c src\sound.c src\sound_midi.c src\rtc.c src\dcdd.c src\am9511_card.c src\snapshot.c src\am9511\am9511.c src\am9511\floatcnv.c src\am9511\ova.c src\cromemco_tuart_card.c src\cromemco_tuart\cromemco-tu-art.c src\cromemco_tuart\cromemco-hal.c src\cromemco_fdc_card.c src\cromemco_fdc\cromemco-fdc.c src\cromemco_fdc\cromemco-fdc-stubs.c src\cromemco_d7a_card.c src\cromemco_sdi.c src\cromemco_wdi_card.c src\cromemco_wdi\cromemco-wdi.c ^
    ..\fifc\fif_geom.c ..\fifc\fif_disk.c ..\fifc\fif_image.c ..\fifc\fif_directory.c ..\fifc\fif_dirfs.c ..\fifc\fif_diskmap.c ..\fifc\fif_local_glue.c ^
    /link kernel32.lib user32.lib ws2_32.lib winmm.lib
 
 set RC=%ERRORLEVEL%
+
+rem Card descriptors must list exactly the keys config.c parses
+rem (PROFILE_EDITOR.md section 5). Skipped if Python isn't installed.
+if %RC% equ 0 (
+    where python >NUL 2>&1
+    if errorlevel 1 (
+        echo keys: python not found - descriptor key check skipped
+    ) else (
+        python tests\config\keys.py
+        if errorlevel 1 set RC=1
+    )
+)
 
 rem Install the sample CPMEMU.CNF, modem-phonebook.txt, and profiles\*.cnf
 rem next to the exe on first build. We never overwrite anything that already
