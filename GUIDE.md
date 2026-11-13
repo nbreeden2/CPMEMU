@@ -263,6 +263,47 @@ backend still answers its ports, its channels just stay idle.
 
 The full key reference is in [Appendix A](#appendix-a-cpmemucnf-key-reference).
 
+### Editing profiles with the profile editor
+
+**`profile-editor.exe`** is a visual editor for the profiles in `profiles\`.
+Double-click it (it sits next to `cpmemu.exe`). A small console window opens
+and your web browser shows the editor. The editor only answers on this PC
+(127.0.0.1, port 13790). To stop it, close that console window.
+
+- **Pick a profile at the top, or New...** to start one from `default`
+  (every setting, commented) or from any existing profile.
+- **The backplane on the left lists every card.** Switch a card on to fit
+  it; switching it off removes its line, so a profile lists only what it
+  fits. A card that needs a connection to be useful gets a sensible start:
+  - TU-ART 0A gets the console (`cmd`);
+  - the PTR-300 prints to `printer.txt`.
+
+  An "unverified" tag means that card's hardware details haven't been
+  checked against a real board yet.
+- **The middle panel holds the selected card's settings:**
+  - jumpered addresses offer only the settings the board allows;
+  - serial channels offer your PC's COM ports and MIDI devices;
+  - ROMs, disk images and diskmaps come from file pickers.
+
+  "Use default" removes a setting.
+- **The tabs on the right are cpmemu's own view of the machine.** After
+  every change the editor asks cpmemu to check the profile without starting
+  it (`--dry-run`, §3).
+  - **Ports:** which card answers each I/O port, with overlaps in red.
+  - **Memory:** ROM and the banked areas, with FFFF at the top.
+  - **Problems:** click one to jump to the setting.
+  - **Source:** the file as it will be saved.
+- **Save** writes only the lines you changed. Comments, layout and keys the
+  editor doesn't know are kept. A setting that lives in an `INCLUDE`d file is
+  saved in that file.
+- **Save is refused in two cases:**
+  - cpmemu would refuse to start the profile; fix the problems first;
+  - the file changed on disk since you opened it, for example after a
+    `MON> CFDC MOUNT`. Reload it to see the change.
+
+Options: `profile-editor.exe [--profiles DIR] [--cpmemu PATH] [--port N]
+[--no-browser]`. The editor edits the profiles folder, not `CPMEMU.CNF`.
+
 ---
 
 ## 5. Built-in cards (no companion program)
@@ -704,6 +745,7 @@ Two companions can bridge to **real** equipment:
 
 | Topic | Document |
 |-------|----------|
+| Profile editor (design, API) | [PROFILE_EDITOR.md](PROFILE_EDITOR.md) · [profile-editor/README.md](profile-editor/README.md) |
 | Adding a new emulated card | [ADDING_A_CARD.md](ADDING_A_CARD.md) |
 | Am9511 APU | [APU_CARD.md](APU_CARD.md) |
 | Altair 88-DCDD floppy controller | [ALTAIR_FDC.md](ALTAIR_FDC.md) |

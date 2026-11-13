@@ -5,6 +5,16 @@ Newest first.
 
 ## 1.2 - unreleased
 
+Profile editor (new)
+  - profile-editor.exe: a visual editor for the profiles, opened in your
+    web browser (this PC only). A backplane of every card with on/off
+    switches; each card's settings with controls that only offer what the
+    board allows; live port and memory maps; problems that jump to the
+    setting; Save keeps comments and layout and is refused if cpmemu
+    wouldn't start the profile. Double-click it, or see docs\GUIDE.md
+    section 4.
+  - stop.bat also closes the profile editor.
+
 S-100 bus
   - Several cards can now answer the same port, as on a real bus: a write
     reaches every card that decodes the port, and a read returns the AND of

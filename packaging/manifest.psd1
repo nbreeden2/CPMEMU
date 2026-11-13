@@ -23,6 +23,8 @@
         @{ Src = 'sdi-display/build/sdi-display.exe';             Dst = 'sdi-display.exe' }
         @{ Src = 'd7a-player/build/d7a-player.exe';               Dst = 'd7a-player.exe' }
         @{ Src = 'splash/build/splash.exe';                       Dst = 'splash.exe' }
+        # profile editor: loopback web UI, embedded; runs the cpmemu.exe beside it
+        @{ Src = 'profile-editor/build/profile-editor.exe';       Dst = 'profile-editor.exe' }
         # frozen Python audio player (self-contained; bundles Python + mido +
         # sidplayfp.exe). ~32 MB.
         @{ Src = 'sound-player/dist/sound-player.exe';            Dst = 'sound-player.exe' }

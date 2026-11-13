@@ -112,7 +112,21 @@ if ($missing.Count -gt 0) {
     Write-Host "  cpmemu.exe .......... cpmemu\build.bat"
     Write-Host "  *-display / splash .. each dir's build.bat"
     Write-Host "  sound-player.exe .... sound-player\build-exe.bat"
+    Write-Host "  profile-editor.exe .. profile-editor\build.bat"
     throw "packaging aborted: $($missing.Count) missing source(s)."
+}
+
+# --- Staleness guard: profile-editor.exe embeds its UI at build time, so an
+#     exe older than src\ or ui\ ships an old editor. ----------------------------
+$peExe = Src 'profile-editor/build/profile-editor.exe'
+if (Test-Path $peExe) {
+    $exeTime = (Get-Item $peExe).LastWriteTime
+    $peSrc = @(Get-ChildItem -Path (Src 'profile-editor/src'), (Src 'profile-editor/ui') -File -ErrorAction SilentlyContinue)
+    $newer = $peSrc | Where-Object { $_.LastWriteTime -gt $exeTime }
+    if ($newer) {
+        Write-Host "  WARNING: profile-editor.exe is OLDER than its sources. Rebuild: profile-editor\build.bat" -ForegroundColor Yellow
+        $newer | ForEach-Object { Write-Host "             newer source: $($_.Name)" -ForegroundColor Yellow }
+    }
 }
 
 # --- Staleness guard: the frozen sound-player.exe is NOT rebuilt here (we just
@@ -245,7 +259,7 @@ Set-Content -LiteralPath (Dst 'start.bat') -Value $startBat -Encoding Ascii
 $stopBat = @'
 @echo off
 rem Stop CPMEMU and its companion windows.
-for %%P in (cpmemu.exe dazzler-display.exe sdi-display.exe tek-display.exe d7a-player.exe sound-player.exe splash.exe) do (
+for %%P in (cpmemu.exe dazzler-display.exe sdi-display.exe tek-display.exe d7a-player.exe sound-player.exe splash.exe profile-editor.exe) do (
     taskkill /F /IM %%P >NUL 2>&1
 )
 echo Stopped.
@@ -287,13 +301,21 @@ QUICK START
   3. Try: DIR, then run a program (e.g. SEDIT, MBASIC on other drives).
   4. stop.bat closes everything.
 
+CHANGING THE MACHINE
+  Double-click profile-editor.exe. It opens in your web browser (on this PC
+  only) and edits the profiles in profiles\: fit or remove cards, set their
+  ports and connections, and check that cpmemu will start before you save.
+  Then run  cpmemu.exe --profile NAME. See docs\GUIDE.md section 4.
+
 DEMOS
   GameNight.bat - launches the graphics + sound + plotter showcase
                   (Dazzler, SDI, Tek 4010, sound-player) with the GameNight profile.
 
 WHAT'S HERE
   cpmemu.exe .............. the emulator
+  profile-editor.exe ...... visual editor for the profiles (opens in a browser)
   dazzler-display.exe ..... Cromemco Dazzler graphics window
+  sdi-display.exe ......... Cromemco SDI colour graphics window
   tek-display.exe ......... Tektronix 4010 vector display
   d7a-player.exe .......... Cromemco D+7A analog/audio
   sound-player.exe ........ chiptune / SID / MIDI cartridge player

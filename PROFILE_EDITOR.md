@@ -10,8 +10,8 @@ to run several instances of a card.
 Status: Phase 1 (bus model, §4) implemented 2026-11-12; Phase 2 (card
 descriptors, §5), Phase 3 (multi-instance cards, §7) and Phase 4 (tooling
 flags + generated default.cnf and GUIDE Appendix A, §8-9) 2026-11-13;
-Phase 5 (editor backend, §10.1/10.4/10.5) and Phase 6 (the UI, §10.3)
-2026-11-13. Phase 7 (packaging) is still to do.
+Phase 5 (editor backend, §10.1/10.4/10.5), Phase 6 (the UI, §10.3) and
+Phase 7 (packaging) 2026-11-13: all phases are done.
 
 ## Contents
 
@@ -630,8 +630,13 @@ Each phase is its own commit (or commits). Every core phase ends with the
    dark. `profile-editor\tests\ui_check.py` drives it in headless
    Chrome/Edge (26 checks). Bases of block-decoded cards are a drop-down
    of `base_choices`, so an impossible base is never offered (§11).
-7. **Packaging:** add `profile-editor.exe` to `packaging\manifest.psd1`;
-   GUIDE section; CHANGELOG.
+7. **Packaging** - DONE 2026-11-13: `profile-editor.exe` in
+   `packaging\manifest.psd1` (beside cpmemu.exe, so it finds cpmemu and
+   `profiles\` with no flags); make-dist warns if the exe is older than its
+   sources; stop.bat closes it; README.txt "CHANGING THE MACHINE"; GUIDE
+   §4 "Editing profiles with the profile editor"; CHANGELOG 1.2. Checked
+   in the built 1.2 package: all 24 profiles round-trip byte-identical and
+   all 18 bootable ones validate clean.
 
 ## 14. References
 
