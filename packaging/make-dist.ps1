@@ -245,7 +245,7 @@ Set-Content -LiteralPath (Dst 'start.bat') -Value $startBat -Encoding Ascii
 $stopBat = @'
 @echo off
 rem Stop CPMEMU and its companion windows.
-for %%P in (cpmemu.exe dazzler-display.exe tek-display.exe d7a-player.exe sound-player.exe splash.exe) do (
+for %%P in (cpmemu.exe dazzler-display.exe sdi-display.exe tek-display.exe d7a-player.exe sound-player.exe splash.exe) do (
     taskkill /F /IM %%P >NUL 2>&1
 )
 echo Stopped.
@@ -259,7 +259,9 @@ rem The GameNight profile enables the SDI's 48KTP dual-port RAM (SDI_48KTP=2),
 rem so 48K colour modes run under CP/M. Companions launch first, then cpmemu.
 pushd "%~dp0"
 start "" /B splash.exe emu.bmp 5
-start "sound-player" /MIN sound-player.exe --cart carts\tetris
+rem --exit-on-disconnect: the player closes when cpmemu does (it runs
+rem minimized in its own console, so Ctrl-Break never reaches it).
+start "sound-player" /MIN sound-player.exe --cart carts\tetris --exit-on-disconnect
 start "dazzler"      dazzler-display.exe
 start "sdi"          sdi-display.exe
 start "tek"          tek-display.exe --connect 13770

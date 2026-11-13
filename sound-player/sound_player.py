@@ -355,6 +355,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", default=13751, type=int,
                         help="bind port (default: 13751; one above "
                              "dazzler-display's 13750)")
+    parser.add_argument("--exit-on-disconnect", action="store_true",
+                        help="exit when the first client disconnects (launchers "
+                             "use this so the player closes with cpmemu, however "
+                             "cpmemu ends). Default: wait for the next client.")
     parser.add_argument("--verbose", "-v", action="store_true",
                         help="enable debug logging (PING/PONG, send confirmations)")
     args = parser.parse_args(argv)
@@ -400,6 +404,12 @@ def main(argv: list[str] | None = None) -> int:
         while True:
             client, addr = server.accept()
             serve_one(client, addr, slots, midi_renderer, sid_renderer)
+            # cpmemu only drops the connection when it exits (or when a send
+            # to us failed, i.e. we're already broken), so a disconnect means
+            # the emulator is gone.
+            if args.exit_on_disconnect:
+                logging.info("client gone and --exit-on-disconnect set; exiting")
+                return 0
     except KeyboardInterrupt:
         logging.info("interrupted, shutting down")
         return 0

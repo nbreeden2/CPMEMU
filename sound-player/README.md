@@ -104,6 +104,12 @@ CLI:
                   sidplayfp.exe; missing file ⇒ .sid slots reply NOW_STOPPED.
 --host HOST       bind host (default: 127.0.0.1)
 --port PORT       bind port (default: 13751; one above dazzler-display's 13750)
+--exit-on-disconnect
+                  exit when cpmemu disconnects, so the player closes with the
+                  emulator however it ends (Ctrl-Break, crash, kill). The
+                  distribution's GameNight.bat passes it. Without it the
+                  player waits for the next connection (handy when you
+                  restart cpmemu during development).
 --verbose, -v     debug logging
 ```
 
