@@ -25,7 +25,67 @@ profile-editor --roundtrip DIR
 profile-editor\build.bat                     builds build\profile-editor.exe,
                                              then --roundtrip ..\cpmemu\profiles
 python profile-editor\tests\api_check.py     every endpoint, on a scratch copy
+python profile-editor\tests\ui_check.py      the UI in headless Chrome/Edge
 ```
+
+`ui_check.py` drives the real UI over the Chrome DevTools protocol, using
+a small standard-library WebSocket client, so nothing extra needs
+installing. It covers:
+
+- load, and fitting a card;
+- the base drop-down (impossible bases aren't offered);
+- an error, and clearing it with "Use default";
+- the Source view's highlighting of unsaved edits;
+- Save, jumping from a problem to its key, New, and dark mode.
+
+It leaves screenshots in `tests\rt\shots\`.
+
+## The UI (PROFILE_EDITOR.md section 10.3)
+
+`ui\index.html`, `ui\app.css` and `ui\app.js` are plain HTML, CSS and
+JavaScript with no external libraries, so the editor works offline.
+
+- **Top bar:** the profile picker (include files listed apart), New,
+  Revert, Save (also Ctrl+S), the count of unsaved changes, and the
+  "Starts OK / won't start" status from the last dry run.
+- **Backplane:** a slot for every card instance, with an on/off switch,
+  the ports at its current base, an "installed" dot from the dry run, and
+  an "unverified" tag on hardware facts not yet checked. "Only fitted
+  cards" hides the rest.
+  - **Switching a card on** writes its enable key (`on`; for FIF its last
+    backend, else `internal`). It also writes the instance's starting
+    values from the schema (`"start"`) for keys not yet set:
+    `TUART0A_CHA = cmd` and `PTR300_BACKEND = file:printer.txt`.
+  - **Switching a card off removes its enable line**, since every card
+    defaults to off, so profiles list only what's fitted. There are two
+    exceptions. If the file already said `off`, nothing changes. If another
+    file in the profile also sets the key, it writes `off`, so that file
+    can't switch the card back on.
+  - **The older `TUART0A = cmd` form counts as fitted.**
+- **Card panel:** one control per key type:
+  - drop-downs for enums and for jumpered bases (`base_choices` only);
+  - checked hex fields for strappable ports;
+  - number fields with their range;
+  - a structured form for serial backends, offering the host's COM
+    ports and MIDI devices;
+  - host + port fields;
+  - drive-letter boxes;
+  - file pickers for ROMs, diskmaps and disk images.
+
+  "Use default" removes the key. Keys set in an `INCLUDE` say which file
+  they live in.
+- **Ports:** the 16 x 16 map. Each cell is one card, shared by design,
+  overlap (red), decoded-but-unused (hatched) or free. Click a cell to
+  see who answers it.
+- **Memory:** the 64K map from the dry run: ROM, the 48KTP window and the
+  banking notes.
+- **Problems:** the dry run's errors and warnings. Clicking one tied to a
+  line opens that key's card, or the Source view.
+- **Source:** each file read-only, with unsaved edits highlighted and
+  removed lines struck out.
+
+Edits stay in the page until Save. Each edit runs a debounced validate,
+and the hash (`#quiet`) selects the profile.
 
 `build.bat` compiles `tools\embed.c` first, which turns `ui\*` into
 `build\ui_files.c`. The exe then serves those files at `/<name>`, and

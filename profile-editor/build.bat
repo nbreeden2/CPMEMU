@@ -53,7 +53,7 @@ if not exist build mkdir build
 
 cl /nologo /W3 /O2 /D_CRT_SECURE_NO_WARNINGS /Fe:build\embed.exe /Fo:build\\ tools\embed.c
 if errorlevel 1 goto :fail
-build\embed.exe build\ui_files.c ui\index.html
+build\embed.exe build\ui_files.c ui\index.html ui\app.css ui\app.js
 if errorlevel 1 goto :fail
 
 cl /nologo /W3 /O2 /D_CRT_SECURE_NO_WARNINGS /I src ^

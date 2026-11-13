@@ -47,9 +47,15 @@ def check(cond, what):
 
 
 def stage():
-    if os.path.exists(RT):
-        shutil.rmtree(RT)
-    os.makedirs(RT)
+    # Empty rt\ rather than delete it: a shell parked in the folder would
+    # make deleting the folder itself fail on Windows.
+    os.makedirs(RT, exist_ok=True)
+    for entry in os.listdir(RT):
+        path = os.path.join(RT, entry)
+        if os.path.isdir(path):
+            shutil.rmtree(path)
+        else:
+            os.remove(path)
     shutil.copy2(CPMEMU, os.path.join(RT, "cpmemu.exe"))
     shutil.copytree(os.path.join(REPO, "cpmemu", "profiles"), PROF)
     shutil.copytree(os.path.join(REPO, "cpmemu", "build", "rom"), os.path.join(RT, "rom"))

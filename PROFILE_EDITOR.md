@@ -10,8 +10,8 @@ to run several instances of a card.
 Status: Phase 1 (bus model, §4) implemented 2026-11-12; Phase 2 (card
 descriptors, §5), Phase 3 (multi-instance cards, §7) and Phase 4 (tooling
 flags + generated default.cnf and GUIDE Appendix A, §8-9) 2026-11-13;
-Phase 5 (editor backend, §10.1/10.4/10.5) 2026-11-13. Phases 6-7 (the UI
-and packaging) are still design.
+Phase 5 (editor backend, §10.1/10.4/10.5) and Phase 6 (the UI, §10.3)
+2026-11-13. Phase 7 (packaging) is still to do.
 
 ## Contents
 
@@ -432,6 +432,26 @@ comments. The defaults drift fixed in `74b22bb` then can't recur.
 - **The machine it configures is quiet.cnf's:** `FIF = internal` plus an
   SIO-2 at block 00 with channel A as the `cmd` console; every other card
   off. It boots with `GO F800` then `BO`.
+
+**Decisions of 2026-11-13 (Neil), after using the Phase 6 editor:**
+
+- **A profile lists only what is fitted.** Every card defaults to off,
+  `FIF` included: the "a loaded config must set `FIF`" rule is gone. In
+  the generated `default.cnf` an off card's line is a commented
+  `# NAME = on`. The editor removes an enable line when a card is
+  switched off, rather than writing `= off`. The editor's backplane is the
+  list of every card.
+- **A switched-on card is fitted even with nothing attached.** A serial
+  card with no channel backend answers its ports with idle channels; a
+  PTR-300 with no backend reads FF.
+- **TU-ART and PTR-300 have on/off keys** (`TUART0A = on` +
+  `TUART0A_CHA`, `PTR300 = on` + `PTR300_BACKEND`). The older backend-only
+  forms still work.
+- **Starting values are the editor's, not cpmemu's.** Switching a card on
+  in the editor writes them (`TUART0A_CHA = cmd`,
+  `PTR300_BACKEND = file:printer.txt`). They live in the descriptors
+  (`card_start_t`) and reach the editor through the schema; cpmemu never
+  applies them.
 - **It replaces the hand-maintained 436-line `CPMEMU.CNF`** as the
   reference document. Whether `CPMEMU.CNF` itself becomes a copy of
   `default.cnf` is open question Q3.
@@ -603,8 +623,13 @@ Each phase is its own commit (or commits). Every core phase ends with the
    byte-identical files for all 35 shipped profiles;
    `profile-editor\tests\api_check.py` covers every endpoint (37 checks).
    The UI is a placeholder page until Phase 6.
-6. **Editor UI** (§10.3): backplane, card panels, port map, memory map,
-   problems list, source view.
+6. **Editor UI** (§10.3) - DONE 2026-11-13: backplane, card panels,
+   port map, memory map, problems list, source view, plus the §10.2
+   lifecycle (New from default or any profile, Save, Revert, a debounced
+   validate per edit). Plain HTML/CSS/JS embedded in the exe, light and
+   dark. `profile-editor\tests\ui_check.py` drives it in headless
+   Chrome/Edge (26 checks). Bases of block-decoded cards are a drop-down
+   of `base_choices`, so an impossible base is never offered (§11).
 7. **Packaging:** add `profile-editor.exe` to `packaging\manifest.psd1`;
    GUIDE section; CHANGELOG.
 
