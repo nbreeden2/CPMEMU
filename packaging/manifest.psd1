@@ -68,7 +68,7 @@
     Profiles = @{
         From = 'cpmemu/profiles'
         Names = @(
-            'quiet.cnf', 'dazzler.cnf', 'tek4010.cnf', 'mandel.cnf',
+            'default.cnf', 'quiet.cnf', 'dazzler.cnf', 'tek4010.cnf', 'mandel.cnf',
             'cromemco.cnf', 'cdos.cnf', 'cromix.cnf', 'comms.cnf',
             'cromemco-sdi.cnf', 'sdi-demo.cnf',
             'midi.cnf', 'midi2.cnf',

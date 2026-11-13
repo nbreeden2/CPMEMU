@@ -27,6 +27,19 @@ Cards and profiles
     multiple of 08.
   - z1 profile: boots again (it hung at RDOS "Standby"). It now uses
     Cromemco banking on port 40h instead of the Z80pack MMU.
+  - New profiles\default.cnf: every setting cpmemu understands, card by
+    card, with its ports, allowed values and help, set up as a minimal
+    console machine. Copy it to start a profile of your own.
+
+Command line
+  - --dry-run [FILE] (or with --profile NAME) checks a config without
+    starting anything: every key with the file and line it came from,
+    which card answers each port (and any overlaps), the memory map,
+    errors and warnings, and the exit code a real start would give.
+  - --dump-schema prints every card, key and rule as JSON.
+  - --dump-default-cnf prints the default profile.
+  - GUIDE.md Appendix A (the key reference) is now generated from the
+    same card descriptions, so it lists every key and stays current.
 
 Companions
   - GameNight.bat: sound-player now closes when cpmemu does, however

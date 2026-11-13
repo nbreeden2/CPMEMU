@@ -145,10 +145,21 @@ the config file (§4–§5). All flags are optional.
 | `--port` | N | fdcServer TCP port (`FIF=fdcserver` only; overrides `FIF_PORT`) | `13740` |
 | `--catchup-ms` | N | Cap how far the CPU "sprints" to catch real time after a host stall (overrides `CATCHUP_MS`) | `100` |
 | `--trace` | file | Write an opcode + disk trace to a file (debugging) | off |
+| `--dry-run` | [file] | Check a config without starting anything; prints JSON (below) | — |
+| `--dump-schema` | — | Print every card, key and rule as JSON, then exit | — |
+| `--dump-default-cnf` | — | Print the generated default profile (`profiles\default.cnf`), then exit | — |
 | `--help`, `-h` | — | Print usage and exit | — |
 
 **Exit codes:** `0` normal · `1` bad argument · `2` config/ROM error · `3` console
 init failure · `4` trace-file error.
+
+**Checking a profile.** `cpmemu --dry-run --profile NAME` (or `--dry-run FILE`)
+reads the config with the real parser but installs no cards, so it opens no
+ports, files or windows. It prints JSON with every key and the file and line
+it came from, which card answers each I/O port (and where two overlap), the
+memory map (ROM, 48KTP window, banking), any errors and warnings, and the exit
+code a real start would give. Use it to try a hand-edited profile before
+booting it.
 
 **Profiles** are complete alternate configurations (not overlays). Use them to
 keep distinct machine setups side by side — a comms terminal, a games machine, a
@@ -710,109 +721,262 @@ Two companions can bridge to **real** equipment:
 
 ## Appendix A: CPMEMU.CNF key reference
 
-Grouped by subsystem. Boolean keys accept `on/off`, `yes/no`, `true/false`,
-`1/0`. Hex values may be written `0x18` or `18`.
+Every key, card by card. Boolean keys accept `on/off`, `yes/no`,
+`true/false`, `1/0`. Hex values may be written `0x18` or `18`.
+`INCLUDE <file>` pulls in another config file (8 levels deep), and a
+`[NAME]` line starts a section whose keys get the `NAME_` prefix
+(`[SIO2]` then `CHA = cmd` is `SIO2_CHA`). For a key per instance
+(`SIO2_CHA` / `SIO2B_CHA` / ...) the Default column lists the instances
+in order.
 
-### System / boot
-| Key | Values | Default | Meaning |
-|-----|--------|---------|---------|
-| `ROM` | HEX file path | none | ROM image; remainder is RAM. The shipped config loads `rom\memon80.hex` (MEMON/80 boot ROM at F800) — ROMs are build-local in `build\rom\`, so the `build\` folder stays portable. A configured-but-missing ROM errors and exits. Overridden by `--rom`. |
-| `AUTOSTART` | hex address | none | Release CPU here at power-on (else drop to the `MON>` monitor; type `GO F800` then `BO` to boot CP/M). |
-| `SWITCHES` | hex byte 00–FF | none | Preset the CP-A DATA switches (port FF input) at startup. RDOS reads these as boot options (e.g. switch 4 = `10` for fixed baud, needed by the `cdos` profile). Otherwise settable live via `MON> KEY`. |
-| `VERBOSE` | 0–2 | 1 | Startup message verbosity. |
-| `INCLUDE` | path | — | Include another config file (8 levels deep). |
-| `CONTROL_PORT` | 0–65535 | 13760 | JSON-RPC control port (0 = off). Loopback only. |
-
-### CPU
-| Key | Values | Default | Meaning |
-|-----|--------|---------|---------|
-| `CPU` | `Z80`/`8080`/`8080-NOP`/`8080-TRAP` | `Z80` | CPU personality. |
-| `CPU_SPEED` | 0–1000 MHz | 0 | Emulated clock; 0 = unlimited. |
-| `CATCHUP_MS` | 0–60000 | per build | Catch-up cap after a host stall. |
-
-### Memory / system cards
-| Key | Default | Meaning |
-|-----|---------|---------|
-| `MMU` | off | Binary bank-select MMU (0x40/0xF3), needed for CP/M 3. (Cromemco CDOS uses `CROMEMCO_BANK` on the same port instead.) |
-| `CROMEMCO_BANK` | off | Cromemco RDOS-3 / CDOS memory banking on port 0x40: one-hot bank select + a C000–DFFF boot-ROM overlay that drops on the first `OUT 40h`. Replaces the binary `MMU` on port 0x40; the `cdos` profile turns it on. |
-| `RTC` | off | Real-time clock (0x41/0x42). |
-| `CPA` | off | IMSAI front panel (port 0xFF). |
-
-### Serial cards
-| Key | Default | Meaning |
-|-----|---------|---------|
-| `SIO2` / `SIO2B` / `SIO2C` / `SIO2D` | off | Enable SIO-2 card 1-4 (2x 8251). |
-| `SIO2_BASE` (and `SIO2B_BASE` ...) | 00 / 20 / none / none | Jumpered 16-port block; 8251s at block+2..+5, control at block+8. C and D must set it. |
-| `SIO2_CHA` / `_CHB` (per card) | none | Per-channel backend (card 1: ports 0x02–0x05). |
-| `SIO88` / `SIO88B` / `SIO88C` / `SIO88D` | off | Enable 88-2SIO card 1-4 (2x 6850). |
-| `SIO88_BASE` (and `SIO88B_BASE` ...) | 10 / 14 / none / none | Jumpered 4-port base. C and D must set it. |
-| `SIO88_CHA` / `_CHB` (per card) | none | Per-channel backend (card 1: 0x10–0x13). |
-| `TUART0A` / `TUART1A` / `TUART1B` | none | Cromemco TU-ART channel backends. |
-| `*_BAUD` (SIO2/SIO88 channels) | 0 | TX throttle in baud (0 = unthrottled). |
-| `SIO_BACKEND` | `cmd`* | Legacy single-USART placeholder; suppressed if any real serial card key is set. |
-| `CON_AUX` | none | VT100 AUX-port relay backend (global scope only). |
-
-Backends: `cmd` · `tcp-listen:PORT` · `tcp:HOST:PORT` · `com:COMn[:baud[,DPS]]` ·
-`modem:[opts]` · `file:PATH` · `midi:[index]` · `off`.
-
-### Printer
-| Key | Default | Meaning |
-|-----|---------|---------|
-| `PTR300_BACKEND` | none | PTR-300 line-printer backend (same syntax as serial). |
-| `PTR300_BASE` | 0xF6 | Port the card answers on (alias `PTR300_PORT`). |
-| `PTR300_IDLE_MS` | 0 | Idle auto-form-feed timeout (0 = off). |
-
-### Graphics / I/O cards
-| Key | Default | Meaning |
-|-----|---------|---------|
-| `DAZZLER` | off | Dazzler card (ports 0x0E/0x0F). |
-| `DAZZLER_BASE` | 0x0E | Strapped port pair. Stock Dazzler software expects 0E/0F. |
-| `DAZZLER_DISPLAY` | none | `host:port` of dazzler-display (IPv4; e.g. 127.0.0.1:13750). |
-| `D7A` | **off** | Cromemco D+7A card (opt-in). |
-| `D7A_BASE` | 0x18 | Jumpered 8-port block (multiple of 08). Alias `D7A_PORT_BASE`. |
-| `D7A_HOST` / `D7A_PORT_TCP` | 127.0.0.1 / 13753 | d7a-player address. |
-| `D7A_DIG_IN_DEFAULT` | 0x00 | Digital-in value when the player is offline. |
-| `SOUND` | off | Sound card. |
-| `SOUND_BASE` | 0xB0 | S-100 bus port for the card (alias `SOUND_PORT`). |
-| `SOUND_HOST` / `SOUND_PORT_TCP` | 127.0.0.1 / 13751 | sound-player address. |
-| `SOUND_MIDI` | **off** | On-board 6850 MIDI UART (opt-in; needs `SOUND = on`). |
-| `SOUND_MIDI_BASE` | 0xB2 | UART base (B2 = control/status, B3 = data). Alias `SOUND_MIDI_PORT`. |
-| `SOUND_MIDI_BACKEND` | `midi:` | Where its bytes go (any serial backend). |
-| `SOUND_MIDI_BAUD` | 31250 | TX throttle; 0 = unthrottled. |
-| `APU` | off | Am9511 math coprocessor (0xA2/0xA3). |
-
-### Disk
+`profiles\default.cnf` lists the same keys as a ready-to-edit profile, and
+`cpmemu --dump-schema` prints them as JSON. To check a profile without
+starting it, run `cpmemu --dry-run --profile NAME`.
 
 > **Every card defaults OFF.** Each shipped profile (and `CPMEMU.CNF`)
 > lists all cards explicitly, so a machine's card set is complete and
 > reviewable at a glance. The exception is `FIF`, which has no default: a
 > loaded config must set it (§6).
 >
-> **The disk controllers `FIF` / `DCDD` / `CFDC` are mutually exclusive** —
+> **The disk controllers `FIF` / `DCDD` / `CFDC` are mutually exclusive**:
 > only one may be active. If a config enables more than one, the **last one
 > enabled wins** and cpmemu prints a warning naming the one it turned off,
 > e.g. `config: DCDD turned off - FIF is the active disk controller (only
 > one at a time)`. (`WDI` is a *hard*-disk controller and coexists with the
-> floppy controller — `cromix` uses `CFDC` + `WDI` together.)
+> floppy controller: `cromix` uses `CFDC` + `WDI` together.)
 
-| Key | Default | Meaning |
-|-----|---------|---------|
-| `FIF` | **required** (no default) | FIF disk controller (port 0xFD) backend: `internal` (built-in disk core, no server), `fdcserver` (fdcServer over TCP), or `off`. A loaded config without a `FIF =` line exits with code 2; `--no-config` runs RAM-only with FIF off. |
-| `FIF_DISKMAP` | `disks\diskmap.json` | `internal` backend: path to the `diskmap.json` served in-process (alias `FIF_LOCAL`). |
-| `FIF_HOST` | `127.0.0.1` | `fdcserver` backend: fdcServer host (CLI `--host` overrides). |
-| `FIF_PORT` | `13740` | `fdcserver` backend: fdcServer TCP port (CLI `--port` overrides). |
-| `DISKS_ROOT` | `<exe>/disks` | Root of the `.unpacked` tree (exposed to the control port). |
-| `DCDD` | off | Altair 88-DCDD floppy controller (0x08–0x0A). |
-| `DCDD_PATH` | none | Prefix dir for bare `DCDD_DRIVE_*` filenames. |
-| `DCDD_DRIVE_A..D` | none | `.dsk` image per drive. |
-| `DCDD_READONLY` | none | Comma-separated read-only drive letters. |
-| `CFDC` | off | Cromemco 4FDC/16FDC controller. |
-| `CFDC_DISKS_DIR` | none | Directory of `.dsk` images for the CFDC. |
-| `CFDC_DRIVE_A..D` | none | `.dsk` image per drive (format auto-detected by size). Runtime `MON> CFDC` mounts persist to a dedicated `CFDC.disks.cnf`. |
-| `WDI` | **off** | Cromemco WDI-II hard-disk controller (ports E0–EF). The `cromix` profile boots its root filesystem from it (`hd0.hdd`). |
-| `WDI_DISKS_DIR` | `CFDC_DISKS_DIR` | Directory of `hd0.hdd`..`hd2.hdd` images (defaults to the CFDC disks dir — the WDI and 16FDC share one disks directory). |
+Serial backends (any channel, the printer, `CON_AUX`): `cmd` ·
+`tcp-listen:PORT` · `tcp:HOST:PORT` · `com:COMn[:baud[,DPS]]` ·
+`modem:[opts]` · `file:PATH` · `midi:[index]` · `off`.
 
-\* `SIO_BACKEND` defaults to `cmd` only when no other serial card key is present.
+<!-- BEGIN GENERATED: cnf-keys (packaging\gen-cnf-ref.py from cpmemu --dump-schema; edit card_desc.c, not this) -->
+
+Generated from the card descriptors of CPMEMU 1.2.
+
+### System (CPU, ROM, boot, control port)
+
+Global keys; no bus ports.
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `ROM` | path (relative to the .cnf) | none | Boot ROM image (Intel HEX); the rest of memory is RAM. A missing file stops cpmemu (exit 2). --rom overrides it. |
+| `AUTOSTART` | hex 0000–FFFF | none | Start the CPU here at power-on; unset = stop at MON&gt;. |
+| `VERBOSE` | 0–2 | `1` | Startup message level: 0 quiet, 1 default, 2 extra. |
+| `CONTROL_PORT` | 0–65535 | `13760` | JSON-RPC control port on 127.0.0.1 (0 = off). |
+| `CPU` | `Z80` / `8080` / `8080-NOP` / `8080-TRAP` | `Z80` | CPU personality. 8080-TRAP stops at Z80-only opcodes; 8080-NOP runs them as NOPs. |
+| `CPU_SPEED` | 0–1000 | `0` | Emulated clock in MHz; 0 = unlimited. |
+| `CATCHUP_MS` | 0–60000 | `100` | Throttle catch-up cap after a host stall, ms (0 = always catch up). |
+| `DISKS_ROOT` | path (relative to the .cnf) | none | Root of the .unpacked disk tree shown to the control port (default &lt;exe&gt;\disks). |
+| `CON_AUX` | serial backend | none | VT100/VT132 AUX-port relay: console ESC[?38h..ESC&lt;ETX&gt; runs go to this backend. |
+
+### Legacy console placeholder
+
+Ports 02-05 22-25.
+Only used when no SIO-2, 88-2SIO or TU-ART is installed.
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `SIO_BACKEND` | serial backend | `cmd` | Legacy one-channel console; ignored when any SIO2/SIO88/TUART card installs. |
+
+### IMSAI SIO-2 serial
+
+IMSAI; ports SIO2 02-05 08, SIO2B 22-25 28; decodes a 16-port block.
+Unused ports in the block read FF.
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `SIO2` / `SIO2B` / `SIO2C` / `SIO2D` | on / off | `off` | Install this SIO-2 (needs a channel backend that is not off). |
+| `SIO2_BASE` / `SIO2B_BASE` / `SIO2C_BASE` / `SIO2D_BASE` | hex 00–F0 | 00 / 20 / none / none | Jumpered 16-port block (00, 10, ... F0). Default: SIO2 00, SIO2B 20; SIO2C/SIO2D must set it. |
+| `SIO2_CHA` / `SIO2B_CHA` / `SIO2C_CHA` / `SIO2D_CHA` | serial backend | none | Channel A backend. |
+| `SIO2_CHB` / `SIO2B_CHB` / `SIO2C_CHB` / `SIO2D_CHB` | serial backend | none | Channel B backend. |
+| `SIO2_CHA_BAUD` / `SIO2B_CHA_BAUD` / `SIO2C_CHA_BAUD` / `SIO2D_CHA_BAUD` | 0–1000000 | `0` | TX throttle in baud (0 = unthrottled). |
+| `SIO2_CHB_BAUD` / `SIO2B_CHB_BAUD` / `SIO2C_CHB_BAUD` / `SIO2D_CHB_BAUD` | 0–1000000 | `0` | TX throttle in baud (0 = unthrottled). |
+
+### MITS 88-2SIO serial
+
+MITS; ports SIO88 10-13, SIO88B 14-17; decodes a 4-port block.
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `SIO88` / `SIO88B` / `SIO88C` / `SIO88D` | on / off | `off` | Install this 88-2SIO (needs a channel backend that is not off). |
+| `SIO88_BASE` / `SIO88B_BASE` / `SIO88C_BASE` / `SIO88D_BASE` | hex 00–FC | 10 / 14 / none / none | Jumpered 4-port base (00, 04, ... FC). Default: SIO88 10, SIO88B 14; SIO88C/SIO88D must set it. |
+| `SIO88_CHA` / `SIO88B_CHA` / `SIO88C_CHA` / `SIO88D_CHA` | serial backend | none | Channel A backend. |
+| `SIO88_CHB` / `SIO88B_CHB` / `SIO88C_CHB` / `SIO88D_CHB` | serial backend | none | Channel B backend. |
+| `SIO88_CHA_BAUD` / `SIO88B_CHA_BAUD` / `SIO88C_CHA_BAUD` / `SIO88D_CHA_BAUD` | 0–1000000 | `0` | TX throttle in baud (0 = unthrottled). |
+| `SIO88_CHB_BAUD` / `SIO88B_CHB_BAUD` / `SIO88C_CHB_BAUD` / `SIO88D_CHB_BAUD` | 0–1000000 | `0` | TX throttle in baud (0 = unthrottled). |
+
+### Cromemco TU-ART serial
+
+Cromemco; ports TUART0A 00-03 05-09, TUART1A 20-24, TUART1B 50-54.
+Each instance is one TU-ART channel; 0A carries the timers.
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `TUART0A` / `TUART1A` / `TUART1B` | serial backend | none | Channel backend; installs the channel when not off. |
+| `TUART0A_BAUD` / `TUART1A_BAUD` / `TUART1B_BAUD` | 0–1000000 | `0` | TX throttle in baud (0 = unthrottled). |
+
+### IMSAI FIF floppy interface
+
+IMSAI; ports FD.
+One disk controller at a time: FIF / DCDD / CFDC.
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `FIF` | `internal` / `fdcserver` / `off` | **required** | Disk backend: internal (built-in disk core), fdcserver (fdcServer over TCP) or off. Required: without it cpmemu stops (exit 2); --no-config runs RAM-only. |
+| `FIF_DISKMAP` | path (relative to the .cnf) | none | internal backend: the diskmap.json to serve (default disks\diskmap.json). Also accepted: `FIF_LOCAL`. |
+| `FIF_HOST` | IPv4 host | `127.0.0.1` | fdcserver backend: fdcServer host (--host overrides). |
+| `FIF_PORT` | 1–65535 | `13740` | fdcserver backend: fdcServer TCP port (--port overrides). |
+
+### IMSAI CP-A front panel
+
+IMSAI; ports FF.
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `CPA` | on / off | `off` | Install the front panel. |
+| `SWITCHES` | hex 00–FF | none | Preset the data switches at startup. RDOS reads them as boot options (10 = fixed baud, used by the cdos profile); MON&gt; KEY sets them live. |
+
+### MITS 88-DCDD floppy controller
+
+MITS; ports 08-0A.
+Port 08 is also SIO-2 card 1's control port.
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `DCDD` | on / off | `off` | Install the 88-DCDD floppy controller. |
+| `DCDD_PATH` | path (relative to the .cnf) | none | Folder prefix for bare DCDD_DRIVE_* filenames. |
+| `DCDD_DRIVE_A` | path (relative to the .cnf) | none | Drive A .dsk image. |
+| `DCDD_DRIVE_B` | path (relative to the .cnf) | none | Drive B .dsk image. |
+| `DCDD_DRIVE_C` | path (relative to the .cnf) | none | Drive C .dsk image. |
+| `DCDD_DRIVE_D` | path (relative to the .cnf) | none | Drive D .dsk image. |
+| `DCDD_READONLY` | drive letters | none | Read-only drive letters, e.g. A,C. |
+
+### Cromemco 16FDC floppy controller
+
+Cromemco; ports 04 30-34.
+Port 04 sits in SIO-2 block 00-0F.
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `CFDC` | on / off | `off` | Install the 16FDC floppy controller. |
+| `CFDC_DISKS_DIR` | path (relative to the .cnf) | none | Folder of the .dsk images. |
+| `CFDC_DRIVE_A` | text | none | Drive A image in CFDC_DISKS_DIR (format from its size). MON&gt; CFDC mounts are saved to a file that holds only CFDC keys, e.g. CFDC.disks.cnf. |
+| `CFDC_DRIVE_B` | text | none | Drive B image (in CFDC_DISKS_DIR). |
+| `CFDC_DRIVE_C` | text | none | Drive C image (in CFDC_DISKS_DIR). |
+| `CFDC_DRIVE_D` | text | none | Drive D image (in CFDC_DISKS_DIR). |
+
+### Cromemco WDI-II hard-disk controller
+
+Cromemco; ports E0-EF; decodes a 16-port block.
+Coexists with any floppy controller.
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `WDI` | on / off | `off` | Install the WDI-II hard-disk controller. Coexists with the floppy controller (cromix boots from hd0.hdd). |
+| `WDI_DISKS_DIR` | path (relative to the .cnf) | none | Folder of hd0..hd2.hdd (default: CFDC_DISKS_DIR). |
+
+### Cromemco Dazzler graphics
+
+Cromemco; ports 0E-0F.
+Stock software expects 0E/0F; moving it needs patched software.
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `DAZZLER` | on / off | `off` | Install the Dazzler. |
+| `DAZZLER_BASE` | hex 00–FE | `0E` | Strapped port pair. Stock Dazzler software expects 0E; moving it needs patched software. |
+| `DAZZLER_DISPLAY` | host:port | none | dazzler-display address, e.g. 127.0.0.1:13750. |
+
+### Cromemco SDI colour graphics
+
+Cromemco; ports 80-83.
+Port 40 is used only with SDI_48KTP; the 48KTP pages sit at 4000-FFFF when banked in.
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `SDI` | on / off | `off` | Install the SDI. |
+| `SDI_HOST` | IPv4 host | none | sdi-display host (unset = no display). |
+| `SDI_PORT_TCP` | 1–65535 | `13752` | sdi-display TCP port. |
+| `SDI_48KTP` | 0–2 | `0` | 48KTP dual-port RAM boards (banks 5/6 on port 40h, 4000-FFFF). |
+
+### Cromemco bank select
+
+Cromemco; ports 40.
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `CROMEMCO_BANK` | on / off | `off` | Cromemco one-hot banking on 40h + C000-DFFF boot-ROM overlay (replaces MMU). |
+
+### Cromemco D+7A analog I/O
+
+Cromemco; ports 18-1F; decodes a 8-port block.
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `D7A` | on / off | `off` | Install the D+7A analog I/O card. |
+| `D7A_BASE` | hex 00–F8 | `18` | Jumpered 8-port block (00, 08, ... F8). Also accepted: `D7A_PORT_BASE`. |
+| `D7A_HOST` | IPv4 host | `127.0.0.1` | d7a-player host. |
+| `D7A_PORT_TCP` | 1–65535 | `13753` | d7a-player TCP port. |
+| `D7A_DIG_IN_DEFAULT` | hex 00–FF | `00` | Digital-in value while the player is offline. |
+
+### Am9511 APU
+
+Ports A2-A3.
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `APU` | on / off | `off` | Install the Am9511 floating-point coprocessor. |
+
+### Chiptune sound card
+
+Ports B0.
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `SOUND` | on / off | `off` | Install the sound card. |
+| `SOUND_BASE` | hex 00–FF | `B0` | Bus port the card answers on. Also accepted: `SOUND_PORT`. |
+| `SOUND_HOST` | IPv4 host | `127.0.0.1` | sound-player host. |
+| `SOUND_PORT_TCP` | 1–65535 | `13751` | sound-player TCP port. |
+
+### Sound card MIDI UART (6850)
+
+Ports B2-B3.
+Optional section of the sound card.
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `SOUND_MIDI` | on / off | `off` | Fit the sound card's MIDI UART (needs SOUND = on). |
+| `SOUND_MIDI_BASE` | hex 00–FE | `B2` | UART base (base = control, +1 = data). Also accepted: `SOUND_MIDI_PORT`. |
+| `SOUND_MIDI_BACKEND` | serial backend | `midi:` | Where the MIDI bytes go. |
+| `SOUND_MIDI_BAUD` | 0–1000000 | `31250` | TX throttle (0 = unthrottled). |
+
+### IMSAI PTR-300 printer interface
+
+IMSAI; ports F6.
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `PTR300_BACKEND` | serial backend | none | Printer output backend; installs the card when not off. |
+| `PTR300_BASE` | hex 00–FF | `F6` | Bus port the card answers on. Also accepted: `PTR300_PORT`. |
+| `PTR300_IDLE_MS` | 0–600000 | `0` | Idle auto form-feed, ms (0 = off). |
+
+### Z80pack MMU
+
+Ports 40 F3.
+Shares port 40 with CROMEMCO_BANK (which wins) and the SDI's 48KTP (cpmemu warns).
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `MMU` | on / off | `off` | Z80pack binary bank-select MMU (CP/M 3). Not for Cromemco software. |
+
+### Z80pack real-time clock
+
+Ports 41-42.
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `RTC` | on / off | `off` | Z80pack real-time clock. |
+
+<!-- END GENERATED: cnf-keys -->
 
 ---
 

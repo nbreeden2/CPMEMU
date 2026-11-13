@@ -11,7 +11,14 @@ python tests\boot\boot_smoke.py quiet cdos just these
 python tests\boot\bus_check.py             shared-port bus model (~1 min)
 python tests\boot\instance_check.py        extra cards + _BASE keys (~1 min)
 python tests\config\keys.py               descriptor keys vs config.c (build.bat runs it)
+python tests\config\default_cnf.py        profiles\default.cnf up to date (build.bat runs it)
+python tests\config\dryrun_check.py       --dry-run vs the live CARDS (after boot_smoke)
 ```
+
+`dryrun_check.py` compares what `cpmemu --dry-run` predicts for every
+shipped profile with the `MON> CARDS` that `boot_smoke.py` captured, so run
+it after `boot_smoke.py` (and `instance_check.py`, whose profiles it also
+dry-runs).
 
 `instance_check.py` covers PROFILE_EDITOR.md §7: a third SIO-2 and
 88-2SIO at jumpered bases (and a byte through one), moved Dazzler/D+7A,

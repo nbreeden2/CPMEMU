@@ -20,6 +20,53 @@ void log_status(const char *fmt, ...) {
     va_end(ap);
 }
 
+/* ---- Diagnostics + key observers (cpmemu --dry-run) ------------------- */
+
+static config_key_fn  g_key_obs;
+static config_diag_fn g_diag_obs;
+
+void config_set_observers(config_key_fn on_key, config_diag_fn on_diag) {
+    g_key_obs  = on_key;
+    g_diag_obs = on_diag;
+}
+
+static const char *base_name(const char *path) {
+    const char *b = path;
+    for (const char *p = path; *p; p++)
+        if (*p == '\\' || *p == '/') b = p + 1;
+    return b;
+}
+
+/* Every parser message goes through here: printed as before ("<file>
+ * line N: msg" or "config: msg") and handed to the --dry-run observer.
+ * file NULL = not tied to a line. */
+static void cfg_diag(int is_error, const char *file, int line,
+                     const char *fmt, va_list ap) {
+    char msg[512];
+    vsnprintf(msg, sizeof msg, fmt, ap);
+    size_t n = strlen(msg);
+    while (n && (msg[n-1] == '\n' || msg[n-1] == '\r')) msg[--n] = 0;
+    if (file && line > 0)
+        fprintf(stderr, "%s line %d: %s\n", base_name(file), line, msg);
+    else
+        fprintf(stderr, "config: %s\n", msg);
+    if (g_diag_obs) g_diag_obs(is_error, file, line, msg);
+}
+
+/* An error on a line of a config file. */
+static void cfg_err(const char *file, int line, const char *fmt, ...) {
+    va_list ap; va_start(ap, fmt);
+    cfg_diag(1, file, line, fmt, ap);
+    va_end(ap);
+}
+
+/* A message not tied to a line ("config: ..."); file may be NULL. */
+static void cfg_note(int is_error, const char *file, const char *fmt, ...) {
+    va_list ap; va_start(ap, fmt);
+    cfg_diag(is_error, file, 0, fmt, ap);
+    va_end(ap);
+}
+
 static char *dup_str(const char *s) {
     size_t n = strlen(s);
     char *p = (char *)malloc(n + 1);
@@ -253,8 +300,8 @@ static void resolve_disk_controllers(void) {
     for (int i = 0; i < n; i++) {
         if (i == win || !*c[i].en) continue;
         if (c[i].order > 0)
-            fprintf(stderr,
-                "config: %s turned off - %s is the active disk controller "
+            cfg_note(0, NULL,
+                "%s turned off - %s is the active disk controller "
                 "(only one at a time)\n", c[i].name, c[win].name);
         *c[i].en = 0;
     }
@@ -264,14 +311,13 @@ static void resolve_disk_controllers(void) {
 
 /* Decimal baud throttle, 0..1000000 (0 = unthrottled). */
 static int parse_baud(const char *key, const char *val,
-                      const char *fname, int lineno, int *out) {
+                      const char *path, int lineno, int *out) {
     char *end;
     long n = strtol(val, &end, 10);
     while (*end == ' ' || *end == '\t') end++;
     if (*end != 0 || n < 0 || n > 1000000) {
-        fprintf(stderr, "%s line %d: bad %s '%s' "
-                        "(want 0..1000000, 0=unthrottled)\n",
-                fname, lineno, key, val);
+        cfg_err(path, lineno, "bad %s '%s' "
+                        "(want 0..1000000, 0=unthrottled)\n", key, val);
         return 0;
     }
     *out = (int)n;
@@ -281,19 +327,17 @@ static int parse_baud(const char *key, const char *val,
 /* A <card>_BASE value: hex 00-FF that the board's jumpers can produce
  * (its descriptor says the strap granularity and port span). */
 static int parse_card_base(const char *card_id, const char *key,
-                           const char *val, const char *fname, int lineno,
+                           const char *val, const char *path, int lineno,
                            uint8_t *out) {
     uint16_t v;
     if (!parse_hex16(val, &v) || v > 0xFF) {
-        fprintf(stderr, "%s line %d: bad %s '%s' (want hex 00-FF)\n",
-                fname, lineno, key, val);
+        cfg_err(path, lineno, "bad %s '%s' (want hex 00-FF)\n", key, val);
         return 0;
     }
     const card_desc_t *d = card_desc_find(card_id);
     const char *why = d ? card_desc_base_problem(d, v) : NULL;
     if (why) {
-        fprintf(stderr, "%s line %d: bad %s %02X: %s\n",
-                fname, lineno, key, v, why);
+        cfg_err(path, lineno, "bad %s %02X: %s\n", key, v, why);
         return 0;
     }
     *out = (uint8_t)v;
@@ -312,7 +356,7 @@ static const struct { const char *id; cfg_uart_card_t *cards; } g_uart_fam[] = {
  * Returns 1 if the key belongs here (setting *err on a bad value), 0 if
  * it is some other key. */
 static int uart_instance_key(const char *key, const char *val,
-                             const char *fname, int lineno, int *err) {
+                             const char *path, int lineno, int *err) {
     for (int f = 0; f < (int)(sizeof g_uart_fam / sizeof g_uart_fam[0]); f++) {
         const card_desc_t *d = card_desc_find(g_uart_fam[f].id);
         if (!d) continue;
@@ -324,9 +368,8 @@ static int uart_instance_key(const char *key, const char *val,
             cfg_uart_card_t *c = &g_uart_fam[f].cards[i];
             if (ieq(suf, "")) {
                 if (parse_on_off(val, &c->enabled) != 0) {
-                    fprintf(stderr, "%s line %d: bad %s '%s' "
-                            "(use on/off, yes/no, true/false, 1/0)\n",
-                            fname, lineno, key, val);
+                    cfg_err(path, lineno, "bad %s '%s' "
+                            "(use on/off, yes/no, true/false, 1/0)\n", key, val);
                     *err = 1;
                 }
             } else if (ieq(suf, "_CHA")) {
@@ -336,11 +379,11 @@ static int uart_instance_key(const char *key, const char *val,
                 free(c->chb_spec);
                 c->chb_spec = dup_str(val);
             } else if (ieq(suf, "_CHA_BAUD")) {
-                if (!parse_baud(key, val, fname, lineno, &c->cha_baud)) *err = 1;
+                if (!parse_baud(key, val, path, lineno, &c->cha_baud)) *err = 1;
             } else if (ieq(suf, "_CHB_BAUD")) {
-                if (!parse_baud(key, val, fname, lineno, &c->chb_baud)) *err = 1;
+                if (!parse_baud(key, val, path, lineno, &c->chb_baud)) *err = 1;
             } else if (ieq(suf, "_BASE")) {
-                if (parse_card_base(d->id, key, val, fname, lineno, &c->base))
+                if (parse_card_base(d->id, key, val, path, lineno, &c->base))
                     c->base_set = 1;
                 else
                     *err = 1;
@@ -367,14 +410,14 @@ static int check_uart_instances(void) {
             if (!g_uart_fam[f].cards[i].enabled) continue;
             int base = card_desc_effective_base(d, i);
             if (base < 0) {
-                fprintf(stderr, "config: %s is on but has no %s_BASE "
+                cfg_note(1, NULL, "%s is on but has no %s_BASE "
                         "(no default for this card)\n",
                         d->inst[i].name, d->inst[i].name);
                 bad = 1;
                 continue;
             }
             if (seen[base] >= 0) {
-                fprintf(stderr, "config: %s and %s are both at base %02X\n",
+                cfg_note(1, NULL, "%s and %s are both at base %02X\n",
                         d->inst[seen[base]].name, d->inst[i].name, base);
                 bad = 1;
             }
@@ -459,7 +502,7 @@ int config_load(const char *path) {
 
 static int parse_one(const char *path, int depth) {
     if (depth > CONFIG_MAX_INCLUDE_DEPTH) {
-        fprintf(stderr, "config: include depth limit (%d) exceeded at '%s'\n",
+        cfg_note(1, path, "include depth limit (%d) exceeded at '%s'\n",
                 CONFIG_MAX_INCLUDE_DEPTH, path);
         return -1;
     }
@@ -467,13 +510,6 @@ static int parse_one(const char *path, int depth) {
     FILE *f = fopen(path, "r");
     if (!f) {
         return 1;
-    }
-
-    /* Pull the basename of `path` for error messages — much more useful
-     * than a hardcoded "CPMEMU.CNF" when the file is a profile. */
-    const char *fname = path;
-    for (const char *p = path; *p; p++) {
-        if (*p == '\\' || *p == '/') fname = p + 1;
     }
 
     char line[1024];
@@ -513,20 +549,17 @@ static int parse_one(const char *path, int depth) {
             char *arg = trim(s + 7);
             strip_inline_comment(arg);   /* allow "INCLUDE base.cnf  # note" */
             if (*arg == 0) {
-                fprintf(stderr, "%s line %d: INCLUDE needs a path\n",
-                        fname, lineno);
+                cfg_err(path, lineno, "INCLUDE needs a path\n");
                 had_error = 1; continue;
             }
             char *resolved = resolve_path(path, arg);
             if (!resolved) {
-                fprintf(stderr, "%s line %d: cannot resolve INCLUDE path '%s'\n",
-                        fname, lineno, arg);
+                cfg_err(path, lineno, "cannot resolve INCLUDE path '%s'\n", arg);
                 had_error = 1; continue;
             }
             int rc = parse_one(resolved, depth + 1);
             if (rc == 1) {
-                fprintf(stderr, "%s line %d: INCLUDE file not found: %s\n",
-                        fname, lineno, resolved);
+                cfg_err(path, lineno, "INCLUDE file not found: %s\n", resolved);
                 had_error = 1;
             } else if (rc < 0) {
                 had_error = 1;
@@ -541,8 +574,7 @@ static int parse_one(const char *path, int depth) {
         if (*s == '[') {
             char *close = strchr(s, ']');
             if (!close) {
-                fprintf(stderr, "%s line %d: unterminated [section]\n",
-                        fname, lineno);
+                cfg_err(path, lineno, "unterminated [section]\n");
                 had_error = 1; continue;
             }
             *close = 0;
@@ -553,8 +585,7 @@ static int parse_one(const char *path, int depth) {
             }
             size_t len = strlen(name);
             if (len + 2 > sizeof section_prefix) {
-                fprintf(stderr, "%s line %d: section name too long\n",
-                        fname, lineno);
+                cfg_err(path, lineno, "section name too long\n");
                 had_error = 1; continue;
             }
             for (size_t i = 0; i < len; i++) {
@@ -567,7 +598,7 @@ static int parse_one(const char *path, int depth) {
 
         char *eq = strchr(s, '=');
         if (!eq) {
-            fprintf(stderr, "%s line %d: no '='\n", fname, lineno);
+            cfg_err(path, lineno, "no '='\n");
             had_error = 1; continue;
         }
         *eq = 0;
@@ -595,8 +626,7 @@ static int parse_one(const char *path, int depth) {
             } else {
                 size_t klen = strlen(raw_key);
                 if (plen + klen + 1 > sizeof key_buf) {
-                    fprintf(stderr, "%s line %d: key '%s' too long with section prefix\n",
-                            fname, lineno, raw_key);
+                    cfg_err(path, lineno, "key '%s' too long with section prefix\n", raw_key);
                     had_error = 1; continue;
                 }
                 memcpy(key_buf, section_prefix, plen);
@@ -606,6 +636,8 @@ static int parse_one(const char *path, int depth) {
         } else {
             key = raw_key;
         }
+
+        if (g_key_obs) g_key_obs(key, val, path, lineno, section_prefix);
 
         /* Bucket the key for "is this file DCDD-only?" safety. The
          * persist function refuses to rewrite a file that mixes
@@ -628,7 +660,7 @@ static int parse_one(const char *path, int depth) {
         } else if (ieq(key, "AUTOSTART")) {
             uint16_t a;
             if (!parse_hex16(val, &a)) {
-                fprintf(stderr, "%s line %d: bad AUTOSTART value '%s'\n", fname, lineno, val);
+                cfg_err(path, lineno, "bad AUTOSTART value '%s'\n", val);
                 had_error = 1; continue;
             }
             g_config.autostart = a;
@@ -636,8 +668,8 @@ static int parse_one(const char *path, int depth) {
         } else if (ieq(key, "SWITCHES")) {
             uint16_t s;
             if (!parse_hex16(val, &s) || s > 0xFF) {
-                fprintf(stderr, "%s line %d: bad SWITCHES value '%s' "
-                        "(want a 2-hex-digit byte 00-FF)\n", fname, lineno, val);
+                cfg_err(path, lineno, "bad SWITCHES value '%s' "
+                        "(want a 2-hex-digit byte 00-FF)\n", val);
                 had_error = 1; continue;
             }
             g_config.startup_switches = (uint8_t)s;
@@ -647,8 +679,7 @@ static int parse_one(const char *path, int depth) {
             long n = strtol(val, &end, 10);
             while (*end == ' ' || *end == '\t') end++;
             if (*end != 0 || n < 0 || n > 65535) {
-                fprintf(stderr, "%s line %d: bad CONTROL_PORT '%s'\n",
-                        fname, lineno, val);
+                cfg_err(path, lineno, "bad CONTROL_PORT '%s'\n", val);
                 had_error = 1; continue;
             }
             g_config.control_port = (uint16_t)n;
@@ -658,9 +689,8 @@ static int parse_one(const char *path, int depth) {
             else if (ieq(val, "8080-NOP"))  { g_config.cpu_personality = 1; g_config.cpu_trap_mode = 0; }
             else if (ieq(val, "8080-TRAP")) { g_config.cpu_personality = 1; g_config.cpu_trap_mode = 1; }
             else {
-                fprintf(stderr, "%s line %d: bad CPU '%s' "
-                                "(want Z80, 8080, 8080-NOP, or 8080-TRAP)\n",
-                        fname, lineno, val);
+                cfg_err(path, lineno, "bad CPU '%s' "
+                                "(want Z80, 8080, 8080-NOP, or 8080-TRAP)\n", val);
                 had_error = 1; continue;
             }
         } else if (ieq(key, "CPU_SPEED")) {
@@ -669,9 +699,8 @@ static int parse_one(const char *path, int depth) {
             long n = strtol(val, &end, 10);
             while (*end == ' ' || *end == '\t') end++;
             if (*end != 0 || n < 0 || n > 1000) {
-                fprintf(stderr, "%s line %d: bad CPU_SPEED '%s' "
-                                "(use 0=unlimited, else MHz 1-1000)\n",
-                        fname, lineno, val);
+                cfg_err(path, lineno, "bad CPU_SPEED '%s' "
+                                "(use 0=unlimited, else MHz 1-1000)\n", val);
                 had_error = 1; continue;
             }
             g_config.cpu_speed_mhz = (int)n;
@@ -681,9 +710,8 @@ static int parse_one(const char *path, int depth) {
             long n = strtol(val, &end, 10);
             while (*end == ' ' || *end == '\t') end++;
             if (*end != 0 || n < 0 || n > 60000) {
-                fprintf(stderr, "%s line %d: bad CATCHUP_MS '%s' "
-                                "(use 0..60000; 0=disabled)\n",
-                        fname, lineno, val);
+                cfg_err(path, lineno, "bad CATCHUP_MS '%s' "
+                                "(use 0..60000; 0=disabled)\n", val);
                 had_error = 1; continue;
             }
             g_config.catchup_cap_ms = (uint32_t)n;
@@ -693,9 +721,8 @@ static int parse_one(const char *path, int depth) {
             long n = strtol(val, &end, 10);
             while (*end == ' ' || *end == '\t') end++;
             if (*end != 0 || n < 0 || n > 2) {
-                fprintf(stderr, "%s line %d: bad VERBOSE '%s' "
-                                "(use 0=quiet, 1=default, 2=extra)\n",
-                        fname, lineno, val);
+                cfg_err(path, lineno, "bad VERBOSE '%s' "
+                                "(use 0=quiet, 1=default, 2=extra)\n", val);
                 had_error = 1; continue;
             }
             g_config.verbose = (int)n;
@@ -703,13 +730,13 @@ static int parse_one(const char *path, int depth) {
             /* Format: host:port (IPv4 host, decimal port). */
             char *colon = strrchr(val, ':');
             if (!colon || colon == val) {
-                fprintf(stderr, "%s line %d: DAZZLER_DISPLAY must be host:port\n", fname, lineno);
+                cfg_err(path, lineno, "DAZZLER_DISPLAY must be host:port\n");
                 had_error = 1; continue;
             }
             *colon = 0;
             int portnum = atoi(colon + 1);
             if (portnum <= 0 || portnum > 65535) {
-                fprintf(stderr, "%s line %d: bad port '%s'\n", fname, lineno, colon + 1);
+                cfg_err(path, lineno, "bad port '%s'\n", colon + 1);
                 had_error = 1; continue;
             }
             free(g_config.dazzler_host);
@@ -724,7 +751,7 @@ static int parse_one(const char *path, int depth) {
             /* Opaque string — io.c parses it via io_pick_backend. */
             free(g_config.con_aux_spec);
             g_config.con_aux_spec = dup_str(val);
-        } else if (uart_instance_key(key, val, fname, lineno, &had_error)) {
+        } else if (uart_instance_key(key, val, path, lineno, &had_error)) {
             /* SIO2 / SIO2B..D / SIO88 / SIO88B..D and their _CHA, _CHB,
              * _CHA_BAUD, _CHB_BAUD, _BASE keys - handled above. */
         } else if (ieq(key, "TUART0A")) {
@@ -752,16 +779,15 @@ static int parse_one(const char *path, int depth) {
         } else if (ieq(key, "SDI_PORT_TCP")) {
             int p = atoi(val);
             if (p <= 0 || p > 65535) {
-                fprintf(stderr, "%s line %d: bad SDI_PORT_TCP '%s'\n",
-                        fname, lineno, val);
+                cfg_err(path, lineno, "bad SDI_PORT_TCP '%s'\n", val);
                 had_error = 1; continue;
             }
             g_config.sdi_port_tcp = (uint16_t)p;
         } else if (ieq(key, "SDI_48KTP")) {
             int n = atoi(val);
             if (n < 0 || n > 2) {
-                fprintf(stderr, "%s line %d: bad SDI_48KTP '%s' "
-                        "(0, 1, or 2 boards)\n", fname, lineno, val);
+                cfg_err(path, lineno, "bad SDI_48KTP '%s' "
+                        "(0, 1, or 2 boards)\n", val);
                 had_error = 1; continue;
             }
             g_config.sdi_48ktp = n;
@@ -773,7 +799,7 @@ static int parse_one(const char *path, int depth) {
         } else if (ieq(key, "TUART0A_BAUD") || ieq(key, "TUART1A_BAUD") ||
                    ieq(key, "TUART1B_BAUD")) {
             int b;
-            if (!parse_baud(key, val, fname, lineno, &b)) {
+            if (!parse_baud(key, val, path, lineno, &b)) {
                 had_error = 1; continue;
             }
             if      (ieq(key, "TUART0A_BAUD")) g_config.tuart0a_baud = b;
@@ -783,17 +809,17 @@ static int parse_one(const char *path, int depth) {
             free(g_config.ptr300_backend_spec);
             g_config.ptr300_backend_spec = dup_str(val);
         } else if (ieq(key, "PTR300_BASE") || ieq(key, "PTR300_PORT")) {
-            if (!parse_card_base("PTR300", key, val, fname, lineno,
+            if (!parse_card_base("PTR300", key, val, path, lineno,
                                  &g_config.ptr300_port)) {
                 had_error = 1; continue;
             }
         } else if (ieq(key, "D7A_BASE") || ieq(key, "D7A_PORT_BASE")) {
-            if (!parse_card_base("D7A", key, val, fname, lineno,
+            if (!parse_card_base("D7A", key, val, path, lineno,
                                  &g_config.d7a_port_base)) {
                 had_error = 1; continue;
             }
         } else if (ieq(key, "DAZZLER_BASE")) {
-            if (!parse_card_base("DAZZLER", key, val, fname, lineno,
+            if (!parse_card_base("DAZZLER", key, val, path, lineno,
                                  &g_config.dazzler_base)) {
                 had_error = 1; continue;
             }
@@ -806,18 +832,16 @@ static int parse_one(const char *path, int depth) {
             long n = strtol(val, &end, 10);
             while (*end == ' ' || *end == '\t') end++;
             if (*end != 0 || n <= 0 || n > 65535) {
-                fprintf(stderr, "%s line %d: bad D7A_PORT_TCP '%s' "
-                                "(want 1-65535)\n",
-                        fname, lineno, val);
+                cfg_err(path, lineno, "bad D7A_PORT_TCP '%s' "
+                                "(want 1-65535)\n", val);
                 had_error = 1; continue;
             }
             g_config.d7a_port_tcp = (int)n;
         } else if (ieq(key, "D7A_DIG_IN_DEFAULT")) {
             uint16_t v;
             if (!parse_hex16(val, &v) || v > 0xFF) {
-                fprintf(stderr, "%s line %d: bad D7A_DIG_IN_DEFAULT '%s' "
-                                "(want 1-2 hex digits, 00-FF)\n",
-                        fname, lineno, val);
+                cfg_err(path, lineno, "bad D7A_DIG_IN_DEFAULT '%s' "
+                                "(want 1-2 hex digits, 00-FF)\n", val);
                 had_error = 1; continue;
             }
             g_config.d7a_dig_in_default = (uint8_t)v;
@@ -826,9 +850,8 @@ static int parse_one(const char *path, int depth) {
             long n = strtol(val, &end, 10);
             while (*end == ' ' || *end == '\t') end++;
             if (*end != 0 || n < 0 || n > 600000) {
-                fprintf(stderr, "%s line %d: bad PTR300_IDLE_MS '%s' "
-                                "(want 0..600000 ms, 0=disabled)\n",
-                        fname, lineno, val);
+                cfg_err(path, lineno, "bad PTR300_IDLE_MS '%s' "
+                                "(want 0..600000 ms, 0=disabled)\n", val);
                 had_error = 1; continue;
             }
             g_config.ptr300_idle_ms = (int)n;
@@ -851,13 +874,12 @@ static int parse_one(const char *path, int depth) {
             long n = strtol(val, &end, 10);
             while (*end == ' ' || *end == '\t') end++;
             if (*end != 0 || n < 1 || n > 65535) {
-                fprintf(stderr, "%s line %d: bad FIF_PORT '%s' (1-65535)\n",
-                        fname, lineno, val);
+                cfg_err(path, lineno, "bad FIF_PORT '%s' (1-65535)\n", val);
                 had_error = 1; continue;
             }
             g_config.fif_port = (int)n;
         } else if (ieq(key, "SOUND_BASE") || ieq(key, "SOUND_PORT")) {
-            if (!parse_card_base("SOUND", key, val, fname, lineno,
+            if (!parse_card_base("SOUND", key, val, path, lineno,
                                  &g_config.sound_port)) {
                 had_error = 1; continue;
             }
@@ -869,14 +891,13 @@ static int parse_one(const char *path, int depth) {
             long n = strtol(val, &end, 10);
             while (*end == ' ' || *end == '\t') end++;
             if (*end != 0 || n <= 0 || n > 65535) {
-                fprintf(stderr, "%s line %d: bad SOUND_PORT_TCP '%s' "
-                                "(want 1..65535)\n",
-                        fname, lineno, val);
+                cfg_err(path, lineno, "bad SOUND_PORT_TCP '%s' "
+                                "(want 1..65535)\n", val);
                 had_error = 1; continue;
             }
             g_config.sound_port_tcp = (uint16_t)n;
         } else if (ieq(key, "SOUND_MIDI_BASE") || ieq(key, "SOUND_MIDI_PORT")) {
-            if (!parse_card_base("SOUND_MIDI", key, val, fname, lineno,
+            if (!parse_card_base("SOUND_MIDI", key, val, path, lineno,
                                  &g_config.sound_midi_port)) {
                 had_error = 1; continue;
             }
@@ -888,9 +909,8 @@ static int parse_one(const char *path, int depth) {
             long n = strtol(val, &end, 10);
             while (*end == ' ' || *end == '\t') end++;
             if (*end != 0 || n < 0 || n > 1000000) {
-                fprintf(stderr, "%s line %d: bad SOUND_MIDI_BAUD '%s' "
-                                "(want 0..1000000; 0 = unthrottled)\n",
-                        fname, lineno, val);
+                cfg_err(path, lineno, "bad SOUND_MIDI_BAUD '%s' "
+                                "(want 0..1000000; 0 = unthrottled)\n", val);
                 had_error = 1; continue;
             }
             g_config.sound_midi_baud = (int)n;
@@ -923,8 +943,7 @@ static int parse_one(const char *path, int depth) {
              * underscore). Case-fold so DRIVE_a still works. */
             int idx = (int)toupper((unsigned char)key[11]) - 'A';
             if (idx < 0 || idx >= 4) {
-                fprintf(stderr, "%s line %d: bad DCDD drive letter in '%s'\n",
-                        fname, lineno, key);
+                cfg_err(path, lineno, "bad DCDD drive letter in '%s'\n", key);
                 had_error = 1; continue;
             }
             free(g_config.dcdd_drive_path[idx]);
@@ -967,8 +986,8 @@ static int parse_one(const char *path, int depth) {
             } else if (ieq(val, "off")) {
                 g_config.fif_enabled = 0;
             } else {
-                fprintf(stderr, "%s line %d: bad FIF '%s' "
-                        "(use internal, fdcserver, or off)\n", fname, lineno, val);
+                cfg_err(path, lineno, "bad FIF '%s' "
+                        "(use internal, fdcserver, or off)\n", val);
                 had_error = 1; continue;
             }
             g_config.fif_specified = 1;
@@ -984,9 +1003,8 @@ static int parse_one(const char *path, int depth) {
                    ieq(key, "D7A")) {
             int v;
             if (parse_on_off(val, &v) != 0) {
-                fprintf(stderr, "%s line %d: bad %s '%s' "
-                                "(use on/off, yes/no, true/false, 1/0)\n",
-                        fname, lineno, key, val);
+                cfg_err(path, lineno, "bad %s '%s' "
+                                "(use on/off, yes/no, true/false, 1/0)\n", key, val);
                 had_error = 1; continue;
             }
             if      (ieq(key, "MMU"))     g_config.mmu_enabled     = v;
@@ -1007,7 +1025,7 @@ static int parse_one(const char *path, int depth) {
             if      (ieq(key, "DCDD")) g_dcdd_order = v ? ++g_disk_seq : 0;
             else if (ieq(key, "CFDC")) g_cfdc_order = v ? ++g_disk_seq : 0;
         } else {
-            fprintf(stderr, "%s line %d: unknown key '%s'\n", fname, lineno, key);
+            cfg_err(path, lineno, "unknown key '%s'\n", key);
             had_error = 1;
         }
     }
@@ -1027,8 +1045,8 @@ static int parse_one(const char *path, int depth) {
         free(g_config.dcdd_state_file);
         g_config.dcdd_state_file = dup_str(path);
     } else if (file_dcdd_keys > 0) {
-        fprintf(stderr,
-                "config: '%s' mixes [DCDD] entries with other config; "
+        cfg_note(0, path,
+                "'%s' mixes [DCDD] entries with other config; "
                 "MON> DCDD persistence disabled for this file (move "
                 "[DCDD] entries into a dedicated DCDD.disks.cnf and "
                 "INCLUDE it from this file).\n", path);
@@ -1040,8 +1058,8 @@ static int parse_one(const char *path, int depth) {
         free(g_config.cfdc_state_file);
         g_config.cfdc_state_file = dup_str(path);
     } else if (file_cfdc_keys > 0) {
-        fprintf(stderr,
-                "config: '%s' mixes CFDC disk keys with other config; "
+        cfg_note(0, path,
+                "'%s' mixes CFDC disk keys with other config; "
                 "MON> CFDC persistence disabled for this file (move "
                 "CFDC_DISKS_DIR / CFDC_DRIVE_* into a dedicated "
                 "CFDC.disks.cnf and INCLUDE it from this file).\n", path);

@@ -11,6 +11,7 @@
 #include "bpio.h"
 #include "s100.h"
 #include "card_desc.h"
+#include "tooling.h"
 #include "dazzler.h"
 #include "control.h"
 
@@ -32,6 +33,11 @@ static int         host_from_cli  = 0;      /* --host given: overrides CNF FIF_H
 static int         port_from_cli  = 0;      /* --port given: overrides CNF FIF_PORT */
 static int         no_config    = 0;
 static const char *profile_cli  = NULL;     /* --profile NAME loads profiles/NAME.cnf */
+/* Profile tooling (tooling.c): print and exit, nothing starts. */
+static int         dump_schema  = 0;        /* --dump-schema */
+static int         dump_default = 0;        /* --dump-default-cnf */
+static int         dry_run      = 0;        /* --dry-run [FILE] */
+static const char *dry_run_file = NULL;
 static int         catchup_cap_cli = -1;    /* --catchup-ms; -1 = not set */
 
 static volatile int stop_flag = 0;
@@ -132,6 +138,14 @@ static void usage(const char *argv0) {
         "                 throttle resets instead of sprinting to catch up\n"
         "                 (default 100; 0 = always catch up; overrides\n"
         "                 CATCHUP_MS in the CNF)\n"
+        "  --dump-schema  print every card, key and rule as JSON, then exit\n"
+        "  --dump-default-cnf\n"
+        "                 print the generated default profile, then exit\n"
+        "  --dry-run [FILE]\n"
+        "                 check a config without starting anything: keys with\n"
+        "                 file/line, port map, memory map, errors, and the exit\n"
+        "                 code a real start would give (JSON). FILE, or the\n"
+        "                 --profile, or CPMEMU.CNF next to the exe\n"
         "  --help         this message\n"
         "\n"
         "Runtime keys:\n"
@@ -179,6 +193,14 @@ static int parse_args(int argc, char **argv) {
                 return 1;
             }
             catchup_cap_cli = v;
+        } else if (strcmp(argv[i], "--dump-schema") == 0) {
+            dump_schema = 1;
+        } else if (strcmp(argv[i], "--dump-default-cnf") == 0) {
+            dump_default = 1;
+        } else if (strcmp(argv[i], "--dry-run") == 0) {
+            dry_run = 1;
+            if (i + 1 < argc && strncmp(argv[i + 1], "--", 2) != 0)
+                dry_run_file = argv[++i];
         } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             usage(argv[0]);
             return 1;
@@ -193,6 +215,27 @@ static int parse_args(int argc, char **argv) {
 
 int main(int argc, char **argv) {
     if (parse_args(argc, argv)) return 1;
+
+    /* Profile tooling: print to stdout and exit before anything starts. */
+    if (dump_schema)  return tooling_dump_schema();
+    if (dump_default) return tooling_dump_default_cnf();
+    if (dry_run) {
+        mem_rom_clear();
+        g_config.control_port   = 13760;
+        g_config.catchup_cap_ms = 100;
+        g_config.verbose        = 0;
+        char cnf_path[MAX_PATH];
+        if (dry_run_file) {
+            snprintf(cnf_path, sizeof cnf_path, "%s", dry_run_file);
+        } else if ((profile_cli ? config_path_for_profile(profile_cli, cnf_path,
+                                                          sizeof cnf_path)
+                                : config_path_next_to_exe(cnf_path,
+                                                          sizeof cnf_path)) != 0) {
+            fprintf(stderr, "--dry-run: cannot locate the config\n");
+            return 2;
+        }
+        return tooling_dry_run(cnf_path, dry_run_file || profile_cli);
+    }
 
     fprintf(stderr, "CPMEMU by " CPMEMU_AUTHOR " Version " CPMEMU_VERSION "\n");
 

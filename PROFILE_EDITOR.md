@@ -8,8 +8,9 @@ emulator: a real S-100 bus model, per-card descriptors, and one driver able
 to run several instances of a card.
 
 Status: Phase 1 (bus model, §4) implemented 2026-11-12; Phase 2 (card
-descriptors, §5) and Phase 3 (multi-instance cards, §7) 2026-11-13.
-Phases 4-7 are still design.
+descriptors, §5), Phase 3 (multi-instance cards, §7) and Phase 4 (tooling
+flags + generated default.cnf and GUIDE Appendix A, §8-9) 2026-11-13.
+Phases 5-7 (the editor itself) are still design.
 
 ## Contents
 
@@ -393,6 +394,33 @@ A small script (`packaging\gen-cnf-ref.py`, build-time only) turns
 `--dump-schema` output into the GUIDE Appendix A tables, between marker
 comments. The defaults drift fixed in `74b22bb` then can't recur.
 
+### 8.5 As built (Phase 4, 2026-11-13)
+
+- All three flags live in `cpmemu\src\tooling.c`; `main.c` handles them
+  right after argument parsing, before anything starts.
+- **Schema:** as §8.1, plus per-instance `base_default` and
+  `ports_at_default`, `per_instance` on keys, and `base_choices` for
+  block-decoded cards. The baud `enum` in the §8.1 sketch is not used:
+  `*_BAUD` stays an int until Neil confirms the jumper set (§6).
+- **Dry run:** `config.c` gained observers (`config_set_observers`). Every
+  key is reported as parsed, and every parser message goes through
+  `cfg_err` / `cfg_note`, which print exactly as before and also feed the
+  dry run's `errors` / `warnings` with file and line. Which cards install
+  is restated from `io_init` in `card_installed()`;
+  `tests\config\dryrun_check.py` compares that prediction with the live
+  `MON> CARDS` of every shipped profile. The memory map lists the ROM's
+  first-to-last loaded byte, the 48KTP window and banking notes.
+  Decoded-but-unused ports (a SIO-2's spare block ports) appear in the
+  port map as "decoded, not used (reads FF)" and are not overlaps.
+- **Staleness:** `build.bat` runs `tests\config\default_cnf.py` and
+  `packaging\gen-cnf-ref.py --check`, and fails the build if
+  `profiles\default.cnf` or GUIDE Appendix A no longer match the
+  descriptors. Regenerate with `default_cnf.py --write` and
+  `gen-cnf-ref.py`.
+- **User-facing text:** a descriptor's `help` and `notes` now reach users
+  (default.cnf, GUIDE, editor), so they must stay free of design-doc
+  references and ASCII-only (CMD shows the .cnf).
+
 ## 9. The default profile
 
 `profiles\default.cnf` is **generated** by `--dump-default-cnf`:
@@ -556,9 +584,9 @@ Each phase is its own commit (or commits). Every core phase ends with the
    four 88-2SIOs, `_BASE` keys for every strappable card, old names kept
    as aliases (117 keys). Every shipped profile boots with an unchanged
    port map.
-4. **Tooling flags** (§8): `--dump-schema`, `--dry-run`,
+4. **Tooling flags** (§8) - DONE 2026-11-13: `--dump-schema`, `--dry-run`,
    `--dump-default-cnf`; the generated `default.cnf` plus its staleness
-   check; the generated GUIDE Appendix A.
+   check; the generated GUIDE Appendix A (§8.5).
 5. **Editor backend** (§10.1, §10.4, §10.5): HTTP server, line model,
    save, validate. Round-trip test: load and save every shipped profile
    with no edits and get byte-identical files.

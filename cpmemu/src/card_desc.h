@@ -96,7 +96,8 @@ typedef struct {
     const port_role_t *ports; int n_ports;
     const key_desc_t  *keys;  int n_keys;
     const char        *verified;    /* who/when checked the facts; ""=no     */
-    const char        *notes;
+    const char        *notes;       /* user-facing: shown in default.cnf,
+                                       the schema and the editor        */
 } card_desc_t;
 
 int                card_desc_count(void);

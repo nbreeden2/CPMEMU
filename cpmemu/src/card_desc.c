@@ -31,14 +31,14 @@
 static const card_inst_t sys_inst[] = { { "SYSTEM", 0x00, NULL } };
 static const key_desc_t sys_keys[] = {
     KSTR("ROM", KT_PATH, NULL, KF_REL_CNF,
-         "Boot ROM image (Intel HEX); the rest of memory is RAM. Missing file = exit 2."),
+         "Boot ROM image (Intel HEX); the rest of memory is RAM. A missing file stops cpmemu (exit 2). --rom overrides it."),
     { "AUTOSTART", KT_HEX16, NULL, NULL, 0, 0xFFFF, 0, NULL,
          "Start the CPU here at power-on; unset = stop at MON>." },
     KINT("VERBOSE", "1", 0, 2, "Startup message level: 0 quiet, 1 default, 2 extra."),
     KINT("CONTROL_PORT", "13760", 0, 65535,
          "JSON-RPC control port on 127.0.0.1 (0 = off)."),
     { "CPU", KT_ENUM, "Z80", "Z80|8080|8080-NOP|8080-TRAP", 0, 0, 0, NULL,
-         "CPU personality." },
+         "CPU personality. 8080-TRAP stops at Z80-only opcodes; 8080-NOP runs them as NOPs." },
     KINT("CPU_SPEED", "0", 0, 1000, "Emulated clock in MHz; 0 = unlimited."),
     KINT("CATCHUP_MS", "100", 0, 60000,
          "Throttle catch-up cap after a host stall, ms (0 = always catch up)."),
@@ -138,12 +138,12 @@ static const port_role_t fif_ports[] = {
 static const key_desc_t fif_keys[] = {
     { "FIF", KT_ENUM, NULL, "internal|fdcserver|off", 0, 0,
       KF_ENABLE | KF_REQUIRED, NULL,
-      "Disk backend: internal (built-in), fdcserver (TCP), or off. No default." },
+      "Disk backend: internal (built-in disk core), fdcserver (fdcServer over TCP) or off. Required: without it cpmemu stops (exit 2); --no-config runs RAM-only." },
     KSTR("FIF_DISKMAP", KT_PATH, NULL, KF_REL_CNF,
-         "internal backend: diskmap.json to serve (default disks\\diskmap.json)."),
+         "internal backend: the diskmap.json to serve (default disks\\diskmap.json)."),
     KALIAS("FIF_LOCAL", KT_PATH, "FIF_DISKMAP", KF_REL_CNF),
-    KSTR("FIF_HOST", KT_HOST, "127.0.0.1", 0, "fdcserver backend: fdcServer host."),
-    KINT("FIF_PORT", "13740", 1, 65535, "fdcserver backend: fdcServer TCP port."),
+    KSTR("FIF_HOST", KT_HOST, "127.0.0.1", 0, "fdcserver backend: fdcServer host (--host overrides)."),
+    KINT("FIF_PORT", "13740", 1, 65535, "fdcserver backend: fdcServer TCP port (--port overrides)."),
 };
 
 /* ---- IMSAI CP-A front panel ----------------------------------------- */
@@ -154,7 +154,7 @@ static const port_role_t cpa_ports[] = {
 static const key_desc_t cpa_keys[] = {
     KBOOL("CPA", "off", KF_ENABLE, "Install the front panel."),
     KHEX8("SWITCHES", NULL, 0, 0xFF,
-          "Preset the data switches at startup (RDOS reads them as boot options)."),
+          "Preset the data switches at startup. RDOS reads them as boot options (10 = fixed baud, used by the cdos profile); MON> KEY sets them live."),
 };
 
 /* ---- MITS 88-DCDD ---------------------------------------------------- */
@@ -188,7 +188,7 @@ static const port_role_t cfdc_ports[] = {
 static const key_desc_t cfdc_keys[] = {
     KBOOL("CFDC", "off", KF_ENABLE, "Install the 16FDC floppy controller."),
     KSTR("CFDC_DISKS_DIR", KT_PATH, NULL, KF_REL_CNF, "Folder of the .dsk images."),
-    KSTR("CFDC_DRIVE_A", KT_STRING, NULL, 0, "Drive A image (in CFDC_DISKS_DIR)."),
+    KSTR("CFDC_DRIVE_A", KT_STRING, NULL, 0, "Drive A image in CFDC_DISKS_DIR (format from its size). MON> CFDC mounts are saved to a file that holds only CFDC keys, e.g. CFDC.disks.cnf."),
     KSTR("CFDC_DRIVE_B", KT_STRING, NULL, 0, "Drive B image (in CFDC_DISKS_DIR)."),
     KSTR("CFDC_DRIVE_C", KT_STRING, NULL, 0, "Drive C image (in CFDC_DISKS_DIR)."),
     KSTR("CFDC_DRIVE_D", KT_STRING, NULL, 0, "Drive D image (in CFDC_DISKS_DIR)."),
@@ -200,7 +200,7 @@ static const port_role_t wdi_ports[] = {
     { 0x00, 16, PR_RW, 0, 0, "controller registers" },
 };
 static const key_desc_t wdi_keys[] = {
-    KBOOL("WDI", "off", KF_ENABLE, "Install the WDI-II hard-disk controller."),
+    KBOOL("WDI", "off", KF_ENABLE, "Install the WDI-II hard-disk controller. Coexists with the floppy controller (cromix boots from hd0.hdd)."),
     KSTR("WDI_DISKS_DIR", KT_PATH, NULL, KF_REL_CNF,
          "Folder of hd0..hd2.hdd (default: CFDC_DISKS_DIR)."),
 };
@@ -347,14 +347,14 @@ static const card_desc_t g_cards[] = {
       "", "Global keys; no bus ports." },
     { "SIO", "Legacy console placeholder", "emulator", "cpmemu SIO",
       DECODE_NONE, 0, NULL, CARD_ARRAYS(sio_inst, sio_ports, sio_keys),
-      "", "Retire once multi-instance SIO-2 lands (PROFILE_EDITOR Q6)." },
+      "", "Only used when no SIO-2, 88-2SIO or TU-ART is installed." },
     { "SIO2", "IMSAI SIO-2 serial", "IMSAI", "IMSAI SIO-2",
       DECODE_BLOCK16, 16, NULL, CARD_ARRAYS(sio2_inst, sio2_ports, sio2_keys),
       "decode + unused ports read FF: Neil 2026-11-12",
-      "Block-strap set and baud jumpers unverified. Control port at +8 to confirm." },
+      "Unused ports in the block read FF." },
     { "SIO88", "MITS 88-2SIO serial", "MITS", "Altair 88-2SIO",
       DECODE_BLOCK4, 4, NULL, CARD_ARRAYS(sio88_inst, sio88_ports, sio88_keys),
-      "decode: Neil 2026-11-13", "Base strap set and baud set unverified." },
+      "decode: Neil 2026-11-13", NULL },
     { "TUART", "Cromemco TU-ART serial", "Cromemco", "Cromemco TU-ART",
       DECODE_FULL, 0, NULL, CARD_ARRAYS(tuart_inst, tuart_ports, tuart_keys),
       "", "Each instance is one TU-ART channel; 0A carries the timers." },
@@ -376,12 +376,12 @@ static const card_desc_t g_cards[] = {
     { "DAZZLER", "Cromemco Dazzler graphics", "Cromemco", "Cromemco DAZZLER",
       DECODE_FULL, 2, NULL, CARD_ARRAYS(dazzler_inst, dazzler_ports, dazzler_keys),
       "strappable: Neil 2026-11-12",
-      "Stock software expects 0E/0F; moving it needs patched software. "
-      "Strap granularity unverified (no base key yet)." },
+      "Stock software expects 0E/0F; moving it needs patched software." },
     { "SDI", "Cromemco SDI colour graphics", "Cromemco", "Cromemco SDI",
       DECODE_FULL, 0, "cromemco-bank",
       CARD_ARRAYS(sdi_inst, sdi_ports, sdi_keys),
-      "", "48KTP pages sit at 4000-FFFF when banked in." },
+      "", "Port 40 is used only with SDI_48KTP; the 48KTP pages sit at "
+          "4000-FFFF when banked in." },
     { "CROMEMCO_BANK", "Cromemco bank select", "Cromemco", "Cromemco bank",
       DECODE_FULL, 0, "cromemco-bank",
       CARD_ARRAYS(cbank_inst, cbank_ports, cbank_keys),
@@ -404,7 +404,8 @@ static const card_desc_t g_cards[] = {
       "", NULL },
     { "MMU", "Z80pack MMU", "emulator", "Z80pack MMU",
       DECODE_NONE, 0, NULL, CARD_ARRAYS(mmu_inst, mmu_ports, mmu_keys),
-      "", "Not in cromemco-bank: MMU + 48KTP on 40h is an overlap." },
+      "", "Shares port 40 with CROMEMCO_BANK (which wins) and the SDI's "
+          "48KTP (cpmemu warns)." },
     { "RTC", "Z80pack real-time clock", "emulator", "Z80pack RTC",
       DECODE_NONE, 0, NULL, CARD_ARRAYS(rtc_inst, rtc_ports, rtc_keys),
       "", NULL },

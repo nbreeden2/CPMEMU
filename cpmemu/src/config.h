@@ -293,6 +293,16 @@ int config_path_for_profile(const char *name, char *buf, unsigned bufsz);
 
 void config_free(void);
 
+/* Observers for cpmemu --dry-run. on_key sees every key as parsed (after
+ * its [SECTION] prefix is applied; `section` is that prefix, "" outside
+ * one). on_diag sees every parser message: is_error, the file (NULL if
+ * not tied to one), the line (0 if none) and the text. NULL = off. */
+typedef void (*config_key_fn)(const char *key, const char *val,
+                              const char *file, int line, const char *section);
+typedef void (*config_diag_fn)(int is_error, const char *file, int line,
+                               const char *msg);
+void config_set_observers(config_key_fn on_key, config_diag_fn on_diag);
+
 /* The base a profile set for card instance `name` ("SIO2B", "D7A",
  * "DAZZLER", ...) via <name>_BASE or a legacy alias; -1 if it didn't set
  * one (the descriptor default then applies - see card_desc.h). */
