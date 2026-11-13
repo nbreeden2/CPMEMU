@@ -3,6 +3,37 @@ CPMEMU changelog
 
 Newest first.
 
+## 1.2 - unreleased
+
+S-100 bus
+  - Several cards can now answer the same port, as on a real bus: a write
+    reaches every card that decodes the port, and a read returns the AND of
+    their values (low wins; an idle bus reads FF).
+  - Port 40h is shared by design between Cromemco bank select and the SDI's
+    48KTP RAM, so CDOS / Cromix / RDOS profiles can now use the 48KTP.
+  - Any other overlap prints a "bus:" warning at start-up and the machine
+    still runs. MON> CARDS lists shared ports and marks each one
+    [by design] or [OVERLAP].
+
+Cards and profiles
+  - Up to four SIO-2s (SIO2, SIO2B, SIO2C, SIO2D) and four 88-2SIOs
+    (SIO88 .. SIO88D). <card>_BASE sets each card's jumpered address: a
+    16-port block for the SIO-2, any 4-port base for the 88-2SIO.
+  - New base keys D7A_BASE, SOUND_BASE, SOUND_MIDI_BASE, PTR300_BASE and
+    DAZZLER_BASE. The old D7A_PORT_BASE, SOUND_PORT, SOUND_MIDI_PORT and
+    PTR300_PORT still work.
+  - A base the board's jumpers can't produce (SIO2B_BASE = 21,
+    D7A_BASE = 1C) stops cpmemu with an error. D7A_PORT_BASE must now be a
+    multiple of 08.
+  - z1 profile: boots again (it hung at RDOS "Standby"). It now uses
+    Cromemco banking on port 40h instead of the Z80pack MMU.
+
+Companions
+  - GameNight.bat: sound-player now closes when cpmemu does, however
+    cpmemu ends (Ctrl-ScrollLock, crash). New sound-player option
+    --exit-on-disconnect.
+  - stop.bat also stops sdi-display.
+
 ## 1.1 - 2026-10-07
 
 Z80 CPU

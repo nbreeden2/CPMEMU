@@ -6,7 +6,7 @@
 /* The one place the version is set: the banner, the control protocol's
  * emulator.version and packaging\make-dist.ps1 (package/zip name) all
  * read it from here. Add a matching entry to packaging\CHANGELOG.md. */
-#define CPMEMU_VERSION "1.1"
+#define CPMEMU_VERSION "1.2"
 #define CPMEMU_AUTHOR  "RetroTechReboot@gmail.com"
 
 /* Stderr print gated by g_config.verbose >= 1. Use for status /
