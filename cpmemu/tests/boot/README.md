@@ -1,6 +1,6 @@
 # Profile boot + bus regression tests
 
-Two dev-only Python scripts that drive `build\cpmemu.exe` through its
+Dev-only Python scripts that drive `build\cpmemu.exe` through its
 JSON-RPC control port (13760). Run them after any change to the core
 emulator (bus, cards, config), together with `tests\cpu\run-zex.bat`.
 
@@ -9,10 +9,15 @@ build.bat
 python tests\boot\boot_smoke.py            every profile family (~4 min)
 python tests\boot\boot_smoke.py quiet cdos just these
 python tests\boot\bus_check.py             shared-port bus model (~1 min)
+python tests\boot\instance_check.py        extra cards + _BASE keys (~1 min)
 python tests\config\keys.py               descriptor keys vs config.c (build.bat runs it)
 ```
 
-Both boot scripts also fail on any startup `desc:` line: a card claimed
+`instance_check.py` covers PROFILE_EDITOR.md §7: a third SIO-2 and
+88-2SIO at jumpered bases (and a byte through one), moved Dazzler/D+7A,
+the settings that must stop cpmemu with exit 2, and a snapshot round trip.
+
+The boot scripts also fail on any startup `desc:` line: a card claimed
 ports its descriptor in `src\card_desc.c` doesn't list, or the reverse.
 `boot_smoke.py` gets them from a short extra start of each profile with
 its output piped (the boot run itself must keep its own console), saved to

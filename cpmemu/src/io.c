@@ -24,6 +24,7 @@
 #include "dcdd.h"
 #include "am9511_card.h"
 #include "trace.h"
+#include "card_desc.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -597,14 +598,23 @@ void io_init(void) {
      * the rationale is that a profile composed by includes shouldn't
      * have its card-level decision silently re-enabled by a stray
      * channel spec further down. */
-    int install_sio2   = g_config.sio2_enabled   &&
-        (!spec_is_off(g_config.sio2_cha_spec)  || !spec_is_off(g_config.sio2_chb_spec));
-    int install_sio2b  = g_config.sio2b_enabled  &&
-        (!spec_is_off(g_config.sio2b_cha_spec) || !spec_is_off(g_config.sio2b_chb_spec));
-    int install_sio88  = g_config.sio88_enabled  &&
-        (!spec_is_off(g_config.sio88_cha_spec) || !spec_is_off(g_config.sio88_chb_spec));
-    int install_sio88b = g_config.sio88b_enabled &&
-        (!spec_is_off(g_config.sio88b_cha_spec)|| !spec_is_off(g_config.sio88b_chb_spec));
+    /* Serial card instances (SIO2..SIO2D, SIO88..SIO88D): install when
+     * enabled and a channel is not off; base from <name>_BASE or the
+     * descriptor default (config_load already rejected a missing one). */
+    const card_desc_t *d_sio2  = card_desc_find("SIO2");
+    const card_desc_t *d_sio88 = card_desc_find("SIO88");
+    int install_sio2[CFG_UART_INSTANCES], install_sio88[CFG_UART_INSTANCES];
+    int any_uart = 0;
+    for (int i = 0; i < CFG_UART_INSTANCES; i++) {
+        const cfg_uart_card_t *c2 = &g_config.sio2[i], *c8 = &g_config.sio88[i];
+        install_sio2[i]  = c2->enabled &&
+            (!spec_is_off(c2->cha_spec) || !spec_is_off(c2->chb_spec)) &&
+            card_desc_effective_base(d_sio2, i) >= 0;
+        install_sio88[i] = c8->enabled &&
+            (!spec_is_off(c8->cha_spec) || !spec_is_off(c8->chb_spec)) &&
+            card_desc_effective_base(d_sio88, i) >= 0;
+        any_uart |= install_sio2[i] | install_sio88[i];
+    }
     int install_tuart0a = !spec_is_off(g_config.tuart0a_spec);
     int install_tuart1a = !spec_is_off(g_config.tuart1a_spec);
     int install_tuart1b = !spec_is_off(g_config.tuart1b_spec);
@@ -612,8 +622,7 @@ void io_init(void) {
     /* has_proper = any per-channel UART card or TU-ART will install.
      * Suppresses the SIO placeholder fallback so the user's chosen
      * card(s) don't fight the placeholder for ports. */
-    int has_proper = install_sio2 || install_sio2b ||
-                     install_sio88 || install_sio88b ||
+    int has_proper = any_uart ||
                      install_tuart0a || install_tuart1a || install_tuart1b;
 
     if (has_proper) {
@@ -622,37 +631,22 @@ void io_init(void) {
             fprintf(stderr,
               "config: SIO_BACKEND ignored - SIO2_/SIO88_/TUART keys take precedence\n");
         }
-        if (install_sio2) {
-            serial_backend_t *a = !spec_is_off(g_config.sio2_cha_spec) ?
-                                  io_pick_backend(g_config.sio2_cha_spec) : NULL;
-            serial_backend_t *b = !spec_is_off(g_config.sio2_chb_spec) ?
-                                  io_pick_backend(g_config.sio2_chb_spec) : NULL;
-            sio2_init(0x02, a, b,
-                      g_config.sio2_cha_baud, g_config.sio2_chb_baud);
+        for (int i = 0; i < CFG_UART_INSTANCES; i++) {
+            const cfg_uart_card_t *c = &g_config.sio2[i];
+            if (!install_sio2[i]) continue;
+            serial_backend_t *a = !spec_is_off(c->cha_spec) ? io_pick_backend(c->cha_spec) : NULL;
+            serial_backend_t *b = !spec_is_off(c->chb_spec) ? io_pick_backend(c->chb_spec) : NULL;
+            /* sio2.c counts from the first 8251 port (block + 2). */
+            sio2_init((uint8_t)(card_desc_effective_base(d_sio2, i) + 2), a, b,
+                      c->cha_baud, c->chb_baud);
         }
-        if (install_sio2b) {
-            serial_backend_t *a = !spec_is_off(g_config.sio2b_cha_spec) ?
-                                  io_pick_backend(g_config.sio2b_cha_spec) : NULL;
-            serial_backend_t *b = !spec_is_off(g_config.sio2b_chb_spec) ?
-                                  io_pick_backend(g_config.sio2b_chb_spec) : NULL;
-            sio2_init(0x22, a, b,
-                      g_config.sio2b_cha_baud, g_config.sio2b_chb_baud);
-        }
-        if (install_sio88) {
-            serial_backend_t *a = !spec_is_off(g_config.sio88_cha_spec) ?
-                                  io_pick_backend(g_config.sio88_cha_spec) : NULL;
-            serial_backend_t *b = !spec_is_off(g_config.sio88_chb_spec) ?
-                                  io_pick_backend(g_config.sio88_chb_spec) : NULL;
-            sio88_init(0x10, a, b,
-                       g_config.sio88_cha_baud, g_config.sio88_chb_baud);
-        }
-        if (install_sio88b) {
-            serial_backend_t *a = !spec_is_off(g_config.sio88b_cha_spec) ?
-                                  io_pick_backend(g_config.sio88b_cha_spec) : NULL;
-            serial_backend_t *b = !spec_is_off(g_config.sio88b_chb_spec) ?
-                                  io_pick_backend(g_config.sio88b_chb_spec) : NULL;
-            sio88_init(0x14, a, b,
-                       g_config.sio88b_cha_baud, g_config.sio88b_chb_baud);
+        for (int i = 0; i < CFG_UART_INSTANCES; i++) {
+            const cfg_uart_card_t *c = &g_config.sio88[i];
+            if (!install_sio88[i]) continue;
+            serial_backend_t *a = !spec_is_off(c->cha_spec) ? io_pick_backend(c->cha_spec) : NULL;
+            serial_backend_t *b = !spec_is_off(c->chb_spec) ? io_pick_backend(c->chb_spec) : NULL;
+            sio88_init((uint8_t)card_desc_effective_base(d_sio88, i), a, b,
+                       c->cha_baud, c->chb_baud);
         }
     } else if (!spec_is_explicitly_off(g_config.sio_backend_spec)) {
         /* Placeholder path. Absent key falls back to the host-console

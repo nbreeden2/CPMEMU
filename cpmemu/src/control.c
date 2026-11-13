@@ -922,7 +922,7 @@ static char *m_dazzler_state(const char *p, int pl, char *e, size_t es) {
      * follows the program's most recent OUT 0E (Tetris uses F000;
      * d128b.mac demos use 0000; etc.). port_0e mirrors the read-side
      * byte, which mixes the enable bit and the active-scan flag. */
-    uint8_t port_0e = s100_port_in(0x0E);
+    uint8_t port_0e = s100_port_in(dazzler_port_base());   /* its "0E" */
     int      enable  = 0;
     uint16_t fbbase  = 0;
     uint8_t  mode    = 0;

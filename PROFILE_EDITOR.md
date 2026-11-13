@@ -8,7 +8,8 @@ emulator: a real S-100 bus model, per-card descriptors, and one driver able
 to run several instances of a card.
 
 Status: Phase 1 (bus model, §4) implemented 2026-11-12; Phase 2 (card
-descriptors, §5) 2026-11-13. Phases 3-7 are still design.
+descriptors, §5) and Phase 3 (multi-instance cards, §7) 2026-11-13.
+Phases 4-7 are still design.
 
 ## Contents
 
@@ -246,7 +247,7 @@ typedef struct {
 - **Keeping the ports honest.** At startup `card_desc_check_registered()`
   compares each installed card's bus claims with its descriptor and prints
   a `desc:` line for any port one has and the other doesn't. Silent when
-  they agree; `testsoot` fails on any `desc:` line.
+  they agree; `tests\boot` fails on any `desc:` line.
 - **`verified`** records who checked the hardware facts and when, e.g.
   `"Neil 2026-11-12"`. Unverified descriptors are flagged in the editor and
   in `--dump-schema`.
@@ -304,6 +305,28 @@ only the instance table in `io.c` is hard-coded (`sio2_init(0x02, ...)`,
 - **Same pattern for other cards** wherever a base is strappable: `SIO88`,
   `DAZZLER`, `D7A` (`D7A_PORT_BASE` becomes an alias of `D7A_BASE`),
   `SOUND`, `PTR300`. Old key names keep working as aliases.
+
+**As built (Phase 3, 2026-11-13):**
+
+- `SIO2`..`SIO2D` and `SIO88`..`SIO88D`. The instance names and default
+  bases come from the descriptors; `config.c` matches
+  `<instance><suffix>` for each (`""`, `_BASE`, `_CHA`, `_CHB`,
+  `_CHA_BAUD`, `_CHB_BAUD`) into `g_config.sio2[]` / `sio88[]`.
+  `tests\config\keys.py` checks those suffixes against the descriptors.
+- The C and D instances have no default base (descriptor base `-1`): an
+  enabled one without `_BASE` is a config error. So is two cards of one
+  family on the same base, since the emulator models one board per base.
+- New canonical keys `D7A_BASE`, `SOUND_BASE`, `SOUND_MIDI_BASE`,
+  `PTR300_BASE`, `DAZZLER_BASE`; the old `D7A_PORT_BASE`, `SOUND_PORT`,
+  `SOUND_MIDI_PORT`, `PTR300_PORT` are `KF_ALIAS` entries.
+- Every `_BASE` value is checked by `card_desc_base_problem()`: a multiple
+  of the strap granularity, with all the card's ports at or below FF. A bad
+  one is an error (exit 2), per §11. This tightens `D7A_PORT_BASE`: it now
+  has to be a multiple of 08 (BLOCK8, Neil 2026-11-13).
+- SIO-2 / 88-2SIO snapshots moved to format v2 (a slot-count byte); v1
+  snapshots still restore.
+- `tests\boot\instance_check.py` covers extra instances, moved cards,
+  the error cases and a snapshot round trip.
 
 ## 8. Schema and tooling flags
 
@@ -506,7 +529,8 @@ round trip.
   its own bank bit, so 20h/40h select a 48KTP page and other bits select
   bank memory. To confirm against real behaviour.
 - **Q5. Instance names.** Is `SIO2C`/`SIO2D` for a third and fourth card
-  acceptable, or would you prefer `SIO2.1`-style names?
+  acceptable, or would you prefer `SIO2.1`-style names? Phase 3 shipped
+  `SIO2C`/`SIO2D`; renaming is a data edit in `card_desc.c`.
 - **Q6. Retire `SIO_BACKEND`.** Once multi-instance SIO-2 lands, should the
   legacy single-USART placeholder go, given that CPMEMU.CNF and every
   profile already name a real card?
@@ -528,8 +552,10 @@ Each phase is its own commit (or commits). Every core phase ends with the
    `tests\config\keys.py` runs in `build.bat`; the startup `desc:` check
    runs in every boot test. Neil corrects §6 in parallel; corrections are
    data-only edits to `card_desc.c`.
-3. **Multi-instance cards** (§7): `_BASE` keys and up to N instances, with
-   old names kept as aliases. Every shipped profile must boot unchanged.
+3. **Multi-instance cards** (§7) - DONE 2026-11-13: up to four SIO-2s and
+   four 88-2SIOs, `_BASE` keys for every strappable card, old names kept
+   as aliases (117 keys). Every shipped profile boots with an unchanged
+   port map.
 4. **Tooling flags** (§8): `--dump-schema`, `--dry-run`,
    `--dump-default-cnf`; the generated `default.cnf` plus its staleness
    check; the generated GUIDE Appendix A.

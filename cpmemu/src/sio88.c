@@ -7,15 +7,15 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
-/* 88-2SIO card: two 6850 ACIA channels per instance, up to two
- * instances per system. Same lazy-RX model as sio2.c — see comments
+/* 88-2SIO card: two 6850 ACIA channels per instance, up to four
+ * instances per system (SIO88..SIO88D), each at a jumpered 4-port base. Same lazy-RX model as sio2.c — see comments
  * there. The differences from sio2 are exactly two: the bit layout
  * of the status byte (RDRF/TDRE swapped from the 8251) and the
  * data/status port address order (6850: status low, data high;
  * 8251: data low, status high). The 6850 has no card-level control
  * port — all configuration lives in the per-channel control bits. */
 
-#define MAX_SIO88_CARDS 2
+#define MAX_SIO88_CARDS 4         /* = CFG_UART_INSTANCES (SIO88..SIO88D) */
 
 typedef struct {
     serial_backend_t *backend;
@@ -161,11 +161,14 @@ static void sio88_reset(void) {
 /* Snapshot mirrors the SIO-2 approach: per-active-card, per-channel
  * RX-holding-register state + diagnostic last_control. Backend
  * connection state and the QPC-relative tx_ready_at are not saved. */
-#define SIO88_SNAPSHOT_VERSION 1
+/* Version 1 = two fixed slots; version 2 = a slot-count byte, then that
+ * many slots (four cards since PROFILE_EDITOR Phase 3). */
+#define SIO88_SNAPSHOT_VERSION 2
 
 static void sio88_serialize(FILE *f) {
     fputc(SIO88_SNAPSHOT_VERSION & 0xFF, f);
     fputc((SIO88_SNAPSHOT_VERSION >> 8) & 0xFF, f);
+    fputc(MAX_SIO88_CARDS, f);
     for (int i = 0; i < MAX_SIO88_CARDS; i++) {
         sio88_instance_t *s = &cards[i];
         fputc(s->active ? 1 : 0, f);
@@ -183,13 +186,19 @@ static void sio88_deserialize(FILE *f) {
     int lo = fgetc(f), hi = fgetc(f);
     if (lo < 0 || hi < 0) return;
     int version = lo | (hi << 8);
-    if (version != SIO88_SNAPSHOT_VERSION) {
+    int slots;
+    if (version == 1) {
+        slots = 2;
+    } else if (version == 2) {
+        slots = fgetc(f);
+        if (slots < 0) return;
+    } else {
         fprintf(stderr,
             "88-2sio: snapshot version %d unsupported; state unchanged\n",
             version);
         return;
     }
-    for (int i = 0; i < MAX_SIO88_CARDS; i++) {
+    for (int i = 0; i < slots; i++) {
         int act = fgetc(f);
         int pb  = fgetc(f);
         int aP  = fgetc(f);
@@ -199,6 +208,7 @@ static void sio88_deserialize(FILE *f) {
         int bRx = fgetc(f);
         int bLC = fgetc(f);
         if (bLC < 0) return;
+        if (i >= MAX_SIO88_CARDS) continue;    /* more slots than we have */
         sio88_instance_t *s = &cards[i];
         if (s->active && act && s->port_base == (uint8_t)pb) {
             s->chA.has_pending  = aP ? 1 : 0;

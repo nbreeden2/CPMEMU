@@ -74,6 +74,12 @@ typedef struct {
 
 static dazzler_t dz;
 
+/* Strapped port pair: dz_base is the "0E" register, dz_base + 1 the
+ * "0F" one. Kept outside dz (which init memsets). */
+static uint8_t dz_base = 0x0E;
+
+uint8_t dazzler_port_base(void) { return dz_base; }
+
 /* --------------------------------------------------------------- port I/O */
 
 /* Synthesize bit 6 (active-scan flag) from cpu.cycles rather than wall
@@ -95,13 +101,13 @@ static uint8_t vsync_bit(void) {
 }
 
 static uint8_t dazzler_port_in(uint8_t port) {
-    if (port == 0x0E) {
+    if (port == dz_base) {
         /* bit 7 mirrors enable, bit 6 = active-scan flag. Other bits 0. */
         uint8_t v = vsync_bit();
         if (dz.enable) v |= 0x80;
         return v;
     }
-    if (port == 0x0F) {
+    if (port == (uint8_t)(dz_base + 1)) {
         /* No documented read-side semantics; return last written mode. */
         return dz.mode;
     }
@@ -109,7 +115,7 @@ static uint8_t dazzler_port_in(uint8_t port) {
 }
 
 static void dazzler_port_out(uint8_t port, uint8_t val) {
-    if (port == 0x0E) {
+    if (port == dz_base) {
         uint8_t  new_enable = (val & 0x80) ? 1 : 0;
         uint16_t new_base   = (uint16_t)((val & 0x7F) << 9);
         if (new_enable != dz.enable || new_base != dz.fbbase) {
@@ -120,7 +126,7 @@ static void dazzler_port_out(uint8_t port, uint8_t val) {
         }
         return;
     }
-    if (port == 0x0F) {
+    if (port == (uint8_t)(dz_base + 1)) {
         if (val != dz.mode) {
             trace_printf("DAZZLER: OUT 0F=%02X (mode)", val);
             dz.mode = val;
@@ -458,8 +464,9 @@ static s100_card_t dazzler_card = {
 
 /* ----------------------------------------------------------------- init */
 
-void dazzler_init(const char *host, uint16_t port) {
+void dazzler_init(const char *host, uint16_t port, uint8_t base) {
     memset(&dz, 0, sizeof dz);
+    dz_base = base;
     dz.sock = INVALID_SOCKET;
     dz.start_tick_ms = GetTickCount();
     if (host) {
@@ -469,8 +476,11 @@ void dazzler_init(const char *host, uint16_t port) {
         dz.port_tcp = port ? port : 13750;
     }
 
-    static const uint8_t ports[] = { 0x0E, 0x0F };
+    uint8_t ports[2] = { base, (uint8_t)(base + 1) };
     s100_register(&dazzler_card, ports, (int)sizeof ports, 0, 0);
+    if (base != 0x0E)
+        log_status("dazzler: strapped at %02X/%02X (stock software expects "
+                   "0E/0F)\n", base, (uint8_t)(base + 1));
 
     if (dz.host) {
         log_status("dazzler: card registered, display target %s:%d\n",

@@ -1,4 +1,5 @@
 #include "config.h"
+#include "card_desc.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -164,14 +165,12 @@ void config_free(void) {
     free(g_config.dazzler_host);
     free(g_config.sio_backend_spec);
     free(g_config.con_aux_spec);
-    free(g_config.sio2_cha_spec);
-    free(g_config.sio2_chb_spec);
-    free(g_config.sio2b_cha_spec);
-    free(g_config.sio2b_chb_spec);
-    free(g_config.sio88_cha_spec);
-    free(g_config.sio88_chb_spec);
-    free(g_config.sio88b_cha_spec);
-    free(g_config.sio88b_chb_spec);
+    for (int i = 0; i < CFG_UART_INSTANCES; i++) {
+        free(g_config.sio2[i].cha_spec);
+        free(g_config.sio2[i].chb_spec);
+        free(g_config.sio88[i].cha_spec);
+        free(g_config.sio88[i].chb_spec);
+    }
     free(g_config.tuart0a_spec);
     free(g_config.tuart1a_spec);
     free(g_config.tuart1b_spec);
@@ -261,6 +260,147 @@ static void resolve_disk_controllers(void) {
     }
 }
 
+/* ---- Card instances and jumpered bases (PROFILE_EDITOR.md section 7) ---- */
+
+/* Decimal baud throttle, 0..1000000 (0 = unthrottled). */
+static int parse_baud(const char *key, const char *val,
+                      const char *fname, int lineno, int *out) {
+    char *end;
+    long n = strtol(val, &end, 10);
+    while (*end == ' ' || *end == '\t') end++;
+    if (*end != 0 || n < 0 || n > 1000000) {
+        fprintf(stderr, "%s line %d: bad %s '%s' "
+                        "(want 0..1000000, 0=unthrottled)\n",
+                fname, lineno, key, val);
+        return 0;
+    }
+    *out = (int)n;
+    return 1;
+}
+
+/* A <card>_BASE value: hex 00-FF that the board's jumpers can produce
+ * (its descriptor says the strap granularity and port span). */
+static int parse_card_base(const char *card_id, const char *key,
+                           const char *val, const char *fname, int lineno,
+                           uint8_t *out) {
+    uint16_t v;
+    if (!parse_hex16(val, &v) || v > 0xFF) {
+        fprintf(stderr, "%s line %d: bad %s '%s' (want hex 00-FF)\n",
+                fname, lineno, key, val);
+        return 0;
+    }
+    const card_desc_t *d = card_desc_find(card_id);
+    const char *why = d ? card_desc_base_problem(d, v) : NULL;
+    if (why) {
+        fprintf(stderr, "%s line %d: bad %s %02X: %s\n",
+                fname, lineno, key, v, why);
+        return 0;
+    }
+    *out = (uint8_t)v;
+    return 1;
+}
+
+/* The two-channel serial card families. Instance names come from the
+ * descriptors, so SIO2B / SIO88C etc. are whatever card_desc.c lists. */
+static const struct { const char *id; cfg_uart_card_t *cards; } g_uart_fam[] = {
+    { "SIO2",  g_config.sio2  },
+    { "SIO88", g_config.sio88 },
+};
+
+/* Handle "<instance><suffix>" keys of the serial card families: the
+ * instance name alone (on/off), _CHA, _CHB, _CHA_BAUD, _CHB_BAUD, _BASE.
+ * Returns 1 if the key belongs here (setting *err on a bad value), 0 if
+ * it is some other key. */
+static int uart_instance_key(const char *key, const char *val,
+                             const char *fname, int lineno, int *err) {
+    for (int f = 0; f < (int)(sizeof g_uart_fam / sizeof g_uart_fam[0]); f++) {
+        const card_desc_t *d = card_desc_find(g_uart_fam[f].id);
+        if (!d) continue;
+        for (int i = 0; i < d->n_inst && i < CFG_UART_INSTANCES; i++) {
+            const char *nm = d->inst[i].name;
+            size_t n = strlen(nm);
+            if (_strnicmp(key, nm, n) != 0) continue;
+            const char *suf = key + n;
+            cfg_uart_card_t *c = &g_uart_fam[f].cards[i];
+            if (ieq(suf, "")) {
+                if (parse_on_off(val, &c->enabled) != 0) {
+                    fprintf(stderr, "%s line %d: bad %s '%s' "
+                            "(use on/off, yes/no, true/false, 1/0)\n",
+                            fname, lineno, key, val);
+                    *err = 1;
+                }
+            } else if (ieq(suf, "_CHA")) {
+                free(c->cha_spec);
+                c->cha_spec = dup_str(val);
+            } else if (ieq(suf, "_CHB")) {
+                free(c->chb_spec);
+                c->chb_spec = dup_str(val);
+            } else if (ieq(suf, "_CHA_BAUD")) {
+                if (!parse_baud(key, val, fname, lineno, &c->cha_baud)) *err = 1;
+            } else if (ieq(suf, "_CHB_BAUD")) {
+                if (!parse_baud(key, val, fname, lineno, &c->chb_baud)) *err = 1;
+            } else if (ieq(suf, "_BASE")) {
+                if (parse_card_base(d->id, key, val, fname, lineno, &c->base))
+                    c->base_set = 1;
+                else
+                    *err = 1;
+            } else {
+                continue;       /* "SIO2" + "B_CHA": try the next instance */
+            }
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* After parsing: every enabled serial card needs a base (SIO2C/SIO2D have
+ * no default), and two cards of one family can't share a base - the
+ * emulator models them as one board per base. Returns 0 if all is well. */
+static int check_uart_instances(void) {
+    int bad = 0;
+    for (int f = 0; f < (int)(sizeof g_uart_fam / sizeof g_uart_fam[0]); f++) {
+        const card_desc_t *d = card_desc_find(g_uart_fam[f].id);
+        if (!d) continue;
+        int seen[256];
+        for (int p = 0; p < 256; p++) seen[p] = -1;
+        for (int i = 0; i < d->n_inst && i < CFG_UART_INSTANCES; i++) {
+            if (!g_uart_fam[f].cards[i].enabled) continue;
+            int base = card_desc_effective_base(d, i);
+            if (base < 0) {
+                fprintf(stderr, "config: %s is on but has no %s_BASE "
+                        "(no default for this card)\n",
+                        d->inst[i].name, d->inst[i].name);
+                bad = 1;
+                continue;
+            }
+            if (seen[base] >= 0) {
+                fprintf(stderr, "config: %s and %s are both at base %02X\n",
+                        d->inst[seen[base]].name, d->inst[i].name, base);
+                bad = 1;
+            }
+            seen[base] = i;
+        }
+    }
+    return bad;
+}
+
+int config_instance_base(const char *name) {
+    for (int f = 0; f < (int)(sizeof g_uart_fam / sizeof g_uart_fam[0]); f++) {
+        const card_desc_t *d = card_desc_find(g_uart_fam[f].id);
+        int i = d ? card_desc_inst_index(d, name) : -1;
+        if (i >= 0 && i < CFG_UART_INSTANCES)
+            return g_uart_fam[f].cards[i].base_set ? g_uart_fam[f].cards[i].base : -1;
+    }
+    if (_stricmp(name, "DAZZLER") == 0)
+        return g_config.dazzler_base_set ? g_config.dazzler_base : -1;
+    /* These always hold a value (config_load seeds the defaults). */
+    if (_stricmp(name, "D7A") == 0)        return g_config.d7a_port_base;
+    if (_stricmp(name, "SOUND") == 0)      return g_config.sound_port;
+    if (_stricmp(name, "SOUND_MIDI") == 0) return g_config.sound_midi_port;
+    if (_stricmp(name, "PTR300") == 0)     return g_config.ptr300_port;
+    return -1;
+}
+
 int config_load(const char *path) {
     g_config.control_port = 13760;  /* default; overridden by CNF */
     g_config.sound_port   = 0xB0;   /* default; overridden by CNF */
@@ -287,10 +427,11 @@ int config_load(const char *path) {
     g_config.sound_midi_baud    = 31250;  /* MIDI rate; 0 = unthrottled */
     g_config.cpa_enabled     = 0;
     g_config.apu_enabled     = 0;
-    g_config.sio2_enabled    = 0;
-    g_config.sio2b_enabled   = 0;
-    g_config.sio88_enabled   = 0;
-    g_config.sio88b_enabled  = 0;
+    for (int i = 0; i < CFG_UART_INSTANCES; i++) {
+        g_config.sio2[i].enabled  = g_config.sio2[i].base_set  = 0;
+        g_config.sio88[i].enabled = g_config.sio88[i].base_set = 0;
+    }
+    g_config.dazzler_base_set = 0;
     g_config.cfdc_enabled    = 0;
     g_config.wdi_enabled     = 0;        /* off by default; opt-in via WDI=on */
     g_config.sdi_enabled     = 0;        /* off by default; opt-in via SDI=on */
@@ -312,6 +453,7 @@ int config_load(const char *path) {
     /* Enforce "only one disk controller" now that every file (and its
      * INCLUDEs) has been parsed. */
     resolve_disk_controllers();
+    if (rc == 0 && check_uart_instances()) rc = -1;
     return rc;
 }
 
@@ -582,30 +724,9 @@ static int parse_one(const char *path, int depth) {
             /* Opaque string — io.c parses it via io_pick_backend. */
             free(g_config.con_aux_spec);
             g_config.con_aux_spec = dup_str(val);
-        } else if (ieq(key, "SIO2_CHA")) {
-            free(g_config.sio2_cha_spec);
-            g_config.sio2_cha_spec = dup_str(val);
-        } else if (ieq(key, "SIO2_CHB")) {
-            free(g_config.sio2_chb_spec);
-            g_config.sio2_chb_spec = dup_str(val);
-        } else if (ieq(key, "SIO2B_CHA")) {
-            free(g_config.sio2b_cha_spec);
-            g_config.sio2b_cha_spec = dup_str(val);
-        } else if (ieq(key, "SIO2B_CHB")) {
-            free(g_config.sio2b_chb_spec);
-            g_config.sio2b_chb_spec = dup_str(val);
-        } else if (ieq(key, "SIO88_CHA")) {
-            free(g_config.sio88_cha_spec);
-            g_config.sio88_cha_spec = dup_str(val);
-        } else if (ieq(key, "SIO88_CHB")) {
-            free(g_config.sio88_chb_spec);
-            g_config.sio88_chb_spec = dup_str(val);
-        } else if (ieq(key, "SIO88B_CHA")) {
-            free(g_config.sio88b_cha_spec);
-            g_config.sio88b_cha_spec = dup_str(val);
-        } else if (ieq(key, "SIO88B_CHB")) {
-            free(g_config.sio88b_chb_spec);
-            g_config.sio88b_chb_spec = dup_str(val);
+        } else if (uart_instance_key(key, val, fname, lineno, &had_error)) {
+            /* SIO2 / SIO2B..D / SIO88 / SIO88B..D and their _CHA, _CHB,
+             * _CHA_BAUD, _CHB_BAUD, _BASE keys - handled above. */
         } else if (ieq(key, "TUART0A")) {
             free(g_config.tuart0a_spec);
             g_config.tuart0a_spec = dup_str(val);
@@ -649,54 +770,34 @@ static int parse_one(const char *path, int depth) {
             int idx = (int)(toupper((unsigned char)key[11]) - 'A');
             free(g_config.cfdc_drive_path[idx]);
             g_config.cfdc_drive_path[idx] = dup_str(val);
-        } else if (ieq(key, "SIO2_CHA_BAUD")  || ieq(key, "SIO2_CHB_BAUD")  ||
-                   ieq(key, "SIO2B_CHA_BAUD") || ieq(key, "SIO2B_CHB_BAUD") ||
-                   ieq(key, "SIO88_CHA_BAUD") || ieq(key, "SIO88_CHB_BAUD") ||
-                   ieq(key, "SIO88B_CHA_BAUD")|| ieq(key, "SIO88B_CHB_BAUD")||
-                   ieq(key, "TUART0A_BAUD")   || ieq(key, "TUART1A_BAUD")   ||
+        } else if (ieq(key, "TUART0A_BAUD") || ieq(key, "TUART1A_BAUD") ||
                    ieq(key, "TUART1B_BAUD")) {
-            char *end;
-            long n = strtol(val, &end, 10);
-            while (*end == ' ' || *end == '\t') end++;
-            if (*end != 0 || n < 0 || n > 1000000) {
-                fprintf(stderr, "%s line %d: bad %s '%s' "
-                                "(want 0..1000000, 0=unthrottled)\n",
-                        fname, lineno, key, val);
+            int b;
+            if (!parse_baud(key, val, fname, lineno, &b)) {
                 had_error = 1; continue;
             }
-            int b = (int)n;
-            if      (ieq(key, "SIO2_CHA_BAUD"))   g_config.sio2_cha_baud   = b;
-            else if (ieq(key, "SIO2_CHB_BAUD"))   g_config.sio2_chb_baud   = b;
-            else if (ieq(key, "SIO2B_CHA_BAUD"))  g_config.sio2b_cha_baud  = b;
-            else if (ieq(key, "SIO2B_CHB_BAUD"))  g_config.sio2b_chb_baud  = b;
-            else if (ieq(key, "SIO88_CHA_BAUD"))  g_config.sio88_cha_baud  = b;
-            else if (ieq(key, "SIO88_CHB_BAUD"))  g_config.sio88_chb_baud  = b;
-            else if (ieq(key, "SIO88B_CHA_BAUD")) g_config.sio88b_cha_baud = b;
-            else if (ieq(key, "SIO88B_CHB_BAUD")) g_config.sio88b_chb_baud = b;
-            else if (ieq(key, "TUART0A_BAUD"))    g_config.tuart0a_baud    = b;
-            else if (ieq(key, "TUART1A_BAUD"))    g_config.tuart1a_baud    = b;
-            else                                  g_config.tuart1b_baud    = b;
+            if      (ieq(key, "TUART0A_BAUD")) g_config.tuart0a_baud = b;
+            else if (ieq(key, "TUART1A_BAUD")) g_config.tuart1a_baud = b;
+            else                               g_config.tuart1b_baud = b;
         } else if (ieq(key, "PTR300_BACKEND")) {
             free(g_config.ptr300_backend_spec);
             g_config.ptr300_backend_spec = dup_str(val);
-        } else if (ieq(key, "PTR300_PORT")) {
-            uint16_t p;
-            if (!parse_hex16(val, &p) || p > 0xFF) {
-                fprintf(stderr, "%s line %d: bad PTR300_PORT '%s' "
-                                "(want 1-2 hex digits, 00-FF)\n",
-                        fname, lineno, val);
+        } else if (ieq(key, "PTR300_BASE") || ieq(key, "PTR300_PORT")) {
+            if (!parse_card_base("PTR300", key, val, fname, lineno,
+                                 &g_config.ptr300_port)) {
                 had_error = 1; continue;
             }
-            g_config.ptr300_port = (uint8_t)p;
-        } else if (ieq(key, "D7A_PORT_BASE")) {
-            uint16_t p;
-            if (!parse_hex16(val, &p) || p > 0xF8) {
-                fprintf(stderr, "%s line %d: bad D7A_PORT_BASE '%s' "
-                                "(want 00-F8; card claims 8 ports)\n",
-                        fname, lineno, val);
+        } else if (ieq(key, "D7A_BASE") || ieq(key, "D7A_PORT_BASE")) {
+            if (!parse_card_base("D7A", key, val, fname, lineno,
+                                 &g_config.d7a_port_base)) {
                 had_error = 1; continue;
             }
-            g_config.d7a_port_base = (uint8_t)p;
+        } else if (ieq(key, "DAZZLER_BASE")) {
+            if (!parse_card_base("DAZZLER", key, val, fname, lineno,
+                                 &g_config.dazzler_base)) {
+                had_error = 1; continue;
+            }
+            g_config.dazzler_base_set = 1;
         } else if (ieq(key, "D7A_HOST")) {
             free(g_config.d7a_host);
             g_config.d7a_host = dup_str(val);
@@ -755,15 +856,11 @@ static int parse_one(const char *path, int depth) {
                 had_error = 1; continue;
             }
             g_config.fif_port = (int)n;
-        } else if (ieq(key, "SOUND_PORT")) {
-            uint16_t p;
-            if (!parse_hex16(val, &p) || p > 0xFF) {
-                fprintf(stderr, "%s line %d: bad SOUND_PORT '%s' "
-                                "(want 1-2 hex digits, 00-FF)\n",
-                        fname, lineno, val);
+        } else if (ieq(key, "SOUND_BASE") || ieq(key, "SOUND_PORT")) {
+            if (!parse_card_base("SOUND", key, val, fname, lineno,
+                                 &g_config.sound_port)) {
                 had_error = 1; continue;
             }
-            g_config.sound_port = (uint8_t)p;
         } else if (ieq(key, "SOUND_HOST")) {
             free(g_config.sound_host);
             g_config.sound_host = dup_str(val);
@@ -778,15 +875,11 @@ static int parse_one(const char *path, int depth) {
                 had_error = 1; continue;
             }
             g_config.sound_port_tcp = (uint16_t)n;
-        } else if (ieq(key, "SOUND_MIDI_PORT")) {
-            uint16_t p;
-            if (!parse_hex16(val, &p) || p > 0xFE) {
-                fprintf(stderr, "%s line %d: bad SOUND_MIDI_PORT '%s' "
-                                "(want 00-FE hex; claims that port + next)\n",
-                        fname, lineno, val);
+        } else if (ieq(key, "SOUND_MIDI_BASE") || ieq(key, "SOUND_MIDI_PORT")) {
+            if (!parse_card_base("SOUND_MIDI", key, val, fname, lineno,
+                                 &g_config.sound_midi_port)) {
                 had_error = 1; continue;
             }
-            g_config.sound_midi_port = (uint8_t)p;
         } else if (ieq(key, "SOUND_MIDI_BACKEND")) {
             free(g_config.sound_midi_backend_spec);
             g_config.sound_midi_backend_spec = dup_str(val);
@@ -885,8 +978,6 @@ static int parse_one(const char *path, int depth) {
                    ieq(key, "DAZZLER") || ieq(key, "SOUND") ||
                    ieq(key, "SOUND_MIDI") ||
                    ieq(key, "CPA")     || ieq(key, "APU")   ||
-                   ieq(key, "SIO2")    || ieq(key, "SIO2B") ||
-                   ieq(key, "SIO88")   || ieq(key, "SIO88B")||
                    ieq(key, "CFDC")    || ieq(key, "WDI")   ||
                    ieq(key, "SDI")     ||
                    ieq(key, "CROMEMCO_BANK") ||
@@ -906,10 +997,6 @@ static int parse_one(const char *path, int depth) {
             else if (ieq(key, "SOUND"))   g_config.sound_enabled   = v;
             else if (ieq(key, "CPA"))     g_config.cpa_enabled     = v;
             else if (ieq(key, "APU"))     g_config.apu_enabled     = v;
-            else if (ieq(key, "SIO2"))    g_config.sio2_enabled    = v;
-            else if (ieq(key, "SIO2B"))   g_config.sio2b_enabled   = v;
-            else if (ieq(key, "SIO88"))   g_config.sio88_enabled   = v;
-            else if (ieq(key, "SIO88B"))  g_config.sio88b_enabled  = v;
             else if (ieq(key, "CFDC"))    g_config.cfdc_enabled    = v;
             else if (ieq(key, "WDI"))     g_config.wdi_enabled     = v;
             else if (ieq(key, "SDI"))     g_config.sdi_enabled     = v;

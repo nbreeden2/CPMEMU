@@ -327,7 +327,8 @@ int main(int argc, char **argv) {
      * DAZZLER_DISPLAY = host:port entry in CPMEMU.CNF. Suppressed
      * entirely by DAZZLER = off in CPMEMU.CNF. */
     if (g_config.dazzler_enabled) {
-        dazzler_init(g_config.dazzler_host, g_config.dazzler_port);
+        dazzler_init(g_config.dazzler_host, g_config.dazzler_port,
+                     (uint8_t)card_desc_effective_base(card_desc_find("DAZZLER"), 0));
     } else {
         log_status("dazzler: disabled by config\n");
     }

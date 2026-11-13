@@ -7,9 +7,10 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
-/* SIO-2 card: two 8251 USART channels per instance, up to two
- * instances per system (the typical Cromemco/IMSAI dual-board
- * layout — one card at port base 0x02, a second at 0x22).
+/* SIO-2 card: two 8251 USART channels per instance, up to four
+ * instances per system (SIO2..SIO2D). Each sits in its jumpered
+ * 16-port block; `port_base` here is the first 8251 port, block + 2
+ * (SIO2 = 0x02, SIO2B = 0x22 by default).
  *
  * Each channel buffers one received byte in `pending_rx` (RxRDY in
  * the status byte reflects whether that byte is valid). The buffer
@@ -24,7 +25,7 @@
  * registering the shared card_t once per instance still only fires
  * tick/reset/shutdown once per batch. */
 
-#define MAX_SIO2_CARDS 2
+#define MAX_SIO2_CARDS 4          /* = CFG_UART_INSTANCES (SIO2..SIO2D) */
 #define CONTROL_PORT_OFFSET 6     /* base+6 = card-level control */
 
 typedef struct {
@@ -208,11 +209,14 @@ static void sio2_reset(void) {
  * the next tick. On restore, only cards currently active here pick
  * up state from the corresponding snapshot slot; cards that were
  * active in the snapshot but aren't here are silently dropped. */
-#define SIO2_SNAPSHOT_VERSION 1
+/* Version 1 = two fixed slots; version 2 = a slot-count byte, then that
+ * many slots (four cards since PROFILE_EDITOR Phase 3). */
+#define SIO2_SNAPSHOT_VERSION 2
 
 static void sio2_serialize(FILE *f) {
     fputc(SIO2_SNAPSHOT_VERSION & 0xFF, f);
     fputc((SIO2_SNAPSHOT_VERSION >> 8) & 0xFF, f);
+    fputc(MAX_SIO2_CARDS, f);
     for (int i = 0; i < MAX_SIO2_CARDS; i++) {
         sio2_instance_t *s = &cards[i];
         fputc(s->active ? 1 : 0, f);
@@ -231,13 +235,19 @@ static void sio2_deserialize(FILE *f) {
     int lo = fgetc(f), hi = fgetc(f);
     if (lo < 0 || hi < 0) return;
     int version = lo | (hi << 8);
-    if (version != SIO2_SNAPSHOT_VERSION) {
+    int slots;
+    if (version == 1) {
+        slots = 2;
+    } else if (version == 2) {
+        slots = fgetc(f);
+        if (slots < 0) return;
+    } else {
         fprintf(stderr,
             "sio-2: snapshot version %d unsupported; state unchanged\n",
             version);
         return;
     }
-    for (int i = 0; i < MAX_SIO2_CARDS; i++) {
+    for (int i = 0; i < slots; i++) {
         int act = fgetc(f);
         int pb  = fgetc(f);
         int cc  = fgetc(f);
@@ -248,6 +258,7 @@ static void sio2_deserialize(FILE *f) {
         int bRx = fgetc(f);
         int bLC = fgetc(f);
         if (bLC < 0) return;
+        if (i >= MAX_SIO2_CARDS) continue;     /* more slots than we have */
         sio2_instance_t *s = &cards[i];
         /* Only apply if the card slot is active under the current
          * config; otherwise the snapshot may not match this profile. */

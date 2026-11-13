@@ -21,6 +21,20 @@ void log_status(const char *fmt, ...);
 /* FIF disk-controller backend, selected by the CNF's FIF= key. */
 enum { FIF_BACKEND_INTERNAL = 0, FIF_BACKEND_FDCSERVER = 1 };
 
+/* One instance of a two-channel serial card (SIO-2 or 88-2SIO). The
+ * instance names and default bases come from the card's descriptor
+ * (card_desc.c): SIO2, SIO2B, SIO2C, SIO2D / SIO88 .. SIO88D. */
+#define CFG_UART_INSTANCES 4
+typedef struct {
+    int       enabled;          /* <name> = on/off                         */
+    int       base_set;         /* <name>_BASE given                       */
+    uint8_t   base;             /* jumpered base (SIO-2: the 16-port block) */
+    char     *cha_spec;         /* <name>_CHA backend, NULL = absent       */
+    char     *chb_spec;
+    int       cha_baud;         /* <name>_CHA_BAUD TX throttle, 0 = off    */
+    int       chb_baud;
+} cfg_uart_card_t;
+
 /* Parsed CPMEMU.CNF. Fields are populated by config_load; consumers read
  * them directly. rom_path is non-NULL iff the CNF supplied a ROM= entry.
  * rom_path is an absolute path when the CNF value was relative, resolved
@@ -41,6 +55,9 @@ typedef struct {
      * tries to stream frames to an external display. */
     char     *dazzler_host;
     uint16_t  dazzler_port;
+    /* DAZZLER_BASE: the strapped port pair (default 0E/0F). */
+    int       dazzler_base_set;
+    uint8_t   dazzler_base;
     /* Emulated CPU clock speed in MHz. 0 = unlimited (run at host
      * speed). main.c throttles the run loop to this rate via Sleep
      * when non-zero. Runtime-adjustable via the monitor's CLOCK command. */
@@ -82,39 +99,19 @@ typedef struct {
      * tcp-listen:PORT for a tek-display Tek 4010. NULL = key absent, no
      * relay (ESC[?38h just passes through to conhost, which ignores it). */
     char     *con_aux_spec;
-    /* Per-channel backend specs for the proper IMSAI/Cromemco SIO-2
-     * (2x 8251) and MITS/Altair 88-2SIO (2x 6850) cards. Each takes
-     * the same SIO_BACKEND-style spec as above. NULL = channel
-     * absent (its ports stay unmapped). Setting any one of these
-     * suppresses the placeholder at all SIO ports.
+    /* The proper IMSAI SIO-2 (2x 8251) and MITS 88-2SIO (2x 6850) cards,
+     * up to four of each, indexed like their descriptor instances
+     * (sio2[1] = SIO2B). A card installs when enabled AND at least one
+     * channel spec is not off; installing any suppresses the SIO_BACKEND
+     * placeholder. Each channel takes the SIO_BACKEND-style spec.
      *
-     * Up to two cards of each type. The second card (SIO2B / SIO88B)
-     * defaults to the period-standard "second-card" port base — the
-     * 22/23/24/25 IMSAI/Cromemco region for SIO-2, and 14/15/16/17
-     * for the 88-2SIO. */
-    char     *sio2_cha_spec;
-    char     *sio2_chb_spec;
-    char     *sio2b_cha_spec;
-    char     *sio2b_chb_spec;
-    char     *sio88_cha_spec;
-    char     *sio88_chb_spec;
-    char     *sio88b_cha_spec;
-    char     *sio88b_chb_spec;
-    /* Optional per-channel baud-rate throttle. 0 (default, key absent)
-     * means TxRDY is always set — bytes go out as fast as the CPU can
-     * write them, which on an unlimited host CPU can overrun a downstream
-     * decoder (the Tek display at 19200 saw this with 200KB plot files).
-     * Non-zero gates TxRDY: after each transmitted byte, TxRDY clears
-     * for 10 bit-times at the configured baud (8N1 framing assumed)
-     * before clearing back. Range 1..1000000. */
-    int       sio2_cha_baud;
-    int       sio2_chb_baud;
-    int       sio2b_cha_baud;
-    int       sio2b_chb_baud;
-    int       sio88_cha_baud;
-    int       sio88_chb_baud;
-    int       sio88b_cha_baud;
-    int       sio88b_chb_baud;
+     * The *_BAUD throttle: 0 (default) means TxRDY is always set - bytes
+     * go out as fast as the CPU writes them, which on an unlimited host
+     * CPU can overrun a downstream decoder (the Tek display at 19200 saw
+     * this with 200KB plot files). Non-zero clears TxRDY for 10 bit-times
+     * at that baud after each byte (8N1 assumed). Range 1..1000000. */
+    cfg_uart_card_t sio2[CFG_UART_INSTANCES];
+    cfg_uart_card_t sio88[CFG_UART_INSTANCES];
     /* Cromemco TU-ART. Up to three independent cards, each at its
      * own port base. 0a is the master (with five timers) at ports
      * 0x00-0x09; 1a at 0x20-0x24; 1b at 0x50-0x54. Same spec syntax
@@ -126,16 +123,6 @@ typedef struct {
     int       tuart1a_baud;
     char     *tuart1b_spec;
     int       tuart1b_baud;
-    /* Card-level enable switches for the multi-channel serial cards.
-     * Default 1 (on); flipping to 0 via SIO2 = off / SIO2B = off /
-     * SIO88 = off / SIO88B = off skips card install regardless of
-     * what the per-channel CHA/CHB specs say. Simpler than writing
-     * SIO2_CHA = off + SIO2_CHB = off when you just want the card
-     * gone. Card-level off overrides any per-channel spec. */
-    int       sio2_enabled;
-    int       sio2b_enabled;
-    int       sio88_enabled;
-    int       sio88b_enabled;
     /* Cromemco 4FDC/16FDC. CFDC=on/off card-level enable (default on
      * but only installed if at least one drive path is set).
      * CFDC_DISKS_DIR is the host directory holding disk images;
@@ -305,5 +292,10 @@ int config_path_next_to_exe(char *buf, unsigned bufsz);
 int config_path_for_profile(const char *name, char *buf, unsigned bufsz);
 
 void config_free(void);
+
+/* The base a profile set for card instance `name` ("SIO2B", "D7A",
+ * "DAZZLER", ...) via <name>_BASE or a legacy alias; -1 if it didn't set
+ * one (the descriptor default then applies - see card_desc.h). */
+int config_instance_base(const char *name);
 
 #endif

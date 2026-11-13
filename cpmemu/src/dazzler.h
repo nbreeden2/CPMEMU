@@ -21,7 +21,12 @@
  *             window for tear-free buffer swaps.
  *   0F write: mode byte. 0x3F = 64×64, 16-color, 2K, RGB.
  */
-void dazzler_init(const char *host_or_null, uint16_t port);
+/* `base` is the strapped port pair (DAZZLER_BASE, normally 0x0E): the
+ * register described above as 0E is base, 0F is base + 1. */
+void dazzler_init(const char *host_or_null, uint16_t port, uint8_t base);
+
+/* The port the card was installed at (its "0E" register). */
+uint8_t dazzler_port_base(void);
 
 /* Live state read out by the control protocol's dazzler.state RPC.
  * fbbase is the actual 512-byte-aligned framebuffer base derived from

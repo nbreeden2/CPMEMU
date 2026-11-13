@@ -296,6 +296,21 @@ SIO-2 / 88-2SIO channels support a `*_BAUD` TX throttle (e.g.
 `SIO2_CHB_BAUD = 1200` to pace a slow Tek plot). TU-ART `*_BAUD` is currently
 informational only.
 
+**More cards, other addresses.** Up to four SIO-2s (`SIO2`, `SIO2B`, `SIO2C`,
+`SIO2D`) and four 88-2SIOs (`SIO88` .. `SIO88D`) can be fitted. `<card>_BASE`
+sets the jumpered address the way the real board's jumpers do: a SIO-2 takes
+a 16-port block (`SIO2C_BASE = 60` puts its 8251s at 62–65 and its control
+port at 68), an 88-2SIO any 4-port base (`SIO88C_BASE = 58`). The first two
+of each default to the addresses above; C and D have no default and must set
+`_BASE`. A base the jumpers can't produce (`SIO2B_BASE = 21`) stops cpmemu
+with an error.
+
+```ini
+SIO2C      = on
+SIO2C_BASE = 60
+SIO2C_CHA  = tcp-listen:2324
+```
+
 **The backends** (the value you assign to a channel):
 
 | Backend | Syntax | What it does |
@@ -726,10 +741,12 @@ Grouped by subsystem. Boolean keys accept `on/off`, `yes/no`, `true/false`,
 ### Serial cards
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `SIO2` / `SIO2B` | off | Enable SIO-2 card 1 / 2 (8251). |
-| `SIO2_CHA` / `_CHB` / `SIO2B_CHA` / `_CHB` | none | Per-channel backend (ports 0x02–0x05 / 0x22–0x25). |
-| `SIO88` / `SIO88B` | off | Enable 88-2SIO card 1 / 2 (6850). |
-| `SIO88_CHA` / `_CHB` / `SIO88B_CHA` / `_CHB` | none | Per-channel backend (0x10–0x13 / 0x14–0x17). |
+| `SIO2` / `SIO2B` / `SIO2C` / `SIO2D` | off | Enable SIO-2 card 1-4 (2x 8251). |
+| `SIO2_BASE` (and `SIO2B_BASE` ...) | 00 / 20 / none / none | Jumpered 16-port block; 8251s at block+2..+5, control at block+8. C and D must set it. |
+| `SIO2_CHA` / `_CHB` (per card) | none | Per-channel backend (card 1: ports 0x02–0x05). |
+| `SIO88` / `SIO88B` / `SIO88C` / `SIO88D` | off | Enable 88-2SIO card 1-4 (2x 6850). |
+| `SIO88_BASE` (and `SIO88B_BASE` ...) | 10 / 14 / none / none | Jumpered 4-port base. C and D must set it. |
+| `SIO88_CHA` / `_CHB` (per card) | none | Per-channel backend (card 1: 0x10–0x13). |
 | `TUART0A` / `TUART1A` / `TUART1B` | none | Cromemco TU-ART channel backends. |
 | `*_BAUD` (SIO2/SIO88 channels) | 0 | TX throttle in baud (0 = unthrottled). |
 | `SIO_BACKEND` | `cmd`* | Legacy single-USART placeholder; suppressed if any real serial card key is set. |
@@ -742,23 +759,24 @@ Backends: `cmd` · `tcp-listen:PORT` · `tcp:HOST:PORT` · `com:COMn[:baud[,DPS]
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `PTR300_BACKEND` | none | PTR-300 line-printer backend (same syntax as serial). |
-| `PTR300_PORT` | 0xF6 | Port the card answers on. |
+| `PTR300_BASE` | 0xF6 | Port the card answers on (alias `PTR300_PORT`). |
 | `PTR300_IDLE_MS` | 0 | Idle auto-form-feed timeout (0 = off). |
 
 ### Graphics / I/O cards
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `DAZZLER` | off | Dazzler card (ports 0x0E/0x0F). |
+| `DAZZLER_BASE` | 0x0E | Strapped port pair. Stock Dazzler software expects 0E/0F. |
 | `DAZZLER_DISPLAY` | none | `host:port` of dazzler-display (IPv4; e.g. 127.0.0.1:13750). |
 | `D7A` | **off** | Cromemco D+7A card (opt-in). |
-| `D7A_PORT_BASE` | 0x18 | First of the 8 ports the card claims. |
+| `D7A_BASE` | 0x18 | Jumpered 8-port block (multiple of 08). Alias `D7A_PORT_BASE`. |
 | `D7A_HOST` / `D7A_PORT_TCP` | 127.0.0.1 / 13753 | d7a-player address. |
 | `D7A_DIG_IN_DEFAULT` | 0x00 | Digital-in value when the player is offline. |
 | `SOUND` | off | Sound card. |
-| `SOUND_PORT` | 0xB0 | S-100 bus port for the card. |
+| `SOUND_BASE` | 0xB0 | S-100 bus port for the card (alias `SOUND_PORT`). |
 | `SOUND_HOST` / `SOUND_PORT_TCP` | 127.0.0.1 / 13751 | sound-player address. |
 | `SOUND_MIDI` | **off** | On-board 6850 MIDI UART (opt-in; needs `SOUND = on`). |
-| `SOUND_MIDI_PORT` | 0xB2 | UART base (B2 = control/status, B3 = data). |
+| `SOUND_MIDI_BASE` | 0xB2 | UART base (B2 = control/status, B3 = data). Alias `SOUND_MIDI_PORT`. |
 | `SOUND_MIDI_BACKEND` | `midi:` | Where its bytes go (any serial backend). |
 | `SOUND_MIDI_BAUD` | 31250 | TX throttle; 0 = unthrottled. |
 | `APU` | off | Am9511 math coprocessor (0xA2/0xA3). |

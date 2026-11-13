@@ -79,7 +79,8 @@ typedef struct {
 
 typedef struct {
     const char *name;         /* instance name = its key prefix ("SIO2B")    */
-    uint8_t     base;         /* default base the role offsets add to        */
+    int         base;         /* default base the role offsets add to;
+                                 -1 = none, the profile must set <name>_BASE */
     const char *s100_name;    /* s100_card_t.name if not the card's own      */
 } card_inst_t;
 
@@ -101,6 +102,17 @@ typedef struct {
 int                card_desc_count(void);
 const card_desc_t *card_desc_at(int idx);
 const card_desc_t *card_desc_find(const char *id);
+
+/* Index of the instance called `name` in descriptor `d`, or -1. */
+int card_desc_inst_index(const card_desc_t *d, const char *name);
+
+/* The base instance `inst` of `d` sits at: the profile's <name>_BASE (or
+ * legacy alias) if set, else the descriptor default. -1 = neither. */
+int card_desc_effective_base(const card_desc_t *d, int inst);
+
+/* NULL if `base` is a base the board's jumpers can produce, else a short
+ * reason ("must be a multiple of 10h (the card decodes a 16-port block)"). */
+const char *card_desc_base_problem(const card_desc_t *d, int base);
 
 /* Compare what each installed card claimed on the bus with its
  * descriptor. Prints one "desc:" line per mismatch to stderr; silent

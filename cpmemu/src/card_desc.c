@@ -10,6 +10,7 @@
 
 #include "card_desc.h"
 #include "s100.h"
+#include "config.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -62,6 +63,8 @@ static const key_desc_t sio_keys[] = {
 static const card_inst_t sio2_inst[] = {
     { "SIO2",  0x00, NULL },
     { "SIO2B", 0x20, NULL },
+    { "SIO2C", -1,   NULL },          /* no default: SIO2C_BASE required */
+    { "SIO2D", -1,   NULL },
 };
 static const port_role_t sio2_ports[] = {
     { 0x02, 0, PR_RW, 0, 0, "chA 8251 data" },
@@ -73,6 +76,9 @@ static const port_role_t sio2_ports[] = {
 static const key_desc_t sio2_keys[] = {
     KBOOL("@", "off", KF_ENABLE,
           "Install this SIO-2 (needs a channel backend that is not off)."),
+    KHEX8("@_BASE", NULL, 0x00, 0xF0,
+          "Jumpered 16-port block (00, 10, ... F0). Default: SIO2 00, SIO2B 20; "
+          "SIO2C/SIO2D must set it."),
     KSTR("@_CHA", KT_BACKEND, NULL, 0, "Channel A backend."),
     KSTR("@_CHB", KT_BACKEND, NULL, 0, "Channel B backend."),
     KINT("@_CHA_BAUD", "0", 0, 1000000, BAUD_HELP),
@@ -83,6 +89,8 @@ static const key_desc_t sio2_keys[] = {
 static const card_inst_t sio88_inst[] = {
     { "SIO88",  0x10, NULL },
     { "SIO88B", 0x14, NULL },
+    { "SIO88C", -1,   NULL },         /* no default: SIO88C_BASE required */
+    { "SIO88D", -1,   NULL },
 };
 static const port_role_t sio88_ports[] = {
     { 0x00, 0, PR_RW, 0, 0, "chA 6850 status/control" },
@@ -93,6 +101,9 @@ static const port_role_t sio88_ports[] = {
 static const key_desc_t sio88_keys[] = {
     KBOOL("@", "off", KF_ENABLE,
           "Install this 88-2SIO (needs a channel backend that is not off)."),
+    KHEX8("@_BASE", NULL, 0x00, 0xFC,
+          "Jumpered 4-port base (00, 04, ... FC). Default: SIO88 10, SIO88B 14; "
+          "SIO88C/SIO88D must set it."),
     KSTR("@_CHA", KT_BACKEND, NULL, 0, "Channel A backend."),
     KSTR("@_CHB", KT_BACKEND, NULL, 0, "Channel B backend."),
     KINT("@_CHA_BAUD", "0", 0, 1000000, BAUD_HELP),
@@ -202,6 +213,9 @@ static const port_role_t dazzler_ports[] = {
 };
 static const key_desc_t dazzler_keys[] = {
     KBOOL("DAZZLER", "off", KF_ENABLE, "Install the Dazzler."),
+    KHEX8("DAZZLER_BASE", "0E", 0x00, 0xFE,
+          "Strapped port pair. Stock Dazzler software expects 0E; moving it "
+          "needs patched software."),
     KSTR("DAZZLER_DISPLAY", KT_HOSTPORT, NULL, 0,
          "dazzler-display address, e.g. 127.0.0.1:13750."),
 };
@@ -242,7 +256,9 @@ static const port_role_t d7a_ports[] = {
 };
 static const key_desc_t d7a_keys[] = {
     KBOOL("D7A", "off", KF_ENABLE, "Install the D+7A analog I/O card."),
-    KHEX8("D7A_PORT_BASE", "18", 0x00, 0xF8, "First of the card's 8 ports."),
+    KHEX8("D7A_BASE", "18", 0x00, 0xF8,
+          "Jumpered 8-port block (00, 08, ... F8)."),
+    KALIAS("D7A_PORT_BASE", KT_HEX8, "D7A_BASE", 0),
     KSTR("D7A_HOST", KT_HOST, "127.0.0.1", 0, "d7a-player host."),
     KINT("D7A_PORT_TCP", "13753", 1, 65535, "d7a-player TCP port."),
     KHEX8("D7A_DIG_IN_DEFAULT", "00", 0x00, 0xFF,
@@ -266,7 +282,8 @@ static const port_role_t sound_ports[] = {
 };
 static const key_desc_t sound_keys[] = {
     KBOOL("SOUND", "off", KF_ENABLE, "Install the sound card."),
-    KHEX8("SOUND_PORT", "B0", 0x00, 0xFF, "Bus port the card answers on."),
+    KHEX8("SOUND_BASE", "B0", 0x00, 0xFF, "Bus port the card answers on."),
+    KALIAS("SOUND_PORT", KT_HEX8, "SOUND_BASE", 0),
     KSTR("SOUND_HOST", KT_HOST, "127.0.0.1", 0, "sound-player host."),
     KINT("SOUND_PORT_TCP", "13751", 1, 65535, "sound-player TCP port."),
 };
@@ -280,7 +297,9 @@ static const port_role_t smidi_ports[] = {
 static const key_desc_t smidi_keys[] = {
     KBOOL("SOUND_MIDI", "off", KF_ENABLE,
           "Fit the sound card's MIDI UART (needs SOUND = on)."),
-    KHEX8("SOUND_MIDI_PORT", "B2", 0x00, 0xFE, "UART base (base = control, +1 = data)."),
+    KHEX8("SOUND_MIDI_BASE", "B2", 0x00, 0xFE,
+          "UART base (base = control, +1 = data)."),
+    KALIAS("SOUND_MIDI_PORT", KT_HEX8, "SOUND_MIDI_BASE", 0),
     KSTR("SOUND_MIDI_BACKEND", KT_BACKEND, "midi:", 0, "Where the MIDI bytes go."),
     KINT("SOUND_MIDI_BAUD", "31250", 0, 1000000, "TX throttle (0 = unthrottled)."),
 };
@@ -293,7 +312,8 @@ static const port_role_t ptr_ports[] = {
 static const key_desc_t ptr_keys[] = {
     KSTR("PTR300_BACKEND", KT_BACKEND, NULL, KF_ENABLE,
          "Printer output backend; installs the card when not off."),
-    KHEX8("PTR300_PORT", "F6", 0x00, 0xFF, "Bus port the card answers on."),
+    KHEX8("PTR300_BASE", "F6", 0x00, 0xFF, "Bus port the card answers on."),
+    KALIAS("PTR300_PORT", KT_HEX8, "PTR300_BASE", 0),
     KINT("PTR300_IDLE_MS", "0", 0, 600000, "Idle auto form-feed, ms (0 = off)."),
 };
 
@@ -402,6 +422,50 @@ const card_desc_t *card_desc_find(const char *id) {
     return NULL;
 }
 
+int card_desc_inst_index(const card_desc_t *d, const char *name) {
+    for (int i = 0; i < d->n_inst; i++)
+        if (_stricmp(d->inst[i].name, name) == 0) return i;
+    return -1;
+}
+
+int card_desc_effective_base(const card_desc_t *d, int inst) {
+    if (inst < 0 || inst >= d->n_inst) return -1;
+    int b = config_instance_base(d->inst[inst].name);
+    return b >= 0 ? b : d->inst[inst].base;
+}
+
+/* Highest offset any port role reaches from the base. */
+static int max_offset(const card_desc_t *d) {
+    int hi = 0;
+    for (int r = 0; r < d->n_ports; r++) {
+        int top = d->ports[r].offset + (d->ports[r].count ? d->ports[r].count : 1) - 1;
+        if (top > hi) hi = top;
+    }
+    return hi;
+}
+
+const char *card_desc_base_problem(const card_desc_t *d, int base) {
+    static char why[96];
+    if (base < 0 || base > 0xFF) return "must be 00-FF";
+    if (d->base_step == 0) return "this card's ports are fixed";
+    if (base % d->base_step) {
+        if (d->decode == DECODE_BLOCK16 || d->decode == DECODE_BLOCK8 ||
+            d->decode == DECODE_BLOCK4)
+            snprintf(why, sizeof why, "must be a multiple of %02Xh (the card "
+                     "decodes a %d-port block)", d->base_step, d->base_step);
+        else
+            snprintf(why, sizeof why, "must be a multiple of %02Xh",
+                     d->base_step);
+        return why;
+    }
+    if (base + max_offset(d) > 0xFF) {
+        snprintf(why, sizeof why, "the card's ports would run past FF "
+                 "(it uses base+00..base+%02X)", max_offset(d));
+        return why;
+    }
+    return NULL;
+}
+
 /* ---- Startup check: descriptor vs what the card claimed ------------- */
 
 static int find_card(const char *name) {
@@ -444,23 +508,16 @@ int card_desc_check_registered(void) {
             if (idx < 0) continue;                  /* not installed */
 
             uint8_t got[256] = { 0 };
-            int lo = -1;
             for (int p = 0; p < 256; p++)
-                if (s100_port_owned_by((uint8_t)p, idx)) {
-                    got[p] = 1;
-                    if (lo < 0) lo = p;
-                }
+                if (s100_port_owned_by((uint8_t)p, idx)) got[p] = 1;
 
             uint8_t want[256] = { 0 };
             for (int j = i; j < d->n_inst; j++) {
                 if (strcmp(inst_s100_name(d, j), nm) != 0) continue;
-                uint8_t base = d->inst[j].base;
-                /* A one-instance card with a configurable base: take the
-                 * base it actually registered at. */
-                if (d->base_step && d->n_inst == 1 && lo >= 0)
-                    base = (uint8_t)(lo - d->ports[0].offset);
+                int base = card_desc_effective_base(d, j);
+                if (base < 0) continue;             /* no base: not installed */
                 uint8_t mine[256] = { 0 };
-                mark_inst(d, j, base, mine);
+                mark_inst(d, j, (uint8_t)base, mine);
                 int present = 0;
                 for (int p = 0; p < 256; p++)
                     if (mine[p] == 1 && got[p]) present = 1;
