@@ -9,8 +9,9 @@ to run several instances of a card.
 
 Status: Phase 1 (bus model, §4) implemented 2026-11-12; Phase 2 (card
 descriptors, §5), Phase 3 (multi-instance cards, §7) and Phase 4 (tooling
-flags + generated default.cnf and GUIDE Appendix A, §8-9) 2026-11-13.
-Phases 5-7 (the editor itself) are still design.
+flags + generated default.cnf and GUIDE Appendix A, §8-9) 2026-11-13;
+Phase 5 (editor backend, §10.1/10.4/10.5) 2026-11-13. Phases 6-7 (the UI
+and packaging) are still design.
 
 ## Contents
 
@@ -516,8 +517,15 @@ comment.
 - **Remove a key:** delete that one line, leaving the comments around it.
 - **Keys from an `INCLUDE`d file** are edited in that file, and the UI shows
   which file they come from.
-- **Line endings:** files are written CRLF, with no BOM and ASCII only,
-  since the profiles are CMD-visible (no em-dashes).
+- **Line endings:** files are written with no BOM and ASCII-only values,
+  since the profiles are CMD-visible (no em-dashes). As built, a new line
+  takes the file's own line ending (CRLF for a file that has none): the
+  profiles in the dev tree are LF, and a CRLF line added to an LF file
+  would leave it with mixed endings.
+- **As built (Phase 5):** a new key whose card has keys only in an
+  `INCLUDE`d file goes into that file (`CFDC_DRIVE_B` lands in
+  `CFDC.disks.cnf` beside `CFDC_DRIVE_A`). The API contract is in
+  [profile-editor\README.md](profile-editor/README.md).
 
 ### 10.5 Concurrency
 
@@ -587,9 +595,14 @@ Each phase is its own commit (or commits). Every core phase ends with the
 4. **Tooling flags** (§8) - DONE 2026-11-13: `--dump-schema`, `--dry-run`,
    `--dump-default-cnf`; the generated `default.cnf` plus its staleness
    check; the generated GUIDE Appendix A (§8.5).
-5. **Editor backend** (§10.1, §10.4, §10.5): HTTP server, line model,
-   save, validate. Round-trip test: load and save every shipped profile
-   with no edits and get byte-identical files.
+5. **Editor backend** (§10.1, §10.4, §10.5) - DONE 2026-11-13:
+   `profile-editor\` (C, Winsock, UI embedded at build time): all eight
+   endpoints, the line model, mtime-checked save, validation through
+   `cpmemu --dry-run` on temp copies, Host/Origin/content-type checks. The
+   round-trip test (`--roundtrip`, run by its `build.bat`) gives
+   byte-identical files for all 35 shipped profiles;
+   `profile-editor\tests\api_check.py` covers every endpoint (37 checks).
+   The UI is a placeholder page until Phase 6.
 6. **Editor UI** (§10.3): backplane, card panels, port map, memory map,
    problems list, source view.
 7. **Packaging:** add `profile-editor.exe` to `packaging\manifest.psd1`;
