@@ -25,20 +25,5 @@ CPU_SPEED = 4
 DAZZLER         = on
 DAZZLER_DISPLAY = 127.0.0.1:13750
 
-# Bare metal: nothing else may touch a socket or steal cycles.
-MMU           = off
-CROMEMCO_BANK = off
-RTC           = off
-FIF           = off
-DCDD          = off
-CFDC          = off
-WDI           = off
-SDI           = off
-SOUND         = off
-D7A           = off
-APU           = off
-CPA           = off
-SIO2          = off
-SIO2B         = off
-SIO88         = off
-SIO88B        = off
+# Bare metal: no other card is fitted, so nothing else touches a
+# socket or steals cycles.

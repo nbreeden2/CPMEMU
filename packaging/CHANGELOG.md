@@ -45,6 +45,9 @@ Cards and profiles
   - TU-ART and PTR-300 have on/off keys like the other cards: TUART0A = on
     with TUART0A_CHA = <backend>, and PTR300 = on with PTR300_BACKEND. The
     older TUART0A = cmd and PTR300_BACKEND-only forms still work.
+  - The shipped profiles and CPMEMU.CNF now list only the cards they fit;
+    the "X = off" lines are gone (every card is off unless switched on).
+    Each machine is unchanged.
   - New profiles\default.cnf: every setting cpmemu understands, card by
     card, with its ports, allowed values and help, set up as a minimal
     console machine. Copy it to start a profile of your own.

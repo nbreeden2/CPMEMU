@@ -28,21 +28,6 @@ SDI_HOST     = 127.0.0.1
 SDI_PORT_TCP = 13752
 SDI_48KTP    = 2
 
-# Bare metal. NB the 48KTP bank select is the SDI's own port 40h, so this
-# needs no MMU / CROMEMCO_BANK - same as the sdi48ktp coexistence profile.
-MMU           = off
-CROMEMCO_BANK = off
-RTC           = off
-FIF           = off
-DCDD          = off
-CFDC          = off
-WDI           = off
-DAZZLER       = off
-SOUND         = off
-D7A           = off
-APU           = off
-CPA           = off
-SIO2          = off
-SIO2B         = off
-SIO88         = off
-SIO88B        = off
+# Bare metal: no other card is fitted. NB the 48KTP bank select is the
+# SDI's own port 40h, so this needs no MMU / CROMEMCO_BANK - same as the
+# sdi48ktp coexistence profile.

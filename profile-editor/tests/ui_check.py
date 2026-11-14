@@ -264,8 +264,9 @@ def run(p):
     check(p.wait("S.edits.size === 0 && !document.querySelector('#banner').hidden"), "saved")
     text = A.read("quiet.cnf").decode("latin-1").splitlines()
     i = next((n for n, l in enumerate(text) if l.startswith("D7A ")), -1)
-    check(i >= 0 and text[i].startswith("D7A     = on ") and text[i + 1].startswith("D7A_BASE = 20"),
-          "file: D7A = on (comment kept), D7A_BASE = 20 on the next line")
+    check(i >= 0 and text[i] == "D7A     = on" and text[i + 1].startswith("D7A_BASE = 20")
+          and text[i - 1].startswith("SIO2 "),
+          "file: D7A = on added after the card lines, D7A_BASE = 20 on the next line")
     check("Saved" in p.js("document.querySelector('#banner').textContent"), "banner: Saved")
 
     print("[ui] jump")

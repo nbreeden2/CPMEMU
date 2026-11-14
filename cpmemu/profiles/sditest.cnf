@@ -11,8 +11,4 @@
 #
 # This is the bus-side smoke test only. The full colour-graphics
 # profile with an external display is cromemco-sdi (arrives with S2+).
-FIF     = off
-DAZZLER = off
-SOUND   = off
-APU     = off
 SDI     = on

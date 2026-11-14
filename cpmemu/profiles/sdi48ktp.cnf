@@ -29,10 +29,4 @@ SDI_HOST     = 127.0.0.1
 SDI_PORT_TCP = 13752
 SDI_48KTP    = 2
 
-# Bare-metal test - no disks, no banking, no audio.
-MMU           = off
-CROMEMCO_BANK = off
-SOUND         = off
-DAZZLER       = off
-FIF           = off
-CFDC          = off
+# Bare-metal test: no other card is fitted (no disks, no banking, no audio).

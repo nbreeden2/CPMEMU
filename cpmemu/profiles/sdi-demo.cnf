@@ -11,22 +11,7 @@ ROM       = ..\rom\sdibars.hex
 AUTOSTART = 0100
 
 # ----- S-100 cards (all default OFF; this demo enables only the SDI) --------
-MMU     = off   # ports 40, F3    - bank-select (CP/M 3)
-RTC     = off   # ports 41, 42    - real-time clock
-FIF     = off   # port FD         - IMSAI FIF disk (internal | fdcserver | off)
-DCDD    = off   # ports 08-0A     - Altair 88-DCDD floppy
-CFDC    = off   # ports 04, 30-34 - Cromemco 16FDC floppy
-WDI     = off   # ports E0-EF     - Cromemco WDI-II hard disk
-DAZZLER = off   # ports 0E, 0F    - Cromemco Dazzler graphics
 SDI     = on    # ports 80-83     - Cromemco SDI colour graphics (the demo)
-SOUND   = off   # port B0         - chiptune sound card
-D7A     = off   # ports 18-1F     - Cromemco D+7A analog I/O
-APU     = off   # ports A2, A3    - Am9511 FP coprocessor
-CPA     = off   # port FF         - IMSAI CP-A front panel
-SIO2    = off   # ports 02-05     - IMSAI SIO-2 serial (card 1)
-SIO2B   = off   # ports 22-25     - IMSAI SIO-2 serial (card 2)
-SIO88   = off   # ports 10-13     - Altair 88-2SIO serial (card 1)
-SIO88B  = off   # ports 14-17     - Altair 88-2SIO serial (card 2)
 
 # SDI external display target. (No console card - the bare-metal demo
 # does no console I/O; the default CMD console is unused.)

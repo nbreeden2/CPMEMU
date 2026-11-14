@@ -139,8 +139,8 @@ def run():
     s, d = req("GET", "/api/profile?name=quiet")
     keys = {k["key"]: k for k in d["profile"]["keys"]}
     check(keys.get("SIO2_CHA", {}).get("value") == "cmd", "[SIO2] CHA = cmd resolves to SIO2_CHA")
-    line = next(l for l in d["profile"]["files"][0]["lines"] if l.get("key") == "D7A")
-    check(line["value"] == "off" and line["comment"].startswith("# ports 18-1F"),
+    line = next(l for l in d["profile"]["files"][0]["lines"] if l.get("key") == "SIO2")
+    check(line["value"] == "on" and line["comment"].startswith("# ports 02-05"),
           "key line carries value and inline comment")
     s, d = req("GET", "/api/profile?name=cromemco")
     check([f["file"] for f in d["profile"]["files"]] == ["cromemco.cnf", "CFDC.disks.cnf"],
@@ -176,7 +176,8 @@ def run():
 
     print("[api] save")
     edits = [
-        {"op": "set", "key": "D7A", "value": "on"},               # in place, comment kept
+        {"op": "set", "key": "FIF", "value": "fdcserver"},        # in place, comment kept
+        {"op": "set", "key": "D7A", "value": "on"},               # new card line, flat area
         {"op": "set", "key": "SIO2_CHA_BAUD", "value": "19200"},  # inside [SIO2]
         {"op": "set", "key": "SIO2_CHB", "value": "file:x.txt"},  # new, into [SIO2]
         {"op": "set", "key": "CPU", "value": "8080"},             # new, flat area
@@ -187,8 +188,12 @@ def run():
     check(s == 200 and d["saved"] == ["pe_test.cnf"], f"save succeeds ({s})")
     L = lines("pe_test.cnf")
     q = lines("quiet.cnf")
-    check("D7A     = on        # ports 18-1F     - Cromemco D+7A analog I/O" in L,
-          "D7A value replaced, comment column kept")
+    fif = [l for l in L if l.startswith("FIF ")]
+    check(fif == ["FIF     = fdcserver # port FD         - IMSAI FIF disk (internal | fdcserver | off)"],
+          f"FIF value replaced, comment kept ({fif})")
+    d7a = [l for l in L if l.startswith("D7A ")]
+    check(d7a == ["D7A     = on"] and L.index(d7a[0]) < L.index("[SIO2]"),
+          f"D7A = on added, aligned, in the flat part ({d7a})")
     i = L.index("[SIO2]")
     check(L[i + 1:i + 4] == ["CHA      = cmd", "CHA_BAUD = 19200", "CHB      = file:x.txt"],
           "SIO2 section: CHA_BAUD changed, CHB added aligned after it")
@@ -196,7 +201,7 @@ def run():
     cpu = [l for l in L if l.startswith("CPU ")]
     check(cpu and L.index(cpu[0]) < L.index("# Console: SIO-2 card 1, channel A on the cpmemu window."),
           "new CPU key goes in the flat part, above the [SIO2] block's comment")
-    check(len(L) == len(q) + 1, "one line removed, two added")
+    check(len(L) == len(q) + 2, "one line removed, three added")
     raw = read("pe_test.cnf")
     check((b"\r\n" in raw) == (b"\r\n" in read("quiet.cnf")), "new lines use the file's line ending")
     s, d = req("POST", "/api/validate", {"name": "pe_test", "edits": []})
