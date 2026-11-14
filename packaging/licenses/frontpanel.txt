@@ -1,0 +1,82 @@
+frontpanel-display - panel library and artwork
+==============================================
+
+frontpanel-display.exe draws the IMSAI 8080, Altair 8800 and Cromemco Z-1
+front panels. Its panel library and the panel data in panels\ come from
+z80pack (https://github.com/udo-munk/z80pack), adapted for SDL3 by the
+CPMEMU project. The program around them (the cpmemu connection, the
+window, the switch handling) is CPMEMU's own work; see CPMEMU.txt.
+
+The parts taken from z80pack keep their original terms:
+
+
+1. FrontPanel library (inside frontpanel-display.exe) and the panel layouts,
+   textures and sounds (panels\*\*\panel.conf, *.jpg, *.wav)
+----------------------------------------------------------------------------
+
+   Copyright (c) 2007-2008, John Kichury
+   C conversion and SDL2 support is Copyright (c) 2024-2025, Thomas Eberhardt
+
+   This software is freely distributable free of charge and without license
+   fees with the following conditions:
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+   JOHN KICHURY BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+   IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+   CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+   The above copyright notice must be included in any copies of this
+   software.
+
+
+2. z80pack (MIT licence)
+------------------------
+
+   Copyright (c) 1987-2025 Udo Munk and others
+
+   Permission is hereby granted, free of charge, to any person obtaining a
+   copy of this software and associated documentation files (the
+   "Software"), to deal in the Software without restriction, including
+   without limitation the rights to use, copy, modify, merge, publish,
+   distribute, sublicense, and/or sell copies of the Software, and to permit
+   persons to whom the Software is furnished to do so, subject to the
+   following conditions:
+
+   The above copyright notice and this permission notice shall be included
+   in all copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+   OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN
+   NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+   DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+   OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
+   USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+3. Altair 8800 photographs (panels\altair\2d\*.jpg) - NON-COMMERCIAL
+--------------------------------------------------------------------
+
+   Images used for the Altair front panel were obtained from the DigiBarn
+   Computer Museum (www.digibarn.com), and made available for
+   non-commercial use under the Creative Commons Attribution-NonCommercial
+   3.0 licence (http://creativecommons.org/licenses/by-nc/3.0/).
+
+   CPMEMU is distributed free of charge. Anyone redistributing it
+   commercially must replace or remove this artwork.
+
+
+4. stb_image (inside frontpanel-display.exe)
+--------------------------------------------
+
+   stb_image by Sean Barrett, used to load the panel JPEGs. Public domain
+   (or MIT, at your choice).
+
+
+Changes made for CPMEMU: the library was moved from SDL2 to SDL3 (changes
+are marked "cpmemu:" in its source); SDL_image and SDL_mixer were replaced
+by stb_image and SDL3 audio; z80pack's simulator settings files were left
+out; and the Altair panel's SW_INT switch is not bound (hidden). See
+panels\CREDITS.txt.

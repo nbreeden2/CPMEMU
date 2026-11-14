@@ -8,9 +8,9 @@ artwork come from z80pack's FrontPanel library, ported to SDL3. The panel
 runs as its own program, like the Dazzler and SDI displays, and cpmemu
 feeds it over a local TCP connection.
 
-Status: Phases 1 (frontpanel-display standalone), 2 (lights from cpmemu),
-3 (switches and power) and 4 (Altair and Z-1) done 2026-11-14, see §16;
-Phase 5 (packaging) to do. Option A of the 2026-11-14
+Status: all five phases done 2026-11-14 (frontpanel-display standalone,
+lights from cpmemu, switches and power, Altair and Z-1, packaging); see
+§16. Option A of the 2026-11-14
 review (a full panel program, built in phases); see §16. Neil's answers
 to the open questions are folded in, recorded in §17.
 
@@ -723,6 +723,21 @@ Each phase ends tested and committed, then we decide whether to go on.
        directions, PROTECT refusing a DEPOSIT, `IN FFh` without
        `CPA = on`, no programmed output, and the Z-1's switches.
 5. **Packaging and docs** (§15).
+   - DONE 2026-11-14. As built:
+     - **Manifest:** `frontpanel-display.exe`, a new `Dirs` list that
+       copies `frontpanel-display/panels` (all three models, 2D and 3D)
+       to `panels\`, and `panel.cnf` in the profiles.
+     - **make-dist.ps1:** copies `Dirs`; warns when
+       `frontpanel-display.exe` is older than anything under its `src\`;
+       `stop.bat` also closes it; `README.txt` has a FRONT PANEL section
+       and lists the exe and `panels\`.
+     - **Licences:** `LICENSES\frontpanel.txt` carries the Kichury /
+       Eberhardt notice, z80pack's MIT text, the DigiBarn CC BY-NC terms
+       for the Altair photographs and stb_image; `CPMEMU.txt` names the
+       display's own code as first-party.
+     - **Docs:** GUIDE §7 "Front panel" (launch, switches, options), port
+       13785 in both port tables, the component index; a CHANGELOG
+       "Front panel (new)" entry.
 
 Later, if wanted:
 

@@ -5,6 +5,32 @@ Newest first.
 
 ## 1.2 - unreleased
 
+Front panel (new)
+  - frontpanel-display.exe: working IMSAI 8080, Altair 8800 and Cromemco
+    Z-1 front panels, drawn from photographs of the real machines. The
+    lights follow the emulated bus, glowing in proportion to how often
+    each line is high. The switches run the machine: RUN / STOP, SINGLE
+    STEP, EXAMINE, DEPOSIT, RESET / EXT CLR, PROTECT (Altair, Z-1) and
+    POWER. The high address toggles are the sense switches read by
+    IN FFh. Start the display, then  cpmemu --profile panel ; see
+    docs\GUIDE.md section 7.
+  - New keys FRONTPANEL, FRONTPANEL_MODEL (imsai | altair | cromemco),
+    FRONTPANEL_DISPLAY and FRONTPANEL_FPS. New profiles\panel.cnf; the
+    altair, altair63k, altair8mb and z1 profiles have the lines to
+    uncomment. No profile turns the panel on by default.
+  - POWER off darkens the panel and holds the CPU; POWER on is a full
+    power-on reset with random RAM, as real RAM wakes up.
+  - With a panel connected, HALT lights HLTA and stays halted instead of
+    opening MON>. MON> GO / STEP wake a powered-off panel.
+  - The panel costs nothing when it is off; while it is connected the
+    CPU runs about 9% slower unthrottled.
+  - Control port: panel.state and panel.press (MCP panel_state /
+    panel_press).
+  - The panel library and artwork come from z80pack; see
+    LICENSES\frontpanel.txt. The Altair photographs are for
+    non-commercial use.
+  - stop.bat also closes frontpanel-display.
+
 Profile editor (new)
   - profile-editor.exe: a visual editor for the profiles, opened in your
     web browser (this PC only). A backplane of every card with on/off

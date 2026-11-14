@@ -78,6 +78,9 @@ $missing = New-Object System.Collections.Generic.List[string]
 foreach ($f in $Man.Files) {
     if (-not (Test-Path (Src $f.Src))) { $missing.Add($f.Src) }
 }
+foreach ($d in $Man.Dirs) {
+    if (-not (Test-Path (Src $d.Src))) { $missing.Add("$($d.Src)\  (folder)") }
+}
 foreach ($n in $Man.Roms.Names) {
     if (-not (Test-Path (Src "$($Man.Roms.From)/$n"))) { $missing.Add("$($Man.Roms.From)/$n") }
 }
@@ -113,6 +116,7 @@ if ($missing.Count -gt 0) {
     Write-Host "  *-display / splash .. each dir's build.bat"
     Write-Host "  sound-player.exe .... sound-player\build-exe.bat"
     Write-Host "  profile-editor.exe .. profile-editor\build.bat"
+    Write-Host "  frontpanel-display .. frontpanel-display\build.bat"
     throw "packaging aborted: $($missing.Count) missing source(s)."
 }
 
@@ -125,6 +129,19 @@ if (Test-Path $peExe) {
     $newer = $peSrc | Where-Object { $_.LastWriteTime -gt $exeTime }
     if ($newer) {
         Write-Host "  WARNING: profile-editor.exe is OLDER than its sources. Rebuild: profile-editor\build.bat" -ForegroundColor Yellow
+        $newer | ForEach-Object { Write-Host "             newer source: $($_.Name)" -ForegroundColor Yellow }
+    }
+}
+
+# --- Staleness guard: frontpanel-display.exe is staged, not built here, so
+#     warn if any of its sources (src\, src\fp\, src\compat\) is newer. ---
+$fpExe = Src 'frontpanel-display/build/frontpanel-display.exe'
+if (Test-Path $fpExe) {
+    $exeTime = (Get-Item $fpExe).LastWriteTime
+    $fpSrc = @(Get-ChildItem -Path (Src 'frontpanel-display/src') -Recurse -File -ErrorAction SilentlyContinue)
+    $newer = $fpSrc | Where-Object { $_.LastWriteTime -gt $exeTime }
+    if ($newer) {
+        Write-Host "  WARNING: frontpanel-display.exe is OLDER than its sources. Rebuild: frontpanel-display\build.bat" -ForegroundColor Yellow
         $newer | ForEach-Object { Write-Host "             newer source: $($_.Name)" -ForegroundColor Yellow }
     }
 }
@@ -159,6 +176,14 @@ function Copy-One($src, $dst) {
 # --- Verbatim files --------------------------------------------------------
 Write-Host "Staging files..."
 foreach ($f in $Man.Files) { Copy-One (Src $f.Src) (Dst $f.Dst) }
+
+# --- Whole folders ----------------------------------------------------------
+foreach ($d in $Man.Dirs) {
+    $dd = Dst $d.Dst
+    New-Item -ItemType Directory -Force -Path $dd | Out-Null
+    Copy-Item -Path (Join-Path (Src $d.Src) '*') -Destination $dd -Recurse -Force
+    $copied += @(Get-ChildItem -LiteralPath (Src $d.Src) -Recurse -File).Count
+}
 
 # --- VC++ runtime DLLs (from System32) -------------------------------------
 foreach ($n in $Man.VcRuntime) { Copy-One (Join-Path $Sys32 $n) (Dst $n) }
@@ -259,7 +284,7 @@ Set-Content -LiteralPath (Dst 'start.bat') -Value $startBat -Encoding Ascii
 $stopBat = @'
 @echo off
 rem Stop CPMEMU and its companion windows.
-for %%P in (cpmemu.exe dazzler-display.exe sdi-display.exe tek-display.exe d7a-player.exe sound-player.exe splash.exe profile-editor.exe) do (
+for %%P in (cpmemu.exe dazzler-display.exe sdi-display.exe tek-display.exe d7a-player.exe sound-player.exe splash.exe profile-editor.exe frontpanel-display.exe) do (
     taskkill /F /IM %%P >NUL 2>&1
 )
 echo Stopped.
@@ -307,6 +332,16 @@ CHANGING THE MACHINE
   ports and connections, and check that cpmemu will start before you save.
   Then run  cpmemu.exe --profile NAME. See docs\GUIDE.md section 4.
 
+FRONT PANEL
+  frontpanel-display.exe draws a working IMSAI 8080, Altair 8800 or Cromemco
+  Z-1 front panel: lights that follow the bus, and switches that run the
+  machine (RUN/STOP, EXAMINE, DEPOSIT, SINGLE STEP, RESET, POWER). Start it
+  first, then cpmemu:
+         start frontpanel-display.exe
+         cpmemu.exe --profile panel
+  The altair, altair63k, altair8mb and z1 profiles have the two lines to
+  uncomment. See docs\GUIDE.md section 7.
+
 DEMOS
   GameNight.bat - launches the graphics + sound + plotter showcase
                   (Dazzler, SDI, Tek 4010, sound-player) with the GameNight profile.
@@ -319,11 +354,13 @@ WHAT'S HERE
   tek-display.exe ......... Tektronix 4010 vector display
   d7a-player.exe .......... Cromemco D+7A analog/audio
   sound-player.exe ........ chiptune / SID / MIDI cartridge player
+  frontpanel-display.exe .. graphical IMSAI / Altair / Z-1 front panel
   splash.exe .............. startup splash
   CPMEMU.CNF .............. main configuration (see docs\GUIDE.md section 5)
   profiles\ ............... alternate configs: run  cpmemu.exe --profile NAME
   disks\ .................. CP/M disk images + diskmap.json (drive letters)
   rom\ .................... boot ROM / monitor images
+  panels\ ................. front panel artwork, layouts and sounds
   docs\ .................. full manual (start with GUIDE.md) + card references
   LICENSES\ .............. licenses and credits for bundled components
 

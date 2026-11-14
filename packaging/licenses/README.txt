@@ -7,6 +7,7 @@ the package. Files in this folder:
 
   CPMEMU.txt      - the emulator and all first-party code/assets (public domain)
   SDL3.txt        - SDL3.dll (zlib license)
+  frontpanel.txt  - frontpanel-display's panel library and artwork (z80pack)
   sidplayfp.txt   - the SID player bundled inside sound-player.exe (GPL-2)
   CPM.txt         - CP/M itself and the bundled CP/M disk images (DRI/Caldera)
   TOOLCHAIN.txt   - MBASIC, MACRO-80/LINK-80, and fdcServer tooling

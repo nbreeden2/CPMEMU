@@ -73,6 +73,7 @@ Every link is loopback-only. Default ports:
 | 13753 | **d7a-player** | cpmemu → player |
 | 13760 | **control port** (JSON-RPC, used by the MCP bridge) | tools → cpmemu |
 | 13770 | **tek-display** (and other serial-over-TCP wires) | cpmemu ↔ display |
+| 13785 | **frontpanel-display** | cpmemu ↔ display |
 
 All ports are configurable; these are the defaults the docs and example configs
 assume.
@@ -705,6 +706,62 @@ serial-input mapping). Flags: `--beep`, `--verbose`, `--tone`, `--serial
 COMx[:BAUD]`, and an optional listen port (default 13753). Deep dive:
 [D7A_CARD.md](D7A_CARD.md) and [d7a-player/README.md](d7a-player/README.md).
 
+### Front panel (IMSAI 8080, Altair 8800, Cromemco Z-1)
+
+`frontpanel-display.exe` draws a working front panel from photographs of the
+real machines. The lights follow the emulated bus: each glows in proportion to
+how often its line is high, so a tight loop shows a steady pattern rather than
+a flicker. The switches run the machine.
+
+Start the display first, then cpmemu with a profile that turns the panel on:
+
+```
+start frontpanel-display.exe
+cpmemu.exe --profile panel
+```
+
+The `panel` profile is the quiet CP/M machine with the IMSAI panel. The
+`altair`, `altair63k`, `altair8mb` and `z1` profiles carry two commented lines
+to uncomment:
+
+```ini
+FRONTPANEL       = on
+FRONTPANEL_MODEL = altair      ; imsai | altair | cromemco
+```
+
+No profile turns the panel on by default. If the display isn't running, cpmemu
+runs without it and connects when it appears.
+
+**The switches:**
+
+| Switch | What it does |
+|--------|--------------|
+| RUN / STOP | Run or stop the CPU. At the MON> prompt RUN acts as `GO`. |
+| SINGLE STEP | One instruction (at MON>, acts as `STEP`). |
+| EXAMINE / EXAMINE NEXT | Show the byte at the address toggles / at the next address. The CPU must be stopped. |
+| DEPOSIT / DEPOSIT NEXT | Write the low eight toggles at the address / at the next address. |
+| RESET / EXT CLR | RESET holds the CPU until released, then starts it at the power-on jump (`AUTOSTART`, else 0000). EXT CLR also resets every card. |
+| PROTECT / UNPROTECT | Altair and Z-1: protect the 1K block at the address. |
+| POWER | Off darkens the panel and holds the CPU. On is a full power-on reset: RAM comes up random, as real RAM does, and the CPU starts at the power-on jump. |
+| Address toggles 8-15 | The sense switches a program reads with `IN FFh` (Kill the Bit, RDOS boot options). `MON> KEY` and `SWITCHES` set the same toggles. |
+
+The Altair's switches work the other way up from the IMSAI's, as on the real
+machine: STOP is up, RUN down, and POWER on is down. The IMSAI and Z-1 show
+`OUT FFh` on their programmed-output lights; the Altair has none. On the Z-1,
+the 4 MHZ light is on when `CPU_SPEED` is 4 or more (or unthrottled).
+
+While a panel is connected, a HALT lights HLTA and leaves the machine halted
+instead of opening MON>; press RESET, or Ctrl-\ for the monitor.
+`MON> GO` and `STEP` wake a powered-off panel without a reset.
+
+**Display options:** `--size W` (window width; dragging the window keeps its
+shape), `--model imsai|altair|cromemco` (the panel shown while it waits; the
+profile's `FRONTPANEL_MODEL` takes over when cpmemu connects), `--port N`
+(default 13785), `--3d` (the IMSAI and Z-1 3D models), `--no-sound`, and
+`--demo` (animated lights with no cpmemu, for trying the switches). The keys
+are in [Appendix A](#graphical-front-panel). Design and wire protocol:
+[FRONT_PANEL.md](FRONT_PANEL.md).
+
 ---
 
 ## 8. External hardware
@@ -756,6 +813,7 @@ Two companions can bridge to **real** equipment:
 | Sound card | [SOUND_CARD.md](SOUND_CARD.md) · [sound-player/README.md](sound-player/README.md) |
 | MIDI (serial `midi:` + on-board 6850 UART) | [Demos/midi/README.md](Demos/midi/README.md) |
 | Modem card | [MODEM_CARD.md](MODEM_CARD.md) |
+| Graphical front panel | [FRONT_PANEL.md](FRONT_PANEL.md) · [frontpanel-display/README.md](frontpanel-display/README.md) |
 | Machine monitor (MON>) | [MONITOR.md](MONITOR.md) |
 | Save / restore state | [SNAPSHOT.md](SNAPSHOT.md) |
 | Headless / turnkey builds | [cpmemu/CPMEMUTK.md](cpmemu/CPMEMUTK.md) |
@@ -1051,5 +1109,6 @@ Ports 41-42.
 | 13753 | d7a-player |
 | 13760 | cpmemu control port (JSON-RPC) |
 | 13770 | tek-display / serial-over-TCP wire |
+| 13785 | frontpanel-display |
 
 All loopback (`127.0.0.1`) by default and individually configurable.

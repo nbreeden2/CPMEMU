@@ -23,6 +23,9 @@
         @{ Src = 'sdi-display/build/sdi-display.exe';             Dst = 'sdi-display.exe' }
         @{ Src = 'd7a-player/build/d7a-player.exe';               Dst = 'd7a-player.exe' }
         @{ Src = 'splash/build/splash.exe';                       Dst = 'splash.exe' }
+        # graphical IMSAI / Altair / Cromemco Z-1 front panel (FRONT_PANEL.md);
+        # loads panels\<model>\ from beside itself (see Dirs below)
+        @{ Src = 'frontpanel-display/build/frontpanel-display.exe'; Dst = 'frontpanel-display.exe' }
         # profile editor: loopback web UI, embedded; runs the cpmemu.exe beside it
         @{ Src = 'profile-editor/build/profile-editor.exe';       Dst = 'profile-editor.exe' }
         # frozen Python audio player (self-contained; bundles Python + mido +
@@ -37,6 +40,13 @@
         @{ Src = 'cpmemu/emu.bmp';                                Dst = 'emu.bmp' }
         @{ Src = 'cpmemu/build/modem-phonebook.txt';             Dst = 'modem-phonebook.txt' }
         @{ Src = 'd7a-player/build/d7a-player.cnf';               Dst = 'd7a-player.cnf' }
+    )
+
+    # --- Whole folders copied recursively: Src (repo-relative) -> Dst.
+    #     frontpanel-display's artwork, layouts and sounds (z80pack; their
+    #     notices are in panels\CREDITS.txt and LICENSES\frontpanel.txt).
+    Dirs = @(
+        @{ Src = 'frontpanel-display/panels';                     Dst = 'panels' }
     )
 
     # --- VC++ runtime DLLs: bundled next to the exes so there is NOTHING to
@@ -74,6 +84,7 @@
             'cromemco.cnf', 'cdos.cnf', 'cromix.cnf', 'comms.cnf',
             'cromemco-sdi.cnf', 'sdi-demo.cnf',
             'midi.cnf', 'midi2.cnf',
+            'panel.cnf',
             'altair.cnf', 'altair63k.cnf', 'altair8mb.cnf', 'DCDD.disks.cnf',
             'DCDD.disks-63k.cnf', 'DCDD.disks-8mb.cnf', 'GameNight.cnf', 'z1.cnf',
             'CFDC.disks.cnf', 'CFDC.disks-cdos.cnf', 'CFDC.disks-cromix.cnf'
