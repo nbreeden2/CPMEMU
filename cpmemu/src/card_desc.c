@@ -144,7 +144,7 @@ static const key_desc_t fif_keys[] = {
       "Disk backend: internal (built-in disk core), fdcserver (fdcServer over TCP) or off. "
       "No FIF line = no FIF controller, like any card." },
     KSTR("FIF_DISKMAP", KT_PATH, NULL, KF_REL_CNF,
-         "internal backend: the diskmap.json to serve (default disks\\diskmap.json)."),
+         "internal backend: the diskmap.json to serve (default: diskmap.json in the folder cpmemu runs from). A missing file stops cpmemu (exit 2)."),
     KALIAS("FIF_LOCAL", KT_PATH, "FIF_DISKMAP", KF_REL_CNF),
     KSTR("FIF_HOST", KT_HOST, "127.0.0.1", 0, "fdcserver backend: fdcServer host (--host overrides)."),
     KINT("FIF_PORT", "13740", 1, 65535, "fdcserver backend: fdcServer TCP port (--port overrides)."),
@@ -159,6 +159,18 @@ static const key_desc_t cpa_keys[] = {
     KBOOL("CPA", "off", KF_ENABLE, "Install the front panel."),
     KHEX8("SWITCHES", NULL, 0, 0xFF,
           "Preset the data switches at startup. RDOS reads them as boot options (10 = fixed baud, used by the cdos profile); MON> KEY sets them live."),
+};
+
+/* ---- Graphical front panel (FRONT_PANEL.md) -------------------------- */
+static const card_inst_t frontpanel_inst[] = { { "FRONTPANEL", 0x00, NULL } };
+static const key_desc_t frontpanel_keys[] = {
+    KBOOL("FRONTPANEL", "off", KF_ENABLE,
+          "Connect to frontpanel-display and drive its lights and switches."),
+    { "FRONTPANEL_MODEL", KT_ENUM, "imsai", "imsai|altair|cromemco", 0, 0, 0, NULL,
+      "Which panel the display draws: IMSAI 8080, Altair 8800 or Cromemco Z-1." },
+    KSTR("FRONTPANEL_DISPLAY", KT_HOSTPORT, "127.0.0.1:13785", 0,
+         "frontpanel-display address."),
+    KINT("FRONTPANEL_FPS", "30", 10, 60, "Light frames per second sent to the display."),
 };
 
 /* ---- MITS 88-DCDD ---------------------------------------------------- */
@@ -371,6 +383,10 @@ static const card_desc_t g_cards[] = {
     { "CPA", "IMSAI CP-A front panel", "IMSAI", "IMSAI CP-A",
       DECODE_FULL, 0, NULL, CARD_ARRAYS(cpa_inst, cpa_ports, cpa_keys),
       "", NULL },
+    { "FRONTPANEL", "Graphical front panel", "emulator", NULL,
+      DECODE_NONE, 0, NULL,
+      frontpanel_inst, N(frontpanel_inst), NO_PORTS, frontpanel_keys, N(frontpanel_keys),
+      "", "Lights and switches in frontpanel-display; start the display first." },
     { "DCDD", "MITS 88-DCDD floppy controller", "MITS", "Altair 88-DCDD",
       DECODE_FULL, 0, NULL, CARD_ARRAYS(dcdd_inst, dcdd_ports, dcdd_keys),
       "", "Port 08 is also SIO-2 card 1's control port." },

@@ -210,6 +210,7 @@ int config_path_for_profile(const char *name, char *buf, unsigned bufsz) {
 void config_free(void) {
     free(g_config.rom_path);
     free(g_config.dazzler_host);
+    free(g_config.frontpanel_host);
     free(g_config.sio_backend_spec);
     free(g_config.con_aux_spec);
     for (int i = 0; i < CFG_UART_INSTANCES; i++) {
@@ -456,6 +457,10 @@ int config_load(const char *path) {
     g_config.sound_port   = 0xB0;   /* default; overridden by CNF */
     g_config.ptr300_port  = 0xF6;   /* default; overridden by CNF */
     g_config.ptr300_enabled = -1;   /* no PTR300 key yet */
+    g_config.frontpanel_enabled = 0;
+    g_config.frontpanel_model   = 0;    /* imsai */
+    g_config.frontpanel_port    = 0;    /* 13785 */
+    g_config.frontpanel_fps     = 30;
     g_config.tuart0a_enabled = g_config.tuart1a_enabled = g_config.tuart1b_enabled = 0;
     g_disk_seq = 0;
     g_fif_order = g_dcdd_order = g_cfdc_order = 0;
@@ -751,6 +756,44 @@ static int parse_one(const char *path, int depth) {
             free(g_config.dazzler_host);
             g_config.dazzler_host = dup_str(val);
             g_config.dazzler_port = (uint16_t)portnum;
+        } else if (ieq(key, "FRONTPANEL")) {
+            int v;
+            if (parse_on_off(val, &v) != 0) {
+                cfg_err(path, lineno, "bad FRONTPANEL '%s' "
+                                "(use on/off, yes/no, true/false, 1/0)\n", val);
+                had_error = 1; continue;
+            }
+            g_config.frontpanel_enabled = v;
+        } else if (ieq(key, "FRONTPANEL_MODEL")) {
+            if      (ieq(val, "imsai"))    g_config.frontpanel_model = 0;
+            else if (ieq(val, "altair"))   g_config.frontpanel_model = 1;
+            else if (ieq(val, "cromemco")) g_config.frontpanel_model = 2;
+            else {
+                cfg_err(path, lineno, "bad FRONTPANEL_MODEL '%s' "
+                                "(use imsai, altair or cromemco)\n", val);
+                had_error = 1; continue;
+            }
+        } else if (ieq(key, "FRONTPANEL_DISPLAY")) {
+            /* host:port, as DAZZLER_DISPLAY. */
+            char *colon = strrchr(val, ':');
+            int portnum = colon ? atoi(colon + 1) : 0;
+            if (!colon || colon == val || portnum <= 0 || portnum > 65535) {
+                cfg_err(path, lineno, "FRONTPANEL_DISPLAY must be host:port\n");
+                had_error = 1; continue;
+            }
+            *colon = 0;
+            free(g_config.frontpanel_host);
+            g_config.frontpanel_host = dup_str(val);
+            g_config.frontpanel_port = (uint16_t)portnum;
+        } else if (ieq(key, "FRONTPANEL_FPS")) {
+            char *end;
+            long n = strtol(val, &end, 10);
+            while (*end == ' ' || *end == '\t') end++;
+            if (*end != 0 || n < 10 || n > 60) {
+                cfg_err(path, lineno, "bad FRONTPANEL_FPS '%s' (use 10-60)\n", val);
+                had_error = 1; continue;
+            }
+            g_config.frontpanel_fps = (int)n;
         } else if (ieq(key, "SIO_BACKEND")) {
             /* Opaque string — io.c parses it. Copy as-is so typos
              * and syntax errors surface there with the full value. */

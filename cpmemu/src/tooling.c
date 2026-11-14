@@ -485,6 +485,7 @@ static int card_installed(const card_desc_t *d, int i) {
     }
     if (!strcmp(id, "FIF"))      return g_config.fif_enabled;
     if (!strcmp(id, "CPA"))      return g_config.cpa_enabled;
+    if (!strcmp(id, "FRONTPANEL")) return g_config.frontpanel_enabled;
     if (!strcmp(id, "DCDD"))     return g_config.dcdd_enabled;
     if (!strcmp(id, "CFDC"))     return g_config.cfdc_enabled;
     if (!strcmp(id, "WDI"))      return g_config.wdi_enabled;
@@ -569,6 +570,25 @@ int tooling_dry_run(const char *cnf_path, int is_profile) {
             code = 2;
         } else {
             add_diag(0, cnf_path, 0, "no CPMEMU.CNF here; built-in defaults apply");
+        }
+    }
+
+    /* FIF internal backend: the real start-up loads the diskmap and stops
+     * (exit 2) when it can't. Check the same file the same way main.c
+     * picks it - FIF_DISKMAP, else diskmap.json in the current folder -
+     * without opening any disk. */
+    if (g_config.fif_enabled && g_config.fif_backend == FIF_BACKEND_INTERNAL) {
+        const char *dm = g_config.fif_local_diskmap
+                         ? g_config.fif_local_diskmap : "diskmap.json";
+        FILE *f = fopen(dm, "rb");
+        if (!f) {
+            char m[700];
+            snprintf(m, sizeof m, "FIF diskmap cannot be loaded: %s "
+                     "(set FIF_DISKMAP, or use FIF = fdcserver)", dm);
+            add_diag(1, NULL, 0, m);
+            if (code == 0) code = 2;
+        } else {
+            fclose(f);
         }
     }
 

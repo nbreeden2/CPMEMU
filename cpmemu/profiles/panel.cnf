@@ -1,0 +1,30 @@
+# Profile: panel
+#
+# The quiet machine (CP/M on the console, no network listeners) with the
+# graphical IMSAI 8080 front panel. Start the panel first, then cpmemu:
+#     frontpanel-display.exe
+#     cpmemu --profile panel
+# The panel lights follow the emulated bus; its programmed-output lights
+# show OUT FFh. Change FRONTPANEL_MODEL to altair or cromemco for the
+# other panels. (Switches arrive in a later phase - FRONT_PANEL.md.)
+
+ROM       = ..\rom\memon80.hex
+CPU_SPEED = 4
+FIF_DISKMAP = ..\disks\FIF\diskmap.json
+
+# ----- S-100 cards (all default OFF; this profile enables what it needs) -----
+# Disk controllers FIF / DCDD / CFDC are mutually exclusive - only one active
+# (the last enabled wins; cpmemu warns if two are on).
+FIF     = internal  # port FD         - IMSAI FIF disk (internal | fdcserver | off)
+SIO2    = on        # ports 02-05     - IMSAI SIO-2 serial (console, below)
+CPA     = on        # port FF         - IMSAI CP-A: sense switches / programmed output
+
+# Graphical front panel: frontpanel-display on 127.0.0.1:13785.
+FRONTPANEL         = on
+FRONTPANEL_MODEL   = imsai
+FRONTPANEL_DISPLAY = 127.0.0.1:13785
+
+# Console: SIO-2 card 1, channel A on the cpmemu window.
+[SIO2]
+CHA      = cmd
+CHA_BAUD = 9600

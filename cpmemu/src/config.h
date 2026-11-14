@@ -162,6 +162,14 @@ typedef struct {
      * default; opt-in via SDI=on. sdi_host non-NULL iff SDI_HOST is
      * set; the external sdi-display process is contacted at
      * sdi_host:sdi_port_tcp (default port 13752). See SDI_CARD.md. */
+    /* Graphical front panel (FRONT_PANEL.md): cpmemu connects to
+     * frontpanel-display at frontpanel_host:frontpanel_port and streams
+     * light frames. Off by default. Model: 0 imsai, 1 altair, 2 cromemco. */
+    int       frontpanel_enabled;
+    int       frontpanel_model;
+    char     *frontpanel_host;     /* NULL ⇒ 127.0.0.1 */
+    uint16_t  frontpanel_port;     /* 0    ⇒ 13785     */
+    int       frontpanel_fps;      /* 10..60, default 30 */
     int       sdi_enabled;
     char     *sdi_host;            /* NULL ⇒ no external display */
     uint16_t  sdi_port_tcp;        /* 0    ⇒ default 13752       */

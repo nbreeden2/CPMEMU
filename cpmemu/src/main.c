@@ -13,6 +13,7 @@
 #include "card_desc.h"
 #include "tooling.h"
 #include "dazzler.h"
+#include "panel.h"
 #include "control.h"
 
 #include <stdio.h>
@@ -359,6 +360,10 @@ int main(int argc, char **argv) {
      * to CP/M programs; external display streaming is gated on a
      * DAZZLER_DISPLAY = host:port entry in CPMEMU.CNF. Suppressed
      * entirely by DAZZLER = off in CPMEMU.CNF. */
+    /* Graphical front panel (FRONT_PANEL.md): a port-less card whose
+     * tick keeps the link to frontpanel-display. */
+    if (g_config.frontpanel_enabled) panel_init();
+
     if (g_config.dazzler_enabled) {
         dazzler_init(g_config.dazzler_host, g_config.dazzler_port,
                      (uint8_t)card_desc_effective_base(card_desc_find("DAZZLER"), 0));
@@ -447,6 +452,28 @@ int main(int argc, char **argv) {
     int skip_bp_once = 0;
     while (!stop_flag) {
         int pause_request = 0;
+
+        /* STOPPED (FRONT_PANEL.md section 9): the CPU holds with no MON>
+         * prompt, the real machine's WAIT state. Cards, the control port
+         * and the console keep running. Ctrl-\ still opens MON>, and
+         * leaving MON> runs the CPU again, as GO does. */
+        if (control_cpu_stopped()) {
+            if (tty_monitor_requested()) {
+                tty_clear_monitor_request();
+                control_event_monitor_entered("break");
+                monitor_enter();
+                control_event_monitor_exited();
+                control_set_stopped(0);
+                skip_bp_once = 1;
+            } else {
+                s100_tick_all();
+                control_tick();
+                tty_pump_stdin();
+                Sleep(5);
+            }
+            speed_session_reset();
+            continue;
+        }
         for (int i = 0; i < batch; i++) {
             int should_check = (g_bp_count > 0) && !skip_bp_once;
             skip_bp_once = 0;
@@ -463,6 +490,7 @@ int main(int argc, char **argv) {
         }
         if (pause_request) {
             control_clear_pause_request();
+            control_set_stopped(1);
             control_event_cpu_stopped("pause");
         }
         if (hit_bp || g_bpio_hit) {

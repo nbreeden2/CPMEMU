@@ -2,11 +2,12 @@
  * frontpanel-display - graphical IMSAI 8080 / Altair 8800 / Cromemco Z-1
  * front panel for cpmemu (FRONT_PANEL.md).
  *
- * Phase 1: the standalone program. It loads a panel (panel.conf + textures
- * + switch sounds) through z80pack's FrontPanel library, ported to SDL3,
- * and in --demo mode animates the lights itself and logs every switch.
- * The cpmemu connection (HELLO / LIGHTS / SWITCH frames on TCP 13785)
- * arrives in Phase 2; until then, without --demo, the panel waits dark.
+ * It loads a panel (panel.conf + textures + switch sounds) through
+ * z80pack's FrontPanel library, ported to SDL3. Normally it listens on
+ * 127.0.0.1:13785 for cpmemu: cpmemu's HELLO names the model to show and
+ * its LIGHTS frames set every light's brightness (Phase 2). The switches
+ * are logged; driving the machine with them arrives in Phase 3. --demo
+ * animates the lights against a pretend machine instead, no cpmemu.
  *
  *   frontpanel-display.exe [--port N] [--size W] [--3d] [--no-sound]
  *                          [--demo [--model imsai|altair|cromemco]]
@@ -15,6 +16,7 @@
  * keeps John Kichury's and Thomas Eberhardt's notice; see src/fp/COPYING.
  */
 #define WIN32_LEAN_AND_MEAN
+#include <winsock2.h>
 #include <windows.h>
 
 #include <SDL3/SDL.h>
@@ -261,7 +263,13 @@ static void script_step(Uint64 now) {
             return;
         }
         if (sscanf(line, "wait %d", &ms) == 1) { g_script_wake = now + (Uint64)ms; return; }
-        if (sscanf(line, "shot %511s", path) == 1) { SDL_strlcpy(g_shot_path, path, sizeof g_shot_path); return; }
+        if (strncmp(line, "shot ", 5) == 0) {          /* the rest of the line: paths may hold spaces */
+            SDL_strlcpy(path, line + 5, sizeof path);
+            size_t n = strlen(path);
+            while (n && (path[n - 1] == '\n' || path[n - 1] == '\r' || path[n - 1] == ' ')) path[--n] = 0;
+            SDL_strlcpy(g_shot_path, path, sizeof g_shot_path);
+            return;
+        }
         if (strncmp(line, "quit", 4) == 0) break;
         fprintf(stderr, "test-script: ignored line: %s", line);
     }
@@ -312,17 +320,166 @@ static void usage(void) {
            DEFAULT_PORT, DEFAULT_WIDTH);
 }
 
+/* ------------------------------------------------------------ panel load
+ * (Re)load a model: the library holds one panel, so a different model
+ * means tearing it down and opening a fresh window. */
+
+static char g_base[1024];
+static int  g_width, g_want_3d, g_port;
+static int  g_loaded = 0;
+
+static void set_title(const char *state) {
+    char title[160];
+    SDL_snprintf(title, sizeof title, "%s front panel - %s", g_model->title, state);
+    SDL_SetWindowTitle(panel->window, title);
+}
+
+static int load_panel(const model_t *m) {
+    if (g_loaded) { fp_quit(); g_loaded = 0; }
+    g_model = m;
+    int use_3d = g_want_3d && m->has_3d;
+    char root[1200];
+    SDL_snprintf(root, sizeof root, "%spanels/%s/%s", g_base, m->name, use_3d ? "3d" : "2d");
+    if (!fp_init2(root, "panel.conf", g_width)) {
+        fprintf(stderr, "frontpanel-display: can't load %s/panel.conf\n", root);
+        return 0;
+    }
+    fp_addQuitCallback(on_quit);
+    fp_bindSimclock(&g_clock);
+    fp_bindRunFlag(&g_runflag);
+    fp_bindPowerFlag(&g_power);
+    bind_lights(m);
+    bind_switches(m);
+    fp_openWindow();
+    g_loaded = 1;
+    printf("frontpanel-display: %s panel%s\n", m->title, use_3d ? " (3D)" : "");
+    fflush(stdout);
+    return 1;
+}
+
+/* ------------------------------------------------------------ cpmemu link
+ * We listen on 127.0.0.1:port; cpmemu connects (and reconnects). Frames
+ * are [type u8][length u16 LE][payload] (FRONT_PANEL.md section 11):
+ *   0x01 HELLO   version u8, model name
+ *   0x02 LIGHTS  45 brightness bytes (A0-15, D0-7, S0-7, DATOUT0-7,
+ *                RUN, WAIT, INTE, HOLD, PROT) */
+
+#define NET_PROTO 1
+enum { T_HELLO = 0x01, T_LIGHTS = 0x02 };
+
+static SOCKET   g_listen = INVALID_SOCKET;
+static SOCKET   g_peer   = INVALID_SOCKET;
+static uint8_t  g_rx[4096];
+static int      g_rx_len = 0;
+static const model_t *g_want_model = NULL;   /* HELLO asked for a reload */
+
+static int net_listen(int port) {
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return 0;
+    g_listen = socket(AF_INET, SOCK_STREAM, 0);
+    if (g_listen == INVALID_SOCKET) return 0;
+    BOOL excl = TRUE;
+    setsockopt(g_listen, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char *)&excl, sizeof excl);
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET;
+    a.sin_port = htons((u_short)port);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (bind(g_listen, (struct sockaddr *)&a, sizeof a) != 0 || listen(g_listen, 1) != 0) {
+        fprintf(stderr, "frontpanel-display: can't listen on 127.0.0.1:%d "
+                        "(another frontpanel-display running?)\n", port);
+        closesocket(g_listen);
+        g_listen = INVALID_SOCKET;
+        return 0;
+    }
+    u_long nb = 1;
+    ioctlsocket(g_listen, FIONBIO, &nb);
+    return 1;
+}
+
+static void peer_lost(void) {
+    if (g_peer != INVALID_SOCKET) closesocket(g_peer);
+    g_peer = INVALID_SOCKET;
+    g_rx_len = 0;
+    memset(g_light, 0, sizeof g_light);              /* dark until cpmemu returns */
+    g_runflag = 0;
+    char st[96];
+    SDL_snprintf(st, sizeof st, "waiting for cpmemu on 127.0.0.1:%d", g_port);
+    set_title(st);
+    printf("frontpanel-display: cpmemu disconnected\n");
+    fflush(stdout);
+}
+
+static void on_frame(uint8_t type, const uint8_t *p, int len) {
+    if (type == T_HELLO && len >= 1) {
+        char name[32];
+        int n = len - 1 < (int)sizeof name - 1 ? len - 1 : (int)sizeof name - 1;
+        memcpy(name, p + 1, (size_t)n);
+        name[n] = 0;
+        const model_t *m = find_model(name);
+        if (p[0] != NET_PROTO)
+            fprintf(stderr, "frontpanel-display: cpmemu speaks protocol %u, we speak %u\n",
+                    p[0], NET_PROTO);
+        if (!m) {
+            fprintf(stderr, "frontpanel-display: unknown model '%s' from cpmemu\n", name);
+            return;
+        }
+        if (m != g_model) g_want_model = m;
+        printf("frontpanel-display: cpmemu connected (%s panel)\n", m->name);
+        fflush(stdout);
+        set_title("cpmemu");
+    } else if (type == T_LIGHTS) {
+        int n = len < L_COUNT ? len : L_COUNT;
+        for (int i = 0; i < n; i++) g_light[i] = p[i] / 255.0f;
+        g_runflag = p[L_RUN] ? 1 : 0;
+    }
+}
+
+static void net_poll(void) {
+    if (g_listen == INVALID_SOCKET) return;
+    if (g_peer == INVALID_SOCKET) {
+        SOCKET s = accept(g_listen, NULL, NULL);
+        if (s == INVALID_SOCKET) return;
+        u_long nb = 1;
+        ioctlsocket(s, FIONBIO, &nb);
+        g_peer = s;
+        g_rx_len = 0;
+    }
+    for (;;) {
+        if (g_rx_len == (int)sizeof g_rx) { peer_lost(); return; }   /* garbage */
+        int rc = recv(g_peer, (char *)g_rx + g_rx_len, (int)sizeof g_rx - g_rx_len, 0);
+        if (rc == 0) { peer_lost(); return; }
+        if (rc == SOCKET_ERROR) {
+            if (WSAGetLastError() != WSAEWOULDBLOCK) { peer_lost(); return; }
+            break;
+        }
+        g_rx_len += rc;
+    }
+    int off = 0;
+    while (g_rx_len - off >= 3) {
+        int len = g_rx[off + 1] | (g_rx[off + 2] << 8);
+        if (g_rx_len - off < 3 + len) break;
+        on_frame(g_rx[off], g_rx + off + 3, len);
+        off += 3 + len;
+    }
+    if (off) { memmove(g_rx, g_rx + off, (size_t)(g_rx_len - off)); g_rx_len -= off; }
+}
+
+/* ------------------------------------------------------------ main */
+
 int main(int argc, char **argv) {
     try_attach_parent_console();
 
-    int port = DEFAULT_PORT, width = DEFAULT_WIDTH, want_3d = 0, sound = 1;
+    int sound = 1;
     const char *model_name = "imsai";
+    g_port = DEFAULT_PORT;
+    g_width = DEFAULT_WIDTH;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
-        if (!strcmp(a, "--port") && i + 1 < argc)       port = atoi(argv[++i]);
-        else if (!strcmp(a, "--size") && i + 1 < argc)  width = atoi(argv[++i]);
+        if (!strcmp(a, "--port") && i + 1 < argc)       g_port = atoi(argv[++i]);
+        else if (!strcmp(a, "--size") && i + 1 < argc)  g_width = atoi(argv[++i]);
         else if (!strcmp(a, "--model") && i + 1 < argc) model_name = argv[++i];
-        else if (!strcmp(a, "--3d"))       want_3d = 1;
+        else if (!strcmp(a, "--3d"))       g_want_3d = 1;
         else if (!strcmp(a, "--no-sound")) sound = 0;
         else if (!strcmp(a, "--demo"))     g_demo = 1;
         else if (!strcmp(a, "--test-script") && i + 1 < argc) {
@@ -332,21 +489,21 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "-h") || !strcmp(a, "--help")) { usage(); return 0; }
         else { fprintf(stderr, "frontpanel-display: unknown option '%s'\n", a); usage(); return 2; }
     }
-    if (width < 200 || width > 4000) width = DEFAULT_WIDTH;
-    if (!g_demo && strcmp(model_name, "imsai") != 0)
+    if (g_width < 200 || g_width > 4000) g_width = DEFAULT_WIDTH;
+    if (g_port <= 0 || g_port > 65535) g_port = DEFAULT_PORT;
+    if (!g_demo && strcmp(model_name, "imsai") != 0) {
         fprintf(stderr, "frontpanel-display: --model only applies with --demo "
-                        "(cpmemu chooses the model); ignored\n"), model_name = "imsai";
-
-    g_model = find_model(model_name);
-    if (!g_model) {
+                        "(cpmemu chooses the model); ignored\n");
+        model_name = "imsai";
+    }
+    const model_t *m = find_model(model_name);
+    if (!m) {
         fprintf(stderr, "frontpanel-display: unknown model '%s' (imsai, altair, cromemco)\n",
                 model_name);
         return 2;
     }
-    if (want_3d && !g_model->has_3d) {
-        fprintf(stderr, "frontpanel-display: %s has no 3D model; using 2D\n", g_model->name);
-        want_3d = 0;
-    }
+    if (g_want_3d && !m->has_3d)
+        fprintf(stderr, "frontpanel-display: %s has no 3D model; using 2D\n", m->name);
 
     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
     if (!SDL_Init(SDL_INIT_VIDEO)) {
@@ -354,39 +511,22 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (sound) fpc_audio_open();
-
-    /* panels\<model>\<2d|3d>\ beside the exe */
-    char root[1024];
     const char *base = SDL_GetBasePath();
-    SDL_snprintf(root, sizeof root, "%spanels/%s/%s", base ? base : "",
-                 g_model->name, want_3d ? "3d" : "2d");
-    if (!fp_init2(root, "panel.conf", width)) {
-        fprintf(stderr, "frontpanel-display: can't load %s/panel.conf\n", root);
-        SDL_Quit();
-        return 1;
+    SDL_strlcpy(g_base, base ? base : "", sizeof g_base);
+
+    if (!g_demo && !net_listen(g_port)) { SDL_Quit(); return 1; }
+    if (!load_panel(m)) { SDL_Quit(); return 1; }
+
+    if (g_demo) {
+        demo_init();
+        set_title("demo");
+    } else {
+        memset(g_light, 0, sizeof g_light);             /* dark until cpmemu */
+        char st[96];
+        SDL_snprintf(st, sizeof st, "waiting for cpmemu on 127.0.0.1:%d", g_port);
+        set_title(st);
     }
-    fp_addQuitCallback(on_quit);
-    fp_bindSimclock(&g_clock);
-    fp_bindRunFlag(&g_runflag);
-    fp_bindPowerFlag(&g_power);
-    bind_lights(g_model);
-    bind_switches(g_model);
-    fp_openWindow();
-
-    char title[128];
-    if (g_demo)
-        SDL_snprintf(title, sizeof title, "%s front panel - demo", g_model->title);
-    else
-        SDL_snprintf(title, sizeof title, "%s front panel - waiting for cpmemu on 127.0.0.1:%d",
-                     g_model->title, port);
-    SDL_SetWindowTitle(panel->window, title);
-
-    if (g_demo) demo_init();
-    else        memset(g_light, 0, sizeof g_light);      /* dark until cpmemu */
     g_runflag = (uint8_t)(g_demo && g_demo_run);
-    printf("frontpanel-display: %s panel%s%s\n", g_model->title,
-           want_3d ? " (3D)" : "", g_demo ? ", demo mode" : "");
-    fflush(stdout);
 
     Uint64 next_tick = SDL_GetTicks() + 1000;
     while (!g_quit) {
@@ -395,6 +535,15 @@ int main(int argc, char **argv) {
 
         script_step(SDL_GetTicks());
         if (g_demo) demo_frame();
+        else {
+            net_poll();
+            if (g_want_model) {                          /* cpmemu wants another model */
+                const model_t *w = g_want_model;
+                g_want_model = NULL;
+                if (!load_panel(w)) break;
+                set_title(g_peer != INVALID_SOCKET ? "cpmemu" : "waiting for cpmemu");
+            }
+        }
         g_clock++;
         fp_sampleData();
 
@@ -414,9 +563,10 @@ int main(int argc, char **argv) {
         if (spent < 16) SDL_Delay((Uint32)(16 - spent));
     }
 
-    fp_quit();
+    if (g_peer != INVALID_SOCKET)   closesocket(g_peer);
+    if (g_listen != INVALID_SOCKET) closesocket(g_listen);
+    if (g_loaded) fp_quit();
     fpc_audio_close();
     SDL_Quit();
-    (void)port;
     return 0;
 }

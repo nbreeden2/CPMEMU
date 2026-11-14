@@ -868,7 +868,7 @@ One disk controller at a time: FIF / DCDD / CFDC.
 | Key | Values | Default | Meaning |
 |-----|--------|---------|---------|
 | `FIF` | `internal` / `fdcserver` / `off` | none | Disk backend: internal (built-in disk core), fdcserver (fdcServer over TCP) or off. No FIF line = no FIF controller, like any card. |
-| `FIF_DISKMAP` | path (relative to the .cnf) | none | internal backend: the diskmap.json to serve (default disks\diskmap.json). Also accepted: `FIF_LOCAL`. |
+| `FIF_DISKMAP` | path (relative to the .cnf) | none | internal backend: the diskmap.json to serve (default: diskmap.json in the folder cpmemu runs from). A missing file stops cpmemu (exit 2). Also accepted: `FIF_LOCAL`. |
 | `FIF_HOST` | IPv4 host | `127.0.0.1` | fdcserver backend: fdcServer host (--host overrides). |
 | `FIF_PORT` | 1–65535 | `13740` | fdcserver backend: fdcServer TCP port (--port overrides). |
 
@@ -880,6 +880,17 @@ IMSAI; ports FF.
 |-----|--------|---------|---------|
 | `CPA` | on / off | `off` | Install the front panel. |
 | `SWITCHES` | hex 00–FF | none | Preset the data switches at startup. RDOS reads them as boot options (10 = fixed baud, used by the cdos profile); MON&gt; KEY sets them live. |
+
+### Graphical front panel
+
+Lights and switches in frontpanel-display; start the display first.
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `FRONTPANEL` | on / off | `off` | Connect to frontpanel-display and drive its lights and switches. |
+| `FRONTPANEL_MODEL` | `imsai` / `altair` / `cromemco` | `imsai` | Which panel the display draws: IMSAI 8080, Altair 8800 or Cromemco Z-1. |
+| `FRONTPANEL_DISPLAY` | host:port | `127.0.0.1:13785` | frontpanel-display address. |
+| `FRONTPANEL_FPS` | 10–60 | `30` | Light frames per second sent to the display. |
 
 ### MITS 88-DCDD floppy controller
 

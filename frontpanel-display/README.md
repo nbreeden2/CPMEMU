@@ -9,10 +9,16 @@ design.
 
 ## Status
 
-**Phase 1 (standalone).** The panel library is ported to SDL3, all three
-panels load (2D, and 3D for the IMSAI and Z-1), and `--demo` animates the
-lights and runs the switches against a pretend machine. Without `--demo`
-the panel waits dark: the cpmemu connection arrives in Phase 2.
+**Phase 2 (lights from cpmemu).** The panel library is ported to SDL3
+and all three panels load (2D, and 3D for the IMSAI and Z-1). With a
+profile that sets `FRONTPANEL = on` (try `cpmemu --profile panel`), cpmemu
+connects, the display loads the model the profile names, and the lights
+follow the emulated bus. The switches are logged but don't drive the
+machine yet (Phase 3). `--demo` runs without cpmemu, against a pretend
+machine.
+
+Start the display first, then cpmemu; either can be restarted and they
+find each other again. Closing the panel window doesn't stop cpmemu.
 
 ## Build
 

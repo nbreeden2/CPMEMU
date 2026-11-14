@@ -8,8 +8,8 @@ artwork come from z80pack's FrontPanel library, ported to SDL3. The panel
 runs as its own program, like the Dazzler and SDI displays, and cpmemu
 feeds it over a local TCP connection.
 
-Status: Phase 1 (frontpanel-display standalone, §16) done 2026-11-14;
-Phases 2-5 to do. Option A of the 2026-11-14
+Status: Phase 1 (frontpanel-display standalone) and Phase 2 (lights from
+cpmemu) done 2026-11-14, see §16; Phases 3-5 to do. Option A of the 2026-11-14
 review (a full panel program, built in phases); see §16. Neil's answers
 to the open questions are folded in, recorded in §17.
 
@@ -638,6 +638,29 @@ Each phase ends tested and committed, then we decide whether to go on.
    - The STOPPED run state (§9), driven by control `cpu.pause` /
      `cpu.run` for now.
    - Checks: ZEXALL, benchmarks and the panel check's light tests.
+   - DONE 2026-11-14. As built:
+     - **Two CPU cores from one source.** The instruction core moved to
+       `cpmemu/src/cpu_core.inc`, which `cpu.c` includes twice: a plain
+       copy (exactly the old code) and a copy whose memory and I/O
+       accesses also report bus cycles. `cpu_step()` picks the copy once
+       per instruction from `g_panel_active`. A per-access check in a
+       single core cost about 19% even with no panel connected, so it
+       was dropped.
+     - **Histograms, not per-bit counters.** The hooked core adds 1 to
+       four byte-value histograms per cycle (address low / high, data,
+       status, inline `PANEL_BUS`); `panel.c` turns them into per-bit
+       brightness once a frame. No stride sampling was needed.
+     - **Measured** (unthrottled loop, MHz-equivalent): before the hooks
+       ~468, no panel connected ~463 (within run-to-run noise), panel
+       connected ~421 (9% slower). ZEXDOC / ZEXALL pass.
+     - **STOPPED** is `control_cpu_stopped()`: `cpu.pause` now really
+       holds the CPU (it used to run on), `cpu.run` releases it, and
+       Ctrl-\ from STOPPED opens MON>, leaving it runs again.
+     - **Done early:** the Z-1's 4 MHZ light (§7.2), and the `[LEDs]`
+       console line is suppressed while a panel shows DATOUT.
+     - **Profile:** `profiles/panel.cnf` (quiet + CP-A + panel).
+     - **Test:** `cpmemu/tests/panel/panel_check.py` plays the display:
+       HELLO, running lights, stop / run, reconnect, Z-1 4 MHZ light.
 3. **Switches and power.**
    - EXAMINE, DEPOSIT, RESET / EXT CLR, RUN / STOP, STEP and POWER, on
      the one RUN / STEP path shared with MON> and MCP (§9).

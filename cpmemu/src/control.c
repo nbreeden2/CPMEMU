@@ -76,6 +76,7 @@ static client_t  g_client;
 static int       g_client_active = 0;
 
 static int       g_pause_requested = 0;
+static int       g_cpu_stopped     = 0;
 
 /* Winsock may already be initialized by fif.c; calling WSAStartup again
  * just bumps the ref count. We track our own to pair with cleanup. */
@@ -557,6 +558,8 @@ void control_event_monitor_exited(void) {
 
 int  control_pause_requested(void)     { return g_pause_requested; }
 void control_clear_pause_request(void) { g_pause_requested = 0; }
+int  control_cpu_stopped(void)         { return g_cpu_stopped; }
+void control_set_stopped(int stopped)  { g_cpu_stopped = stopped ? 1 : 0; }
 
 /* ----- Method implementations ------------------------------------------ */
 
@@ -720,6 +723,7 @@ static char *m_cpu_run(const char *p, int pl, char *e, size_t es) {
     /* Clear any lingering pause request. Actual run happens by the
      * main loop; control.run just releases the CPU. */
     g_pause_requested = 0;
+    g_cpu_stopped = 0;          /* leave the STOPPED state */
     char *out = (char *)malloc(64);
     snprintf(out, 64, "{\"running\":true,\"pc\":%u}", (unsigned)cpu.pc);
     return out;

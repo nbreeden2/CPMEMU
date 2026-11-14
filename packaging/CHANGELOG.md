@@ -52,6 +52,10 @@ Cards and profiles
     card, with its ports, allowed values and help, set up as a minimal
     console machine. Copy it to start a profile of your own.
 
+Control port / MCP
+  - cpu.pause now holds the CPU until cpu.run (it used to report a stop
+    and carry on running). Ctrl-\ from a paused CPU opens MON> as usual.
+
 Command line
   - --dry-run [FILE] (or with --profile NAME) checks a config without
     starting anything: every key with the file and line it came from,

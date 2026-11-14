@@ -117,6 +117,19 @@ def main():
     if not ok:
         fails.append("bad profile")
 
+    # A FIF diskmap that isn't there: a real start stops with exit 2, so
+    # the dry run must say so too (it used to pass).
+    nodisk_cnf = os.path.join(RT, "profiles", "_dry_nodisk.cnf")
+    with open(nodisk_cnf, "w", newline="\r\n") as f:
+        f.write("INCLUDE quiet.cnf\nFIF_DISKMAP = ..\\disks\\nowhere\\diskmap.json\n")
+    rc, d = dry_run(nodisk_cnf)
+    msgs = [e.get("message", "") for e in d["errors"]]
+    ok = (rc == 2 and d["exit_code"] == 2 and
+          any("FIF diskmap cannot be loaded" in m and "nowhere" in m for m in msgs))
+    print(f"[dry] no diskmap    {'ok  ' if ok else 'FAIL'} exit {rc}, {msgs}")
+    if not ok:
+        fails.append("no diskmap")
+
     print(f"[dry] {'PASS' if not fails else 'FAIL'} ({len(fails)} failed)")
     return 1 if fails else 0
 

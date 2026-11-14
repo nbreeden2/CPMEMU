@@ -1,4 +1,5 @@
 #include "io.h"
+#include "panel.h"
 #include "fif.h"
 #include "s100.h"
 #include "bpio.h"
@@ -148,6 +149,10 @@ static void cpa_port_out(uint8_t port, uint8_t val) {
      * CMA → 0x4E goes to port FFh, the LEDs light the 0xB1 pattern,
      * and we print [B1] to match. */
     uint8_t lit = (uint8_t)(~val & 0xFF);
+    /* A connected graphical front panel shows these on its programmed
+     * output lights instead of the console line (FRONT_PANEL.md). */
+    panel_set_datout(val);
+    if (panel_connected()) return;
     fputs("[LEDs ", stderr);
     for (int b = 7; b >= 0; b--) {
         if ((lit >> b) & 1) fputs(ANSI_RED   "\xFE", stderr);

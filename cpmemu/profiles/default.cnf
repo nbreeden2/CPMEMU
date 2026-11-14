@@ -192,7 +192,7 @@ SIO2_CHA_BAUD = 9600
 # One disk controller at a time: FIF / DCDD / CFDC.
 # Disk backend: internal (built-in disk core), fdcserver (fdcServer over TCP) or off. No FIF line = no FIF controller, like any card.  [internal | fdcserver | off]
 FIF = internal
-# internal backend: the diskmap.json to serve (default disks\diskmap.json).  [path, relative to this file]
+# internal backend: the diskmap.json to serve (default: diskmap.json in the folder cpmemu runs from). A missing file stops cpmemu (exit 2).  [path, relative to this file]
 FIF_DISKMAP = ..\disks\FIF\diskmap.json
 #   (FIF_LOCAL is an older name for FIF_DISKMAP.)
 # fdcserver backend: fdcServer host (--host overrides).  [IPv4 host]
@@ -206,6 +206,17 @@ FIF_DISKMAP = ..\disks\FIF\diskmap.json
 # CPA = on
 # Preset the data switches at startup. RDOS reads them as boot options (10 = fixed baud, used by the cdos profile); MON> KEY sets them live.  [hex 00-FF]
 # SWITCHES =
+
+# ===== Graphical front panel =====
+# Lights and switches in frontpanel-display; start the display first.
+# Connect to frontpanel-display and drive its lights and switches.  [on | off]
+# FRONTPANEL = on
+# Which panel the display draws: IMSAI 8080, Altair 8800 or Cromemco Z-1.  [imsai | altair | cromemco]
+# FRONTPANEL_MODEL = imsai
+# frontpanel-display address.  [host:port]
+# FRONTPANEL_DISPLAY = 127.0.0.1:13785
+# Light frames per second sent to the display.  [10-60]
+# FRONTPANEL_FPS = 30
 
 # ===== MITS 88-DCDD floppy controller (MITS) =====
 # Ports: 08-0A

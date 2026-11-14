@@ -54,5 +54,10 @@ void control_event_monitor_exited(void);
  * takes effect. */
 int  control_pause_requested(void);
 void control_clear_pause_request(void);
+/* STOPPED run state (FRONT_PANEL.md section 9): the CPU holds - no
+ * instructions run - but there is no MON> prompt. Entered on a pause
+ * request, left by cpu.run / the monitor. */
+int  control_cpu_stopped(void);
+void control_set_stopped(int stopped);
 
 #endif
