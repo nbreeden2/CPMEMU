@@ -33,6 +33,8 @@ extern void speed_session_reset(void);
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include "machine.h"
+#include "panel.h"
 #include <io.h>       /* _findfirst / _findnext for FIF DIR / DCDD DIR */
 
 /* Parse a decimal count (1..65535) starting at *p. Skips leading
@@ -750,6 +752,7 @@ static void cmd_mode(const char *p) {
  * line — needs a 132-wide CMD window. Stops early on HALT. */
 static void cmd_step(const char *p) {
     while (*p == ' ' || *p == '\t') p++;
+    panel_wake();       /* STEP turns a powered-off panel back on, no reset */
 
     uint32_t n = 1;
     if (*p == '+') {
@@ -2189,9 +2192,9 @@ static void cmd_restore(const char *p) {
  * switch only pulses the CPU's RESET line. Matches the behaviour of
  * cpu.reset over the control protocol. */
 static void system_reset(void) {
-    cpu_reset(0x0000);
-    s100_reset_all();
-    trace_printf("MON: system reset, PC=0000");
+    /* RESET lands on the power-on jump (AUTOSTART, else 0000), as the
+     * real circuit does on every reset (FRONT_PANEL.md 10.2). */
+    machine_reset(1);
 }
 
 /* Command dispatch return codes. Most commands return MON_CONTINUE to
@@ -2207,6 +2210,7 @@ static void system_reset(void) {
  * trap doesn't immediately re-stop. */
 static int cmd_go(const char *p) {
     while (*p == ' ' || *p == '\t') p++;
+    panel_wake();       /* GO turns a powered-off panel back on, no reset */
     if (*p == 0) {
         cpu.halted = 0;
         trace_printf("MON: GO (resume at PC=%04X)", cpu.pc);
@@ -2344,7 +2348,7 @@ typedef struct {
 static const cmd_entry_t CMDS[] = {
     /* Execution */
     { "GO",       2, cmd_go,         "GO [xxxx]",                              "run from xxxx (or resume from PC)",            G_EXEC },
-    { "RESET",    3, cmd_reset,      "RESET",                                  "pulse CPU reset (PC=0); stays at MON>",        G_EXEC },
+    { "RESET",    3, cmd_reset,      "RESET",                                  "reset CPU + cards to AUTOSTART (or 0000); stays at MON>", G_EXEC },
     { "STEP",     2, wrap_step,      "STEP [+nn]",                             "single-step one (or nn decimal) instructions", G_EXEC },
     { "NEXT",     2, wrap_nstep,     "NEXT [xxxx]",                            "interactive step (SPACE=next, ESC=exit)",      G_EXEC },
     { "BREAK",    2, wrap_bp,        "BREAK [xxxx | -xxxx | -]",               "list / set / clear breakpoints",               G_EXEC },

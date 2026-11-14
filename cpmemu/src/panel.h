@@ -9,6 +9,7 @@
  * panel_bus() while a display is connected. */
 
 #include <stdint.h>
+#include <stddef.h>
 
 /* 8080 status byte (as the IMSAI / Altair / Z-1 panels label it). */
 #define PST_INTA  0x01
@@ -47,5 +48,27 @@ extern panel_hist_t g_panel_hist;
 
 void panel_set_datout(uint8_t val);    /* CP-A OUT FFh latch */
 int  panel_connected(void);
+int  panel_enabled(void);              /* FRONTPANEL = on */
+
+/* Switch ids and positions on the wire (FRONT_PANEL.md section 11). */
+#define PSW_EXAMINE 1
+#define PSW_DEPOSIT 2
+#define PSW_RESET   3
+#define PSW_RUN     4
+#define PSW_STEP    5
+#define PSW_POWER   6
+#define PSW_PROTECT 7
+#define PSW_DOWN    0
+#define PSW_UP      1
+#define PSW_CENTRE  2
+
+/* Machine side (main loop, monitor, control port). */
+int  panel_cpu_held(void);     /* POWER off or RESET held: run no instructions */
+int  panel_take_step(void);    /* a panel SINGLE STEP is waiting (STOPPED) */
+int  panel_halt_runs(void);    /* a connected panel: HALT shows HLTA, no MON> */
+void panel_wake(void);         /* GO / STEP: power a dark panel back on, no reset */
+int  panel_press(int id, int pos);          /* -1 when no panel / bad args */
+int  panel_set_toggles(uint16_t v);         /* -1 when no panel */
+int  panel_state_json(char *out, size_t n); /* {"enabled":..,"power":..} */
 
 #endif

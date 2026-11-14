@@ -29,4 +29,7 @@
 void cromemco_sdi_card_init(const char *host_or_null, uint16_t port,
                             int n_48ktp);
 
+/* Power-on: fill the 48KTP pages with random data (or zeros). */
+void cromemco_sdi_power_on(int random);
+
 #endif

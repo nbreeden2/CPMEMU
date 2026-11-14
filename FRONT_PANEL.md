@@ -8,8 +8,8 @@ artwork come from z80pack's FrontPanel library, ported to SDL3. The panel
 runs as its own program, like the Dazzler and SDI displays, and cpmemu
 feeds it over a local TCP connection.
 
-Status: Phase 1 (frontpanel-display standalone) and Phase 2 (lights from
-cpmemu) done 2026-11-14, see §16; Phases 3-5 to do. Option A of the 2026-11-14
+Status: Phases 1 (frontpanel-display standalone), 2 (lights from cpmemu)
+and 3 (switches and power) done 2026-11-14, see §16; Phases 4-5 to do. Option A of the 2026-11-14
 review (a full panel program, built in phases); see §16. Neil's answers
 to the open questions are folded in, recorded in §17.
 
@@ -670,6 +670,33 @@ Each phase ends tested and committed, then we decide whether to go on.
      on every reset, with the MONITOR.md change (§10).
    - HALT stops with HLTA lit while a panel is connected.
    - `panel.state` / `panel.press`, and the rest of the panel check.
+   - DONE 2026-11-14. As built:
+     - **Wire:** cpmemu also sends SWITCH_SET (0x03, on connect and
+       whenever MON> KEY / a snapshot changes the sense switches) and
+       POWER (0x04); the display sends TOGGLES (0x82) and SWITCH (0x83:
+       id 1 EXAMINE, 2 DEPOSIT, 3 RESET, 4 RUN, 5 STEP, 6 POWER,
+       7 PROTECT; position 0 down, 1 up, 2 centre). The display binds
+       its POWER toggle so cpmemu can flip it.
+     - **One RUN / STEP path:** at the MON> prompt the panel's RUN and
+       SINGLE STEP type `GO` / `ST` into the monitor; MON> `GO` / `STEP`
+       and MCP `cpu.run` / `cpu.step` wake a dark panel (no reset). A
+       panel STEP from STOPPED runs between batches in the main loop.
+     - **`machine.c`** holds the power-on jump (`machine_poweron_pc`),
+       reset and power-on; MON> RESET, `cpu.reset` and the panel use it.
+       Power-on = `mem_power_on` (main RAM + every bank, ROM and protect
+       marks cleared), 48KTP pages, ROM reload, `s100_reset_all`, CPU
+       at the jump; running if `AUTOSTART`, else stopped.
+     - **`RAM_SEED`** is 0-2147483647 (the editor's integer range).
+     - **Port FF:** `FRONTPANEL = on` installs the CP-A whether or not
+       `CPA = on`; on the Altair, OUT FFh goes nowhere.
+     - **HALT** with a panel connected keeps the CPU in HLTA (sleeping
+       1 ms per batch when unthrottled) instead of opening MON>; an
+       8080-mode opcode trap still opens MON>.
+     - **MCP:** `panel.state`, `panel.press` (also `toggles`), and the
+       bridge's `panel_state` / `panel_press` tools.
+     - **Test:** `panel_check.py` now has 50 checks, including every
+       switch, sense switches through `IN FFh`, HALT, RESET hold, POWER
+       off / wake / on, `RAM_SEED` repeatability and RUN at MON>.
 4. **Altair and Cromemco Z-1 models.** Their panel data, the PROT light
    and PROTECT / UNPROTECT switches, the Altair's missing lights, and
    the Z-1's 4 MHZ light in place of STACK (§7.2). The altair / z1

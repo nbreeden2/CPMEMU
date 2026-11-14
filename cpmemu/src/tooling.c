@@ -484,7 +484,7 @@ static int card_installed(const card_desc_t *d, int i) {
         return !spec_explicit_off(g_config.sio_backend_spec);
     }
     if (!strcmp(id, "FIF"))      return g_config.fif_enabled;
-    if (!strcmp(id, "CPA"))      return g_config.cpa_enabled;
+    if (!strcmp(id, "CPA"))      return g_config.cpa_enabled || g_config.frontpanel_enabled;
     if (!strcmp(id, "FRONTPANEL")) return g_config.frontpanel_enabled;
     if (!strcmp(id, "DCDD"))     return g_config.dcdd_enabled;
     if (!strcmp(id, "CFDC"))     return g_config.cfdc_enabled;

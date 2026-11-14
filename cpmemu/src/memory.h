@@ -157,6 +157,14 @@ static inline void mem_write16(uint16_t addr, uint16_t val) {
 /* Clear all ROM marks (whole 64K becomes RAM). */
 void mem_rom_clear(void);
 
+/* Power-on memory: fill main memory and every bank with zeros or random
+ * data, and clear the ROM and protect marks (reload the ROM after).
+ * Returns the seed used: the given one when seed_set, else a fresh one.
+ * mem_power_on_byte() continues the same random stream for cards that
+ * hold RAM of their own. */
+uint32_t mem_power_on(int random, int seed_set, uint32_t seed);
+uint8_t  mem_power_on_byte(void);
+
 /* Clear ROM marks for [start, end) so that region becomes writable RAM.
  * Used by the Cromemco bank card to drop the C000-DFFF boot-ROM overlay
  * on the first OUT 40h. The bytes already in g_mem are left intact (the

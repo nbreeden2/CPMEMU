@@ -679,6 +679,23 @@ static int parse_one(const char *path, int depth) {
             }
             g_config.autostart = a;
             g_config.has_autostart = 1;
+        } else if (ieq(key, "RAM_POWERON")) {
+            if      (ieq(val, "zero"))   g_config.ram_poweron_random = 0;
+            else if (ieq(val, "random")) g_config.ram_poweron_random = 1;
+            else {
+                cfg_err(path, lineno, "bad RAM_POWERON '%s' (use zero or random)\n", val);
+                had_error = 1; continue;
+            }
+        } else if (ieq(key, "RAM_SEED")) {
+            char *end;
+            unsigned long long n = strtoull(val, &end, 10);
+            while (*end == ' ' || *end == '\t') end++;
+            if (*end != 0 || end == val || n > 2147483647ull) {
+                cfg_err(path, lineno, "bad RAM_SEED '%s' (use 0-2147483647)\n", val);
+                had_error = 1; continue;
+            }
+            g_config.ram_seed = (uint32_t)n;
+            g_config.ram_seed_set = 1;
         } else if (ieq(key, "SWITCHES")) {
             uint16_t s;
             if (!parse_hex16(val, &s) || s > 0xFF) {

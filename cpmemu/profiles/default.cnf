@@ -29,8 +29,12 @@
 # Global keys; no bus ports.
 # Boot ROM image (Intel HEX); the rest of memory is RAM. A missing file stops cpmemu (exit 2). --rom overrides it.  [path, relative to this file]
 ROM = ..\rom\memon80.hex
-# Start the CPU here at power-on; unset = stop at MON>.  [hex 0000-FFFF]
+# The power-on jump: every reset (start-up, the panel's POWER and RESET, MON> RESET) starts the CPU here. Unset = PC 0000, and start-up stops at MON>.  [hex 0000-FFFF]
 # AUTOSTART =
+# What RAM holds when cpmemu starts. A front panel's POWER switch always gives random, as real RAM wakes up.  [zero | random]
+# RAM_POWERON = zero
+# Make random power-on RAM repeatable (tests). Unset = a new pattern each time.  [0-2147483647]
+# RAM_SEED =
 # Startup message level: 0 quiet, 1 default, 2 extra.  [0-2]
 # VERBOSE = 1
 # JSON-RPC control port on 127.0.0.1 (0 = off).  [0-65535]

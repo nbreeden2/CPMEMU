@@ -56,6 +56,15 @@ Control port / MCP
   - cpu.pause now holds the CPU until cpu.run (it used to report a stop
     and carry on running). Ctrl-\ from a paused CPU opens MON> as usual.
 
+Reset and power-on
+  - AUTOSTART is the machine's power-on jump and now applies to every
+    reset: MON> RESET and the control port's cpu.reset start the CPU at
+    the AUTOSTART address (0000 without one), as a real CPU board's
+    power-on jump circuit does. Before, they always went to 0000.
+  - New RAM_POWERON = zero | random: random fills RAM with garbage at
+    start-up, as real RAM wakes up. RAM_SEED = n repeats the pattern.
+    Default zero, as before.
+
 Command line
   - --dry-run [FILE] (or with --profile NAME) checks a config without
     starting anything: every key with the file and line it came from,

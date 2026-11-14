@@ -5,12 +5,13 @@
  * It loads a panel (panel.conf + textures + switch sounds) through
  * z80pack's FrontPanel library, ported to SDL3. Normally it listens on
  * 127.0.0.1:13785 for cpmemu: cpmemu's HELLO names the model to show and
- * its LIGHTS frames set every light's brightness (Phase 2). The switches
- * are logged; driving the machine with them arrives in Phase 3. --demo
- * animates the lights against a pretend machine instead, no cpmemu.
+ * its LIGHTS frames set every light's brightness. Switch presses and the
+ * toggle word go back to cpmemu, which runs the machine; cpmemu moves the
+ * sense-switch toggles and the POWER switch (FRONT_PANEL.md section 11).
+ * --demo animates the lights against a pretend machine instead.
  *
  *   frontpanel-display.exe [--port N] [--size W] [--3d] [--no-sound]
- *                          [--demo [--model imsai|altair|cromemco]]
+ *                          [--verbose] [--demo [--model imsai|altair|cromemco]]
  *
  * cpmemu-authored code is public domain. The FrontPanel library (src/fp)
  * keeps John Kichury's and Thomas Eberhardt's notice; see src/fp/COPYING.
@@ -104,6 +105,7 @@ enum { ST_INTA = 0x01, ST_WO = 0x02, ST_STACK = 0x04, ST_HLTA = 0x08,
        ST_OUT = 0x10, ST_M1 = 0x20, ST_INP = 0x40, ST_MEMR = 0x80 };
 
 static int      g_demo       = 0;
+static int      g_verbose    = 0;      /* --verbose: log switches with cpmemu too */
 static int      g_demo_run   = 1;
 static uint16_t g_demo_pc    = 0x0100;
 static uint8_t  g_demo_mem[65536];
@@ -178,11 +180,27 @@ static const char *pos_name(int state) {
 
 static const model_t *g_model;
 
+/* Wire ids for the control switches (FRONT_PANEL.md section 11). */
+static int switch_id(const char *name) {
+    static const char *const ids[] = { NULL, "SW_EXAMINE", "SW_DEPOSIT", "SW_RESET",
+                                       "SW_RUN", "SW_STEP", "SW_PWR", "SW_PROTECT" };
+    for (int i = 1; i < 8; i++) if (strcmp(name, ids[i]) == 0) return i;
+    return 0;
+}
+
+static void net_send_switch(int id, int pos);   /* the cpmemu link, below */
+
 static void on_switch(int state, int which) {
     const char *name = g_model->ctl[which];
-    printf("switch %-10s %s\n", name, pos_name(state));
-    fflush(stdout);
-    if (!g_demo) return;
+    if (g_demo || g_verbose) {           /* quiet with cpmemu unless -v */
+        printf("switch %-10s %s\n", name, pos_name(state));
+        fflush(stdout);
+    }
+    if (!g_demo) {                       /* cpmemu runs the machine */
+        int id = switch_id(name);
+        if (id) net_send_switch(id, state);
+        return;
+    }
 
     if (strcmp(name, "SW_PWR") == 0) {
         g_power = (state == FP_SW_UP);
@@ -209,8 +227,11 @@ static void on_switch(int state, int which) {
     g_runflag = (uint8_t)g_demo_run;
 }
 
+static uint8_t g_pwr_sw = 1;     /* POWER toggle position, bound so cpmemu can move it */
+
 static void bind_switches(const model_t *m) {
     fp_bindSwitch16("SW_{00-15}", &g_toggles, &g_toggles, 1);
+    fp_bindSwitch8("SW_PWR", &g_pwr_sw, &g_pwr_sw, 1);
     for (int i = 0; m->ctl[i]; i++)
         fp_addSwitchCallback(m->ctl[i], on_switch, i);
 }
@@ -310,11 +331,12 @@ static void try_attach_parent_console(void) {
 
 static void usage(void) {
     printf("usage: frontpanel-display [--port N] [--size W] [--3d] [--no-sound]\n"
-           "                          [--demo [--model imsai|altair|cromemco]]\n"
+           "                          [--verbose] [--demo [--model imsai|altair|cromemco]]\n"
            "  --port N    TCP port cpmemu connects to (default %d)\n"
            "  --size W    window width in pixels (default %d)\n"
            "  --3d        the 3D model, where the panel has one (imsai, cromemco)\n"
            "  --no-sound  no switch clicks\n"
+           "  --verbose   log every switch to the console (always on with --demo)\n"
            "  --demo      animate the lights locally, log switches; no cpmemu\n"
            "  --model M   the panel for --demo (default imsai)\n",
            DEFAULT_PORT, DEFAULT_WIDTH);
@@ -351,6 +373,12 @@ static int load_panel(const model_t *m) {
     bind_lights(m);
     bind_switches(m);
     fp_openWindow();
+    /* Keep the panel's shape when the window is dragged larger or
+     * smaller: lock the aspect ratio to the size the panel opened at. */
+    if (panel->window_ysize > 0) {
+        float r = (float)panel->window_xsize / (float)panel->window_ysize;
+        SDL_SetWindowAspectRatio(panel->window, r, r);
+    }
     g_loaded = 1;
     printf("frontpanel-display: %s panel%s\n", m->title, use_3d ? " (3D)" : "");
     fflush(stdout);
@@ -365,13 +393,30 @@ static int load_panel(const model_t *m) {
  *                RUN, WAIT, INTE, HOLD, PROT) */
 
 #define NET_PROTO 1
-enum { T_HELLO = 0x01, T_LIGHTS = 0x02 };
+enum { T_HELLO = 0x01, T_LIGHTS = 0x02, T_SWITCH_SET = 0x03, T_POWER = 0x04,
+       R_HELLO = 0x81, R_TOGGLES = 0x82, R_SWITCH = 0x83 };
 
 static SOCKET   g_listen = INVALID_SOCKET;
 static SOCKET   g_peer   = INVALID_SOCKET;
 static uint8_t  g_rx[4096];
 static int      g_rx_len = 0;
 static const model_t *g_want_model = NULL;   /* HELLO asked for a reload */
+static uint16_t g_sent_toggles = 0;          /* last toggle word cpmemu has */
+
+static void net_send(uint8_t type, const uint8_t *payload, int len) {
+    if (g_peer == INVALID_SOCKET) return;
+    uint8_t f[16];
+    f[0] = type;
+    f[1] = (uint8_t)(len & 0xFF);
+    f[2] = (uint8_t)(len >> 8);
+    memcpy(f + 3, payload, (size_t)len);
+    send(g_peer, (const char *)f, 3 + len, 0);          /* tiny: goes in one piece */
+}
+
+static void net_send_switch(int id, int pos) {
+    uint8_t b[2] = { (uint8_t)id, (uint8_t)pos };
+    net_send(R_SWITCH, b, 2);
+}
 
 static int net_listen(int port) {
     WSADATA wsa;
@@ -428,6 +473,16 @@ static void on_frame(uint8_t type, const uint8_t *p, int len) {
         printf("frontpanel-display: cpmemu connected (%s panel)\n", m->name);
         fflush(stdout);
         set_title("cpmemu");
+    } else if (type == T_SWITCH_SET && len >= 2) {
+        /* cpmemu's sense switches (SWITCHES, MON> KEY): move the toggles */
+        g_toggles = (uint16_t)(p[0] | (p[1] << 8));
+        g_sent_toggles = g_toggles;
+        fp_sampleSwitches();
+    } else if (type == T_POWER && len >= 1) {
+        g_power = p[0] ? 1 : 0;
+        g_pwr_sw = (uint8_t)g_power;                    /* flip the POWER toggle */
+        fp_sampleSwitches();
+        if (!g_power) memset(g_light, 0, sizeof g_light);
     } else if (type == T_LIGHTS) {
         int n = len < L_COUNT ? len : L_COUNT;
         for (int i = 0; i < n; i++) g_light[i] = p[i] / 255.0f;
@@ -482,6 +537,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--3d"))       g_want_3d = 1;
         else if (!strcmp(a, "--no-sound")) sound = 0;
         else if (!strcmp(a, "--demo"))     g_demo = 1;
+        else if (!strcmp(a, "-v") || !strcmp(a, "--verbose")) g_verbose = 1;
         else if (!strcmp(a, "--test-script") && i + 1 < argc) {
             g_script = fopen(argv[++i], "r");
             if (!g_script) { fprintf(stderr, "frontpanel-display: can't open %s\n", argv[i]); return 2; }
@@ -537,6 +593,11 @@ int main(int argc, char **argv) {
         if (g_demo) demo_frame();
         else {
             net_poll();
+            if (g_peer != INVALID_SOCKET && g_toggles != g_sent_toggles) {
+                uint8_t b[2] = { (uint8_t)(g_toggles & 0xFF), (uint8_t)(g_toggles >> 8) };
+                net_send(R_TOGGLES, b, 2);
+                g_sent_toggles = g_toggles;
+            }
             if (g_want_model) {                          /* cpmemu wants another model */
                 const model_t *w = g_want_model;
                 g_want_model = NULL;

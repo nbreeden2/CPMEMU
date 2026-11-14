@@ -195,6 +195,141 @@ def stop(disp, proc, log):
     log.close()
 
 
+SW = {"examine": 1, "deposit": 2, "reset": 3, "run": 4, "step": 5, "power": 6, "protect": 7}
+DOWN, UP, CENTRE = 0, 1, 2
+
+
+def press(disp, name, pos, release=True):
+    """The display's side of clicking a switch: SWITCH frames to cpmemu."""
+    disp.c.sendall(bytes([0x83, 2, 0, SW[name], pos]))
+    if release and name != "power":
+        time.sleep(0.05)
+        disp.c.sendall(bytes([0x83, 2, 0, SW[name], CENTRE]))
+    time.sleep(0.25)
+
+
+def toggles(disp, v):
+    disp.c.sendall(bytes([0x82, 2, 0, v & 0xFF, v >> 8]))
+    time.sleep(0.15)
+
+
+def mem(ctl, addr, n=1):
+    return bytes.fromhex(ctl.rpc("memory.read", {"addr": addr, "len": n})["bytes"])
+
+
+def last_lights(disp, secs=0.4):
+    ls = lights(disp.frames(secs))
+    return ls[-1] if ls else None
+
+
+def switches_and_power():
+    """Phase 3: the panel's switches and power drive the machine."""
+    print("[panel] switches and power")
+    disp, proc, log = start("FRONTPANEL_MODEL = imsai\nCPU_SPEED = 2\nSWITCHES = 5A\n"
+                            "RAM_SEED = 12345\n")
+    try:
+        fr = disp.frames(0.6)
+        sset = [p for t, p in fr if t == 0x03]
+        pw = [p for t, p in fr if t == 0x04]
+        check(sset and (sset[0][0] | sset[0][1] << 8) >> 8 == 0x5A,
+              "on connect: SWITCH_SET carries SWITCHES = 5A on the high toggles")
+        check(pw and pw[0][0] == 1, "on connect: POWER on")
+        ctl = Ctl()
+
+        press(disp, "run", DOWN)                                   # STOP
+        st = ctl.rpc("panel.state")
+        c1 = ctl.rpc("cpu.state")["cycles"]; time.sleep(0.2)
+        check(st["stopped"] and ctl.rpc("cpu.state")["cycles"] == c1, "STOP holds the CPU")
+
+        toggles(disp, 0x0200)
+        press(disp, "examine", UP)
+        f = last_lights(disp)
+        check(ctl.rpc("cpu.state")["pc"] == 0x0200 and bits_of(f, L_ADDR, 16) == 0x0200,
+              "EXAMINE: PC and address lights = toggles (0200)")
+        toggles(disp, 0x00AB)
+        press(disp, "deposit", UP)
+        press(disp, "deposit", DOWN)
+        check(mem(ctl, 0x0200, 2) == b"\xAB\xAB" and ctl.rpc("cpu.state")["pc"] == 0x0201,
+              "DEPOSIT, DEPOSIT NEXT: AB at 0200 and 0201, PC 0201")
+        f = last_lights(disp)
+        check(bits_of(f, L_DATA, 8) == 0xAB, "data lights show the deposited byte")
+        press(disp, "examine", DOWN)
+        check(ctl.rpc("cpu.state")["pc"] == 0x0202, "EXAMINE NEXT: PC 0202")
+        toggles(disp, 0x0100)
+        press(disp, "examine", UP)
+        press(disp, "step", UP)
+        check(ctl.rpc("cpu.state")["pc"] == 0x0102, "SINGLE STEP runs one instruction (MVI B: 0100 -> 0102)")
+        check(ctl.rpc("panel.state")["stopped"], "still stopped after the step")
+
+        # Sense switches + HALT: IN FF / STA 0310 / HLT at 0300
+        ctl.rpc("memory.write", {"addr": 0x0300, "bytes": "dbff321003" + "76"})
+        toggles(disp, 0x0300)
+        press(disp, "examine", UP)
+        toggles(disp, 0xC300)
+        press(disp, "run", UP)
+        time.sleep(0.3)
+        cs = ctl.rpc("cpu.state")
+        check(mem(ctl, 0x0310)[0] == 0xC3, f"IN FFh reads the high toggles (got {mem(ctl, 0x0310)[0]:02X})")
+        check(cs["halted"] and not ctl.rpc("monitor.state")["in_monitor"],
+              "HALT with a panel: halted, no MON>")
+        f = last_lights(disp)
+        check(f[L_STAT + 3] == 255 and f[L_RUN] == 255, "HLTA and RUN lit")
+
+        press(disp, "reset", UP, release=False)
+        f = last_lights(disp)
+        check(ctl.rpc("panel.state")["reset_held"] and bits_of(f, L_ADDR, 16) == 0xFFFF,
+              "RESET held: CPU held, bus lights all on")
+        press(disp, "reset", CENTRE, release=False)
+        time.sleep(0.2)
+        cs = ctl.rpc("cpu.state")
+        check(not cs["halted"] and 0x0100 <= cs["pc"] <= 0x0114,
+              f"RESET released: running from AUTOSTART 0100 (PC {cs['pc']:04X})")
+
+        press(disp, "power", DOWN)
+        fr = disp.frames(0.4)
+        c1 = ctl.rpc("cpu.state")["cycles"]; time.sleep(0.2)
+        c2 = ctl.rpc("cpu.state")["cycles"]
+        check(any(t == 0x04 and p[0] == 0 for t, p in fr), "POWER off: display told")
+        check(all(sum(f) == 0 for f in lights(fr)[-3:]), "POWER off: every light dark")
+        check(c1 == c2, "POWER off: CPU held")
+        ctl.rpc("cpu.run")
+        fr = disp.frames(0.4)
+        check(any(t == 0x04 and p[0] == 1 for t, p in fr) and mem(ctl, 0x0310)[0] == 0xC3,
+              "cpu.run wakes the panel without a reset (RAM kept)")
+
+        press(disp, "power", DOWN)
+        press(disp, "power", UP)
+        a = mem(ctl, 0x4000, 16)
+        check(mem(ctl, 0x0100) == bytes([LOOP[0]]) and a != bytes(16),
+              "POWER on: ROM reloaded, RAM random")
+        cs = ctl.rpc("cpu.state")
+        check(0x0100 <= cs["pc"] <= 0x0114, "POWER on with AUTOSTART: running from 0100")
+        press(disp, "power", DOWN)
+        press(disp, "power", UP)
+        check(mem(ctl, 0x4000, 16) == a, "RAM_SEED: the same random RAM each power-on")
+
+        r = ctl.rpc("cpu.reset")
+        check(r["pc"] == 0x0100, "cpu.reset lands on AUTOSTART (0100)")
+
+        ctl.rpc("panel.press", {"switch": "run", "position": "down"})
+        ctl.rpc("panel.press", {"switch": "run", "position": "centre"})
+        check(ctl.rpc("panel.state")["stopped"], "panel.press RUN down stops the CPU")
+        ctl.rpc("panel.press", {"toggles": 0x1234})
+        fr = disp.frames(0.4)
+        check(any(t == 0x03 and (p[0] | p[1] << 8) == 0x1234 for t, p in fr),
+              "panel.press toggles: the display's toggles follow")
+
+        ctl.rpc("monitor.break")
+        time.sleep(0.4)
+        check(ctl.rpc("monitor.state")["in_monitor"], "MON> open")
+        press(disp, "run", UP)
+        time.sleep(0.4)
+        check(not ctl.rpc("monitor.state")["in_monitor"] and not ctl.rpc("panel.state")["stopped"],
+              "RUN at MON> types GO: monitor closed, CPU running")
+    finally:
+        stop(disp, proc, log)
+
+
 def main():
     if not os.path.exists(EXE):
         print("panel_check: build cpmemu first")
@@ -268,6 +403,8 @@ def main():
     check(0 <= i < j and "[LEDs" not in txt[i:j],
           "no [LEDs] console lines while the panel shows them")
     check("[LEDs" in txt[j:], "[LEDs] lines come back while the display is away")
+
+    switches_and_power()
 
     print("[panel] cromemco: 4 MHZ light")
     for speed, want in ((2, 0), (0, 255)):

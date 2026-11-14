@@ -33,7 +33,13 @@ static const key_desc_t sys_keys[] = {
     KSTR("ROM", KT_PATH, NULL, KF_REL_CNF,
          "Boot ROM image (Intel HEX); the rest of memory is RAM. A missing file stops cpmemu (exit 2). --rom overrides it."),
     { "AUTOSTART", KT_HEX16, NULL, NULL, 0, 0xFFFF, 0, NULL,
-         "Start the CPU here at power-on; unset = stop at MON>." },
+         "The power-on jump: every reset (start-up, the panel's POWER and RESET, MON> RESET) "
+         "starts the CPU here. Unset = PC 0000, and start-up stops at MON>." },
+    { "RAM_POWERON", KT_ENUM, "zero", "zero|random", 0, 0, 0, NULL,
+      "What RAM holds when cpmemu starts. A front panel's POWER switch always gives random, "
+      "as real RAM wakes up." },
+    KINT("RAM_SEED", NULL, 0, 2147483647,
+         "Make random power-on RAM repeatable (tests). Unset = a new pattern each time."),
     KINT("VERBOSE", "1", 0, 2, "Startup message level: 0 quiet, 1 default, 2 extra."),
     KINT("CONTROL_PORT", "13760", 0, 65535,
          "JSON-RPC control port on 127.0.0.1 (0 = off)."),

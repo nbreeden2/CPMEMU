@@ -5,8 +5,10 @@
 #     frontpanel-display.exe
 #     cpmemu --profile panel
 # The panel lights follow the emulated bus; its programmed-output lights
-# show OUT FFh. Change FRONTPANEL_MODEL to altair or cromemco for the
-# other panels. (Switches arrive in a later phase - FRONT_PANEL.md.)
+# show OUT FFh, and its switches run the machine: STOP, EXAMINE, DEPOSIT,
+# SINGLE STEP, RESET, POWER. The high address toggles are the sense
+# switches (IN FFh). Change FRONTPANEL_MODEL to altair or cromemco for the
+# other panels. See FRONT_PANEL.md.
 
 ROM       = ..\rom\memon80.hex
 CPU_SPEED = 4

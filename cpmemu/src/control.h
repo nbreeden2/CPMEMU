@@ -58,6 +58,7 @@ void control_clear_pause_request(void);
  * instructions run - but there is no MON> prompt. Entered on a pause
  * request, left by cpu.run / the monitor. */
 int  control_cpu_stopped(void);
+void control_request_pause(void);  /* stop at the next instruction (panel STOP) */
 void control_set_stopped(int stopped);
 
 #endif

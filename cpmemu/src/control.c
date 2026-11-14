@@ -10,6 +10,8 @@
 #include "dazzler.h"
 #include "monitor.h"
 #include "snapshot.h"
+#include "machine.h"
+#include "panel.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -94,6 +96,8 @@ static char *m_cpu_step        (const char *p, int pl, char *e, size_t es);
 static char *m_cpu_run         (const char *p, int pl, char *e, size_t es);
 static char *m_cpu_pause       (const char *p, int pl, char *e, size_t es);
 static char *m_cpu_reset       (const char *p, int pl, char *e, size_t es);
+static char *m_panel_state     (const char *p, int pl, char *e, size_t es);
+static char *m_panel_press     (const char *p, int pl, char *e, size_t es);
 static char *m_memory_read     (const char *p, int pl, char *e, size_t es);
 static char *m_memory_write    (const char *p, int pl, char *e, size_t es);
 static char *m_memory_fill     (const char *p, int pl, char *e, size_t es);
@@ -122,6 +126,8 @@ static const struct {
     {"cpu.run",             m_cpu_run},
     {"cpu.pause",           m_cpu_pause},
     {"cpu.reset",           m_cpu_reset},
+    {"panel.state",         m_panel_state},
+    {"panel.press",         m_panel_press},
     {"memory.read",         m_memory_read},
     {"memory.write",        m_memory_write},
     {"memory.fill",         m_memory_fill},
@@ -559,6 +565,7 @@ void control_event_monitor_exited(void) {
 int  control_pause_requested(void)     { return g_pause_requested; }
 void control_clear_pause_request(void) { g_pause_requested = 0; }
 int  control_cpu_stopped(void)         { return g_cpu_stopped; }
+void control_request_pause(void)       { g_pause_requested = 1; }
 void control_set_stopped(int stopped)  { g_cpu_stopped = stopped ? 1 : 0; }
 
 /* ----- Method implementations ------------------------------------------ */
@@ -679,6 +686,7 @@ ok:
 
 static char *m_cpu_step(const char *p, int pl, char *e, size_t es) {
     long n = 1;
+    panel_wake();               /* like MON> ST: power a dark panel back on */
     js_get_int(p, pl, "n", &n);
     if (n <= 0 || n > 0xFFFF) {
         snprintf(e, es, "n out of range"); return NULL;
@@ -724,6 +732,7 @@ static char *m_cpu_run(const char *p, int pl, char *e, size_t es) {
      * main loop; control.run just releases the CPU. */
     g_pause_requested = 0;
     g_cpu_stopped = 0;          /* leave the STOPPED state */
+    panel_wake();               /* and power a dark front panel back on */
     char *out = (char *)malloc(64);
     snprintf(out, 64, "{\"running\":true,\"pc\":%u}", (unsigned)cpu.pc);
     return out;
@@ -739,9 +748,53 @@ static char *m_cpu_pause(const char *p, int pl, char *e, size_t es) {
 
 static char *m_cpu_reset(const char *p, int pl, char *e, size_t es) {
     (void)p; (void)pl; (void)e; (void)es;
-    cpu_reset(0x0000);
-    s100_reset_all();
-    return strdup("{\"pc\":0}");
+    /* CPU + cards to the power-on jump (AUTOSTART, else 0000), like
+     * MON> RESET and the front panel (FRONT_PANEL.md 10.2). */
+    machine_reset(1);
+    char *out = (char *)malloc(32);
+    snprintf(out, 32, "{\"pc\":%u}", (unsigned)cpu.pc);
+    return out;
+}
+
+/* panel.state - the graphical front panel: power, toggles, link. */
+static char *m_panel_state(const char *p, int pl, char *e, size_t es) {
+    (void)p; (void)pl; (void)e; (void)es;
+    char *out = (char *)malloc(256);
+    panel_state_json(out, 256);
+    return out;
+}
+
+/* panel.press {"switch": examine|deposit|reset|run|step|power|protect,
+ *              "position": up|down|centre}  - operate a panel switch,
+ * exactly as clicking it in frontpanel-display does. Momentary switches
+ * need the centre (release) too. {"toggles": n} sets the 16 address /
+ * data toggles instead. Needs FRONTPANEL = on. */
+static char *m_panel_press(const char *p, int pl, char *e, size_t es) {
+    static const char *const names[] = { NULL, "examine", "deposit", "reset",
+                                         "run", "step", "power", "protect" };
+    if (!panel_enabled()) { snprintf(e, es, "no front panel (FRONTPANEL = on)"); return NULL; }
+    long t;
+    if (js_get_int(p, pl, "toggles", &t)) {
+        if (t < 0 || t > 0xFFFF) { snprintf(e, es, "toggles out of range"); return NULL; }
+        panel_set_toggles((uint16_t)t);
+    } else {
+        char sw[16] = "", pos[16] = "";
+        js_get_str(p, pl, "switch", sw, sizeof sw);
+        js_get_str(p, pl, "position", pos, sizeof pos);
+        int id = -1, ps = -1;
+        for (int i = 1; i <= 7; i++) if (_stricmp(sw, names[i]) == 0) id = i;
+        if      (_stricmp(pos, "up") == 0)     ps = PSW_UP;
+        else if (_stricmp(pos, "down") == 0)   ps = PSW_DOWN;
+        else if (_stricmp(pos, "centre") == 0 || _stricmp(pos, "center") == 0) ps = PSW_CENTRE;
+        if (id < 0 || ps < 0 || panel_press(id, ps) != 0) {
+            snprintf(e, es, "want switch examine|deposit|reset|run|step|power|protect "
+                            "and position up|down|centre");
+            return NULL;
+        }
+    }
+    char *out = (char *)malloc(256);
+    panel_state_json(out, 256);
+    return out;
 }
 
 static char *m_memory_read(const char *p, int pl, char *e, size_t es) {

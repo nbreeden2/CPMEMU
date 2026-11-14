@@ -804,7 +804,9 @@ Global keys; no bus ports.
 | Key | Values | Default | Meaning |
 |-----|--------|---------|---------|
 | `ROM` | path (relative to the .cnf) | none | Boot ROM image (Intel HEX); the rest of memory is RAM. A missing file stops cpmemu (exit 2). --rom overrides it. |
-| `AUTOSTART` | hex 0000–FFFF | none | Start the CPU here at power-on; unset = stop at MON&gt;. |
+| `AUTOSTART` | hex 0000–FFFF | none | The power-on jump: every reset (start-up, the panel's POWER and RESET, MON&gt; RESET) starts the CPU here. Unset = PC 0000, and start-up stops at MON&gt;. |
+| `RAM_POWERON` | `zero` / `random` | `zero` | What RAM holds when cpmemu starts. A front panel's POWER switch always gives random, as real RAM wakes up. |
+| `RAM_SEED` | 0–2147483647 | none | Make random power-on RAM repeatable (tests). Unset = a new pattern each time. |
 | `VERBOSE` | 0–2 | `1` | Startup message level: 0 quiet, 1 default, 2 extra. |
 | `CONTROL_PORT` | 0–65535 | `13760` | JSON-RPC control port on 127.0.0.1 (0 = off). |
 | `CPU` | `Z80` / `8080` / `8080-NOP` / `8080-TRAP` | `Z80` | CPU personality. 8080-TRAP stops at Z80-only opcodes; 8080-NOP runs them as NOPs. |

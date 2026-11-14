@@ -246,8 +246,8 @@ async def cpu_run_until_stopped(pc: Optional[int] = None,
 
 @mcp.tool()
 async def cpu_pause() -> dict:
-    """Pause a running CPU at the next instruction boundary.
-    Returns the post-pause PC."""
+    """Pause a running CPU at the next instruction boundary. The CPU stays
+    paused (no MON> prompt) until cpu_run. Returns the post-pause PC."""
     await ensure_connected()
     return await client.rpc("cpu.pause")
 
@@ -255,9 +255,39 @@ async def cpu_pause() -> dict:
 @mcp.tool()
 async def cpu_reset() -> dict:
     """Full system reset (equivalent to the monitor's RESET command).
-    CPU goes to PC=0, cards are reset, RAM contents preserved."""
+    CPU goes to the power-on jump (AUTOSTART, else 0000), cards are reset,
+    RAM contents preserved. Returns the new PC."""
     await ensure_connected()
     return await client.rpc("cpu.reset")
+
+
+@mcp.tool()
+async def panel_state() -> dict:
+    """The graphical front panel (FRONTPANEL = on): whether the display is
+    connected, the model, power, RESET held, the 16 toggles (high byte =
+    the sense switches IN FFh reads) and whether the CPU is stopped."""
+    await ensure_connected()
+    return await client.rpc("panel.state")
+
+
+@mcp.tool()
+async def panel_press(switch: str = "", position: str = "",
+                      toggles: int | None = None) -> dict:
+    """Operate the front panel exactly as clicking frontpanel-display does.
+
+    switch:   examine | deposit | reset | run | step | power | protect
+    position: up | down | centre. Momentary switches (all but power) need
+              the centre too, as a release: e.g. run/down then run/centre
+              = STOP; examine/up = EXAMINE, examine/down = EXAMINE NEXT;
+              deposit/up = DEPOSIT, deposit/down = DEPOSIT NEXT;
+              reset/up = RESET held until centre, reset/down = EXT CLR.
+              power/down = off (CPU held), power/up = full power-on.
+    toggles:  instead of a switch, set the 16 address/data toggles.
+    Returns panel_state afterwards. Needs FRONTPANEL = on."""
+    await ensure_connected()
+    if toggles is not None:
+        return await client.rpc("panel.press", {"toggles": toggles})
+    return await client.rpc("panel.press", {"switch": switch, "position": position})
 
 
 @mcp.tool()

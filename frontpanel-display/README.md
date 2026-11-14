@@ -9,13 +9,24 @@ design.
 
 ## Status
 
-**Phase 2 (lights from cpmemu).** The panel library is ported to SDL3
+**Phase 3 (switches and power).** The panel library is ported to SDL3
 and all three panels load (2D, and 3D for the IMSAI and Z-1). With a
 profile that sets `FRONTPANEL = on` (try `cpmemu --profile panel`), cpmemu
-connects, the display loads the model the profile names, and the lights
-follow the emulated bus. The switches are logged but don't drive the
-machine yet (Phase 3). `--demo` runs without cpmemu, against a pretend
-machine.
+connects, the display loads the model the profile names, the lights
+follow the emulated bus, and the switches run the machine:
+
+- **RUN / STOP**, **SINGLE STEP** (one instruction). At cpmemu's `MON>`
+  prompt they type `GO` / `ST` for you.
+- **EXAMINE / EXAMINE NEXT** and **DEPOSIT / DEPOSIT NEXT** use the
+  address / data toggles; the CPU must be stopped.
+- **RESET** holds the CPU until released; **EXT CLR** also resets every
+  card. Both restart at the profile's `AUTOSTART` (else 0000).
+- **POWER** off darkens the panel and holds the CPU; on is a full
+  power-on: RAM wakes up random, the ROM reloads, every card resets.
+- The high eight toggles are the **sense switches** a program reads with
+  `IN FFh`; `MON> KEY` and the profile's `SWITCHES` move them on screen.
+
+`--demo` runs without cpmemu, against a pretend machine.
 
 Start the display first, then cpmemu; either can be restarted and they
 find each other again. Closing the panel window doesn't stop cpmemu.
@@ -38,15 +49,16 @@ Produces `build\frontpanel-display.exe`, with `build\SDL3.dll` and the
 
 ```
 frontpanel-display.exe [--port N] [--size W] [--3d] [--no-sound]
-                       [--demo [--model imsai|altair|cromemco]]
+                       [--verbose] [--demo [--model imsai|altair|cromemco]]
 ```
 
 | Option | Meaning |
 |---|---|
 | `--port N` | TCP port cpmemu connects to (default 13785). |
-| `--size W` | Window width in pixels (default 800). The window can also be resized. |
+| `--size W` | Window width in pixels (default 800). Dragging the window edge resizes it; the panel keeps its shape. |
 | `--3d` | The 3D model, where the panel has one (IMSAI, Cromemco). Drag to orbit. |
 | `--no-sound` | No switch clicks. |
+| `--verbose` | Log every switch to the console (always on with `--demo`). |
 | `--demo` | Animate the lights locally and log every switch to the console; no cpmemu needed. |
 | `--model M` | The panel for `--demo` (default imsai). With cpmemu, the profile's `FRONTPANEL_MODEL` chooses. |
 

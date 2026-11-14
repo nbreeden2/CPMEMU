@@ -318,14 +318,24 @@ MON> GO                    ← resume where we left off
 #### `RESET` — reset
 
 ```
-RES        drive the Z80 RESET line (PC=0000, IM=0, IFF cleared) and
-           broadcast reset to every registered S-100 card
+RES        drive the Z80 RESET line (PC = the power-on jump, IM=0, IFF
+           cleared) and broadcast reset to every registered S-100 card
 ```
 
 Same as the CP-A `RESET` switch with `STOP` held: the CPU and every
 S-100 card reset, but the CPU does **not** start running. Control
 returns to the `MON>` prompt — type `GO` (or `GO xxxx`) to actually
 release the CPU. RAM contents and protect bits are not touched.
+
+The CPU lands on the **power-on jump**: the profile's `AUTOSTART`
+address, or 0000 without one. Real CPU boards with a power-on jump fire
+it on every reset, not only at power-up, and `AUTOSTART` is how cpmemu
+emulates that (the control port's `cpu.reset` and the front panel's RESET
+do the same).
+
+With a graphical front panel connected (FRONT_PANEL.md), `GO` and `STEP`
+are the panel's RUN and SINGLE STEP: if the panel's POWER is off, they
+turn it back on (without a reset) and then run or step.
 
 `RE` alone is ambiguous (RESET vs REGISTER); type `RES` or the full
 `RESET`.

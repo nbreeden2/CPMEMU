@@ -14,6 +14,8 @@
 #include "tooling.h"
 #include "dazzler.h"
 #include "panel.h"
+#include "machine.h"
+#include "cromemco_sdi.h"
 #include "control.h"
 
 #include <stdio.h>
@@ -294,8 +296,17 @@ int main(int argc, char **argv) {
         log_status("CPU speed: unlimited (catchup cap n/a)\n");
     }
 
+    /* RAM_POWERON = random: RAM wakes up holding random data, as on the
+     * real machine (FRONT_PANEL.md 10.1). Before the ROM load, which
+     * writes over its part. Zero (the default) leaves memory as it is. */
+    if (g_config.ram_poweron_random) {
+        uint32_t seed = mem_power_on(1, g_config.ram_seed_set, g_config.ram_seed);
+        log_status("RAM: random at power-on (seed %u)\n", (unsigned)seed);
+    }
+
     /* CLI --rom overrides any ROM= in the CNF. */
     const char *rom_path = rom_path_cli ? rom_path_cli : g_config.rom_path;
+    machine_set_rom(rom_path);          /* the panel's POWER reloads it */
 
     if (rom_path) {
         hex_result_t r;
@@ -342,6 +353,8 @@ int main(int argc, char **argv) {
      * are still called separately below. */
     s100_init();
     io_init();
+    if (g_config.ram_poweron_random && g_config.sdi_enabled)
+        cromemco_sdi_power_on(1);       /* 48KTP pages wake up random too */
 
     /* Preset the CP-A DATA switches if the CNF asked (RDOS boot options). */
     if (g_config.has_startup_switches) {
@@ -456,8 +469,10 @@ int main(int argc, char **argv) {
         /* STOPPED (FRONT_PANEL.md section 9): the CPU holds with no MON>
          * prompt, the real machine's WAIT state. Cards, the control port
          * and the console keep running. Ctrl-\ still opens MON>, and
-         * leaving MON> runs the CPU again, as GO does. */
-        if (control_cpu_stopped()) {
+         * leaving MON> runs the CPU again, as GO does. The front panel
+         * also holds the CPU here while its POWER is off or RESET is held,
+         * and runs a SINGLE STEP from here, between batches. */
+        if (control_cpu_stopped() || panel_cpu_held()) {
             if (tty_monitor_requested()) {
                 tty_clear_monitor_request();
                 control_event_monitor_entered("break");
@@ -466,6 +481,7 @@ int main(int argc, char **argv) {
                 control_set_stopped(0);
                 skip_bp_once = 1;
             } else {
+                if (!panel_cpu_held() && panel_take_step()) cpu_step();
                 s100_tick_all();
                 control_tick();
                 tty_pump_stdin();
@@ -485,9 +501,15 @@ int main(int argc, char **argv) {
              * skip-once logic needed: resume executes the next
              * instruction, only re-trips on the next matching I/O. */
             if (g_bpio_hit) break;
-            if (cpu.halted) break;
+            /* With a front panel connected, HALT is what it is on the real
+             * machine: the CPU sits in HLTA (lit on the panel) until an
+             * interrupt or RESET, without opening MON> (FRONT_PANEL D6). */
+            if (cpu.halted && !panel_halt_runs()) break;
             if (control_pause_requested()) { pause_request = 1; break; }
         }
+        int halt_stop = cpu.halted && !panel_halt_runs();
+        if (cpu.halted && !halt_stop && g_config.cpu_speed_mhz == 0)
+            Sleep(1);                       /* halted, unthrottled: don't spin */
         if (pause_request) {
             control_clear_pause_request();
             control_set_stopped(1);
@@ -495,10 +517,10 @@ int main(int argc, char **argv) {
         }
         if (hit_bp || g_bpio_hit) {
             control_event_cpu_stopped("breakpoint");
-        } else if (cpu.halted) {
+        } else if (halt_stop) {
             control_event_cpu_stopped("halt");
         }
-        if (hit_bp || g_bpio_hit || cpu.halted || tty_monitor_requested() || pause_request) {
+        if (hit_bp || g_bpio_hit || halt_stop || tty_monitor_requested() || pause_request) {
             int monitor_was_requested = tty_monitor_requested();
             tty_clear_monitor_request();
             /* Pause from control protocol does NOT enter the interactive
@@ -509,7 +531,7 @@ int main(int argc, char **argv) {
                  * they can begin driving the prompt over the socket. The
                  * reason mirrors why we stopped, in priority order. */
                 const char *reason = "unknown";
-                if (cpu.halted)            reason = "halt";
+                if (halt_stop)             reason = "halt";
                 else if (hit_bp || g_bpio_hit) reason = "breakpoint";
                 else if (monitor_was_requested) reason = "break";
                 control_event_monitor_entered(reason);

@@ -1,5 +1,7 @@
 #include "memory.h"
 #include <string.h>
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 
 uint8_t g_mem[MEM_SIZE];
 uint8_t g_rom_bits [MEM_SIZE / 8];
@@ -53,4 +55,40 @@ void mem_prot_clear_all(void) {
 int mem_prot_1k_is_set(uint16_t addr) {
     uint16_t base = (uint16_t)(addr & 0xFC00);
     return (g_prot_bits[base >> 3] & 0x01) != 0;
+}
+
+/* ---- Power-on memory (FRONT_PANEL.md section 10.1) ---------------------
+ * Real RAM wakes up holding random data, not zeros. mem_power_on fills
+ * main memory and every bank (zeros or random), clears the ROM and 1K
+ * protect marks (the ROM is reloaded afterwards by the caller) and hands
+ * out the same random stream to cards with RAM of their own (the 48KTP
+ * pages) through mem_power_on_byte. A fixed seed repeats the pattern. */
+static uint32_t g_po_rng = 1;
+
+uint8_t mem_power_on_byte(void) {
+    uint32_t x = g_po_rng;                  /* xorshift32 */
+    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+    g_po_rng = x;
+    return (uint8_t)(x >> 24);
+}
+
+uint32_t mem_power_on(int random, int seed_set, uint32_t seed) {
+    if (!seed_set) {
+        LARGE_INTEGER t;
+        QueryPerformanceCounter(&t);
+        seed = (uint32_t)t.QuadPart ^ (uint32_t)(t.QuadPart >> 32) ^ GetCurrentProcessId();
+    }
+    g_po_rng = seed ? seed : 0x9E3779B9u;   /* xorshift needs a nonzero state */
+    for (int i = 0; i < 16; i++) (void)mem_power_on_byte();
+    if (random) {
+        for (uint32_t a = 0; a < MEM_SIZE; a++) g_mem[a] = mem_power_on_byte();
+        for (int b = 1; b < MMU_MAXSEG; b++)
+            for (uint32_t a = 0; a < MMU_BANKSZ; a++) g_banks[b][a] = mem_power_on_byte();
+    } else {
+        memset(g_mem, 0, sizeof g_mem);
+        for (int b = 1; b < MMU_MAXSEG; b++) memset(g_banks[b], 0, MMU_BANKSZ);
+    }
+    memset(g_rom_bits, 0, sizeof g_rom_bits);
+    memset(g_prot_bits, 0, sizeof g_prot_bits);
+    return seed;
 }

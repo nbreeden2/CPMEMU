@@ -49,6 +49,12 @@ typedef struct {
      * the only way to set them is the interactive MON KEY command. */
     int       has_startup_switches;
     uint8_t   startup_switches;
+    /* Power-on memory (FRONT_PANEL.md section 10.1). ram_poweron_random:
+     * fill RAM with random data at start-up (the panel's POWER switch
+     * always does). ram_seed_set: use ram_seed so the pattern repeats. */
+    int       ram_poweron_random;
+    int       ram_seed_set;
+    uint32_t  ram_seed;
     /* DAZZLER display program location. dazzler_host is non-NULL iff the
      * CNF had a DAZZLER_DISPLAY = host:port entry. The DAZZLER card is
      * registered unconditionally; this only controls whether the card

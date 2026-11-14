@@ -897,6 +897,15 @@ static s100_card_t sdi_card = {
 
 /* ----------------------------------------------------------------- init */
 
+/* Power-on: the 48KTP boards' RAM wakes up random like main memory
+ * (FRONT_PANEL.md section 10.1). Called after mem_power_on. */
+void cromemco_sdi_power_on(int random) {
+    for (int pg = 0; pg < sdi.n_boards && pg < 2; pg++)
+        for (int i = 0; i < 0xC000; i++)
+            sdi.page[pg][i] = random ? mem_power_on_byte() : 0;
+    sdi_mark_all_dirty();
+}
+
 void cromemco_sdi_card_init(const char *host, uint16_t port, int n_48ktp) {
     memset(&sdi, 0, sizeof sdi);
     sdi.sock = INVALID_SOCKET;

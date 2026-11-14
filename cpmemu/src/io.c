@@ -138,6 +138,9 @@ static uint8_t cpa_port_in(uint8_t port) {
 
 static void cpa_port_out(uint8_t port, uint8_t val) {
     (void)port;
+    /* The Altair's panel has sense switches but no programmed-output
+     * lights: OUT FFh goes nowhere (FRONT_PANEL.md section 5). */
+    if (g_config.frontpanel_enabled && g_config.frontpanel_model == 1) return;
     /* LEDs are active-low: bit=0 lights the LED, bit=1 dark. Both the
      * visual and the hex print the lit pattern, so they match each
      * other and match the original semantic value the BIOS started
@@ -744,7 +747,11 @@ void io_init(void) {
         s100_register(&fif_card, fif_ports, sizeof fif_ports, 0, 0);
     } else log_status("fif: disabled by config\n");
 
-    if (g_config.cpa_enabled) {
+    /* The CP-A board IS the IMSAI front panel, so FRONTPANEL = on brings
+     * port FF with it (sense switches in, programmed output out) whether
+     * or not CPA = on; on the Altair the panel's sense switches answer
+     * IN FFh. One device on port FF either way (FRONT_PANEL.md section 5). */
+    if (g_config.cpa_enabled || g_config.frontpanel_enabled) {
         s100_register(&cpa_card, cpa_ports, sizeof cpa_ports, 0, 0);
     } else log_status("cpa: disabled by config\n");
 
