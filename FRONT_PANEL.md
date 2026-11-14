@@ -8,8 +8,9 @@ artwork come from z80pack's FrontPanel library, ported to SDL3. The panel
 runs as its own program, like the Dazzler and SDI displays, and cpmemu
 feeds it over a local TCP connection.
 
-Status: Phases 1 (frontpanel-display standalone), 2 (lights from cpmemu)
-and 3 (switches and power) done 2026-11-14, see §16; Phases 4-5 to do. Option A of the 2026-11-14
+Status: Phases 1 (frontpanel-display standalone), 2 (lights from cpmemu),
+3 (switches and power) and 4 (Altair and Z-1) done 2026-11-14, see §16;
+Phase 5 (packaging) to do. Option A of the 2026-11-14
 review (a full panel program, built in phases); see §16. Neil's answers
 to the open questions are folded in, recorded in §17.
 
@@ -701,6 +702,26 @@ Each phase ends tested and committed, then we decide whether to go on.
    and PROTECT / UNPROTECT switches, the Altair's missing lights, and
    the Z-1's 4 MHZ light in place of STACK (§7.2). The altair / z1
    profiles get commented `FRONTPANEL` lines.
+   - DONE 2026-11-14. As built:
+     - **The Altair's switches are the other way up** from the IMSAI's
+       (and z80pack's Altair code agrees): STOP up / RUN down, POWER on
+       = down, SINGLE STEP up only. cpmemu maps them in `on_switch`;
+       the display puts its POWER toggle in the Altair's "on" position
+       and maps them in `--demo`. EXAMINE, DEPOSIT, RESET / CLR and
+       PROTECT / UNPROTECT read as on the IMSAI. MCP `panel.press` takes
+       the physical position, so on the Altair `run`/`down` runs.
+     - **Altair lights:** no RUN and no programmed-output lights (the
+       LIGHTS frame carries zeros there); PROT shows the protect bit of
+       the 1K block holding PC; HLDA is the HOLD light (always dark).
+       `OUT FFh` goes nowhere and prints nothing.
+     - **Z-1:** switches and lights as the IMSAI's, with the 4 MHZ
+       light (Phase 2).
+     - **Profiles:** `altair`, `altair63k`, `altair8mb` and `z1` carry
+       commented `FRONTPANEL` / `FRONTPANEL_MODEL` lines above their
+       first `[SECTION]`; both validate uncommented.
+     - **Test:** `panel_check.py` (66 checks) covers the Altair's switch
+       directions, PROTECT refusing a DEPOSIT, `IN FFh` without
+       `CPA = on`, no programmed output, and the Z-1's switches.
 5. **Packaging and docs** (§15).
 
 Later, if wanted:

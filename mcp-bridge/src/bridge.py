@@ -282,6 +282,9 @@ async def panel_press(switch: str = "", position: str = "",
               deposit/up = DEPOSIT, deposit/down = DEPOSIT NEXT;
               reset/up = RESET held until centre, reset/down = EXT CLR.
               power/down = off (CPU held), power/up = full power-on.
+              Positions are physical: the Altair's panel is the other
+              way up, so there run/up = STOP, run/down = RUN,
+              power/up = off, power/down = on, and step works up only.
     toggles:  instead of a switch, set the 16 address/data toggles.
     Returns panel_state afterwards. Needs FRONTPANEL = on."""
     await ensure_connected()

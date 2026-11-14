@@ -49,7 +49,7 @@ Produces `build\frontpanel-display.exe`, with `build\SDL3.dll` and the
 
 ```
 frontpanel-display.exe [--port N] [--size W] [--3d] [--no-sound]
-                       [--verbose] [--demo [--model imsai|altair|cromemco]]
+                       [--verbose] [--model imsai|altair|cromemco] [--demo]
 ```
 
 | Option | Meaning |
@@ -60,7 +60,7 @@ frontpanel-display.exe [--port N] [--size W] [--3d] [--no-sound]
 | `--no-sound` | No switch clicks. |
 | `--verbose` | Log every switch to the console (always on with `--demo`). |
 | `--demo` | Animate the lights locally and log every switch to the console; no cpmemu needed. |
-| `--model M` | The panel for `--demo` (default imsai). With cpmemu, the profile's `FRONTPANEL_MODEL` chooses. |
+| `--model M` | The panel to show: imsai (default), altair or cromemco. With cpmemu, the profile's `FRONTPANEL_MODEL` takes over when it connects. |
 
 In `--demo`, the pretend machine answers the switches: RUN/STOP, EXAMINE
 and EXAMINE NEXT (from the address toggles), DEPOSIT and DEPOSIT NEXT,

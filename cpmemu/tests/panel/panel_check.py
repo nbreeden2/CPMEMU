@@ -80,7 +80,7 @@ def ihex(data, addr):
     return "\n".join(out) + "\n"
 
 
-def stage(extra):
+def stage(extra, cpa=True):
     os.makedirs(os.path.join(RT, "profiles"), exist_ok=True)
     for e in os.listdir(os.path.join(RT, "profiles")):
         os.remove(os.path.join(RT, "profiles", e))
@@ -90,7 +90,7 @@ def stage(extra):
     with open(os.path.join(RT, "profiles", "_panel.cnf"), "w") as f:
         f.write("ROM = ..\\loop.hex\nAUTOSTART = 0100\n"
                 f"CONTROL_PORT = {CTL_PORT}\n"
-                "CPA = on\nFRONTPANEL = on\n"
+                + ("CPA = on\n" if cpa else "") + "FRONTPANEL = on\n"
                 f"FRONTPANEL_DISPLAY = 127.0.0.1:{PANEL_PORT}\n" + extra)
 
 
@@ -178,8 +178,8 @@ def bits_of(f, base, n):
     return sum((1 << b) for b in range(n) if f[base + b] == 255)
 
 
-def start(extra):
-    stage(extra)
+def start(extra, cpa=True):
+    stage(extra, cpa)
     disp = Display()
     log = open(os.path.join(RT, "cpmemu.log"), "w")
     proc = subprocess.Popen([os.path.join(RT, "cpmemu.exe"), "--profile", "_panel"],
@@ -330,6 +330,78 @@ def switches_and_power():
         stop(disp, proc, log)
 
 
+def altair_and_z1():
+    """Phase 4: the Altair's upside-down switches, PROTECT, sense switches
+    without CPA = on, no programmed output; the Z-1 behaves as the IMSAI."""
+    print("[panel] altair")
+    disp, proc, log = start("FRONTPANEL_MODEL = altair\nCPU_SPEED = 2\n", cpa=False)
+    try:
+        fr = disp.frames(0.8)
+        hello = [p for t, p in fr if t == 0x01]
+        check(hello and hello[0][1:] == b"altair", "HELLO altair")
+        ls = lights(fr)[2:]
+        check(ls and all(f[L_DOUT:L_DOUT + 8] == bytes(8) for f in ls),
+              "no programmed-output lights (the Altair has none)")
+        ctl = Ctl()
+        press(disp, "run", UP)                                     # Altair: STOP is up
+        check(ctl.rpc("panel.state")["stopped"], "RUN/STOP up = STOP")
+        toggles(disp, 0x0100)
+        press(disp, "examine", UP)
+        press(disp, "step", DOWN)
+        check(ctl.rpc("cpu.state")["pc"] == 0x0100, "SINGLE STEP down does nothing")
+        press(disp, "step", UP)
+        check(ctl.rpc("cpu.state")["pc"] == 0x0102, "SINGLE STEP up steps")
+
+        toggles(disp, 0x2000)
+        press(disp, "examine", UP)
+        press(disp, "protect", UP)
+        f = last_lights(disp)
+        check(f[L_PROT] == 255, "PROTECT: PROT light on")
+        toggles(disp, 0x0055)
+        press(disp, "deposit", UP)
+        check(mem(ctl, 0x2000)[0] != 0x55, "protected block refuses DEPOSIT")
+        press(disp, "protect", DOWN)
+        press(disp, "deposit", UP)
+        f = last_lights(disp)
+        check(f[L_PROT] == 0 and mem(ctl, 0x2000)[0] == 0x55,
+              "UNPROTECT: PROT light off, DEPOSIT lands")
+
+        # sense switches with no CPA = on: IN FF / STA 0310 / HLT at 0300
+        ctl.rpc("memory.write", {"addr": 0x0300, "bytes": "dbff32100376"})
+        toggles(disp, 0x0300)
+        press(disp, "examine", UP)
+        toggles(disp, 0xA500)
+        press(disp, "run", DOWN)                                   # Altair: RUN is down
+        time.sleep(0.3)
+        check(not ctl.rpc("panel.state")["stopped"], "RUN/STOP down = RUN")
+        check(mem(ctl, 0x0310)[0] == 0xA5, "IN FFh reads the sense switches without CPA = on")
+
+        press(disp, "power", UP)                                   # Altair: off is up
+        check(not ctl.rpc("panel.state")["power"], "POWER up = off")
+        press(disp, "power", DOWN)
+        check(ctl.rpc("panel.state")["power"], "POWER down = on")
+    finally:
+        stop(disp, proc, log)
+    with open(os.path.join(RT, "cpmemu.log")) as f:
+        check("[LEDs" not in f.read(), "OUT FFh prints nothing on the Altair")
+
+    print("[panel] cromemco Z-1 switches")
+    disp, proc, log = start("FRONTPANEL_MODEL = cromemco\nCPU_SPEED = 2\n")
+    try:
+        disp.frames(0.5)
+        ctl = Ctl()
+        press(disp, "run", DOWN)
+        check(ctl.rpc("panel.state")["stopped"], "Z-1: RUN/STOP down = STOP (as the IMSAI)")
+        toggles(disp, 0x0100)
+        press(disp, "examine", UP)
+        f = last_lights(disp)
+        check(bits_of(f, L_ADDR, 16) == 0x0100 and f[L_WAIT] == 255, "Z-1: EXAMINE 0100, WAIT lit")
+        press(disp, "run", UP)
+        check(not ctl.rpc("panel.state")["stopped"], "Z-1: RUN up = RUN")
+    finally:
+        stop(disp, proc, log)
+
+
 def main():
     if not os.path.exists(EXE):
         print("panel_check: build cpmemu first")
@@ -405,6 +477,7 @@ def main():
     check("[LEDs" in txt[j:], "[LEDs] lines come back while the display is away")
 
     switches_and_power()
+    altair_and_z1()
 
     print("[panel] cromemco: 4 MHZ light")
     for speed, want in ((2, 0), (0, 255)):

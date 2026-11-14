@@ -542,36 +542,53 @@ void lpSwitch_setupData(lpSwitch_t *p, int sw_num)
 		p->drawFunc = lp_drawSwitchObject;
 
 		if (p->object_refs[0]) {
+			/* cpmemu: split up / down at the centre of the down and
+			   up objects together, not of the down object alone. The
+			   Altair's lever images include the handle (pointing down
+			   in one, up in the other), so the down object's own
+			   centre sits below the toggle and a click on the toggle
+			   always read as "up". Where both objects share a box
+			   (the IMSAI / Z-1 paddles) nothing moves. */
+			float lo = p->object_refs[0]->bbox.xyz_min[1];
+			float hi = p->object_refs[0]->bbox.xyz_max[1];
+			if (p->object_refs[1]) {	/* both objects */
+				if (p->object_refs[1]->bbox.xyz_min[1] < lo)
+					lo = p->object_refs[1]->bbox.xyz_min[1];
+				if (p->object_refs[1]->bbox.xyz_max[1] > hi)
+					hi = p->object_refs[1]->bbox.xyz_max[1];
+			}
+			float split = (lo + hi) * 0.5f;
+
 			p->up_target[0][0] = p->object_refs[0]->bbox.xyz_min[0];
-			p->up_target[0][1] = p->object_refs[0]->bbox.center[1];
+			p->up_target[0][1] = split;
 			p->up_target[0][2] = p->object_refs[0]->bbox.xyz_min[2];
 
 			p->up_target[1][0] = p->object_refs[0]->bbox.xyz_max[0];
-			p->up_target[1][1] = p->object_refs[0]->bbox.center[1];
+			p->up_target[1][1] = split;
 			p->up_target[1][2] = p->object_refs[0]->bbox.xyz_min[2];
 
 			p->up_target[2][0] = p->object_refs[0]->bbox.xyz_max[0];
-			p->up_target[2][1] = p->object_refs[0]->bbox.xyz_max[1];
+			p->up_target[2][1] = hi;
 			p->up_target[2][2] = p->object_refs[0]->bbox.xyz_min[2];
 
 			p->up_target[3][0] = p->object_refs[0]->bbox.xyz_min[0];
-			p->up_target[3][1] = p->object_refs[0]->bbox.xyz_max[1];
+			p->up_target[3][1] = hi;
 			p->up_target[3][2] = p->object_refs[0]->bbox.xyz_min[2];
 
 			p->down_target[0][0] = p->object_refs[0]->bbox.xyz_min[0];
-			p->down_target[0][1] = p->object_refs[0]->bbox.xyz_min[1];
+			p->down_target[0][1] = lo;
 			p->down_target[0][2] = p->object_refs[0]->bbox.xyz_min[2];
 
 			p->down_target[1][0] = p->object_refs[0]->bbox.xyz_max[0];
-			p->down_target[1][1] = p->object_refs[0]->bbox.xyz_min[1];
+			p->down_target[1][1] = lo;
 			p->down_target[1][2] = p->object_refs[0]->bbox.xyz_min[2];
 
 			p->down_target[2][0] = p->object_refs[0]->bbox.xyz_max[0];
-			p->down_target[2][1] = p->object_refs[0]->bbox.center[1];
+			p->down_target[2][1] = split;
 			p->down_target[2][2] = p->object_refs[0]->bbox.xyz_min[2];
 
 			p->down_target[3][0] = p->object_refs[0]->bbox.xyz_min[0];
-			p->down_target[3][1] = p->object_refs[0]->bbox.center[1];
+			p->down_target[3][1] = split;
 			p->down_target[3][2] = p->object_refs[0]->bbox.xyz_min[2];
 		} else
 			p->drawFunc = lp_drawSwitchObjectDummy;

@@ -14,6 +14,11 @@ CROMEMCO_BANK = on   # port 40     - Cromemco one-hot banking (RDOS/z1mon OUT 40
 CFDC    = on    # ports 04, 30-34 - Cromemco 16FDC floppy (the disk here)
 CPA     = on    # port FF         - IMSAI CP-A front panel (RDOS boot switches)
 
+# Graphical Cromemco Z-1 front panel (FRONT_PANEL.md): start
+# frontpanel-display.exe first, then uncomment these two lines.
+# FRONTPANEL       = on
+# FRONTPANEL_MODEL = cromemco
+
 # Console: Cromemco master TU-ART on the cpmemu window.
 TUART0A = cmd
 

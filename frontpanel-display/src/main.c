@@ -46,16 +46,17 @@ typedef struct {
     int         has_run;         /* RUN light */
     int         has_datout;      /* programmed-output lights */
     int         has_prot;        /* PROT light (Altair) */
+    int         upside_down;     /* Altair: STOP up / RUN down, POWER on = down */
     const char *ctl[8];          /* momentary / toggle control switches */
 } model_t;
 
 static const model_t g_models[] = {
-    { "imsai",    "IMSAI 8080",   1, 1, 1, 0,
+    { "imsai",    "IMSAI 8080",   1, 1, 1, 0, 0,
       { "SW_EXAMINE", "SW_DEPOSIT", "SW_RESET", "SW_RUN", "SW_STEP", "SW_PWR", NULL } },
-    { "altair",   "Altair 8800",  0, 0, 0, 1,
+    { "altair",   "Altair 8800",  0, 0, 0, 1, 1,
       { "SW_EXAMINE", "SW_DEPOSIT", "SW_RESET", "SW_RUN", "SW_STEP", "SW_PWR",
         "SW_PROTECT", NULL } },
-    { "cromemco", "Cromemco Z-1", 1, 1, 1, 0,
+    { "cromemco", "Cromemco Z-1", 1, 1, 1, 0, 0,
       { "SW_EXAMINE", "SW_DEPOSIT", "SW_RESET", "SW_RUN", "SW_STEP", "SW_PWR", NULL } },
 };
 
@@ -202,6 +203,12 @@ static void on_switch(int state, int which) {
         return;
     }
 
+    /* The pretend machine reads the switches the IMSAI way up. */
+    if (g_model->upside_down && state != FP_SW_CENTER &&
+        (strcmp(name, "SW_RUN") == 0 || strcmp(name, "SW_PWR") == 0))
+        state = (state == FP_SW_UP) ? FP_SW_DOWN : FP_SW_UP;
+    if (g_model->upside_down && strcmp(name, "SW_STEP") == 0 && state == FP_SW_DOWN)
+        return;                          /* Altair SINGLE STEP: up only */
     if (strcmp(name, "SW_PWR") == 0) {
         g_power = (state == FP_SW_UP);
         if (g_power) { g_demo_run = 0; g_demo_pc = 0; }   /* power-on: stopped at 0000 */
@@ -228,6 +235,13 @@ static void on_switch(int state, int which) {
 }
 
 static uint8_t g_pwr_sw = 1;     /* POWER toggle position, bound so cpmemu can move it */
+
+/* Put the POWER toggle where "on" (or "off") is for this model: up on
+ * the IMSAI and Z-1, down on the Altair. */
+static void set_pwr_toggle(void) {
+    g_pwr_sw = (uint8_t)(g_model->upside_down ? !g_power : g_power);
+    fp_sampleSwitches();
+}
 
 static void bind_switches(const model_t *m) {
     fp_bindSwitch16("SW_{00-15}", &g_toggles, &g_toggles, 1);
@@ -338,7 +352,8 @@ static void usage(void) {
            "  --no-sound  no switch clicks\n"
            "  --verbose   log every switch to the console (always on with --demo)\n"
            "  --demo      animate the lights locally, log switches; no cpmemu\n"
-           "  --model M   the panel for --demo (default imsai)\n",
+           "  --model M   the panel to show (default imsai); with cpmemu the\n"
+           "              profile's FRONTPANEL_MODEL takes over when it connects\n",
            DEFAULT_PORT, DEFAULT_WIDTH);
 }
 
@@ -372,6 +387,7 @@ static int load_panel(const model_t *m) {
     fp_bindPowerFlag(&g_power);
     bind_lights(m);
     bind_switches(m);
+    set_pwr_toggle();                  /* POWER on: up, or down on the Altair */
     fp_openWindow();
     /* Keep the panel's shape when the window is dragged larger or
      * smaller: lock the aspect ratio to the size the panel opened at. */
@@ -480,7 +496,7 @@ static void on_frame(uint8_t type, const uint8_t *p, int len) {
         fp_sampleSwitches();
     } else if (type == T_POWER && len >= 1) {
         g_power = p[0] ? 1 : 0;
-        g_pwr_sw = (uint8_t)g_power;                    /* flip the POWER toggle */
+        set_pwr_toggle();                                /* flip the POWER toggle */
         fp_sampleSwitches();
         if (!g_power) memset(g_light, 0, sizeof g_light);
     } else if (type == T_LIGHTS) {
@@ -547,11 +563,6 @@ int main(int argc, char **argv) {
     }
     if (g_width < 200 || g_width > 4000) g_width = DEFAULT_WIDTH;
     if (g_port <= 0 || g_port > 65535) g_port = DEFAULT_PORT;
-    if (!g_demo && strcmp(model_name, "imsai") != 0) {
-        fprintf(stderr, "frontpanel-display: --model only applies with --demo "
-                        "(cpmemu chooses the model); ignored\n");
-        model_name = "imsai";
-    }
     const model_t *m = find_model(model_name);
     if (!m) {
         fprintf(stderr, "frontpanel-display: unknown model '%s' (imsai, altair, cromemco)\n",

@@ -290,6 +290,15 @@ static void power_on(void) {
 }
 
 static void on_switch(int id, int pos) {
+    /* The Altair's switches are printed the other way up from the IMSAI's
+     * (and z80pack's Altair panel agrees): STOP up / RUN down, and its
+     * POWER is on when down. Map them onto the IMSAI sense used below.
+     * SINGLE STEP is labelled one way only: up. */
+    if (P.model == MODEL_ALTAIR) {
+        if ((id == PSW_RUN || id == PSW_POWER) && pos != PSW_CENTRE)
+            pos = (pos == PSW_UP) ? PSW_DOWN : PSW_UP;
+        if (id == PSW_STEP && pos == PSW_DOWN) return;
+    }
     if (id == PSW_POWER) {
         if (pos == PSW_UP)   power_on();
         if (pos == PSW_DOWN) power_off();
@@ -417,8 +426,9 @@ static void build_frame(uint8_t *L) {
     if (P.model == MODEL_Z1)
         L[L_STAT + 2] = (g_config.cpu_speed_mhz == 0 || g_config.cpu_speed_mhz >= 4) ? 255 : 0;
 
-    for (int b = 0; b < 8; b++)                           /* active low */
-        L[L_DOUT + b] = (P.datout >> b) & 1 ? 0 : 255;
+    if (P.model != MODEL_ALTAIR)                          /* the Altair has none */
+        for (int b = 0; b < 8; b++)                       /* active low */
+            L[L_DOUT + b] = (P.datout >> b) & 1 ? 0 : 255;
     L[L_INTE] = cpu.iff1 ? 255 : 0;
     L[L_HOLD] = 0;                                        /* no DMA in cpmemu */
     L[L_PROT] = mem_prot_1k_is_set(cpu.pc) ? 255 : 0;
