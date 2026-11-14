@@ -8,7 +8,8 @@ artwork come from z80pack's FrontPanel library, ported to SDL3. The panel
 runs as its own program, like the Dazzler and SDI displays, and cpmemu
 feeds it over a local TCP connection.
 
-Status: design, 2026-11-14. No code yet. Option A of the 2026-11-14
+Status: Phase 1 (frontpanel-display standalone, §16) done 2026-11-14;
+Phases 2-5 to do. Option A of the 2026-11-14
 review (a full panel program, built in phases); see §16. Neil's answers
 to the open questions are folded in, recorded in §17.
 
@@ -620,6 +621,16 @@ Each phase ends tested and committed, then we decide whether to go on.
      logs the switches, with no cpmemu needed.
    - The point is to prove the port, the artwork and the window
      handling.
+   - DONE 2026-11-14. As built: the library is in
+     `frontpanel-display/src/fp/` with SDL3 changes marked `cpmemu:`;
+     `src/compat/` stands in for the SDL2-style includes; stb_image and
+     SDL3 audio streams replace SDL_image / SDL_mixer (`fp_compat.c`).
+     `--size W` is the window width. A test-only `--test-script FILE`
+     feeds clicks as internal SDL events and saves shots from the GL
+     frame, so automated checks never use the real mouse or screen.
+     The Altair photographs are DigiBarn Computer Museum images under
+     CC BY-NC 3.0 (non-commercial); `panels/CREDITS.txt` carries that
+     and the Kichury notice.
 2. **Lights from cpmemu.**
    - cpmemu side: the `FRONTPANEL` descriptor and keys, panel.c with
      the connection, HELLO and LIGHTS, the bus hook with status hints,

@@ -1,0 +1,29 @@
+Front panel artwork and layouts
+===============================
+
+The panel folders here (imsai, altair, cromemco) come from z80pack
+(https://github.com/udo-munk/z80pack): imsaisim/conf_2d and conf_3d,
+altairsim/conf, cromemcosim/conf_2d and conf_3d. They are used with their
+original terms, which travel with them:
+
+panel.conf layouts, textures and sounds
+  Copyright (c) 2007-2008, John Kichury. "This software and data is freely
+  distributable free of charge and without license fees", provided the
+  copyright notice is included. THE SOFTWARE AND DATA IS PROVIDED "AS IS",
+  WITHOUT WARRANTY OF ANY KIND. (Full notice at the top of each panel.conf.)
+
+Altair 8800 photographs (altair\2d\*.jpg)
+  From the DigiBarn Computer Museum (www.digibarn.com), made available for
+  NON-COMMERCIAL use under the Creative Commons Attribution-NonCommercial
+  3.0 licence (http://creativecommons.org/licenses/by-nc/3.0/). See
+  altair\2d\README. cpmemu is distributed free of charge; anyone
+  redistributing it commercially must replace or drop this artwork.
+
+z80pack itself is MIT-licensed (Copyright (c) 1987-2025 Udo Munk and
+others); see ..\src\fp\z80pack-LICENSE.
+
+Changes made for cpmemu
+  - system.conf / boot.conf (z80pack simulator settings) removed.
+  - altair\2d\panel.conf: z80pack's SW_INT renamed SW_AUX1 and SW_AUX
+    renamed SW_AUX2, so the first AUX switch is not bound to anything
+    (FRONT_PANEL.md decision D5).
