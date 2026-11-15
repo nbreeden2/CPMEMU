@@ -538,14 +538,14 @@ Porting the library from SDL2 to SDL3:
 - **Program options:**
   `frontpanel-display.exe [--port N] [--size 1024|1600] [--3d] [--no-sound] [--demo [--model M]]`.
   - **Model:** normally from cpmemu's HELLO. Until cpmemu connects, the
-    display shows the IMSAI panel dark, with a "waiting for cpmemu on
-    127.0.0.1:13785" caption.
+    display shows the panel named by **`--model imsai|altair|cromemco`**
+    (default imsai) dark, with a "waiting for cpmemu on 127.0.0.1:13785"
+    caption; the HELLO's model takes over when cpmemu connects.
   - **`--demo`** runs without cpmemu: the lights animate locally and
-    switch presses are logged to the console. **`--model
-    imsai|altair|cromemco`** picks the panel for the demo (default
-    imsai); it's only used with `--demo`.
+    switch presses are logged to the console, on the `--model` panel.
   - **2D** is the default; `--3d` loads the 3D set where the model has
-    one, which you can orbit with the mouse (the library supports this).
+    one (IMSAI, Z-1), which you can orbit with the mouse. Tested by Neil
+    2026-11-15: drawing and switches work as in 2D.
 - **Assets** sit beside the exe, in `panels\imsai\{2d,3d}\`,
   `panels\altair\2d\`, `panels\cromemco\{2d,3d}\`, with the panel.conf
   files unchanged apart from paths.
@@ -741,7 +741,6 @@ Each phase ends tested and committed, then we decide whether to go on.
 
 Later, if wanted:
 
-- the 3D views (`--3d`);
 - RAM remanence (§10.1);
 - the power-on jump's bus traffic on the lights (NOPs sweeping the
   address lights up to the jump address), as a display nicety on top
