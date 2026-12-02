@@ -1,8 +1,7 @@
 # Companion programs: launched from the profile
 
-Status: agreed with Neil 2026-12-02. Steps 1-3 built (section 12);
-autostart itself (step 4) is not, so the `_AUTOSTART` keys are accepted
-and reported but start nothing yet.
+Status: agreed with Neil 2026-12-02. Steps 1-4 built (section 12);
+the profile editor (step 5) and GameNight (step 6) are next.
 
 ## Contents
 
@@ -264,6 +263,53 @@ companion windows taking focus in the first place:
 The windows still open on top of each other wherever Windows puts them.
 Saving window positions is outside this design.
 
+### 7.1 As built (step 4)
+
+`cpmemu\src\autostart.c`, called from `main.c` after every card, serial
+backend and the control port are set up and before `bglog_go_live()`, so
+its lines print with the rest of start-up (and go to `logs\cpmemu.log`):
+
+```
+autostart: started dazzler-display.exe 13750 (output in logs\dazzler-display.log)
+autostart: dazzler-display.exe is already running (127.0.0.1:13750 is taken); not starting another
+autostart: tek-display.exe not found next to cpmemu.exe; start it by hand: tek-display.exe --connect 13770
+autostart: sound-player.exe can't be started: SOUND_CART is not set, so the player has no cartridge
+```
+
+Differences from the plan in sections 6 and 7:
+
+- **Already running** is read from the TCP table (`GetTcpTable`): a
+  program listening on 127.0.0.1:port. Nothing connects to it, so a
+  display doesn't see a client come and go. Tek has no check: cpmemu is
+  the listener there.
+- **Inheritance:** each companion inherits only its log file and `NUL`
+  as stdin (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`), never cpmemu's sockets,
+  which would keep cpmemu's ports open after it exits.
+- **Focus:** the window in front when cpmemu starts (conhost, or Windows
+  Terminal, or whatever started it) is remembered. After the companions
+  are idle cpmemu watches for about a second; if a companion's window is
+  in front, it puts the remembered one back (`SetForegroundWindow`, with
+  `AttachThreadInput` if Windows refuses). It never takes focus from a
+  window that isn't a companion's, and this works the same in Windows
+  Terminal. Start-up is about one second longer when something was
+  started.
+- **sound-player:** the sound card connects only when a program first
+  uses it, so in a session that never played sound the player had no
+  client to lose and `--exit-on-disconnect` never fired; the job then
+  killed it and its `_MEI*` temp folder stayed behind. At exit cpmemu now
+  connects to its port and hangs up at once, waits up to 3 seconds for it
+  to leave, and only then closes the job. If cpmemu itself is killed, the
+  job still closes the player and the temp folder can remain.
+- Hand-started companions are not in the job. dazzler-display and
+  sound-player (with `--exit-on-disconnect`) still close when cpmemu's
+  connection drops, as before.
+
+Tested with every companion on spare ports (no mouse input or screen
+capture; the foreground window, processes, ports and logs were read
+directly): all six start once, the foreground window is unchanged, Tek
+connects, each writes its log, all close on `QUIT` with no `_MEI` folder
+left, and a hand-started dazzler-display is reported and not doubled.
+
 ## 8. Console and logging
 
 ### 8.1 Where the noise comes from
@@ -419,7 +465,7 @@ Each step builds, passes the existing tests, and is committed on its own.
 4. **Autostart:** the job object, the already-running check, finding the
    exe, log redirection, and focus (section 7). Test by hand in conhost and
    Windows Terminal, checking which window has focus through an internal
-   hook (no real mouse or screen capture).
+   hook (no real mouse or screen capture). Done (section 7.1).
 5. **Profile editor:** checkboxes, drop-down, cartridge picker, command
    display, `#>` lines on save. Update the PROFILE_EDITOR.md non-goals.
 6. **GameNight and packaging:** update `GameNight.cnf`, retire the

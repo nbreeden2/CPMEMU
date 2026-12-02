@@ -17,9 +17,14 @@ Companions
     (none, tek, terminal, plotter, printer, midi, serial) on SIO-2,
     88-2SIO and TU-ART cards; SOUND_CART names the sound player's
     cartridge; DAZZLER_, SDI_, D7A_, SOUND_, FRONTPANEL_ and
-    <channel>_AUTOSTART mark companions for cpmemu to start. Autostart
-    itself comes in a later step; for now the keys are listed and
-    checked.
+    <channel>_AUTOSTART mark companions for cpmemu to start.
+  - Autostart: cpmemu starts each companion whose _AUTOSTART is on,
+    unless one is already listening on its port. Their windows open
+    without taking focus, so the window you started cpmemu from stays in
+    front. Each program's output goes to logs\<program>.log instead of a
+    console window, and they all close when cpmemu does (however it
+    ends). cpmemu looks for the programs next to cpmemu.exe; one that is
+    missing is reported and the machine runs without it.
 
 Console and logs
   - Background messages (a display connecting or dropping, the modem
@@ -28,8 +33,9 @@ Console and logs
     logs\cpmemu.log next to cpmemu.exe. At the MON> prompt they print and
     the prompt is redrawn with what you had typed; while CP/M runs they
     wait, and the next MON> prompt says how many arrived.
-  - New MON> LOG [name] [n] shows the last lines of that log (or, later,
-    of a companion program's log). LOGIO's shortest prefix is now LOGI.
+  - New MON> LOG [name] [n] shows the last lines of that log, or of an
+    autostarted companion's (LOG DAZZLER, LOG SOUND, ...). LOGIO's
+    shortest prefix is now LOGI.
 
 ## 1.2 - 2026-12-01
 

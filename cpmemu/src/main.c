@@ -13,6 +13,7 @@
 #include "card_desc.h"
 #include "tooling.h"
 #include "bglog.h"
+#include "autostart.h"
 #include "dazzler.h"
 #include "panel.h"
 #include "machine.h"
@@ -461,6 +462,11 @@ int main(int argc, char **argv) {
         log_status("CPU: Z80\n");
     }
 
+    /* Companion programs marked _AUTOSTART (COMPANIONS.md section 6).
+     * After every card and serial backend is set up; before going live,
+     * so what it reports prints with the rest of start-up. */
+    autostart_companions();
+
     /* Start-up is over: the console now belongs to MON> or the emulated
      * program, so background messages stop printing at random (bglog.h). */
     bglog_go_live();
@@ -589,6 +595,7 @@ int main(int argc, char **argv) {
 
     control_shutdown();
     s100_shutdown_all();
+    autostart_shutdown();               /* after the cards drop their links */
     fif_shutdown();
     trace_close();
     config_free();

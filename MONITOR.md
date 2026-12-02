@@ -1425,9 +1425,10 @@ MON> LOG 3
 13:18:27  frontpanel: display disconnected
 ```
 
-The companion logs (`logs\dazzler-display.log` and so on) are written when
-cpmemu starts those programs itself (COMPANIONS.md); until then `LOG DA`
-says `no log yet`.
+The companion logs (`logs\dazzler-display.log` and so on) hold each
+program's own output when cpmemu started it (its `_AUTOSTART` key is on;
+see COMPANIONS.md). A program you started yourself writes no log there, so
+`LOG DA` says `no log yet` (or shows an earlier session's).
 
 ---
 
