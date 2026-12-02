@@ -228,6 +228,8 @@ void config_free(void) {
     free(g_config.wdi_disks_dir);
     free(g_config.sdi_host);
     free(g_config.d7a_host);
+    free(g_config.sound_host);
+    free(g_config.sound_cart);
     free(g_config.sound_midi_backend_spec);
     free(g_config.ptr300_backend_spec);
     free(g_config.disks_root);
@@ -345,6 +347,36 @@ static int parse_card_base(const char *card_id, const char *key,
     return 1;
 }
 
+/* ---- Serial channel attachments (COMPANIONS.md section 4.1) ----------- */
+
+static const char *const g_dev_names[] = {
+    "none", "tek", "terminal", "plotter", "printer", "midi", "serial"
+};
+#define N_DEV_NAMES ((int)(sizeof g_dev_names / sizeof g_dev_names[0]))
+
+const char *config_device_name(int dev) {
+    return (dev >= 0 && dev < N_DEV_NAMES) ? g_dev_names[dev] : "none";
+}
+
+/* A <channel>_DEVICE value. */
+static int parse_device(const char *key, const char *val,
+                        const char *path, int lineno, int *out) {
+    for (int i = 0; i < N_DEV_NAMES; i++)
+        if (ieq(val, g_dev_names[i])) { *out = i; return 1; }
+    cfg_err(path, lineno, "bad %s '%s' (use none, tek, terminal, plotter, "
+            "printer, midi or serial)\n", key, val);
+    return 0;
+}
+
+/* A <channel>_AUTOSTART value. */
+static int parse_autostart(const char *key, const char *val,
+                           const char *path, int lineno, int *out) {
+    if (parse_on_off(val, out) == 0) return 1;
+    cfg_err(path, lineno, "bad %s '%s' "
+            "(use on/off, yes/no, true/false, 1/0)\n", key, val);
+    return 0;
+}
+
 /* The two-channel serial card families. Instance names come from the
  * descriptors, so SIO2B / SIO88C etc. are whatever card_desc.c lists. */
 static const struct { const char *id; cfg_uart_card_t *cards; } g_uart_fam[] = {
@@ -383,6 +415,14 @@ static int uart_instance_key(const char *key, const char *val,
                 if (!parse_baud(key, val, path, lineno, &c->cha_baud)) *err = 1;
             } else if (ieq(suf, "_CHB_BAUD")) {
                 if (!parse_baud(key, val, path, lineno, &c->chb_baud)) *err = 1;
+            } else if (ieq(suf, "_CHA_DEVICE")) {
+                if (!parse_device(key, val, path, lineno, &c->cha_att.device)) *err = 1;
+            } else if (ieq(suf, "_CHB_DEVICE")) {
+                if (!parse_device(key, val, path, lineno, &c->chb_att.device)) *err = 1;
+            } else if (ieq(suf, "_CHA_AUTOSTART")) {
+                if (!parse_autostart(key, val, path, lineno, &c->cha_att.autostart)) *err = 1;
+            } else if (ieq(suf, "_CHB_AUTOSTART")) {
+                if (!parse_autostart(key, val, path, lineno, &c->chb_att.autostart)) *err = 1;
             } else if (ieq(suf, "_BASE")) {
                 if (parse_card_base(d->id, key, val, path, lineno, &c->base))
                     c->base_set = 1;
@@ -844,6 +884,31 @@ static int parse_one(const char *path, int depth) {
             tuart_fields(key, &en, &spec);
             free(*spec);
             *spec = dup_str(val);
+        } else if (ieq(key, "TUART0A_CHA_DEVICE") || ieq(key, "TUART1A_CHA_DEVICE") ||
+                   ieq(key, "TUART1B_CHA_DEVICE") ||
+                   ieq(key, "TUART0A_CHA_AUTOSTART") || ieq(key, "TUART1A_CHA_AUTOSTART") ||
+                   ieq(key, "TUART1B_CHA_AUTOSTART")) {
+            int t = _strnicmp(key, "TUART0A", 7) == 0 ? 0
+                  : _strnicmp(key, "TUART1A", 7) == 0 ? 1 : 2;
+            cfg_chan_att_t *a = &g_config.tuart_att[t];
+            int ok = (toupper((unsigned char)key[12]) == 'D')   /* TUARTxx_CHA_D... */
+                   ? parse_device(key, val, path, lineno, &a->device)
+                   : parse_autostart(key, val, path, lineno, &a->autostart);
+            if (!ok) { had_error = 1; continue; }
+        } else if (ieq(key, "DAZZLER_AUTOSTART") || ieq(key, "SDI_AUTOSTART") ||
+                   ieq(key, "D7A_AUTOSTART") || ieq(key, "SOUND_AUTOSTART") ||
+                   ieq(key, "FRONTPANEL_AUTOSTART")) {
+            int *dst = ieq(key, "DAZZLER_AUTOSTART") ? &g_config.dazzler_autostart
+                     : ieq(key, "SDI_AUTOSTART")     ? &g_config.sdi_autostart
+                     : ieq(key, "D7A_AUTOSTART")     ? &g_config.d7a_autostart
+                     : ieq(key, "SOUND_AUTOSTART")   ? &g_config.sound_autostart
+                     :                                 &g_config.frontpanel_autostart;
+            if (!parse_autostart(key, val, path, lineno, dst)) { had_error = 1; continue; }
+        } else if (ieq(key, "SOUND_CART")) {
+            /* The sound player's cartridge folder, resolved against the CNF
+             * dir like ROM (..\carts\tetris from a profile). */
+            free(g_config.sound_cart);
+            g_config.sound_cart = resolve_path(path, val);
         } else if (ieq(key, "CFDC_DISKS_DIR")) {
             /* Resolved against the CNF dir (like FIF_DISKMAP / DCDD_PATH)
              * so a profile's "..\disks\CFDC" points into the package's own

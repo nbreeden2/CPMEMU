@@ -19,4 +19,11 @@ int tooling_dump_default_cnf(void);
  * code. */
 int tooling_dry_run(const char *cnf_path, int is_profile);
 
+/* --show-companions [--json]: parse a config and list its companion
+ * programs (COMPANIONS.md section 5): the command line that starts each
+ * one and whether the profile autostarts it, or why it can't be started.
+ * Arguments as tooling_dry_run. Returns 0, or 2 if the config has errors
+ * or the profile is missing. */
+int tooling_show_companions(const char *cnf_path, int is_profile, int json);
+
 #endif

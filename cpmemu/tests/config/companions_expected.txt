@@ -1,0 +1,63 @@
+== altair.cnf (exit 0)
+frontpanel-display.exe --port 13785                  manual
+== altair63k.cnf (exit 0)
+No companion programs.
+== altair8mb.cnf (exit 0)
+No companion programs.
+== cdos.cnf (exit 0)
+No companion programs.
+== comms.cnf (exit 0)
+No companion programs.
+== cromemco-sdi.cnf (exit 0)
+sdi-display.exe 13752                                manual
+== cromemco.cnf (exit 0)
+No companion programs.
+== cromix.cnf (exit 0)
+No companion programs.
+== dazbench.cnf (exit 0)
+dazzler-display.exe 13750                            manual
+== dazzler.cnf (exit 0)
+dazzler-display.exe 13750                            manual
+== default.cnf (exit 0)
+No companion programs.
+== GameNight.cnf (exit 0)
+dazzler-display.exe 13750                            manual
+sdi-display.exe 13752                                manual
+d7a-player.exe 13753                                 manual
+sound-player.exe: not started - SOUND_CART is not set, so the player has no cartridge
+== mandel.cnf (exit 0)
+No companion programs.
+== midi.cnf (exit 0)
+No companion programs.
+== midi2.cnf (exit 0)
+sound-player.exe: not started - SOUND_CART is not set, so the player has no cartridge
+== panel.cnf (exit 0)
+frontpanel-display.exe --port 13785                  manual
+== quiet.cnf (exit 0)
+No companion programs.
+== sdi-demo.cnf (exit 0)
+sdi-display.exe 13752                                manual
+== sdi12k.cnf (exit 0)
+sdi-display.exe 13752                                manual
+== sdi48ktp.cnf (exit 0)
+sdi-display.exe 13752                                manual
+== sdibars.cnf (exit 0)
+sdi-display.exe 13752                                manual
+== sdibench.cnf (exit 0)
+sdi-display.exe 13752                                manual
+== sdibench48.cnf (exit 0)
+sdi-display.exe 13752                                manual
+== sdidual.cnf (exit 0)
+sdi-display.exe 13752                                manual
+== sdifill.cnf (exit 0)
+sdi-display.exe 13752                                manual
+== sdihires.cnf (exit 0)
+sdi-display.exe 13752                                manual
+== sditest.cnf (exit 0)
+sdi-display.exe: not started - SDI_HOST is not set, so the card has no display
+== sdiwin.cnf (exit 0)
+sdi-display.exe 13752                                manual
+== tek4010.cnf (exit 0)
+No companion programs.
+== z1.cnf (exit 0)
+No companion programs.

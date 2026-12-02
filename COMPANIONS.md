@@ -1,6 +1,8 @@
 # Companion programs: launched from the profile
 
-Status: DESIGN, agreed with Neil 2026-12-02. Implementation not started.
+Status: agreed with Neil 2026-12-02. Steps 1 and 2 built (section 12);
+autostart itself (step 4) is not, so the `_AUTOSTART` keys are accepted
+and reported but start nothing yet.
 
 ## Contents
 
@@ -119,16 +121,29 @@ or flat: `SIO2_CHB_DEVICE = tek`.
   `companions_resolve()` (section 5).
 - It only describes the wiring and changes nothing in the emulator.
 - Applies to every serial card with channels: SIO-2, 88-2SIO and TU-ART.
-- Validation: `_DEVICE = tek` on a backend other than `tcp-listen:PORT`
-  is a warning ("tek needs tcp-listen to autostart"), not an error. A Tek
-  on `com:` is a real terminal on a real port, which is allowed.
+  The TU-ART has one channel, so its keys are `TUART0A_CHA_DEVICE` and
+  `TUART0A_CHA_AUTOSTART` (beside its existing `TUART0A_CHA`).
+- Validation: a value not in the table is an error, with file and line.
+  `_DEVICE = tek` on a backend other than `tcp-listen:PORT` is fine on its
+  own (a Tek on `com:` is a real terminal on a real port); only when that
+  channel's `_AUTOSTART` is on does the dry run warn that tek-display can't
+  be started.
+- As built, `--show-companions` lists `plotter` channels as "not started -
+  no plotter program yet" and leaves out the values with no companion.
 
 ### 4.2 Sound cartridge
 
-`SOUND_CART = carts\tetris`, a path relative to the folder cpmemu runs
-in, as the `.bat` uses today. Without it, the sound player has nothing to
-load (`--cart` is required), so the companion can't be started and
-`--show-companions` says so.
+`SOUND_CART = ..\carts\tetris`: the cartridge folder, relative to the
+profile file like `ROM` and `FIF_DISKMAP` (so `..\carts` from
+`profiles\` is the package's `carts\`). Without it, the sound player has
+nothing to load (`--cart` is required), so the companion can't be started
+and `--show-companions` says so; the same goes for a folder that doesn't
+exist. The command line gives the path relative to cpmemu.exe's folder
+(`--cart carts\tetris`) when it is inside it, else in full.
+
+Dev-tree note: `cpmemu\build\profiles\..\carts` is `cpmemu\build\carts`,
+which doesn't exist yet. Step 6 has `build.bat` seed it from
+`sound-player\carts`, as it seeds the disks.
 
 ### 4.3 Autostart
 
@@ -147,6 +162,8 @@ One on/off key per companion:
 - Ignored, with a dry-run note, when the card is off, when the host is not
   local (anything but `127.0.0.1` or `localhost`), or when the companion
   can't be started (no `SOUND_CART`, Tek not on `tcp-listen`).
+- `DAZZLER_DISPLAY` and `SDI_HOST` have no default: without them the card
+  has no display to talk to, so there is nothing to start.
 
 ### 4.4 Each key also needs
 
@@ -177,9 +194,17 @@ is 192.168.1.20: start sdi-display on that machine").
 - `--show-companions --json` gives the same as JSON for the profile
   editor. `--dry-run` output gains the same `companions` block.
 - It lives in `tooling.c` with the other tooling flags. The command-line
-  builder is one function, `companions_resolve()`, used by
-  `--show-companions`, `--dry-run` and autostart. That is the only place
-  the mapping in section 3 is written.
+  builder is one function, `companions_resolve()` in `companions.c`, used
+  by `--show-companions`, `--dry-run` and (step 4) autostart. That is the
+  only place the mapping in section 3 is written.
+- `--show-companions [FILE]` takes a file like `--dry-run`; without one it
+  uses `--profile`, else CPMEMU.CNF. Exit 2 if the config has errors or the
+  profile is missing.
+- Each JSON entry: `id`, `channel`, `program`, `args`, `command`, `host`,
+  `port`, `connects_to_cpmemu`, `autostart_key`, `autostart` (the key),
+  `startable`, `starts` (both), `reason`.
+- `tests\config\companions_check.py` (run by `build.bat`) compares the
+  output for every shipped profile with `companions_expected.txt`.
 - The editor gets everything through cpmemu, as it does with
   `--dump-schema` and `--dry-run`, so it never has its own copy of the
   rules.
@@ -329,7 +354,7 @@ Remove:
 
 - `GameNight.cnf` gains the new keys and `_AUTOSTART = on` for Dazzler,
   SDI, D+7A, sound and the Tek on `SIO2` CHB, plus
-  `SOUND_CART = carts\tetris`. The header comment that lists the start
+  `SOUND_CART = ..\carts\tetris`. The header comment that lists the start
   commands by hand is replaced by the `#>` lines.
 - `GameNight.bat` stays, as one hand-written line,
   `cpmemu.exe --profile GameNight`, so users can double-click it. The
@@ -354,11 +379,12 @@ No questions open.
 
 Each step builds, passes the existing tests, and is committed on its own.
 
-1. **Splash removal** (section 10.1). Standalone.
+1. **Splash removal** (section 10.1). Standalone. Done: `0a880b7`.
 2. **Keys and resolution:** the new keys in `config.c` and the schema,
    `companions_resolve()`, `--show-companions` (text and `--json`), the
    `companions` block in `--dry-run`. Test: a script compares
    `--show-companions` for every shipped profile with expected output.
+   Done.
 3. **Logging:** the background-message function, the prompt redraw,
    `logs\cpmemu.log`, `MON> LOG`. Useful on its own, before autostart.
 4. **Autostart:** the job object, the already-running check, finding the
@@ -368,4 +394,6 @@ Each step builds, passes the existing tests, and is committed on its own.
 5. **Profile editor:** checkboxes, drop-down, cartridge picker, command
    display, `#>` lines on save. Update the PROFILE_EDITOR.md non-goals.
 6. **GameNight and packaging:** update `GameNight.cnf`, retire the
-   generated `GameNight.bat`, update README.txt, GUIDE and the CHANGELOG.
+   generated `GameNight.bat`, seed `cpmemu\build\carts` from
+   `sound-player\carts` in `build.bat`, update README.txt, GUIDE and the
+   CHANGELOG.

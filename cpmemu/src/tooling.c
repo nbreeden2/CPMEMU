@@ -1,4 +1,5 @@
-/* tooling.c - cpmemu --dump-schema / --dump-default-cnf / --dry-run.
+/* tooling.c - cpmemu --dump-schema / --dump-default-cnf / --dry-run /
+ * --show-companions.
  *
  * PROFILE_EDITOR.md section 8. Everything here is read-only: the card
  * descriptors (card_desc.c) and the real CNF parser (config.c) are the
@@ -11,6 +12,7 @@
 
 #include "tooling.h"
 #include "card_desc.h"
+#include "companions.h"
 #include "config.h"
 #include "hex.h"
 
@@ -556,6 +558,84 @@ static int implementers(int p, char *names, size_t n) {
     return count > 1 && !shared ? count : 0;
 }
 
+/* ====================================================================== */
+/* Companions (COMPANIONS.md section 5)                                     */
+/* ====================================================================== */
+
+/* One warning per _AUTOSTART that is on but can't start its companion. */
+static void autostart_warnings(const companion_t *c, int n) {
+    for (int i = 0; i < n; i++) {
+        if (!c[i].autostart_key || c[i].startable) continue;
+        char m[512];
+        snprintf(m, sizeof m, "%s is on, but %s can't be started: %s", c[i].key,
+                 c[i].program ? c[i].program : "the companion", c[i].reason);
+        add_diag(0, NULL, 0, m);
+    }
+}
+
+/* The companions as a JSON array, its rows indented four spaces. */
+static void companions_json(const companion_t *c, int n) {
+    printf("[");
+    for (int i = 0; i < n; i++) {
+        char cmd[800];
+        companions_command(&c[i], cmd, sizeof cmd);
+        printf("%s\n    {\"id\": ", i ? "," : ""); jstr(c[i].id);
+        printf(", \"channel\": "); jstr(c[i].channel[0] ? c[i].channel : NULL);
+        printf(", \"program\": "); jstr(c[i].program);
+        printf(", \"args\": "); jstr(c[i].program ? c[i].args : NULL);
+        printf(", \"command\": "); jstr(c[i].program ? cmd : NULL);
+        printf(",\n     \"host\": "); jstr(c[i].host);
+        printf(", \"port\": %d, \"connects_to_cpmemu\": %s", c[i].port,
+               c[i].connects_in ? "true" : "false");
+        printf(", \"autostart_key\": "); jstr(c[i].key);
+        printf(", \"autostart\": %s, \"startable\": %s, \"starts\": %s",
+               c[i].autostart_key ? "true" : "false",
+               c[i].startable ? "true" : "false",
+               COMPANION_AUTOSTARTS(&c[i]) ? "true" : "false");
+        printf(", \"reason\": "); jstr(c[i].startable ? NULL : c[i].reason);
+        printf("}");
+    }
+    printf("%s]", n ? "\n  " : "");
+}
+
+int tooling_show_companions(const char *cnf_path, int is_profile, int json) {
+    /* Parser messages still go to stderr; stdout is only the list. */
+    int rc = config_load(cnf_path);
+    int code = rc < 0 ? 2 : 0;
+    if (rc == 1 && is_profile) {
+        fprintf(stderr, "config: profile not found: %s\n", cnf_path);
+        return 2;
+    }
+
+    companion_t c[COMP_MAX];
+    int n = companions_resolve(c, COMP_MAX);
+
+    if (json) {
+        printf("{\n  \"cpmemu_version\": "); jstr(CPMEMU_VERSION);
+        printf(",\n  \"config\": "); jstr(cnf_path);
+        printf(",\n  \"exit_code\": %d,\n  \"companions\": ", code);
+        companions_json(c, n);
+        printf("\n}\n");
+        return code;
+    }
+
+    if (n == 0) printf("No companion programs.\n");
+    for (int i = 0; i < n; i++) {
+        if (c[i].startable) {
+            char cmd[800];
+            companions_command(&c[i], cmd, sizeof cmd);
+            printf("%-52s %s", cmd, c[i].autostart_key ? "autostart" : "manual");
+            if (c[i].channel[0]) printf("   (%s)", c[i].channel);
+            printf("\n");
+        } else {
+            printf("%s", c[i].program ? c[i].program : c[i].id);
+            if (c[i].channel[0]) printf(" (%s)", c[i].channel);
+            printf(": not started - %s\n", c[i].reason);
+        }
+    }
+    return code;
+}
+
 int tooling_dry_run(const char *cnf_path, int is_profile) {
     config_set_observers(on_key, on_diag);
     int rc = config_load(cnf_path);
@@ -645,6 +725,11 @@ int tooling_dry_run(const char *cnf_path, int is_profile) {
         p = q;
     }
 
+    /* Companion programs (COMPANIONS.md): an _AUTOSTART that can't act. */
+    companion_t comp[COMP_MAX];
+    int ncomp = companions_resolve(comp, COMP_MAX);
+    autostart_warnings(comp, ncomp);
+
     /* ---- JSON ---- */
     printf("{\n  \"cpmemu_version\": "); jstr(CPMEMU_VERSION);
     printf(",\n  \"config\": "); jstr(cnf_path);
@@ -719,7 +804,9 @@ int tooling_dry_run(const char *cnf_path, int is_profile) {
     if (g_config.mmu_enabled && !g_config.cromemco_bank_enabled)
         MEM(0x0000, 0xFFFF, "Z80pack MMU: banks selected by OUT 40h (binary)");
 #undef MEM
-    printf("\n  ],\n  \"errors\": [");
+    printf("\n  ],\n  \"companions\": ");
+    companions_json(comp, ncomp);
+    printf(",\n  \"errors\": [");
     first = 1;
     for (int pass = 1; pass >= 0; pass--) {
         if (pass == 0) { printf("\n  ],\n  \"warnings\": ["); first = 1; }

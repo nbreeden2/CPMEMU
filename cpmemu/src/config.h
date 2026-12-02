@@ -25,6 +25,24 @@ enum { FIF_BACKEND_INTERNAL = 0, FIF_BACKEND_FDCSERVER = 1 };
  * instance names and default bases come from the card's descriptor
  * (card_desc.c): SIO2, SIO2B, SIO2C, SIO2D / SIO88 .. SIO88D. */
 #define CFG_UART_INSTANCES 4
+
+/* What is plugged into a serial channel (COMPANIONS.md section 4.1): the
+ * <channel>_DEVICE key. It only describes the wiring - the emulator runs
+ * the same either way - so cpmemu knows which companion program goes with
+ * the channel. CFG_DEV_NONE (0) is the default. */
+enum {
+    CFG_DEV_NONE = 0, CFG_DEV_TEK, CFG_DEV_TERMINAL, CFG_DEV_PLOTTER,
+    CFG_DEV_PRINTER, CFG_DEV_MIDI, CFG_DEV_SERIAL
+};
+/* "none", "tek", ... for a CFG_DEV_ value. */
+const char *config_device_name(int dev);
+
+/* A serial channel's attachment: <channel>_DEVICE and _AUTOSTART. */
+typedef struct {
+    int       device;           /* CFG_DEV_*                               */
+    int       autostart;        /* start the device's companion program    */
+} cfg_chan_att_t;
+
 typedef struct {
     int       enabled;          /* <name> = on/off                         */
     int       base_set;         /* <name>_BASE given                       */
@@ -33,6 +51,8 @@ typedef struct {
     char     *chb_spec;
     int       cha_baud;         /* <name>_CHA_BAUD TX throttle, 0 = off    */
     int       chb_baud;
+    cfg_chan_att_t cha_att;     /* <name>_CHA_DEVICE / _CHA_AUTOSTART      */
+    cfg_chan_att_t chb_att;
 } cfg_uart_card_t;
 
 /* Parsed CPMEMU.CNF. Fields are populated by config_load; consumers read
@@ -135,6 +155,8 @@ typedef struct {
     int       tuart1b_enabled;
     char     *tuart1b_spec;
     int       tuart1b_baud;
+    /* TUARTxx_CHA_DEVICE / _CHA_AUTOSTART: [0] 0A, [1] 1A, [2] 1B. */
+    cfg_chan_att_t tuart_att[3];
     /* Cromemco 4FDC/16FDC. CFDC=on/off card-level enable (default on
      * but only installed if at least one drive path is set).
      * CFDC_DISKS_DIR is the host directory holding disk images;
@@ -292,6 +314,15 @@ typedef struct {
     int       sound_enabled;
     int       cpa_enabled;
     int       apu_enabled;
+    /* Companion programs (COMPANIONS.md): <CARD>_AUTOSTART asks cpmemu to
+     * start the card's companion itself. SOUND_CART is the cartridge the
+     * sound player loads, resolved against the CNF's folder; NULL = unset. */
+    int       dazzler_autostart;
+    int       sdi_autostart;
+    int       d7a_autostart;
+    int       sound_autostart;
+    int       frontpanel_autostart;
+    char     *sound_cart;
 } cpmemu_config_t;
 
 extern cpmemu_config_t g_config;

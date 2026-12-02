@@ -27,6 +27,16 @@
 
 #define BAUD_HELP "TX throttle in baud (0 = unthrottled)."
 
+/* What is plugged into a serial channel, and whether cpmemu starts its
+ * companion program (COMPANIONS.md section 4). */
+#define DEVICE_CHOICES "none|tek|terminal|plotter|printer|midi|serial"
+#define KDEVICE(k) { k, KT_ENUM, "none", DEVICE_CHOICES, 0, 0, 0, NULL, \
+    "What is plugged into the channel. Only describes the wiring; tek has a " \
+    "companion program (tek-display, needs a tcp-listen:PORT backend)." }
+#define KCHANAUTO(k) KBOOL(k, "off", 0, \
+    "Start the channel's companion program with cpmemu (tek: tek-display).")
+#define AUTOSTART_HELP(prog) "Start " prog " with cpmemu (only when its host is this machine)."
+
 /* ---- SYSTEM (global keys, no ports) ---------------------------------- */
 static const card_inst_t sys_inst[] = { { "SYSTEM", 0x00, NULL } };
 static const key_desc_t sys_keys[] = {
@@ -89,6 +99,10 @@ static const key_desc_t sio2_keys[] = {
     KSTR("@_CHB", KT_BACKEND, NULL, 0, "Channel B backend."),
     KINT("@_CHA_BAUD", "0", 0, 1000000, BAUD_HELP),
     KINT("@_CHB_BAUD", "0", 0, 1000000, BAUD_HELP),
+    KDEVICE("@_CHA_DEVICE"),
+    KDEVICE("@_CHB_DEVICE"),
+    KCHANAUTO("@_CHA_AUTOSTART"),
+    KCHANAUTO("@_CHB_AUTOSTART"),
 };
 
 /* ---- MITS 88-2SIO ---------------------------------------------------- */
@@ -114,6 +128,10 @@ static const key_desc_t sio88_keys[] = {
     KSTR("@_CHB", KT_BACKEND, NULL, 0, "Channel B backend."),
     KINT("@_CHA_BAUD", "0", 0, 1000000, BAUD_HELP),
     KINT("@_CHB_BAUD", "0", 0, 1000000, BAUD_HELP),
+    KDEVICE("@_CHA_DEVICE"),
+    KDEVICE("@_CHB_DEVICE"),
+    KCHANAUTO("@_CHA_AUTOSTART"),
+    KCHANAUTO("@_CHB_AUTOSTART"),
 };
 
 /* ---- Cromemco TU-ART ------------------------------------------------- */
@@ -137,6 +155,8 @@ static const key_desc_t tuart_keys[] = {
     KSTR("@_CHA", KT_BACKEND, NULL, 0,
          "Channel backend. Not set = nothing attached (the channel is idle)."),
     KINT("@_BAUD", "0", 0, 1000000, BAUD_HELP),
+    KDEVICE("@_CHA_DEVICE"),
+    KCHANAUTO("@_CHA_AUTOSTART"),
 };
 
 /* ---- IMSAI FIF ------------------------------------------------------- */
@@ -177,6 +197,7 @@ static const key_desc_t frontpanel_keys[] = {
     KSTR("FRONTPANEL_DISPLAY", KT_HOSTPORT, "127.0.0.1:13785", 0,
          "frontpanel-display address."),
     KINT("FRONTPANEL_FPS", "30", 10, 60, "Light frames per second sent to the display."),
+    KBOOL("FRONTPANEL_AUTOSTART", "off", 0, AUTOSTART_HELP("frontpanel-display")),
 };
 
 /* ---- MITS 88-DCDD ---------------------------------------------------- */
@@ -240,6 +261,8 @@ static const key_desc_t dazzler_keys[] = {
           "needs patched software."),
     KSTR("DAZZLER_DISPLAY", KT_HOSTPORT, NULL, 0,
          "dazzler-display address, e.g. 127.0.0.1:13750."),
+    KBOOL("DAZZLER_AUTOSTART", "off", 0,
+          "Start dazzler-display with cpmemu (needs DAZZLER_DISPLAY on this machine)."),
 };
 
 /* ---- Cromemco SDI (+ 48KTP) ----------------------------------------- */
@@ -258,6 +281,8 @@ static const key_desc_t sdi_keys[] = {
     KINT("SDI_PORT_TCP", "13752", 1, 65535, "sdi-display TCP port."),
     KINT("SDI_48KTP", "0", 0, 2,
          "48KTP dual-port RAM boards (banks 5/6 on port 40h, 4000-FFFF)."),
+    KBOOL("SDI_AUTOSTART", "off", 0,
+          "Start sdi-display with cpmemu (needs SDI_HOST on this machine)."),
 };
 
 /* ---- Cromemco bank select ------------------------------------------- */
@@ -285,6 +310,7 @@ static const key_desc_t d7a_keys[] = {
     KINT("D7A_PORT_TCP", "13753", 1, 65535, "d7a-player TCP port."),
     KHEX8("D7A_DIG_IN_DEFAULT", "00", 0x00, 0xFF,
           "Digital-in value while the player is offline."),
+    KBOOL("D7A_AUTOSTART", "off", 0, AUTOSTART_HELP("d7a-player")),
 };
 
 /* ---- Am9511 APU (no physical board modelled) ------------------------- */
@@ -308,6 +334,9 @@ static const key_desc_t sound_keys[] = {
     KALIAS("SOUND_PORT", KT_HEX8, "SOUND_BASE", 0),
     KSTR("SOUND_HOST", KT_HOST, "127.0.0.1", 0, "sound-player host."),
     KINT("SOUND_PORT_TCP", "13751", 1, 65535, "sound-player TCP port."),
+    KSTR("SOUND_CART", KT_PATH, NULL, KF_REL_CNF,
+         "Cartridge folder sound-player loads, e.g. ..\\carts\\tetris. Needed to start the player."),
+    KBOOL("SOUND_AUTOSTART", "off", 0, AUTOSTART_HELP("sound-player")),
 };
 
 /* ---- Sound card's optional 6850 MIDI UART ---------------------------- */

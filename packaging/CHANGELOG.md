@@ -7,6 +7,19 @@ Newest first.
 
 Companions
   - The startup splash screen (splash.exe, emu.bmp) is gone.
+  - New  cpmemu --show-companions  lists the companion programs a profile
+    uses (dazzler-display, sdi-display, d7a-player, sound-player,
+    frontpanel-display, tek-display) with the command line that starts
+    each one, or says why one can't start (no display host set, a host on
+    another machine, no cartridge). Add --json for a machine-readable
+    list; --dry-run output gains the same "companions" block.
+  - New keys: <channel>_DEVICE says what is plugged into a serial channel
+    (none, tek, terminal, plotter, printer, midi, serial) on SIO-2,
+    88-2SIO and TU-ART cards; SOUND_CART names the sound player's
+    cartridge; DAZZLER_, SDI_, D7A_, SOUND_, FRONTPANEL_ and
+    <channel>_AUTOSTART mark companions for cpmemu to start. Autostart
+    itself comes in a later step; for now the keys are listed and
+    checked.
 
 ## 1.2 - 2026-12-01
 

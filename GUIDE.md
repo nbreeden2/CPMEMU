@@ -895,6 +895,10 @@ Unused ports in the block read FF.
 | `SIO2_CHB` / `SIO2B_CHB` / `SIO2C_CHB` / `SIO2D_CHB` | serial backend | none | Channel B backend. |
 | `SIO2_CHA_BAUD` / `SIO2B_CHA_BAUD` / `SIO2C_CHA_BAUD` / `SIO2D_CHA_BAUD` | 0–1000000 | `0` | TX throttle in baud (0 = unthrottled). |
 | `SIO2_CHB_BAUD` / `SIO2B_CHB_BAUD` / `SIO2C_CHB_BAUD` / `SIO2D_CHB_BAUD` | 0–1000000 | `0` | TX throttle in baud (0 = unthrottled). |
+| `SIO2_CHA_DEVICE` / `SIO2B_CHA_DEVICE` / `SIO2C_CHA_DEVICE` / `SIO2D_CHA_DEVICE` | `none` / `tek` / `terminal` / `plotter` / `printer` / `midi` / `serial` | `none` | What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend). |
+| `SIO2_CHB_DEVICE` / `SIO2B_CHB_DEVICE` / `SIO2C_CHB_DEVICE` / `SIO2D_CHB_DEVICE` | `none` / `tek` / `terminal` / `plotter` / `printer` / `midi` / `serial` | `none` | What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend). |
+| `SIO2_CHA_AUTOSTART` / `SIO2B_CHA_AUTOSTART` / `SIO2C_CHA_AUTOSTART` / `SIO2D_CHA_AUTOSTART` | on / off | `off` | Start the channel's companion program with cpmemu (tek: tek-display). |
+| `SIO2_CHB_AUTOSTART` / `SIO2B_CHB_AUTOSTART` / `SIO2C_CHB_AUTOSTART` / `SIO2D_CHB_AUTOSTART` | on / off | `off` | Start the channel's companion program with cpmemu (tek: tek-display). |
 
 ### MITS 88-2SIO serial
 
@@ -908,6 +912,10 @@ MITS; ports SIO88 10-13, SIO88B 14-17; decodes a 4-port block.
 | `SIO88_CHB` / `SIO88B_CHB` / `SIO88C_CHB` / `SIO88D_CHB` | serial backend | none | Channel B backend. |
 | `SIO88_CHA_BAUD` / `SIO88B_CHA_BAUD` / `SIO88C_CHA_BAUD` / `SIO88D_CHA_BAUD` | 0–1000000 | `0` | TX throttle in baud (0 = unthrottled). |
 | `SIO88_CHB_BAUD` / `SIO88B_CHB_BAUD` / `SIO88C_CHB_BAUD` / `SIO88D_CHB_BAUD` | 0–1000000 | `0` | TX throttle in baud (0 = unthrottled). |
+| `SIO88_CHA_DEVICE` / `SIO88B_CHA_DEVICE` / `SIO88C_CHA_DEVICE` / `SIO88D_CHA_DEVICE` | `none` / `tek` / `terminal` / `plotter` / `printer` / `midi` / `serial` | `none` | What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend). |
+| `SIO88_CHB_DEVICE` / `SIO88B_CHB_DEVICE` / `SIO88C_CHB_DEVICE` / `SIO88D_CHB_DEVICE` | `none` / `tek` / `terminal` / `plotter` / `printer` / `midi` / `serial` | `none` | What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend). |
+| `SIO88_CHA_AUTOSTART` / `SIO88B_CHA_AUTOSTART` / `SIO88C_CHA_AUTOSTART` / `SIO88D_CHA_AUTOSTART` | on / off | `off` | Start the channel's companion program with cpmemu (tek: tek-display). |
+| `SIO88_CHB_AUTOSTART` / `SIO88B_CHB_AUTOSTART` / `SIO88C_CHB_AUTOSTART` / `SIO88D_CHB_AUTOSTART` | on / off | `off` | Start the channel's companion program with cpmemu (tek: tek-display). |
 
 ### Cromemco TU-ART serial
 
@@ -919,6 +927,8 @@ Each instance is one TU-ART channel; 0A carries the timers.
 | `TUART0A` / `TUART1A` / `TUART1B` | on / off | `off` | Fit this TU-ART. (The older form, a backend here such as TUART0A = cmd, also fits it and sets its channel backend.) |
 | `TUART0A_CHA` / `TUART1A_CHA` / `TUART1B_CHA` | serial backend | none | Channel backend. Not set = nothing attached (the channel is idle). |
 | `TUART0A_BAUD` / `TUART1A_BAUD` / `TUART1B_BAUD` | 0–1000000 | `0` | TX throttle in baud (0 = unthrottled). |
+| `TUART0A_CHA_DEVICE` / `TUART1A_CHA_DEVICE` / `TUART1B_CHA_DEVICE` | `none` / `tek` / `terminal` / `plotter` / `printer` / `midi` / `serial` | `none` | What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend). |
+| `TUART0A_CHA_AUTOSTART` / `TUART1A_CHA_AUTOSTART` / `TUART1B_CHA_AUTOSTART` | on / off | `off` | Start the channel's companion program with cpmemu (tek: tek-display). |
 
 ### IMSAI FIF floppy interface
 
@@ -951,6 +961,7 @@ Lights and switches in frontpanel-display; start the display first.
 | `FRONTPANEL_MODEL` | `imsai` / `altair` / `cromemco` | `imsai` | Which panel the display draws: IMSAI 8080, Altair 8800 or Cromemco Z-1. |
 | `FRONTPANEL_DISPLAY` | host:port | `127.0.0.1:13785` | frontpanel-display address. |
 | `FRONTPANEL_FPS` | 10–60 | `30` | Light frames per second sent to the display. |
+| `FRONTPANEL_AUTOSTART` | on / off | `off` | Start frontpanel-display with cpmemu (only when its host is this machine). |
 
 ### MITS 88-DCDD floppy controller
 
@@ -1001,6 +1012,7 @@ Stock software expects 0E/0F; moving it needs patched software.
 | `DAZZLER` | on / off | `off` | Install the Dazzler. |
 | `DAZZLER_BASE` | hex 00–FE | `0E` | Strapped port pair. Stock Dazzler software expects 0E; moving it needs patched software. |
 | `DAZZLER_DISPLAY` | host:port | none | dazzler-display address, e.g. 127.0.0.1:13750. |
+| `DAZZLER_AUTOSTART` | on / off | `off` | Start dazzler-display with cpmemu (needs DAZZLER_DISPLAY on this machine). |
 
 ### Cromemco SDI colour graphics
 
@@ -1013,6 +1025,7 @@ Port 40 is used only with SDI_48KTP; the 48KTP pages sit at 4000-FFFF when banke
 | `SDI_HOST` | IPv4 host | none | sdi-display host (unset = no display). |
 | `SDI_PORT_TCP` | 1–65535 | `13752` | sdi-display TCP port. |
 | `SDI_48KTP` | 0–2 | `0` | 48KTP dual-port RAM boards (banks 5/6 on port 40h, 4000-FFFF). |
+| `SDI_AUTOSTART` | on / off | `off` | Start sdi-display with cpmemu (needs SDI_HOST on this machine). |
 
 ### Cromemco bank select
 
@@ -1033,6 +1046,7 @@ Cromemco; ports 18-1F; decodes a 8-port block.
 | `D7A_HOST` | IPv4 host | `127.0.0.1` | d7a-player host. |
 | `D7A_PORT_TCP` | 1–65535 | `13753` | d7a-player TCP port. |
 | `D7A_DIG_IN_DEFAULT` | hex 00–FF | `00` | Digital-in value while the player is offline. |
+| `D7A_AUTOSTART` | on / off | `off` | Start d7a-player with cpmemu (only when its host is this machine). |
 
 ### Am9511 APU
 
@@ -1052,6 +1066,8 @@ Ports B0.
 | `SOUND_BASE` | hex 00–FF | `B0` | Bus port the card answers on. Also accepted: `SOUND_PORT`. |
 | `SOUND_HOST` | IPv4 host | `127.0.0.1` | sound-player host. |
 | `SOUND_PORT_TCP` | 1–65535 | `13751` | sound-player TCP port. |
+| `SOUND_CART` | path (relative to the .cnf) | none | Cartridge folder sound-player loads, e.g. ..\carts\tetris. Needed to start the player. |
+| `SOUND_AUTOSTART` | on / off | `off` | Start sound-player with cpmemu (only when its host is this machine). |
 
 ### Sound card MIDI UART (6850)
 

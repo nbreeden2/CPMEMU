@@ -41,6 +41,8 @@ static int         dump_schema  = 0;        /* --dump-schema */
 static int         dump_default = 0;        /* --dump-default-cnf */
 static int         dry_run      = 0;        /* --dry-run [FILE] */
 static const char *dry_run_file = NULL;
+static int         show_comp    = 0;        /* --show-companions [FILE] */
+static int         show_json    = 0;        /* --json (with --show-companions) */
 static int         catchup_cap_cli = -1;    /* --catchup-ms; -1 = not set */
 
 static volatile int stop_flag = 0;
@@ -149,6 +151,10 @@ static void usage(const char *argv0) {
         "                 file/line, port map, memory map, errors, and the exit\n"
         "                 code a real start would give (JSON). FILE, or the\n"
         "                 --profile, or CPMEMU.CNF next to the exe\n"
+        "  --show-companions [FILE] [--json]\n"
+        "                 list the companion programs a config uses (displays,\n"
+        "                 players) with the command line that starts each, then\n"
+        "                 exit. FILE as for --dry-run\n"
         "  --help         this message\n"
         "\n"
         "Runtime keys:\n"
@@ -204,6 +210,12 @@ static int parse_args(int argc, char **argv) {
             dry_run = 1;
             if (i + 1 < argc && strncmp(argv[i + 1], "--", 2) != 0)
                 dry_run_file = argv[++i];
+        } else if (strcmp(argv[i], "--show-companions") == 0) {
+            show_comp = 1;
+            if (i + 1 < argc && strncmp(argv[i + 1], "--", 2) != 0)
+                dry_run_file = argv[++i];
+        } else if (strcmp(argv[i], "--json") == 0) {
+            show_json = 1;
         } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             usage(argv[0]);
             return 1;
@@ -222,7 +234,11 @@ int main(int argc, char **argv) {
     /* Profile tooling: print to stdout and exit before anything starts. */
     if (dump_schema)  return tooling_dump_schema();
     if (dump_default) return tooling_dump_default_cnf();
-    if (dry_run) {
+    if (show_json && !show_comp) {
+        fprintf(stderr, "--json goes with --show-companions\n");
+        return 1;
+    }
+    if (dry_run || show_comp) {
         mem_rom_clear();
         g_config.control_port   = 13760;
         g_config.catchup_cap_ms = 100;
@@ -234,10 +250,12 @@ int main(int argc, char **argv) {
                                                           sizeof cnf_path)
                                 : config_path_next_to_exe(cnf_path,
                                                           sizeof cnf_path)) != 0) {
-            fprintf(stderr, "--dry-run: cannot locate the config\n");
+            fprintf(stderr, "%s: cannot locate the config\n",
+                    dry_run ? "--dry-run" : "--show-companions");
             return 2;
         }
-        return tooling_dry_run(cnf_path, dry_run_file || profile_cli);
+        if (dry_run) return tooling_dry_run(cnf_path, dry_run_file || profile_cli);
+        return tooling_show_companions(cnf_path, dry_run_file || profile_cli, show_json);
     }
 
     fprintf(stderr, "CPMEMU by " CPMEMU_AUTHOR " Version " CPMEMU_VERSION "\n");

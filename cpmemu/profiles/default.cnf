@@ -72,6 +72,14 @@ SIO2_CHA = cmd
 SIO2_CHA_BAUD = 9600
 # TX throttle in baud (0 = unthrottled).  [0-1000000]
 # SIO2_CHB_BAUD = 0
+# What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend).  [none | tek | terminal | plotter | printer | midi | serial]
+# SIO2_CHA_DEVICE = none
+# What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend).  [none | tek | terminal | plotter | printer | midi | serial]
+# SIO2_CHB_DEVICE = none
+# Start the channel's companion program with cpmemu (tek: tek-display).  [on | off]
+# SIO2_CHA_AUTOSTART = off
+# Start the channel's companion program with cpmemu (tek: tek-display).  [on | off]
+# SIO2_CHB_AUTOSTART = off
 # --- SIO2B: ports 22-25 28 ---
 # Install this SIO-2 (needs a channel backend that is not off).  [on | off]
 # SIO2B = on
@@ -85,6 +93,14 @@ SIO2_CHA_BAUD = 9600
 # SIO2B_CHA_BAUD = 0
 # TX throttle in baud (0 = unthrottled).  [0-1000000]
 # SIO2B_CHB_BAUD = 0
+# What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend).  [none | tek | terminal | plotter | printer | midi | serial]
+# SIO2B_CHA_DEVICE = none
+# What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend).  [none | tek | terminal | plotter | printer | midi | serial]
+# SIO2B_CHB_DEVICE = none
+# Start the channel's companion program with cpmemu (tek: tek-display).  [on | off]
+# SIO2B_CHA_AUTOSTART = off
+# Start the channel's companion program with cpmemu (tek: tek-display).  [on | off]
+# SIO2B_CHB_AUTOSTART = off
 # --- SIO2C: no default address - set SIO2C_BASE ---
 # Install this SIO-2 (needs a channel backend that is not off).  [on | off]
 # SIO2C = on
@@ -98,6 +114,14 @@ SIO2_CHA_BAUD = 9600
 # SIO2C_CHA_BAUD = 0
 # TX throttle in baud (0 = unthrottled).  [0-1000000]
 # SIO2C_CHB_BAUD = 0
+# What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend).  [none | tek | terminal | plotter | printer | midi | serial]
+# SIO2C_CHA_DEVICE = none
+# What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend).  [none | tek | terminal | plotter | printer | midi | serial]
+# SIO2C_CHB_DEVICE = none
+# Start the channel's companion program with cpmemu (tek: tek-display).  [on | off]
+# SIO2C_CHA_AUTOSTART = off
+# Start the channel's companion program with cpmemu (tek: tek-display).  [on | off]
+# SIO2C_CHB_AUTOSTART = off
 # --- SIO2D: no default address - set SIO2D_BASE ---
 # Install this SIO-2 (needs a channel backend that is not off).  [on | off]
 # SIO2D = on
@@ -111,6 +135,14 @@ SIO2_CHA_BAUD = 9600
 # SIO2D_CHA_BAUD = 0
 # TX throttle in baud (0 = unthrottled).  [0-1000000]
 # SIO2D_CHB_BAUD = 0
+# What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend).  [none | tek | terminal | plotter | printer | midi | serial]
+# SIO2D_CHA_DEVICE = none
+# What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend).  [none | tek | terminal | plotter | printer | midi | serial]
+# SIO2D_CHB_DEVICE = none
+# Start the channel's companion program with cpmemu (tek: tek-display).  [on | off]
+# SIO2D_CHA_AUTOSTART = off
+# Start the channel's companion program with cpmemu (tek: tek-display).  [on | off]
+# SIO2D_CHB_AUTOSTART = off
 
 # ===== MITS 88-2SIO serial (MITS) =====
 # Decodes a 4-port block.
@@ -127,6 +159,14 @@ SIO2_CHA_BAUD = 9600
 # SIO88_CHA_BAUD = 0
 # TX throttle in baud (0 = unthrottled).  [0-1000000]
 # SIO88_CHB_BAUD = 0
+# What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend).  [none | tek | terminal | plotter | printer | midi | serial]
+# SIO88_CHA_DEVICE = none
+# What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend).  [none | tek | terminal | plotter | printer | midi | serial]
+# SIO88_CHB_DEVICE = none
+# Start the channel's companion program with cpmemu (tek: tek-display).  [on | off]
+# SIO88_CHA_AUTOSTART = off
+# Start the channel's companion program with cpmemu (tek: tek-display).  [on | off]
+# SIO88_CHB_AUTOSTART = off
 # --- SIO88B: ports 14-17 ---
 # Install this 88-2SIO (needs a channel backend that is not off).  [on | off]
 # SIO88B = on
@@ -140,6 +180,14 @@ SIO2_CHA_BAUD = 9600
 # SIO88B_CHA_BAUD = 0
 # TX throttle in baud (0 = unthrottled).  [0-1000000]
 # SIO88B_CHB_BAUD = 0
+# What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend).  [none | tek | terminal | plotter | printer | midi | serial]
+# SIO88B_CHA_DEVICE = none
+# What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend).  [none | tek | terminal | plotter | printer | midi | serial]
+# SIO88B_CHB_DEVICE = none
+# Start the channel's companion program with cpmemu (tek: tek-display).  [on | off]
+# SIO88B_CHA_AUTOSTART = off
+# Start the channel's companion program with cpmemu (tek: tek-display).  [on | off]
+# SIO88B_CHB_AUTOSTART = off
 # --- SIO88C: no default address - set SIO88C_BASE ---
 # Install this 88-2SIO (needs a channel backend that is not off).  [on | off]
 # SIO88C = on
@@ -153,6 +201,14 @@ SIO2_CHA_BAUD = 9600
 # SIO88C_CHA_BAUD = 0
 # TX throttle in baud (0 = unthrottled).  [0-1000000]
 # SIO88C_CHB_BAUD = 0
+# What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend).  [none | tek | terminal | plotter | printer | midi | serial]
+# SIO88C_CHA_DEVICE = none
+# What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend).  [none | tek | terminal | plotter | printer | midi | serial]
+# SIO88C_CHB_DEVICE = none
+# Start the channel's companion program with cpmemu (tek: tek-display).  [on | off]
+# SIO88C_CHA_AUTOSTART = off
+# Start the channel's companion program with cpmemu (tek: tek-display).  [on | off]
+# SIO88C_CHB_AUTOSTART = off
 # --- SIO88D: no default address - set SIO88D_BASE ---
 # Install this 88-2SIO (needs a channel backend that is not off).  [on | off]
 # SIO88D = on
@@ -166,6 +222,14 @@ SIO2_CHA_BAUD = 9600
 # SIO88D_CHA_BAUD = 0
 # TX throttle in baud (0 = unthrottled).  [0-1000000]
 # SIO88D_CHB_BAUD = 0
+# What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend).  [none | tek | terminal | plotter | printer | midi | serial]
+# SIO88D_CHA_DEVICE = none
+# What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend).  [none | tek | terminal | plotter | printer | midi | serial]
+# SIO88D_CHB_DEVICE = none
+# Start the channel's companion program with cpmemu (tek: tek-display).  [on | off]
+# SIO88D_CHA_AUTOSTART = off
+# Start the channel's companion program with cpmemu (tek: tek-display).  [on | off]
+# SIO88D_CHB_AUTOSTART = off
 
 # ===== Cromemco TU-ART serial (Cromemco) =====
 # Each instance is one TU-ART channel; 0A carries the timers.
@@ -176,6 +240,10 @@ SIO2_CHA_BAUD = 9600
 # TUART0A_CHA =
 # TX throttle in baud (0 = unthrottled).  [0-1000000]
 # TUART0A_BAUD = 0
+# What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend).  [none | tek | terminal | plotter | printer | midi | serial]
+# TUART0A_CHA_DEVICE = none
+# Start the channel's companion program with cpmemu (tek: tek-display).  [on | off]
+# TUART0A_CHA_AUTOSTART = off
 # --- TUART1A: ports 20-24 ---
 # Fit this TU-ART. (The older form, a backend here such as TUART0A = cmd, also fits it and sets its channel backend.)  [on | off]
 # TUART1A = on
@@ -183,6 +251,10 @@ SIO2_CHA_BAUD = 9600
 # TUART1A_CHA =
 # TX throttle in baud (0 = unthrottled).  [0-1000000]
 # TUART1A_BAUD = 0
+# What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend).  [none | tek | terminal | plotter | printer | midi | serial]
+# TUART1A_CHA_DEVICE = none
+# Start the channel's companion program with cpmemu (tek: tek-display).  [on | off]
+# TUART1A_CHA_AUTOSTART = off
 # --- TUART1B: ports 50-54 ---
 # Fit this TU-ART. (The older form, a backend here such as TUART0A = cmd, also fits it and sets its channel backend.)  [on | off]
 # TUART1B = on
@@ -190,6 +262,10 @@ SIO2_CHA_BAUD = 9600
 # TUART1B_CHA =
 # TX throttle in baud (0 = unthrottled).  [0-1000000]
 # TUART1B_BAUD = 0
+# What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend).  [none | tek | terminal | plotter | printer | midi | serial]
+# TUART1B_CHA_DEVICE = none
+# Start the channel's companion program with cpmemu (tek: tek-display).  [on | off]
+# TUART1B_CHA_AUTOSTART = off
 
 # ===== IMSAI FIF floppy interface (IMSAI) =====
 # Ports: FD
@@ -221,6 +297,8 @@ FIF_DISKMAP = ..\disks\FIF\diskmap.json
 # FRONTPANEL_DISPLAY = 127.0.0.1:13785
 # Light frames per second sent to the display.  [10-60]
 # FRONTPANEL_FPS = 30
+# Start frontpanel-display with cpmemu (only when its host is this machine).  [on | off]
+# FRONTPANEL_AUTOSTART = off
 
 # ===== MITS 88-DCDD floppy controller (MITS) =====
 # Ports: 08-0A
@@ -274,6 +352,8 @@ FIF_DISKMAP = ..\disks\FIF\diskmap.json
 # DAZZLER_BASE = 0E
 # dazzler-display address, e.g. 127.0.0.1:13750.  [host:port]
 # DAZZLER_DISPLAY =
+# Start dazzler-display with cpmemu (needs DAZZLER_DISPLAY on this machine).  [on | off]
+# DAZZLER_AUTOSTART = off
 
 # ===== Cromemco SDI colour graphics (Cromemco) =====
 # Ports: 80-83
@@ -286,6 +366,8 @@ FIF_DISKMAP = ..\disks\FIF\diskmap.json
 # SDI_PORT_TCP = 13752
 # 48KTP dual-port RAM boards (banks 5/6 on port 40h, 4000-FFFF).  [0-2]
 # SDI_48KTP = 0
+# Start sdi-display with cpmemu (needs SDI_HOST on this machine).  [on | off]
+# SDI_AUTOSTART = off
 
 # ===== Cromemco bank select (Cromemco) =====
 # Ports: 40
@@ -306,6 +388,8 @@ FIF_DISKMAP = ..\disks\FIF\diskmap.json
 # D7A_PORT_TCP = 13753
 # Digital-in value while the player is offline.  [hex 00-FF]
 # D7A_DIG_IN_DEFAULT = 00
+# Start d7a-player with cpmemu (only when its host is this machine).  [on | off]
+# D7A_AUTOSTART = off
 
 # ===== Am9511 APU =====
 # Ports: A2-A3
@@ -323,6 +407,10 @@ FIF_DISKMAP = ..\disks\FIF\diskmap.json
 # SOUND_HOST = 127.0.0.1
 # sound-player TCP port.  [1-65535]
 # SOUND_PORT_TCP = 13751
+# Cartridge folder sound-player loads, e.g. ..\carts\tetris. Needed to start the player.  [path, relative to this file]
+# SOUND_CART =
+# Start sound-player with cpmemu (only when its host is this machine).  [on | off]
+# SOUND_AUTOSTART = off
 
 # ===== Sound card MIDI UART (6850) =====
 # Ports: B2-B3 (moves with the base)
