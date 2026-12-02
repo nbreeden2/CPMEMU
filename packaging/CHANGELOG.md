@@ -3,6 +3,11 @@ CPMEMU changelog
 
 Newest first.
 
+## 1.3 - unreleased
+
+Companions
+  - The startup splash screen (splash.exe, emu.bmp) is gone.
+
 ## 1.2 - unreleased
 
 Front panel (new)
