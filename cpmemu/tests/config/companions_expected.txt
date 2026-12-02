@@ -1,5 +1,5 @@
 == altair.cnf (exit 0)
-frontpanel-display.exe --port 13785                  manual
+No companion programs.
 == altair63k.cnf (exit 0)
 No companion programs.
 == altair8mb.cnf (exit 0)

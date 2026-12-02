@@ -15,8 +15,8 @@ SIO88   = on    # ports 10-13     - Altair 88-2SIO serial (console, below)
 
 # Graphical Altair 8800 front panel (FRONT_PANEL.md): start
 # frontpanel-display.exe first, then uncomment these two lines.
-FRONTPANEL       = on
-FRONTPANEL_MODEL = altair
+# FRONTPANEL       = on
+# FRONTPANEL_MODEL = altair
 
 # DCDD drive mounts (a dedicated include so MON> DCDD MOUNT can rewrite it).
 INCLUDE DCDD.disks.cnf
