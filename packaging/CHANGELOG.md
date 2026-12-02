@@ -8,7 +8,7 @@ Newest first.
 Companions
   - The startup splash screen (splash.exe, emu.bmp) is gone.
 
-## 1.2 - unreleased
+## 1.2 - 2026-12-01
 
 Front panel (new)
   - frontpanel-display.exe: working IMSAI 8080, Altair 8800 and Cromemco
