@@ -2,7 +2,7 @@ SDL3 (Simple DirectMedia Layer 3) - SDL3.dll
 =============================================
 
 The graphics/audio companion programs (dazzler-display, tek-display,
-d7a-player, splash) use SDL3, redistributed here as SDL3.dll.
+d7a-player, sdi-display, frontpanel-display) use SDL3, redistributed here as SDL3.dll.
 
 SDL3 is licensed under the zlib license:
 

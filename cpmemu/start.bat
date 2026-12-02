@@ -7,13 +7,6 @@ rem fdcServer.exe when you're done).
 
 pushd "%~dp0"
 
-rem Show a splash window while the rest of the toolchain starts up.
-rem Backgrounded so fdcServer + cpmemu don't wait on it; the splash
-rem closes itself after a few seconds (or on click / keypress).
-if exist "..\splash\build\splash.exe" if exist emu.bmp (
-    start "" /B "..\splash\build\splash.exe" emu.bmp 3
-)
-
 rem Read the active FIF= backend from build\CPMEMU.CNF. Comment lines start
 rem with # and are skipped by findstr's "^FIF" anchor; the token1==FIF test
 rem then ignores FIF_DISKMAP / FIF_HOST / FIF_PORT (whose first token differs).

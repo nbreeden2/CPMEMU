@@ -2,7 +2,7 @@ CPMEMU - first-party code and assets
 ====================================
 
 The CPMEMU emulator (cpmemu.exe) and its companion programs authored for this
-project - dazzler-display, tek-display, d7a-player, splash, the sound-player
+project - dazzler-display, tek-display, d7a-player, sdi-display, the sound-player
 Python program, frontpanel-display (its own code; the panel library and
 artwork it uses are covered by frontpanel.txt), the fifc disk core, the ROM/monitor images built here, the
 configuration files, and the demo .COM programs authored for CPMEMU - are

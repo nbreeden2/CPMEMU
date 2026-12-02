@@ -1,0 +1,371 @@
+# Companion programs: launched from the profile
+
+Status: DESIGN, agreed with Neil 2026-12-02. Implementation not started.
+
+## Contents
+
+1. Why
+2. Decisions so far
+3. The companions
+4. New profile keys
+5. `cpmemu --show-companions`
+6. Autostart
+7. Focus
+8. Console and logging
+9. Profile editor changes
+10. Retiring the splash screen and the generated GameNight.bat
+11. Open questions
+12. Implementation order
+
+## 1. Why
+
+A profile says which cards are in the machine. The windows and players
+those cards talk to (the companion programs) are started by hand, or by a
+`.bat` that someone keeps in step with the profile. `GameNight.bat` works
+only because its arguments happen to match `GameNight.cnf`. For example,
+`tek-display.exe --connect 13770` matches `[SIO2] CHB = tcp-listen:13770`.
+Change the port in the profile editor and the launcher breaks without any
+error.
+
+The fix: the profile becomes the only record of what to start. cpmemu
+works out each companion's command line from the profile it has loaded,
+can print those command lines, and can start the companions itself.
+
+## 2. Decisions so far
+
+Agreed with Neil, 2026-12-02:
+
+- **Say what is plugged in.** New keys record what is attached to a
+  serial channel (`CHB_DEVICE = tek`) and which sound cartridge to load
+  (`SOUND_CART`).
+- **Autostart, per companion.** A checkbox in the editor (an `_AUTOSTART`
+  key in the profile) tells cpmemu to start that companion itself.
+- **Command lines in the profile.** For every companion, the profile shows
+  the command that starts it, written as an editor-maintained comment line.
+- **`cpmemu --profile X --show-companions`** prints the command lines.
+- **GameNight autostarts everything.**
+- **cpmemu keeps focus.** After the companions open, the cpmemu console
+  must be the active window.
+- **Companion output leaves the console.** Messages from companion
+  programs must not bury the `MON>` prompt.
+- **The splash screen goes.** It adds nothing.
+
+Rejected: a generated `.bat` with an editor-maintained section and a
+hand-maintained section. Autostart removes the need for it. A `.bat` that
+stays is written by hand only.
+
+## 3. The companions
+
+Where each companion's settings come from, as the code stands now:
+
+| Started when | Program | Arguments, from the profile | Default port | Who connects |
+|---|---|---|---|---|
+| `DAZZLER = on` | `dazzler-display.exe` | `<port>` positional, from `DAZZLER_DISPLAY` host:port | 13750 | cpmemu connects to it |
+| `SDI = on` | `sdi-display.exe` | `<port>` positional, from `SDI_PORT_TCP` (`SDI_HOST`) | 13752 | cpmemu connects to it |
+| `D7A = on` | `d7a-player.exe` | `<port>` positional, from `D7A_PORT_TCP` (`D7A_HOST`) | 13753 | cpmemu connects to it |
+| `SOUND = on` | `sound-player.exe` | `--cart <SOUND_CART> --port <SOUND_PORT_TCP>` (`SOUND_HOST`) | 13751 | cpmemu connects to it |
+| `FRONTPANEL = on` | `frontpanel-display.exe` | `--port <port>` from `FRONTPANEL_DISPLAY` | 13785 | cpmemu connects to it |
+| a channel with `_DEVICE = tek` | `tek-display.exe` | `--connect <port>` from that channel's `tcp-listen:PORT` | 13770 | **it connects to cpmemu** |
+
+Notes:
+
+- **Startup order.** cpmemu already retries its outgoing connections once
+  a second (Dazzler and SDI) or with a backoff (D+7A), so a display that
+  opens a moment late is fine. Tek is the other way round: `tek-display`
+  connects to cpmemu, so cpmemu must open its `tcp-listen` socket first.
+  Autostart therefore runs after cards and serial backends are set up
+  (section 6).
+- **The front panel follows `FRONTPANEL`, not `CPA`.** `CPA` is the IMSAI
+  CP-A card on port FF. `FRONTPANEL` turns on the graphical panel
+  display. GameNight has `CPA = on` and no `FRONTPANEL`, so no panel
+  window opens.
+- **The modem needs no companion.** `modem:listen=2323` is reached by
+  whatever terminal program you point at it.
+- **The MIDI UART** (`SOUND_MIDI`) drives a Windows MIDI device, not a
+  companion.
+
+## 4. New profile keys
+
+### 4.1 What is plugged into a serial channel
+
+Per channel, beside the existing `CHA` / `CHB` / `_BAUD` keys, in the same
+styles the parser already accepts:
+
+```
+[SIO2]
+CHB        = tcp-listen:13770
+CHB_BAUD   = 1200
+CHB_DEVICE = tek
+```
+
+or flat: `SIO2_CHB_DEVICE = tek`.
+
+- Values:
+
+  | Value | Meaning | Companion |
+  |---|---|---|
+  | `none` | nothing, or not said (the default) | - |
+  | `tek` | Tek 4010 terminal | `tek-display` |
+  | `terminal` | a terminal program (Tera Term for XMODEM, say) | - |
+  | `plotter` | pen plotter (HPGL) | the HP plotter window, once it exists |
+  | `printer` | serial printer | - |
+  | `midi` | MIDI device on a serial channel | - |
+  | `serial` | some other serial device | - |
+
+  Only `tek` starts a companion today. The others are accepted and
+  recorded now so profiles can say what is attached. `plotter` gains its
+  companion when the HP plotter program is built. The rest have none
+  planned; to give one a companion later, add a row to
+  `companions_resolve()` (section 5).
+- It only describes the wiring and changes nothing in the emulator.
+- Applies to every serial card with channels: SIO-2, 88-2SIO and TU-ART.
+- Validation: `_DEVICE = tek` on a backend other than `tcp-listen:PORT`
+  is a warning ("tek needs tcp-listen to autostart"), not an error. A Tek
+  on `com:` is a real terminal on a real port, which is allowed.
+
+### 4.2 Sound cartridge
+
+`SOUND_CART = carts\tetris`, a path relative to the folder cpmemu runs
+in, as the `.bat` uses today. Without it, the sound player has nothing to
+load (`--cart` is required), so the companion can't be started and
+`--show-companions` says so.
+
+### 4.3 Autostart
+
+One on/off key per companion:
+
+| Key | Starts |
+|---|---|
+| `DAZZLER_AUTOSTART` | dazzler-display |
+| `SDI_AUTOSTART` | sdi-display |
+| `D7A_AUTOSTART` | d7a-player |
+| `SOUND_AUTOSTART` | sound-player |
+| `FRONTPANEL_AUTOSTART` | frontpanel-display |
+| `<card>_<ch>_AUTOSTART` (`[SIO2] CHB_AUTOSTART`) | the channel's `_DEVICE` companion |
+
+- Default `off`, matching "all cards default OFF".
+- Ignored, with a dry-run note, when the card is off, when the host is not
+  local (anything but `127.0.0.1` or `localhost`), or when the companion
+  can't be started (no `SOUND_CART`, Tek not on `tcp-listen`).
+
+### 4.4 Each key also needs
+
+The usual: parsing in `config.c`, an entry in the card's schema
+descriptor (so the editor shows it), the `tests\config\keys.py` check, and
+a GUIDE Appendix A regeneration.
+
+## 5. `cpmemu --show-companions`
+
+```
+cpmemu --profile GameNight --show-companions
+```
+
+Parses the profile exactly as `--dry-run` does (no CPU, no sockets), then
+prints one line per companion:
+
+```
+dazzler-display.exe 13750                         autostart
+sdi-display.exe 13752                             autostart
+d7a-player.exe 13753                              autostart
+sound-player.exe --cart carts\tetris --port 13751 autostart
+tek-display.exe --connect 13770                   autostart  (SIO2 CHB)
+```
+
+and a line with the reason for each companion it can't start ("SDI_HOST
+is 192.168.1.20: start sdi-display on that machine").
+
+- `--show-companions --json` gives the same as JSON for the profile
+  editor. `--dry-run` output gains the same `companions` block.
+- It lives in `tooling.c` with the other tooling flags. The command-line
+  builder is one function, `companions_resolve()`, used by
+  `--show-companions`, `--dry-run` and autostart. That is the only place
+  the mapping in section 3 is written.
+- The editor gets everything through cpmemu, as it does with
+  `--dump-schema` and `--dry-run`, so it never has its own copy of the
+  rules.
+
+## 6. Autostart
+
+When cpmemu starts with a profile that has autostart companions:
+
+1. Parse the profile, set up cards and serial backends (so Tek's
+   `tcp-listen` socket is open).
+2. For each autostart companion from `companions_resolve()`:
+   - **Skip if it is already running.** Try to connect to its port (for
+     Tek, check for a client), and skip it if something answers, with a
+     log line. A second display on the same port fails or fights over it.
+   - **Find the exe** next to `cpmemu.exe` (the package layout). In the
+     dev tree the programs are in their own `build\` folders, so fall back
+     to `..\..\<name>\build\<name>.exe`. Not found is a warning, not a
+     startup failure: the machine still runs, without that window.
+   - **Start it** with `CreateProcess`:
+     - in a Windows job object set to close all its processes when cpmemu
+       exits, so the windows go away with cpmemu even if it crashes. This
+       replaces `--exit-on-disconnect` for autostarted companions, and
+       `stop.bat` is only needed for hand-started ones;
+     - with stdout and stderr redirected to its log file (section 8);
+     - with `CREATE_NO_WINDOW` for the console programs (`d7a-player`,
+       `sound-player`), so they don't open a console window;
+     - with the focus settings from section 7.
+3. Bring the cpmemu console to the front (section 7) and show `MON>`.
+
+CPMEMUTK (the headless build tool) ignores every autostart key.
+
+Risk to check: `sound-player.exe` is a PyInstaller one-file build. Killing
+it when the job closes may leave its `_MEI*` temp folder behind. If so,
+close it politely first (autostart passes `--exit-on-disconnect`, so it
+exits when cpmemu's connection drops) and
+let the job object act only as a backstop.
+
+## 7. Focus
+
+The cpmemu console must be the active window once the companions are
+open. Windows only lets the program currently in front pass focus on, and
+often blocks a program from taking it back, so the plan is to stop the
+companion windows taking focus in the first place:
+
+1. **Primary:** set `SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0` in the environment
+   passed to each companion. All the display programs are SDL3, and SDL
+   reads its settings from environment variables, so their windows open
+   without taking focus. No change to the companion programs is needed.
+   Also set `STARTUPINFO.wShowWindow = SW_SHOWNOACTIVATE`.
+2. **Backup:** after each companion is idle (`WaitForInputIdle`, 2 second
+   limit), cpmemu calls `SetForegroundWindow(GetConsoleWindow())`. It is
+   allowed to, because it was in front when the user started it.
+3. **Windows Terminal:** there the console window belongs to the terminal
+   app, not to cpmemu, so step 2 may do nothing. Step 1 still works, which
+   is why it comes first. Test both classic conhost and Windows Terminal.
+
+The windows still open on top of each other wherever Windows puts them.
+Saving window positions is outside this design.
+
+## 8. Console and logging
+
+### 8.1 Where the noise comes from
+
+- The displays (`dazzler`, `sdi`, `tek`, `frontpanel`) are built as
+  Windows GUI programs, so their output goes nowhere today. They are not
+  the problem.
+- `d7a-player` is a console program, and `GameNight.bat` starts it with
+  `start /B`, so it shares and writes into cpmemu's console.
+- cpmemu's own background messages, such as
+  `dazzler: cannot reach display at ... (will retry)`, appear at random
+  times and leave `MON>` above the last line.
+
+### 8.2 Companion output goes to log files
+
+Autostarted companions write to `logs\<program>.log` next to cpmemu.exe,
+replaced on each start. Their output never reaches the console. For the GUI
+programs this also captures output that is lost today.
+
+### 8.3 cpmemu's background messages
+
+All of cpmemu's background messages (connect, disconnect, retry, companion
+started or skipped) go through one function, which:
+
+- always appends the message to `logs\cpmemu.log`;
+- **at `MON>`:** clears the input line, prints the message, and redraws
+  `MON>` with whatever had been half-typed, so the prompt is always the
+  last line;
+- **while CP/M owns the console:** prints nothing, because the console
+  then belongs to the guest program and a message would corrupt its
+  screen. The next `MON>` prompt says "3 new log messages (LOG to view)".
+
+Startup messages printed before the first `MON>` stay as they are.
+
+### 8.4 Reading the logs
+
+- `MON> LOG` shows the last 20 lines of `cpmemu.log`. `MON> LOG DAZZLER`
+  (or `SDI`, `D7A`, `SOUND`, `TEK`, `PANEL`) shows that companion's log.
+  As with all MON> commands, a unique prefix of two or more letters works.
+- `cpmemu --log-window` (optional, later) opens a minimized window that
+  shows the logs as they grow. Not the default: it is one more window
+  competing for focus.
+
+## 9. Profile editor changes
+
+This reverses the PROFILE_EDITOR.md non-goal "launching cpmemu or its
+companion programs". The editor still launches nothing. It edits the keys
+that tell cpmemu what to launch. That section should be updated to say
+so.
+
+- **Card panels** gain an "Start automatically" checkbox (the `_AUTOSTART`
+  key), greyed out with the reason when it doesn't apply (remote host, no
+  cartridge).
+- **Serial channel forms** gain a "Plugged in" drop-down (`_DEVICE`).
+- **Sound panel** gains a cartridge picker (a folder under `carts\`).
+- **Each card panel shows its companion's command line,** read-only with
+  a copy button, from `--dry-run`'s `companions` block. It is always
+  current because it updates with every validate.
+- **Command comment lines in the file.** On save, the editor writes each
+  companion's command as a comment with its own prefix, on the line after
+  the card's on/off key:
+
+  ```
+  DAZZLER = on        # ports 0E, 0F    - Cromemco Dazzler graphics
+  #> dazzler-display.exe 13750
+  ```
+
+  The editor rewrites every `#>` line on save and adds or removes them as
+  cards change. It never touches ordinary `#` comments. If someone edits a
+  profile by hand and a `#>` line goes stale, the next editor save fixes
+  it, and `--dry-run` warns about a `#>` line that doesn't match.
+  `.cnf` comments are ASCII only, as today.
+
+## 10. Retiring the splash screen and the generated GameNight.bat
+
+### 10.1 Splash
+
+Remove:
+
+- the `splash\` project;
+- `splash.exe` and `emu.bmp` from the package (`make-dist.ps1` build
+  checks, file list and README text);
+- the splash lines in `cpmemu\start.bat` and in the packaged `start.bat`
+  and `GameNight.bat`;
+- `splash.exe` from the `stop.bat` kill list.
+
+### 10.2 GameNight
+
+- `GameNight.cnf` gains the new keys and `_AUTOSTART = on` for Dazzler,
+  SDI, D+7A, sound and the Tek on `SIO2` CHB, plus
+  `SOUND_CART = carts\tetris`. The header comment that lists the start
+  commands by hand is replaced by the `#>` lines.
+- `GameNight.bat` stays, as one hand-written line,
+  `cpmemu.exe --profile GameNight`, so users can double-click it. The
+  text that `make-dist.ps1` builds into it goes, and the packager copies
+  the hand-written file instead.
+
+## 11. Open questions
+
+Answered by Neil, 2026-12-02:
+
+1. **Key names:** `_AUTOSTART` and `_DEVICE`, as proposed.
+2. **`_DEVICE` values:** add `plotter`, `printer`, `midi` and `serial`
+   for future use (table in section 4.1).
+3. **Tek in GameNight:** autostart it, like the Dazzler and the others.
+4. **Log location:** `logs\` next to cpmemu.exe.
+5. **Keep `GameNight.bat`:** yes, as the one hand-written line
+   `cpmemu.exe --profile GameNight`, for double-clicking (10.2).
+
+No questions open.
+
+## 12. Implementation order
+
+Each step builds, passes the existing tests, and is committed on its own.
+
+1. **Splash removal** (section 10.1). Standalone.
+2. **Keys and resolution:** the new keys in `config.c` and the schema,
+   `companions_resolve()`, `--show-companions` (text and `--json`), the
+   `companions` block in `--dry-run`. Test: a script compares
+   `--show-companions` for every shipped profile with expected output.
+3. **Logging:** the background-message function, the prompt redraw,
+   `logs\cpmemu.log`, `MON> LOG`. Useful on its own, before autostart.
+4. **Autostart:** the job object, the already-running check, finding the
+   exe, log redirection, and focus (section 7). Test by hand in conhost and
+   Windows Terminal, checking which window has focus through an internal
+   hook (no real mouse or screen capture).
+5. **Profile editor:** checkboxes, drop-down, cartridge picker, command
+   display, `#>` lines on save. Update the PROFILE_EDITOR.md non-goals.
+6. **GameNight and packaging:** update `GameNight.cnf`, retire the
+   generated `GameNight.bat`, update README.txt, GUIDE and the CHANGELOG.

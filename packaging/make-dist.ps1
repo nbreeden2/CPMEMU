@@ -113,7 +113,7 @@ if ($missing.Count -gt 0) {
     Write-Host ""
     Write-Host "Build hints:" -ForegroundColor Yellow
     Write-Host "  cpmemu.exe .......... cpmemu\build.bat"
-    Write-Host "  *-display / splash .. each dir's build.bat"
+    Write-Host "  *-display .......... each dir's build.bat"
     Write-Host "  sound-player.exe .... sound-player\build-exe.bat"
     Write-Host "  profile-editor.exe .. profile-editor\build.bat"
     Write-Host "  frontpanel-display .. frontpanel-display\build.bat"
@@ -260,7 +260,6 @@ rem CPMEMU launcher. The default FIF backend (internal) serves disks in-process,
 rem so nothing else needs to run. See docs\GUIDE.md for full details.
 pushd "%~dp0"
 
-if exist splash.exe if exist emu.bmp start "" /B splash.exe emu.bmp 3
 
 rem fdcServer is NOT part of this package. Only the developer "fdcserver"
 rem backend uses it; warn if the config selects that but keep going.
@@ -284,7 +283,7 @@ Set-Content -LiteralPath (Dst 'start.bat') -Value $startBat -Encoding Ascii
 $stopBat = @'
 @echo off
 rem Stop CPMEMU and its companion windows.
-for %%P in (cpmemu.exe dazzler-display.exe sdi-display.exe tek-display.exe d7a-player.exe sound-player.exe splash.exe profile-editor.exe frontpanel-display.exe) do (
+for %%P in (cpmemu.exe dazzler-display.exe sdi-display.exe tek-display.exe d7a-player.exe sound-player.exe profile-editor.exe frontpanel-display.exe) do (
     taskkill /F /IM %%P >NUL 2>&1
 )
 echo Stopped.
@@ -297,7 +296,6 @@ rem Game Night showcase: sound + Dazzler + SDI (with 48KTP) + Tek 4010 + D+7A + 
 rem The GameNight profile enables the SDI's 48KTP dual-port RAM (SDI_48KTP=2),
 rem so 48K colour modes run under CP/M. Companions launch first, then cpmemu.
 pushd "%~dp0"
-start "" /B splash.exe emu.bmp 5
 rem --exit-on-disconnect: the player closes when cpmemu does (it runs
 rem minimized in its own console, so Ctrl-Break never reaches it).
 start "sound-player" /MIN sound-player.exe --cart carts\tetris --exit-on-disconnect
@@ -355,7 +353,6 @@ WHAT'S HERE
   d7a-player.exe .......... Cromemco D+7A analog/audio
   sound-player.exe ........ chiptune / SID / MIDI cartridge player
   frontpanel-display.exe .. graphical IMSAI / Altair / Z-1 front panel
-  splash.exe .............. startup splash
   CPMEMU.CNF .............. main configuration (see docs\GUIDE.md section 5)
   profiles\ ............... alternate configs: run  cpmemu.exe --profile NAME
   disks\ .................. CP/M disk images + diskmap.json (drive letters)

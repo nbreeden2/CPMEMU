@@ -22,7 +22,6 @@
         @{ Src = 'tek-display/build/tek-display.exe';             Dst = 'tek-display.exe' }
         @{ Src = 'sdi-display/build/sdi-display.exe';             Dst = 'sdi-display.exe' }
         @{ Src = 'd7a-player/build/d7a-player.exe';               Dst = 'd7a-player.exe' }
-        @{ Src = 'splash/build/splash.exe';                       Dst = 'splash.exe' }
         # graphical IMSAI / Altair / Cromemco Z-1 front panel (FRONT_PANEL.md);
         # loads panels\<model>\ from beside itself (see Dirs below)
         @{ Src = 'frontpanel-display/build/frontpanel-display.exe'; Dst = 'frontpanel-display.exe' }
@@ -37,7 +36,6 @@
 
         # config + launch assets
         @{ Src = 'cpmemu/CPMEMU.CNF';                             Dst = 'CPMEMU.CNF' }
-        @{ Src = 'cpmemu/emu.bmp';                                Dst = 'emu.bmp' }
         @{ Src = 'cpmemu/build/modem-phonebook.txt';             Dst = 'modem-phonebook.txt' }
         @{ Src = 'd7a-player/build/d7a-player.cnf';               Dst = 'd7a-player.cnf' }
     )
