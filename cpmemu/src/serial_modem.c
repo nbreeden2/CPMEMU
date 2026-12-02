@@ -1,3 +1,4 @@
+#include "bglog.h"
 #include "serial_modem.h"
 #include "tty.h"
 #include "trace.h"
@@ -560,7 +561,7 @@ static void try_accept_inbound(mm_t *m) {
                                       && m->sock == INVALID_SOCKET);
     if (!idle) {
         closesocket(c);
-        fprintf(stderr,
+        bglog(
                 "serial_modem: rejected inbound (modem busy)\n");
         return;
     }
@@ -574,7 +575,7 @@ static void try_accept_inbound(mm_t *m) {
     m->last_ring_ms    = 0;       /* fire first RING immediately */
     m->rings_emitted   = 0;
 
-    fprintf(stderr, "serial_modem: inbound caller - ringing\n");
+    bglog("serial_modem: inbound caller - ringing\n");
 }
 
 /* Drive ringing state: emit RING\r\n at cadence, watch for caller
@@ -600,7 +601,7 @@ static void pump_ringing(mm_t *m) {
         m->mode          = MM_COMMAND;
         m->rings_emitted = 0;
         m->last_ring_ms  = 0;
-        fprintf(stderr, "serial_modem: caller hung up before answer\n");
+        bglog("serial_modem: caller hung up before answer\n");
         return;
     }
 
@@ -613,7 +614,7 @@ static void pump_ringing(mm_t *m) {
         m->mode          = MM_COMMAND;
         m->rings_emitted = 0;
         m->last_ring_ms  = 0;
-        fprintf(stderr, "serial_modem: caller answer timeout\n");
+        bglog("serial_modem: caller answer timeout\n");
         return;
     }
 
@@ -637,7 +638,7 @@ static void pump_ringing(mm_t *m) {
         m->rings_emitted = 0;
         m->last_ring_ms  = 0;
         emit_result(m, MR_CONNECT);
-        fprintf(stderr, "serial_modem: auto-answered after %u rings\n",
+        bglog("serial_modem: auto-answered after %u rings\n",
                 (unsigned)m->s_regs[0]);
     }
 }

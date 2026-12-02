@@ -1,3 +1,4 @@
+#include "bglog.h"
 #include "cromemco_sdi.h"
 #include "s100.h"
 #include "trace.h"
@@ -267,7 +268,7 @@ static void close_socket(void) {
 
 static void warn_unreach(void) {
     if (!sdi.warned_unreach) {
-        fprintf(stderr, "sdi: cannot reach display at %s:%d (will retry)\n",
+        bglog("sdi: cannot reach display at %s:%d (will retry)\n",
                 sdi.host, sdi.port_tcp);
         sdi.warned_unreach = 1;
     }
@@ -648,7 +649,7 @@ static void sdi_tick(void) {
             sdi.last_disp_page = -1;
             sdi.last_frame_ms = 0;     /* ... on the next pass, immediately  */
             sdi.last_full_ms = now;
-            fprintf(stderr, "sdi: display connected at %s:%d\n",
+            bglog("sdi: display connected at %s:%d\n",
                     sdi.host, sdi.port_tcp);
         }
         return;

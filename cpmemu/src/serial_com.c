@@ -1,3 +1,4 @@
+#include "bglog.h"
 #include "serial_com.h"
 #include "tty.h"
 
@@ -61,7 +62,7 @@ static void pump_recv(com_backend_t *c) {
             /* Hard failure (device removed, driver glitch). Close
              * the handle so we stop trying. */
             DWORD err = GetLastError();
-            fprintf(stderr, "%s: ReadFile failed (err %lu), closing\n",
+            bglog("%s: ReadFile failed (err %lu), closing\n",
                     c->base.name, (unsigned long)err);
             CloseHandle(c->h);
             c->h = INVALID_HANDLE_VALUE;
@@ -105,7 +106,7 @@ static void com_tx(serial_backend_t *b, uint8_t val) {
     DWORD written = 0;
     if (!WriteFile(c->h, &val, 1, &written, NULL)) {
         DWORD err = GetLastError();
-        fprintf(stderr, "%s: WriteFile failed (err %lu), closing\n",
+        bglog("%s: WriteFile failed (err %lu), closing\n",
                 c->base.name, (unsigned long)err);
         CloseHandle(c->h);
         c->h = INVALID_HANDLE_VALUE;

@@ -16,4 +16,11 @@ void monitor_enter(void);
  * emulator is currently in MON> or running CP/M. */
 int  monitor_is_active(void);
 
+/* Show a background message (bglog.c) if the MON> prompt is waiting for
+ * input: clear the input line, print `msg`, then redraw the prompt and
+ * whatever was half-typed. Returns 1 if shown, 0 if the prompt isn't
+ * waiting (the caller counts it instead). Console only: control-protocol
+ * clients don't see it. */
+int  monitor_show_message(const char *msg);
+
 #endif

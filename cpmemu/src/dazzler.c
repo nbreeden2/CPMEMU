@@ -1,3 +1,4 @@
+#include "bglog.h"
 #include "dazzler.h"
 #include "s100.h"
 #include "memory.h"
@@ -153,7 +154,7 @@ static void close_socket(void) {
 /* Warn once per disconnection, then stay quiet on repeated retries. */
 static void warn_unreach(void) {
     if (!dz.warned_unreach) {
-        fprintf(stderr, "dazzler: cannot reach display at %s:%d (will retry)\n",
+        bglog("dazzler: cannot reach display at %s:%d (will retry)\n",
                 dz.host, dz.port_tcp);
         dz.warned_unreach = 1;
     }
@@ -273,7 +274,7 @@ static int poll_peer_alive(void) {
     int rc = recv(dz.sock, &b, 1, 0);
     if (rc == 0) {
         trace_printf("DAZZLER: display closed the connection");
-        fprintf(stderr, "dazzler: display disconnected\n");
+        bglog("dazzler: display disconnected\n");
         close_socket();
         return 0;
     }
@@ -281,7 +282,7 @@ static int poll_peer_alive(void) {
         int err = WSAGetLastError();
         if (err != WSAEWOULDBLOCK) {
             trace_printf("DAZZLER: display link error %d", err);
-            fprintf(stderr, "dazzler: display disconnected (err %d)\n", err);
+            bglog("dazzler: display disconnected (err %d)\n", err);
             close_socket();
             return 0;
         }
@@ -313,7 +314,7 @@ static void deliver(void) {
             int err = WSAGetLastError();
             if (err == WSAEWOULDBLOCK) return;   /* resume on a later tick */
             trace_printf("DAZZLER: send failed, err=%d, dropping display", err);
-            fprintf(stderr, "dazzler: display disconnected (err %d)\n", err);
+            bglog("dazzler: display disconnected (err %d)\n", err);
             close_socket();
             return;
         }

@@ -18,6 +18,7 @@
 #include "fif_local_glue.h"
 #include "am9511_card.h"
 #include "snapshot.h"
+#include "bglog.h"
 
 /* Defined in main.c. Asks the outer run loop to shut down. */
 extern void emulator_request_exit(void);
@@ -92,11 +93,20 @@ static void mon_printf(const char *fmt, ...) {
     for (int i = 0; i < n; i++) mon_tx((uint8_t)buf[i]);
 }
 
+/* The line being typed, for monitor_show_message's redraw. g_prompt_live
+ * is set only while the main MON> prompt waits (not a sub-prompt such as
+ * NEXT's "switches (hex):"). */
+static const char *g_rl_buf;
+static size_t      g_rl_len;
+static int         g_prompt_live;
+
 /* Read one line with minimal editing. Returns bytes written (excluding NUL).
  * A byte of 0 from tty_rx means the main loop is shutting down — we return
  * a zero-length, NUL-terminated buffer so the caller can bail. */
 static size_t mon_readline(char *buf, size_t bufsz) {
     size_t n = 0;
+    g_rl_buf = buf;
+    g_rl_len = 0;
     for (;;) {
         uint8_t c = tty_rx();
         if (c == 0) {
@@ -110,6 +120,7 @@ static size_t mon_readline(char *buf, size_t bufsz) {
         }
         if (c == 0x08 || c == 0x7F) {           /* BS / DEL */
             if (n > 0) { n--; mon_puts("\b \b"); }
+            g_rl_len = n;
             continue;
         }
         if (c < 0x20) continue;                 /* ignore other control chars */
@@ -117,6 +128,35 @@ static size_t mon_readline(char *buf, size_t bufsz) {
             buf[n++] = (char)c;
             mon_tx(c);
         }
+        g_rl_len = n;
+    }
+}
+
+/* Local console only (tty_tx, not mon_tx): control-protocol clients wait
+ * for "MON> " in the monitor output, so a redrawn prompt must not reach
+ * them. */
+static void con_puts(const char *s) {
+    while (*s) tty_tx((uint8_t)*s++);
+}
+
+int monitor_show_message(const char *msg) {
+    if (!g_prompt_live) return 0;
+    con_puts("\r\x1b[K");                       /* clear the prompt line */
+    con_puts(msg);
+    con_puts("\r\nMON> ");
+    for (size_t i = 0; i < g_rl_len; i++) tty_tx((uint8_t)g_rl_buf[i]);
+    return 1;
+}
+
+/* "N new log messages (LOG to view)" before a prompt, if any arrived while
+ * the console belonged to something else. Local console only, as above. */
+static void show_unseen(void) {
+    int n = bglog_take_unseen();
+    if (n > 0) {
+        char m[80];
+        snprintf(m, sizeof m, "%d new log message%s (LOG to view)\r\n",
+                 n, n == 1 ? "" : "s");
+        con_puts(m);
     }
 }
 
@@ -2321,13 +2361,16 @@ static int wrap_mode   (const char *p) { cmd_mode(p);       return MON_CONTINUE;
  * Ambiguous prefixes:
  *   RE → RESET vs REGISTER. Need 3 chars (RES / REG).
  *   CA → CART vs CARDS. Need 4 chars (CART / CARD).
- *   LO → LOAD vs LOGIO. Need 3 chars (LOA / LOG).
+ *   LO → LOAD vs LOG vs LOGIO. Need 3 chars for LOAD / LOG (LOA / LOG),
+ *   4 for LOGIO (LOGI).
  *   MODE prefix-matches both MODE and MODEM, so MODEM requires the
  *   full 5-char name (min_chars=5); short prefixes still pick MODE.
  *
  * Add new commands here; the dispatcher picks them up automatically
  * and the help generator iterates the same table. */
 typedef int (*cmd_fn_t)(const char *args);
+
+static int wrap_log(const char *args);     /* below, after the table */
 
 typedef struct {
     const char *name;       /* full uppercase command name */
@@ -2377,7 +2420,7 @@ static const cmd_entry_t CMDS[] = {
     { "KEY",      2, wrap_switch,    "KEY [vv]",                               "show / set CP-A DATA switches (port FF input)", G_IO  },
     { "PORTS",    2, wrap_ports,     "PORTS [R | W | C]",                      "per-port last-value grid (reads/writes/clear)", G_IO  },
     { "BPIO",     2, wrap_bpio,      "BPIO [{R|W} [pp [v..]] | -pp | -]",      "I/O breakpoint (any value or value-set)",      G_IO  },
-    { "LOGIO",    3, wrap_logio,     "LOGIO pp fname | LOGIO CLOSE [pp]",      "log every byte written to port pp to a file",  G_IO  },
+    { "LOGIO",    4, wrap_logio,    "LOGIO pp fname | LOGIO CLOSE [pp]",      "log every byte written to port pp to a file",  G_IO  },
 
     /* System */
     { "CARDS",    4, wrap_cards,     "CARDS",                                  "list registered S-100 cards and their ports",  G_SYS  },
@@ -2390,6 +2433,7 @@ static const cmd_entry_t CMDS[] = {
     { "SAVE",     2, wrap_save,      "SAVE folder",                            "snapshot CPU + RAM to folder",                 G_SYS  },
     { "RESTORE",  4, wrap_restore,   "RESTORE folder",                         "restore CPU + RAM from folder",                G_SYS  },
     { "TRACE",    2, wrap_trace,     "TRACE [file | -]",                       "show / start / stop tracing",                  G_SYS  },
+    { "LOG",      3, wrap_log,       "LOG [name] [n]",                         "last n (20) lines of logs\\cpmemu.log; name: DAZZLER SDI D7A SOUND TEK PANEL", G_SYS },
     { "QUIT",     1, cmd_quit,       "QUIT (Q)",                               "exit emulator",                                G_SYS  },
     { "HELP",     1, cmd_help_disp,  "HELP (H, ?)",                            "this help",                                    G_SYS  },
 };
@@ -2463,6 +2507,90 @@ static void cmd_load(const char *fname) {
                  fname, (unsigned)r.bytes_loaded, (unsigned)r.skipped);
 }
 
+/* LOG [name] [n] — the last n (default 20) lines of logs\cpmemu.log, or of
+ * a companion program's log (COMPANIONS.md section 8.4). The name may be
+ * any unique prefix of two or more letters. */
+static const struct { const char *name, *file; } LOG_NAMES[] = {
+    { "CPMEMU",  "cpmemu" },
+    { "DAZZLER", "dazzler-display" },
+    { "SDI",     "sdi-display" },
+    { "D7A",     "d7a-player" },
+    { "SOUND",   "sound-player" },
+    { "TEK",     "tek-display" },
+    { "PANEL",   "frontpanel-display" },
+};
+
+static int wrap_log(const char *args) {
+    const char *file = "cpmemu";
+    unsigned want = 20;
+    const char *p = args;
+    for (;;) {
+        while (*p == ' ' || *p == '\t') p++;
+        if (!*p) break;
+        char tok[16];
+        int tn = 0;
+        while (p[tn] && p[tn] != ' ' && p[tn] != '\t' && tn + 1 < (int)sizeof tok) {
+            tok[tn] = (char)toupper((unsigned char)p[tn]);
+            tn++;
+        }
+        tok[tn] = 0;
+        p += tn;
+        if (isdigit((unsigned char)tok[0])) {
+            want = (unsigned)strtoul(tok, NULL, 10);
+            if (want == 0 || want > 1000) { mon_puts("? count 1-1000\r\n"); return MON_CONTINUE; }
+            continue;
+        }
+        int hit = -1;
+        for (int i = 0; tn >= 2 && i < (int)(sizeof LOG_NAMES / sizeof LOG_NAMES[0]); i++)
+            if (strncmp(LOG_NAMES[i].name, tok, (size_t)tn) == 0) { hit = i; break; }
+        if (hit < 0) {
+            mon_puts("? LOG [CPMEMU | DAZZLER | SDI | D7A | SOUND | TEK | PANEL] [n]\r\n");
+            return MON_CONTINUE;
+        }
+        file = LOG_NAMES[hit].file;
+    }
+
+    char path[520];
+    if (bglog_path(file, path, sizeof path) != 0) { mon_puts("? no log folder\r\n"); return MON_CONTINUE; }
+    FILE *f = fopen(path, "rb");
+    if (!f) {                     /* mon_puts: the path may outrun mon_printf */
+        mon_puts("no log yet: "); mon_puts(path); mon_puts("\r\n");
+        return MON_CONTINUE;
+    }
+
+    /* The tail of the file is enough for any sensible count. */
+    static char buf[65536];
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    long from = size > (long)sizeof buf - 1 ? size - (long)(sizeof buf - 1) : 0;
+    fseek(f, from, SEEK_SET);
+    size_t got = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[got] = 0;
+
+    /* Walk back `want` lines from the end (ignoring a final newline). */
+    size_t end = got;
+    while (end && (buf[end - 1] == '\n' || buf[end - 1] == '\r')) end--;
+    size_t start = end;
+    unsigned lines = 0;
+    while (start > 0) {
+        if (buf[start - 1] == '\n' && ++lines == want) break;
+        start--;
+    }
+    if (from > 0 && start == 0) {               /* cut mid-line: skip it */
+        while (start < end && buf[start] != '\n') start++;
+        if (start < end) start++;
+    }
+    for (size_t i = start; i < end; i++) {
+        if (buf[i] == '\r') continue;
+        if (buf[i] == '\n') mon_puts("\r\n");
+        else mon_tx((uint8_t)buf[i]);
+    }
+    if (end > start) mon_puts("\r\n");
+    if (strcmp(file, "cpmemu") == 0) (void)bglog_take_unseen();
+    return MON_CONTINUE;
+}
+
 static int g_monitor_active = 0;
 
 int monitor_is_active(void) { return g_monitor_active; }
@@ -2504,8 +2632,11 @@ void monitor_enter(void) {
     trace_printf("MON: entered at PC=%04X halted=%d", cpu.pc, cpu.halted);
 
     for (;;) {
+        show_unseen();
         mon_puts("MON> ");
+        g_prompt_live = 1;
         size_t n = mon_readline(line, sizeof line);
+        g_prompt_live = 0;
         if (n == 0 && line[0] == 0) {
             /* mon_readline returns 0 for an empty CR AND for a shutdown
              * signal (tty_rx returned 0 because tty_request_stop fired).

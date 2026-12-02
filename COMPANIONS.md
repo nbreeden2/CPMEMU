@@ -1,6 +1,6 @@
 # Companion programs: launched from the profile
 
-Status: agreed with Neil 2026-12-02. Steps 1 and 2 built (section 12);
+Status: agreed with Neil 2026-12-02. Steps 1-3 built (section 12);
 autostart itself (step 4) is not, so the `_AUTOSTART` keys are accepted
 and reported but start nothing yet.
 
@@ -307,6 +307,34 @@ Startup messages printed before the first `MON>` stay as they are.
   shows the logs as they grow. Not the default: it is one more window
   competing for focus.
 
+### 8.5 As built (step 3)
+
+- `bglog()` in `cpmemu\src\bglog.c` is the one function. `main.c` opens
+  `logs\cpmemu.log` (replaced each start; a header with the version, time
+  and config) right after the config loads, and calls `bglog_go_live()`
+  just before power-on. Every line is timestamped `HH:MM:SS`.
+- Routed through it: display connect / drop / unreachable (Dazzler, SDI,
+  front panel), the front panel's POWER switch, `tcp:` serial links that
+  fail or can't connect, the modem's inbound ring / answer / hang-up, and
+  COM-port read / write failures. Start-up messages and the replies to
+  MON> commands are unchanged.
+- The redraw (`monitor_show_message`) goes to the local console only.
+  Control-protocol clients wait for `MON> ` in `monitor.output`, so a
+  redrawn prompt must not reach them. The "N new log messages" line is
+  local only for the same reason.
+- A message is shown live only at the main `MON>` prompt; a sub-prompt
+  (NEXT's `switches (hex):`) or a busy command counts it instead.
+- `MON> LOG [name] [n]`: n is 1-1000, default 20. `LOGIO`'s shortest
+  prefix is now `LOGI` (it was `LOG`); MONITOR.md 6.8 and 8.1 document
+  both.
+- CPMEMUTK never calls `bglog_go_live` or `bglog_open`, so it prints
+  every message to stderr as before and writes no log.
+- Tested live with a fake front-panel display and the console piped: the
+  redraw keeps a half-typed command, nothing prints while the CPU runs,
+  the count appears at the next prompt, `LOG` / `LOG n` / `LOG DA` work,
+  and the control stream never sees the redraw. `boot_smoke.py` and
+  `dryrun_check.py` pass.
+
 ## 9. Profile editor changes
 
 This reverses the PROFILE_EDITOR.md non-goal "launching cpmemu or its
@@ -387,6 +415,7 @@ Each step builds, passes the existing tests, and is committed on its own.
    Done.
 3. **Logging:** the background-message function, the prompt redraw,
    `logs\cpmemu.log`, `MON> LOG`. Useful on its own, before autostart.
+   Done (section 8.5).
 4. **Autostart:** the job object, the already-running check, finding the
    exe, log redirection, and focus (section 7). Test by hand in conhost and
    Windows Terminal, checking which window has focus through an internal

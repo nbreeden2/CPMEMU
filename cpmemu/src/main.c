@@ -12,6 +12,7 @@
 #include "s100.h"
 #include "card_desc.h"
 #include "tooling.h"
+#include "bglog.h"
 #include "dazzler.h"
 #include "panel.h"
 #include "machine.h"
@@ -271,8 +272,8 @@ int main(int argc, char **argv) {
     /* Locate and load the config next to the exe, unless --no-config.
      * --profile NAME redirects to profiles/NAME.cnf; otherwise the
      * default CPMEMU.CNF loads. */
+    char cnf_path[MAX_PATH] = "";
     if (!no_config) {
-        char cnf_path[MAX_PATH];
         int got;
         if (profile_cli) {
             got = config_path_for_profile(profile_cli, cnf_path, sizeof cnf_path);
@@ -296,6 +297,10 @@ int main(int argc, char **argv) {
         /* No FIF = line means no FIF disk controller, like any other
          * card (all cards default off). */
     }
+
+    /* Background messages (displays connecting, modem rings, ...) are
+     * logged to logs\cpmemu.log from here on (COMPANIONS.md 8.3). */
+    bglog_open(cnf_path[0] ? cnf_path : NULL);
 
     /* CLI --catchup-ms overrides any CATCHUP_MS in the CNF. */
     if (catchup_cap_cli >= 0) {
@@ -455,6 +460,10 @@ int main(int argc, char **argv) {
     } else {
         log_status("CPU: Z80\n");
     }
+
+    /* Start-up is over: the console now belongs to MON> or the emulated
+     * program, so background messages stop printing at random (bglog.h). */
+    bglog_go_live();
 
     /* Power-on: CPU in reset state at 0000. If AUTOSTART was requested
      * we jump straight to that address and begin running; otherwise we

@@ -1,3 +1,4 @@
+#include "bglog.h"
 #include "serial_tcp.h"
 #include "tty.h"
 #include "trace.h"
@@ -100,7 +101,7 @@ static uint8_t ring_get(tcp_backend_t *t) {
 
 static void warn_unreach(tcp_backend_t *t) {
     if (!t->warned_unreach) {
-        fprintf(stderr, "%s: cannot reach %s:%u (will retry)\n",
+        bglog("%s: cannot reach %s:%u (will retry)\n",
                 t->base.name, t->host, (unsigned)t->port_tcp);
         t->warned_unreach = 1;
     }
@@ -278,7 +279,7 @@ static void pump_recv(tcp_backend_t *t) {
         }
         int err = WSAGetLastError();
         if (err == WSAEWOULDBLOCK) return;          /* nothing more ready */
-        fprintf(stderr, "%s: recv failed (err %d), dropping\n",
+        bglog("%s: recv failed (err %d), dropping\n",
                 t->base.name, err);
         close_sock(t);
         return;
@@ -321,7 +322,7 @@ static void tcp_tx(serial_backend_t *b, uint8_t val) {
     if (rc == SOCKET_ERROR) {
         int err = WSAGetLastError();
         if (err == WSAEWOULDBLOCK) return;          /* peer lagging; drop */
-        fprintf(stderr, "%s: send failed (err %d), dropping peer\n",
+        bglog("%s: send failed (err %d), dropping peer\n",
                 t->base.name, err);
         close_sock(t);
     }

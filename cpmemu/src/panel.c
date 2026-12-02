@@ -30,6 +30,7 @@
  * CPU, POWER on is a full power-on (machine.c). RUN and SINGLE STEP share
  * MON>'s path: at the MON> prompt they type GO / ST into the monitor. */
 
+#include "bglog.h"
 #include "panel.h"
 #include "s100.h"
 #include "memory.h"
@@ -131,7 +132,7 @@ static void close_link(void) {
     if (P.sock != INVALID_SOCKET) closesocket(P.sock);
     P.sock = INVALID_SOCKET;
     if (P.connected) {
-        fprintf(stderr, "frontpanel: display disconnected\n");
+        bglog("frontpanel: display disconnected\n");
         trace_printf("FRONTPANEL: display disconnected");
     }
     P.connected = 0;
@@ -143,7 +144,7 @@ static void close_link(void) {
 
 static void warn_once(void) {
     if (!P.warned) {
-        fprintf(stderr, "frontpanel: display not reachable at %s:%u "
+        bglog("frontpanel: display not reachable at %s:%u "
                         "(start frontpanel-display; will retry)\n", P.host, P.port);
         P.warned = 1;
     }
@@ -188,7 +189,7 @@ static void on_connected(void) {
     g_panel_active = 1;
     P.rx_len = 0;
     clear_hist();
-    fprintf(stderr, "frontpanel: connected to %s:%u (%s panel)\n",
+    bglog("frontpanel: connected to %s:%u (%s panel)\n",
             P.host, P.port, g_model_names[P.model]);
     trace_printf("FRONTPANEL: connected to %s:%u", P.host, P.port);
 
@@ -266,7 +267,7 @@ static void power_off(void) {
     g_step_req = 0;
     clear_hist();
     send_power();
-    fprintf(stderr, "frontpanel: POWER off (CPU held; MON> GO or the POWER switch turns it on)\n");
+    bglog("frontpanel: POWER off (CPU held; MON> GO or the POWER switch turns it on)\n");
     trace_printf("FRONTPANEL: power off");
 }
 
@@ -279,7 +280,7 @@ static void power_on(void) {
     g_step_req = 0;
     clear_hist();
     send_power();
-    fprintf(stderr, "frontpanel: POWER on (RAM seed %u, PC=%04X)\n", (unsigned)seed, cpu.pc);
+    bglog("frontpanel: POWER on (RAM seed %u, PC=%04X)\n", (unsigned)seed, cpu.pc);
     /* With a power-on jump the machine runs; without one it waits. */
     if (g_config.has_autostart) {
         if (monitor_is_active()) inject("GO\r");

@@ -21,6 +21,16 @@ Companions
     itself comes in a later step; for now the keys are listed and
     checked.
 
+Console and logs
+  - Background messages (a display connecting or dropping, the modem
+    ringing, a serial link failing, the front panel's POWER switch) no
+    longer land in the middle of the screen. They are all written to
+    logs\cpmemu.log next to cpmemu.exe. At the MON> prompt they print and
+    the prompt is redrawn with what you had typed; while CP/M runs they
+    wait, and the next MON> prompt says how many arrived.
+  - New MON> LOG [name] [n] shows the last lines of that log (or, later,
+    of a companion program's log). LOGIO's shortest prefix is now LOGI.
+
 ## 1.2 - 2026-12-01
 
 Front panel (new)

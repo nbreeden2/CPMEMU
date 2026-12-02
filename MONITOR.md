@@ -25,7 +25,7 @@ and setting, trace-to-file.
    5. [CPU state — REGISTER](#65-cpu-state)
    6. [Breakpoints — BREAK](#66-breakpoints)
    7. [I/O and front panel — INP, OUTP, KEY, PROTECT](#67-io-and-front-panel)
-   8. [Tracing — TRACE](#68-tracing)
+   8. [Tracing and logs — TRACE, LOG](#68-tracing-and-logs)
    9. [Admin — QUIT, HELP](#69-admin)
 7. [Walkthroughs](#7-walkthroughs)
 8. [Reference](#8-reference)
@@ -1349,7 +1349,7 @@ lifetime.
 
 ---
 
-### 6.8 Tracing
+### 6.8 Tracing and logs
 
 #### `TRACE` — trace to file
 
@@ -1390,6 +1390,44 @@ MON: TR - stopping trace
 
 Starting a trace while one is already open replaces it (the previous
 file is closed).
+
+#### Background messages and `LOG`
+
+Some things happen at unpredictable times: a display window connects or
+drops, the modem rings, a serial link fails, the front panel's POWER
+switch is pressed. cpmemu writes each one, with the time, to
+`logs\cpmemu.log` next to `cpmemu.exe` (a new file every start). Whether
+you also see it depends on what owns the console:
+
+- **During start-up** it prints as it always has.
+- **At the `MON>` prompt** it prints, and the prompt is redrawn below it
+  with whatever you had half-typed, so `MON>` is always the last line.
+- **While a program runs** (CP/M, or a monitor command that is busy) it
+  is not printed, because the screen belongs to the program. The next
+  `MON>` prompt says how many arrived:
+
+```
+3 new log messages (LOG to view)
+MON>
+```
+
+```
+LOG              the last 20 lines of logs\cpmemu.log
+LOG n            the last n lines (1-1000)
+LOG name [n]     a companion program's log: DAZZLER, SDI, D7A, SOUND,
+                 TEK or PANEL (any 2+ letter prefix)
+```
+
+```
+MON> LOG 3
+13:18:23  frontpanel: display not reachable at 127.0.0.1:13785 (start frontpanel-display; will retry)
+13:18:24  frontpanel: connected to 127.0.0.1:13785 (imsai panel)
+13:18:27  frontpanel: display disconnected
+```
+
+The companion logs (`logs\dazzler-display.log` and so on) are written when
+cpmemu starts those programs itself (COMPANIONS.md); until then `LOG DA`
+says `no log yet`.
 
 ---
 
@@ -1571,8 +1609,9 @@ MON> GO
 
 Commands are verb words; the **minimum prefix** is shown in
 `[brackets]`. For most commands two characters suffice. Two prefixes
-are ambiguous and need three (`RES` and `REG`; `CART` and `CARD`/
-`CARDS`). `Q`, `H`, and `?` are accepted as one-character forms.
+are ambiguous and need more (`RES` and `REG`; `CART` and `CARD`/
+`CARDS`; `LOA`, `LOG` and `LOGI` for `LOAD`, `LOG` and `LOGIO`). `Q`,
+`H`, and `?` are accepted as one-character forms.
 
 #### Execution
 
@@ -1595,7 +1634,7 @@ are ambiguous and need three (`RES` and `REG`; `CART` and `CARD`/
 | `FILL` | `[FI]` | `FI ssss eeee vv` | Fill range |
 | `COPY` | `[CO]` | `CO ssss eeee dddd` | Copy range (memmove-safe) |
 | `SEARCH` | `[SE]` | `SE ssss eeee v...` | Search for byte pattern |
-| `LOAD` | `[LO]` | `LO file` | Load Intel HEX into RAM |
+| `LOAD` | `[LOA]` | `LOA file` | Load Intel HEX into RAM |
 | `WRITE` | `[WR]` | `WR ssss eeee file` | Write Intel HEX from memory |
 | `PROTECT` | `[PR]` | `PR`, `PR xxxx`, `PR -xxxx`, `PR -` | 1K write protect |
 
@@ -1615,6 +1654,7 @@ are ambiguous and need three (`RES` and `REG`; `CART` and `CARD`/
 | `INP` | `[IN]` | `IN pp` | Input from I/O port |
 | `OUTP` | `[OU]` | `OU pp vv` | Output to I/O port |
 | `KEY` | `[KE]` | `KE`, `KE vv` | CP-A DATA switches |
+| `LOGIO` | `[LOGI]` | `LOGIO`, `LOGIO pp file`, `LOGIO CLOSE [pp]` | Log every byte written to port pp to a file |
 
 #### System
 
@@ -1630,6 +1670,7 @@ are ambiguous and need three (`RES` and `REG`; `CART` and `CARD`/
 | `SAVE` | `[SA]` | `SA folder` | Snapshot CPU + RAM to folder |
 | `RESTORE` | `[REST]` | `REST folder` | Restore CPU + RAM from folder |
 | `TRACE` | `[TR]` | `TR`, `TR file`, `TR -` | Trace on/off |
+| `LOG` | `[LOG]` | `LOG`, `LOG n`, `LOG name [n]` | Show the background-message log, or a companion's |
 | `QUIT` | `[Q]` | `Q`, `QU`, `QUIT` | Quit emulator |
 | `HELP` | `[H]` | `H`, `?`, `HE`, `HELP` | Help (categorized listing) |
 
