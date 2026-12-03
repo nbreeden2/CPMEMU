@@ -34,21 +34,42 @@ if not exist "%SDL2_DIR%\include\SDL3\SDL.h" (
 
 if defined VSCMD_ARG_TGT_ARCH goto :have_msvc
 
+set "vsroot="
 set "vswhere=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 if not exist "%vswhere%" set "vswhere=%ProgramFiles%\Microsoft Visual Studio\Installer\vswhere.exe"
-if not exist "%vswhere%" (
-    echo ERROR: vswhere.exe not found. Install Visual Studio 2017+.
+rem In a subroutine: cmd misparses "(x86)" inside parenthesised blocks.
+if exist "%vswhere%" call :run_vswhere
+
+rem vswhere can lag a new VS release (VS 18 / 2026 returns nothing), so
+rem fall back to the canonical install folders.
+
+if not defined vsroot (
+    for %%V in (18 17 16 15) do (
+        for %%E in (Community Professional Enterprise BuildTools Preview) do (
+            call :try_vsroot "%ProgramFiles%\Microsoft Visual Studio\%%V\%%E"
+            call :try_vsroot "%ProgramFiles(x86)%\Microsoft Visual Studio\%%V\%%E"
+        )
+    )
+)
+
+if not defined vsroot (
+    echo ERROR: no Visual Studio with C++ tools found.
     exit /b 1
 )
 
-set "vsroot="
-for /f "usebackq tokens=*" %%i in (`"%vswhere%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "vsroot=%%i"
-if not defined vsroot (
-    echo ERROR: no VS installation with C++ tools found.
-    exit /b 1
-)
 call "%vsroot%\VC\Auxiliary\Build\vcvarsall.bat" x64
 if errorlevel 1 exit /b 1
+
+goto :have_msvc
+
+:run_vswhere
+for /f "usebackq tokens=*" %%i in (`"%vswhere%" -latest -prerelease -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2^>nul`) do set "vsroot=%%i"
+exit /b 0
+
+:try_vsroot
+if defined vsroot exit /b 0
+if exist "%~1\VC\Auxiliary\Build\vcvarsall.bat" set "vsroot=%~1"
+exit /b 0
 
 :have_msvc
 pushd "%~dp0"
