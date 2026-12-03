@@ -395,9 +395,9 @@ companion programs". The editor still launches nothing. It edits the keys
 that tell cpmemu what to launch. That section should be updated to say
 so.
 
-- **Card panels** gain an "Start automatically" checkbox (the `_AUTOSTART`
-  key), greyed out with the reason when it doesn't apply (remote host, no
-  cartridge).
+- **Card panels** gain a "Start PROGRAM with cpmemu" switch (the
+  `_AUTOSTART` key), greyed out with the reason when it doesn't apply
+  (remote host, no cartridge).
 - **Serial channel forms** gain a "Plugged in" drop-down (`_DEVICE`).
 - **Sound panel** gains a cartridge picker (a folder under `carts\`).
 - **Each card panel shows its companion's command line,** read-only with
@@ -428,7 +428,11 @@ so.
   it or why it can't, and the command with a Copy button. The command is
   shown only when there is one to run (a Dazzler with no
   `DAZZLER_DISPLAY` has none).
-- **`_AUTOSTART` switch:** "starts with cpmemu" / "start by hand". Greyed
+- **`_AUTOSTART` switch:** a fixed label naming what it does ("Start
+  sdi-display.exe with cpmemu"), the switch, then its state, "on" or "off".
+  (It first showed its state as the label - "start by hand" - which reads
+  as the switch's name, so grey looked like "start by hand is off". Every
+  editor switch now reads label, switch, state.) Greyed
   out with the reason when the companion can't start, unless it is
   already on, so it can still be switched off.
 - **`_DEVICE`** is the schema's drop-down, as before; no special control.

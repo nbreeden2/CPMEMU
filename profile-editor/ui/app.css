@@ -101,6 +101,10 @@ h2 { font-size: 14px; margin: 0; font-weight: 650; }
 .facts { color: var(--muted); font-size: 13px; margin: 4px 0 2px; }
 .switch.disabled { opacity: .45; }
 .switch.disabled input { cursor: not-allowed; }
+/* Fixed label (what the switch does), the switch, then "on" / "off". */
+.switch-row { display: inline-flex; gap: 8px; align-items: center; }
+.switch-label { font-weight: 600; }
+.switch-state { min-width: 2.2em; }
 .companion { font-size: 13px; margin: 8px 0 0; padding: 6px 10px; border-left: 3px solid var(--accent); }
 .companion .ctl { margin-top: 4px; }
 .comp-cmd { user-select: all; white-space: pre-wrap; word-break: break-all; }

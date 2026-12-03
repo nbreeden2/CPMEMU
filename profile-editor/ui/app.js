@@ -273,7 +273,7 @@ function slot(card, inst) {
       onclick: (e) => e.stopPropagation(),
       onchange: (e) => setEnabled(card, inst, e.target.checked) });
     box.checked = on;
-    ctl = h("label", { class: "switch", title: "Fit or remove the card" }, box, h("span"));
+    ctl = h("label", { class: "switch", title: `Fit this card: ${on ? "on" : "off"}` }, box, h("span"));
   }
   const base = baseOf(card, inst);
   const ports = ranges(portsOf(card, inst, base));
@@ -361,7 +361,8 @@ function companionBox(c) {
   const name = c.program || c.id.toLowerCase();
   const what = c.channel ? `${name} on ${c.channel}` : name;
   const status = !c.startable ? c.reason
-    : c.autostart ? "cpmemu starts it" : "start it yourself, or switch on " + c.autostart_key;
+    : c.autostart ? "cpmemu starts it"
+    : `cpmemu does not start it: start it yourself, or switch "Start ${c.program || c.id.toLowerCase()} with cpmemu" on`;
   const cmdText = c.command && c.args ? c.command : null;
   const kids = [h("div", { class: "comp-head" }, h("b", {}, "Companion: "), what,
     h("span", { class: `muted small` }, ` - ${status}`))];
@@ -412,12 +413,11 @@ function control(card, inst, def, key) {
       if (/_AUTOSTART$/.test(key)) return autostartControl(key, v, dflt, commit, wrap);
       const fit = def.flags.includes("enable");
       const on = fit ? isOnValue(def, v) : truthy(v ?? dflt);
-      const box = h("input", { type: "checkbox", "aria-label": key,
+      const box = h("input", { type: "checkbox", "aria-label": fit ? `Fit this card (${key})` : key,
         onchange: (e) => fit ? setEnabled(card, inst, e.target.checked)
                              : commit(e.target.checked ? "on" : "off") });
       box.checked = on;
-      return wrap(h("label", { class: "switch" }, box, h("span")),
-        h("span", {}, fit ? (on ? "fitted" : "not fitted") : (on ? "on" : "off")),
+      return wrap(switchRow(fit ? "Fit this card" : `Turn ${key} on`, box, on),
         fit && v !== undefined && !/^(on|off|yes|no|true|false|1|0)$/i.test(v)
           ? h("span", { class: "muted small" }, ` (older form: ${v})`) : null);
     }
@@ -467,18 +467,29 @@ function control(card, inst, def, key) {
   }
 }
 
-/* "Start automatically": greyed out with the reason when cpmemu couldn't
- * start the companion - unless it is already on, so it can be switched
- * off (cpmemu's dry-run warns about it meanwhile). */
+/* Every switch reads the same way: a fixed label saying what the switch
+ * does (it never changes), the switch, then its state, "on" or "off".
+ * Green = on = the label happens. */
+function switchRow(label, box, on, disabled) {
+  return h("span", { class: "switch-row" },
+    h("span", { class: "switch-label" }, label),
+    h("label", { class: `switch ${disabled ? "disabled" : ""}` }, box, h("span")),
+    h("span", { class: "switch-state" }, on ? "on" : "off"));
+}
+
+/* "Start <program> with cpmemu": greyed out with the reason when cpmemu
+ * couldn't start the companion - unless it is already on, so it can be
+ * switched off (cpmemu's dry-run warns about it meanwhile). */
 function autostartControl(key, v, dflt, commit, wrap) {
   const on = truthy(v ?? dflt);
   const c = companionByKey(key);
   const blocked = c && !c.startable;
-  const box = h("input", { type: "checkbox", "aria-label": key, disabled: blocked && !on,
+  const prog = c ? (c.program || c.id.toLowerCase()) : "its companion program";
+  const label = `Start ${prog} with cpmemu`;
+  const box = h("input", { type: "checkbox", "aria-label": label, disabled: blocked && !on,
     onchange: (e) => commit(e.target.checked ? "on" : "off") });
   box.checked = on;
-  return wrap(h("label", { class: `switch ${blocked && !on ? "disabled" : ""}` }, box, h("span")),
-    h("span", {}, on ? "starts with cpmemu" : "start by hand"),
+  return wrap(switchRow(label, box, on, blocked && !on),
     blocked ? h("span", { class: "muted small" }, ` (can't start: ${c.reason})`) : null);
 }
 

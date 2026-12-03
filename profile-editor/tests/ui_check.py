@@ -360,8 +360,19 @@ def run(p):
           "the card shows its companion's command")
     check(p.js("!!document.querySelector('#card .companion button')"), "... with a Copy button")
     check(p.js(f"{auto}.disabled") is False, "display set: Start automatically can be switched on")
+    row = "document.querySelector('#key-DAZZLER_AUTOSTART .switch-row')"
+    lbl = p.js(f"{row}.querySelector('.switch-label').textContent")
+    check(lbl == "Start dazzler-display.exe with cpmemu" and
+          p.js(f"{row}.querySelector('.switch-state').textContent") == "off",
+          f"switch reads: fixed label + state off ({lbl})")
     p.js(f"{auto}.click()")
     p.idle()
+    p.wait("!!document.querySelector('#key-DAZZLER_AUTOSTART .switch-row')")
+    check(p.js(f"{row}.querySelector('.switch-label').textContent") == lbl and
+          p.js(f"{row}.querySelector('.switch-state').textContent") == "on",
+          "switched on: same label, state on")
+    check(p.js("document.querySelector('#key-DAZZLER .switch-label')?.textContent") == "Fit this card",
+          "the fit switch reads: Fit this card")
     check(p.js("S.edits.get('DAZZLER_AUTOSTART')?.value") == "on" and
           p.wait("document.querySelector('#card .companion').textContent.includes('cpmemu starts it')"),
           "switched on: the companion box says cpmemu starts it")

@@ -334,7 +334,7 @@ DEMOS
 
 COMPANION WINDOWS
   A profile can have cpmemu start its display and player windows (its
-  _AUTOSTART settings; the profile editor's "Start automatically" switch).
+  _AUTOSTART settings; the profile editor's "Start <program> with cpmemu" switch).
   Their messages go to logs\ (MON> LOG shows them).
   cpmemu --profile NAME --show-companions lists them with the commands that
   start them by hand. See docs\GUIDE.md section 4.

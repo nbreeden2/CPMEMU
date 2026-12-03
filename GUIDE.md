@@ -172,7 +172,7 @@ Cromemco — each in its own `.cnf`, and start one with `cpmemu --profile <name>
 sdi-display, d7a-player, sound-player, frontpanel-display, and tek-display
 on a serial channel whose `_DEVICE` is `tek`) can be started by cpmemu
 itself: set the card's `_AUTOSTART = on` (the profile editor's "Start
-automatically" switch). cpmemu then:
+PROGRAM with cpmemu" switch, green = on). cpmemu then:
 
 - skips a program that is already running (something listening on its port);
 - looks for it next to `cpmemu.exe`; a missing one is reported and the machine
@@ -307,9 +307,11 @@ and your web browser shows the editor. The editor only answers on this PC
     from pickers.
   - A card with a companion program (a display, a player, the Tek window
     on a serial channel whose "plugged in" device is `tek`) shows the
-    command that starts it, with a Copy button, and a "Start automatically"
-    switch: on, cpmemu starts the program itself. The switch is greyed out,
-    with the reason, when cpmemu couldn't start it (no display address, a
+    command that starts it, with a Copy button, and a "Start PROGRAM
+    with cpmemu" switch: on (green), cpmemu starts the program itself; off
+    (grey, the default), you start it yourself. Every switch in the editor
+    reads the same way: what it does, the switch, then "on" or "off". The
+    switch is greyed out, with the reason, when cpmemu couldn't start it (no display address, a
     display on another PC, no cartridge).
 
   "Use default" removes a setting.
