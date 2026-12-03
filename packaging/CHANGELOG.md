@@ -3,7 +3,7 @@ CPMEMU changelog
 
 Newest first.
 
-## 1.3 - unreleased
+## 1.3 - 2026-12-03
 
 Companions
   - The startup splash screen (splash.exe, emu.bmp) is gone.
