@@ -300,6 +300,12 @@ Differences from the plan in sections 6 and 7:
   connects to its port and hangs up at once, waits up to 3 seconds for it
   to leave, and only then closes the job. If cpmemu itself is killed, the
   job still closes the player and the temp folder can remain.
+- **Display output:** dazzler-display, sdi-display and tek-display used
+  to attach to their parent's console unconditionally, so when cpmemu
+  started them their messages landed under `MON>` and their logs stayed
+  empty. They (like frontpanel-display already) now keep an output that
+  goes to a file or a pipe and borrow the console only otherwise, so
+  started by hand from cmd they print as before.
 - Hand-started companions are not in the job. dazzler-display and
   sound-player (with `--exit-on-disconnect`) still close when cpmemu's
   connection drops, as before.
@@ -307,8 +313,10 @@ Differences from the plan in sections 6 and 7:
 Tested with every companion on spare ports (no mouse input or screen
 capture; the foreground window, processes, ports and logs were read
 directly): all six start once, the foreground window is unchanged, Tek
-connects, each writes its log, all close on `QUIT` with no `_MEI` folder
-left, and a hand-started dazzler-display is reported and not doubled.
+connects, each writes its own output to its log (cpmemu runs with a
+console of its own, hidden, as when started by hand), all close on `QUIT`
+with no `_MEI` folder left, and a hand-started dazzler-display is
+reported and not doubled.
 
 ## 8. Console and logging
 

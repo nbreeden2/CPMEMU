@@ -341,6 +341,11 @@ static int handle_msg(uint8_t cmd, const uint8_t *payload, uint16_t len) {
 /* ------------------------------------------------------------ main */
 
 static void try_attach_parent_console(void) {
+    /* Output already going to a file or a pipe (cpmemu's autostart sends
+     * it to logs\<program>.log; or `> file` by hand): keep it. Borrowing
+     * the parent's console would put our messages under cpmemu's MON>. */
+    DWORD t = GetFileType(GetStdHandle(STD_OUTPUT_HANDLE));
+    if (t == FILE_TYPE_DISK || t == FILE_TYPE_PIPE) return;
     if (AttachConsole(ATTACH_PARENT_PROCESS)) {
         freopen("CONOUT$", "w", stdout);
         freopen("CONOUT$", "w", stderr);
