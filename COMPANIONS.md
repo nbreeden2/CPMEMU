@@ -1,7 +1,6 @@
 # Companion programs: launched from the profile
 
-Status: agreed with Neil 2026-12-02. Steps 1-5 built (section 12);
-GameNight and packaging (step 6) are next.
+Status: agreed with Neil 2026-12-02. All six steps built (section 12).
 
 ## Contents
 
@@ -516,4 +515,20 @@ Each step builds, passes the existing tests, and is committed on its own.
 6. **GameNight and packaging:** update `GameNight.cnf`, retire the
    generated `GameNight.bat`, seed `cpmemu\build\carts` from
    `sound-player\carts` in `build.bat`, update README.txt, GUIDE and the
-   CHANGELOG.
+   CHANGELOG. Done:
+   - `GameNight.cnf`: `_AUTOSTART = on` for Dazzler, SDI, D+7A, sound
+     (`SOUND_CART = ..\carts\tetris`) and the Tek on `SIO2` CHB
+     (`CHB_DEVICE = tek`); the hand-kept command list in the header is
+     replaced by `#>` lines, written to match what the editor writes (no
+     `--dry-run` warnings). The SDI line's two-line comment became one,
+     so a `#>` line can't split it.
+   - `cpmemu\GameNight.bat` (new, hand-written) is
+     `"%~dp0cpmemu.exe" --profile GameNight %*`; `build.bat` seeds it into
+     `build\` and each cartridge into `build\carts\` (never overwriting);
+     `make-dist.ps1` copies it instead of generating one.
+   - New `cpmemu --no-autostart`: `boot_smoke.py` uses it, so booting
+     GameNight in the tests opens no windows.
+   - Tested: `boot_smoke.py` 12/12 (no companion started); GameNight from
+     `build\` started all five companions, each logged its output, the
+     foreground window stayed put, and all closed on `QUIT` with no `_MEI`
+     folder left.

@@ -142,6 +142,8 @@ the config file (§4–§5). All flags are optional.
 | `--rom` | HEX file | Load a ROM image (Intel HEX); overrides `ROM=` in the config | none (64K RAM) |
 | `--profile` | name | Load `profiles\<name>.cnf` instead of `CPMEMU.CNF` | `CPMEMU.CNF` |
 | `--no-config` | — | Ignore the config file entirely; 64K RAM, no autostart | config loaded |
+| `--no-autostart` | — | Don't start the profile's companion programs (its `_AUTOSTART` keys); start them yourself | they start |
+| `--show-companions` | [file] [`--json`] | List the companion programs the config uses and the command that starts each, then exit | — |
 | `--host` | host | fdcServer host address (`FIF=fdcserver` only; overrides `FIF_HOST`) | `127.0.0.1` |
 | `--port` | N | fdcServer TCP port (`FIF=fdcserver` only; overrides `FIF_PORT`) | `13740` |
 | `--catchup-ms` | N | Cap how far the CPU "sprints" to catch real time after a host stall (overrides `CATCHUP_MS`) | `100` |
@@ -165,8 +167,25 @@ booting it.
 **Profiles** are complete alternate configurations (not overlays). Use them to
 keep distinct machine setups side by side — a comms terminal, a games machine, a
 Cromemco — each in its own `.cnf`, and start one with `cpmemu --profile <name>`.
-The distribution package includes `GameNight.bat`, which starts every companion
-program the `GameNight` profile uses and then cpmemu.
+
+**Companion programs.** The display and player windows (dazzler-display,
+sdi-display, d7a-player, sound-player, frontpanel-display, and tek-display
+on a serial channel whose `_DEVICE` is `tek`) can be started by cpmemu
+itself: set the card's `_AUTOSTART = on` (the profile editor's "Start
+automatically" switch). cpmemu then:
+
+- skips a program that is already running (something listening on its port);
+- looks for it next to `cpmemu.exe`; a missing one is reported and the machine
+  runs without it;
+- keeps the window you started cpmemu from in front;
+- sends the program's messages to `logs\<program>.log` (`MON> LOG DAZZLER`
+  and so on shows them);
+- closes it when cpmemu exits.
+
+`cpmemu --profile NAME --show-companions` lists a profile's companions with
+the command that starts each one by hand, or why one can't start. The
+`GameNight` profile starts all of its companions this way, and
+`GameNight.bat` is just `cpmemu --profile GameNight`.
 
 ### Machine profiles and how to boot each
 

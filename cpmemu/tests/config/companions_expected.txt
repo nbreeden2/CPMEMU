@@ -21,10 +21,11 @@ dazzler-display.exe 13750                            manual
 == default.cnf (exit 0)
 No companion programs.
 == GameNight.cnf (exit 0)
-dazzler-display.exe 13750                            manual
-sdi-display.exe 13752                                manual
-d7a-player.exe 13753                                 manual
-sound-player.exe: not started - SOUND_CART is not set, so the player has no cartridge
+dazzler-display.exe 13750                            autostart
+sdi-display.exe 13752                                autostart
+d7a-player.exe 13753                                 autostart
+sound-player.exe: not started - SOUND_CART <cpmemu>\profiles\..\carts\tetris does not exist
+tek-display.exe --connect 13770                      autostart   (SIO2 CHB)
 == mandel.cnf (exit 0)
 No companion programs.
 == midi.cnf (exit 0)

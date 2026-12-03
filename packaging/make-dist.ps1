@@ -99,6 +99,7 @@ foreach ($n in $Man.Carts.Names) {
 foreach ($n in $Man.Docs.Names) {
     if (-not (Test-Path (Src "$($Man.Docs.From)/$n"))) { $missing.Add("$($Man.Docs.From)/$n") }
 }
+if (-not (Test-Path (Src 'cpmemu/GameNight.bat'))) { $missing.Add('cpmemu/GameNight.bat') }
 foreach ($n in $Man.ProgramManuals.Names) {
     if (-not (Test-Path (Src "$($Man.ProgramManuals.From)/$n"))) { $missing.Add("$($Man.ProgramManuals.From)/$n") }
 }
@@ -290,23 +291,9 @@ echo Stopped.
 '@
 Set-Content -LiteralPath (Dst 'stop.bat') -Value $stopBat -Encoding Ascii
 
-$gameNight = @'
-@echo off
-rem Game Night showcase: sound + Dazzler + SDI (with 48KTP) + Tek 4010 + D+7A + modem.
-rem The GameNight profile enables the SDI's 48KTP dual-port RAM (SDI_48KTP=2),
-rem so 48K colour modes run under CP/M. Companions launch first, then cpmemu.
-pushd "%~dp0"
-rem --exit-on-disconnect: the player closes when cpmemu does (it runs
-rem minimized in its own console, so Ctrl-Break never reaches it).
-start "sound-player" /MIN sound-player.exe --cart carts\tetris --exit-on-disconnect
-start "dazzler"      dazzler-display.exe
-start "sdi"          sdi-display.exe
-start "tek"          tek-display.exe --connect 13770
-start "d7a-player" /B d7a-player.exe
-cpmemu.exe --profile GameNight
-popd
-'@
-Set-Content -LiteralPath (Dst 'GameNight.bat') -Value $gameNight -Encoding Ascii
+# GameNight.bat is hand-written (COMPANIONS.md 10.2): cpmemu starts the
+# companion windows itself from the profile's _AUTOSTART keys.
+Copy-Item -LiteralPath (Src 'cpmemu/GameNight.bat') -Destination (Dst 'GameNight.bat') -Force
 
 # --- README (operator quickstart) ------------------------------------------
 $readme = @"
@@ -341,8 +328,16 @@ FRONT PANEL
   uncomment. See docs\GUIDE.md section 7.
 
 DEMOS
-  GameNight.bat - launches the graphics + sound + plotter showcase
-                  (Dazzler, SDI, Tek 4010, sound-player) with the GameNight profile.
+  GameNight.bat - the graphics + sound showcase: cpmemu --profile GameNight.
+                  cpmemu opens the Dazzler, SDI, Tek 4010, D+7A and sound
+                  player windows itself and closes them when it exits.
+
+COMPANION WINDOWS
+  A profile can have cpmemu start its display and player windows (its
+  _AUTOSTART settings; the profile editor's "Start automatically" switch).
+  Their messages go to logs\ (MON> LOG shows them).
+  cpmemu --profile NAME --show-companions lists them with the commands that
+  start them by hand. See docs\GUIDE.md section 4.
 
 WHAT'S HERE
   cpmemu.exe .............. the emulator

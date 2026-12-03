@@ -37,6 +37,7 @@ static int         fdc_port     = 13740;
 static int         host_from_cli  = 0;      /* --host given: overrides CNF FIF_HOST */
 static int         port_from_cli  = 0;      /* --port given: overrides CNF FIF_PORT */
 static int         no_config    = 0;
+static int         no_autostart = 0;   /* --no-autostart (COMPANIONS.md 6) */
 static const char *profile_cli  = NULL;     /* --profile NAME loads profiles/NAME.cnf */
 /* Profile tooling (tooling.c): print and exit, nothing starts. */
 static int         dump_schema  = 0;        /* --dump-schema */
@@ -138,6 +139,7 @@ static void usage(const char *argv0) {
         "  --rom PATH     Intel HEX file to load as ROM (overrides CNF ROM=)\n"
         "  --no-config    ignore CPMEMU.CNF; start with 64K RAM, no autostart\n"
         "  --profile NAME load profiles/NAME.cnf (next to the exe) instead of CPMEMU.CNF\n"
+        "  --no-autostart don't start the profile's _AUTOSTART companion programs\n"
         "  --trace FILE   write opcode + FIF trace to FILE\n"
         "  --host H       fdcServer host (default 127.0.0.1)\n"
         "  --port N       fdcServer port (default 13740)\n"
@@ -189,6 +191,8 @@ static int parse_args(int argc, char **argv) {
             rom_path_cli = argv[++i];
         } else if (strcmp(argv[i], "--no-config") == 0) {
             no_config = 1;
+        } else if (strcmp(argv[i], "--no-autostart") == 0) {
+            no_autostart = 1;
         } else if (strcmp(argv[i], "--profile") == 0 && i + 1 < argc) {
             profile_cli = argv[++i];
         } else if (strcmp(argv[i], "--trace") == 0 && i + 1 < argc) {
@@ -465,7 +469,8 @@ int main(int argc, char **argv) {
     /* Companion programs marked _AUTOSTART (COMPANIONS.md section 6).
      * After every card and serial backend is set up; before going live,
      * so what it reports prints with the rest of start-up. */
-    autostart_companions();
+    if (no_autostart) log_status("autostart: off (--no-autostart)\n");
+    else              autostart_companions();
 
     /* Start-up is over: the console now belongs to MON> or the emulated
      * program, so background messages stop printing at random (bglog.h). */

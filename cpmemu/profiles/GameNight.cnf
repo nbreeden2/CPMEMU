@@ -1,14 +1,10 @@
 # Profile: GameNight
 #
 # The full showcase: graphics (Dazzler + SDI), sound, Tek 4010, D+7A
-# analog, and a modem - all at once. Launch the companion windows first
-# (or, in the distribution package, run GameNight.bat, which starts everything):
-#     dazzler-display.exe
-#     sdi-display.exe
-#     sound-player.exe --cart carts\<cart>
-#     tek-display.exe --connect 13770
-#     d7a-player.exe
-#     cpmemu --profile GameNight
+# analog, and a modem - all at once. cpmemu starts the companion windows
+# itself (the _AUTOSTART keys below); each "#>" line is the command that
+# starts one by hand. The profile editor rewrites the #> lines on save.
+#     cpmemu --profile GameNight      (or double-click GameNight.bat)
 # Boot CP/M at the MON> prompt: GO F800 then BO.
 
 ROM       = ..\rom\memon80.hex
@@ -19,21 +15,30 @@ FIF_DISKMAP = ..\disks\FIF\diskmap.json
 # Disk controllers FIF / DCDD / CFDC are mutually exclusive - only one active.
 FIF     = internal  # port FD         - IMSAI FIF disk (internal | fdcserver | off)
 DAZZLER = on        # ports 0E, 0F    - Cromemco Dazzler graphics
-SDI     = on        # ports 80-83     - Cromemco SDI colour graphics
-                    #                  (+ port 40 for the 48KTP below)
+#> dazzler-display.exe 13750
+SDI     = on        # ports 80-83, 40 - Cromemco SDI colour graphics + 48KTP
+#> sdi-display.exe 13752
 SOUND   = on        # port B0         - chiptune sound card
+#> sound-player.exe --cart carts\tetris --port 13751 --exit-on-disconnect
 D7A     = on        # ports 18-1F     - Cromemco D+7A analog I/O (SAM / PLAYZ80)
+#> d7a-player.exe 13753
 APU     = on        # ports A2, A3    - Am9511 FP coprocessor
 CPA     = on        # port FF         - IMSAI CP-A front panel
 SIO2    = on        # ports 02-05     - IMSAI SIO-2: CHA console, CHB Tek wire
+#> tek-display.exe --connect 13770
 SIO2B   = on        # ports 22-25     - IMSAI SIO-2: CHA modem
 
-# Display / player targets.
-DAZZLER_DISPLAY = 127.0.0.1:13750
-SDI_HOST        = 127.0.0.1
-SDI_PORT_TCP    = 13752
-D7A_HOST        = 127.0.0.1
-D7A_PORT_TCP    = 13753
+# Display / player targets, all started with cpmemu.
+DAZZLER_DISPLAY   = 127.0.0.1:13750
+DAZZLER_AUTOSTART = on
+SDI_HOST          = 127.0.0.1
+SDI_PORT_TCP      = 13752
+SDI_AUTOSTART     = on
+D7A_HOST          = 127.0.0.1
+D7A_PORT_TCP      = 13753
+D7A_AUTOSTART     = on
+SOUND_CART        = ..\carts\tetris
+SOUND_AUTOSTART   = on
 
 # Cromemco 48KTP dual-port RAM: two boards (bank 5 = page 0, bank 6 =
 # page 1) on the one-hot port 40h, so the SDI's 48K modes run under CP/M
@@ -43,13 +48,15 @@ D7A_PORT_TCP    = 13753
 # (both also own port 40h); GameNight uses neither, so 48KTP stays live.
 SDI_48KTP       = 2
 
-# Console on card 1 CHA; Tek 4010 on card 1 CHB (1200 baud); modem on
-# card 2 CHA.
+# Console on card 1 CHA; Tek 4010 on card 1 CHB (1200 baud), its window
+# started with cpmemu; modem on card 2 CHA.
 [SIO2]
-CHA      = cmd
-CHA_BAUD = 9600
-CHB      = tcp-listen:13770
-CHB_BAUD = 1200
+CHA           = cmd
+CHA_BAUD      = 9600
+CHB           = tcp-listen:13770
+CHB_BAUD      = 1200
+CHB_DEVICE    = tek
+CHB_AUTOSTART = on
 [SIO2B]
 CHA      = modem:listen=2323
 CHA_BAUD = 9600

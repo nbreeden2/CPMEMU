@@ -190,7 +190,7 @@ def no_autostart_profile(name):
 def startup_output(profile, secs=3):
     """Start cpmemu with stdout+stderr piped for a few seconds and return
     what it printed (the startup lines), then kill it."""
-    p = subprocess.Popen([EXE, "--profile", profile], cwd=os.path.dirname(EXE),
+    p = subprocess.Popen([EXE, "--profile", profile, "--no-autostart"], cwd=os.path.dirname(EXE),
                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT)
     time.sleep(secs)
@@ -203,6 +203,8 @@ def run_case(name, steps):
     log = []
     ok = True
     launch = no_autostart_profile(name)
+    # --no-autostart (both runs): a profile's _AUTOSTART companions
+    # (GameNight) would open real windows on the user's desktop.
     # Own console (cpmemu needs one), opened minimized WITHOUT focus so the
     # user's typing elsewhere never lands in the emulator mid-test.
     si = subprocess.STARTUPINFO()
@@ -217,7 +219,7 @@ def run_case(name, steps):
     with open(os.path.join(OUT, name + ".startup.txt"), "w",
               newline="\n") as ef:
         ef.write(startup)
-    proc = subprocess.Popen([EXE, "--profile", launch], cwd=os.path.dirname(EXE),
+    proc = subprocess.Popen([EXE, "--profile", launch, "--no-autostart"], cwd=os.path.dirname(EXE),
                             creationflags=subprocess.CREATE_NEW_CONSOLE,
                             startupinfo=si)
     c = Ctl()

@@ -18,6 +18,9 @@ Companions
     88-2SIO and TU-ART cards; SOUND_CART names the sound player's
     cartridge; DAZZLER_, SDI_, D7A_, SOUND_, FRONTPANEL_ and
     <channel>_AUTOSTART mark companions for cpmemu to start.
+  - GameNight starts all of its windows itself; GameNight.bat is now just
+    cpmemu --profile GameNight. New --no-autostart starts a profile
+    without its companions.
   - Autostart: cpmemu starts each companion whose _AUTOSTART is on,
     unless one is already listening on its port. Their windows open
     without taking focus, so the window you started cpmemu from stays in

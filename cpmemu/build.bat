@@ -140,6 +140,19 @@ if %RC% equ 0 (
             echo Seeded build\disks\%%D from dist\Disks\%%D
         )
     )
+    rem Sound cartridges (SOUND_CART = ..\carts\NAME in the profiles) and
+    rem the GameNight launcher, as the package lays them out. A cartridge
+    rem already in build\carts is never touched.
+    if exist ..\sound-player\carts (
+        if not exist build\carts mkdir build\carts
+        for /D %%C in (..\sound-player\carts\*) do (
+            if not exist build\carts\%%~nxC (
+                xcopy /E /I /Q /Y "%%C" build\carts\%%~nxC >NUL
+                echo Seeded build\carts\%%~nxC
+            )
+        )
+    )
+    if not exist build\GameNight.bat copy /Y GameNight.bat build\GameNight.bat >NUL
 )
 
 popd
