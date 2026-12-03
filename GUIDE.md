@@ -885,7 +885,7 @@ Serial backends (any channel, the printer, `CON_AUX`): `cmd` ·
 
 <!-- BEGIN GENERATED: cnf-keys (packaging\gen-cnf-ref.py from cpmemu --dump-schema; edit card_desc.c, not this) -->
 
-Generated from the card descriptors of CPMEMU 1.3.
+Generated from the card descriptors of CPMEMU 1.4.
 
 ### System (CPU, ROM, boot, control port)
 

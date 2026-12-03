@@ -3,6 +3,16 @@ CPMEMU changelog
 
 Newest first.
 
+## 1.4 - unreleased
+
+Profile editor
+  - Every switch reads the same way: a fixed label saying what it does,
+    the switch, then "on" or "off". The autostart switch used to show its
+    state as its label ("start by hand"), which read as the switch's name
+    and so looked inverted. It now reads "Start sdi-display.exe with
+    cpmemu  [switch]  off"; green = on = cpmemu starts the program. Card
+    switches read "Fit this card".
+
 ## 1.3 - 2026-12-03
 
 Companions
