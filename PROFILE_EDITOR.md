@@ -56,7 +56,11 @@ Phase 7 (packaging) 2026-11-13: all phases are done.
 ## 2. Non-goals (v1)
 
 - Editing `diskmap.json`, `d7a-player.cnf` or other companion configs.
-- Launching cpmemu or its companion programs from the editor.
+- Launching cpmemu or its companion programs from the editor. The editor
+  does edit the keys that tell cpmemu which companions to start
+  (`_AUTOSTART`, `_DEVICE`, `SOUND_CART`), shows each companion's command
+  line, and writes it into the profile as a `#>` comment; cpmemu does the
+  starting (COMPANIONS.md sections 6 and 9).
 - Editing a profile while cpmemu is running it. cpmemu reads profiles only
   at startup; the one exception is the `*.disks.cnf` files, see §10.5.
 - Cycle-level bus timing. The bus model covers who decodes which port and

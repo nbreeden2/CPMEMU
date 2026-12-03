@@ -321,6 +321,8 @@ function renderCard() {
     h("p", { class: "facts" }, [ports ? `Ports ${ports}` : null, decodeText,
       card.verified ? `checked: ${card.verified}` : null].filter(Boolean).join(" · ")));
   if (card.notes) box.append(h("p", { class: "note" }, card.notes));
+  for (const c of companionsOf(inst)) box.append(companionBox(c));
+  box.dataset.comp = companionSig(inst);
 
   const rows = h("div", { class: "keys" });
   for (const k of card.keys) {
@@ -338,6 +340,42 @@ function renderCard() {
     }
   }
   box.append(rows);
+}
+
+/* ---- Companion programs (COMPANIONS.md section 9) ------------------------- */
+
+/* The companions of a card instance, from the last dry-run: those whose
+ * _AUTOSTART key is the instance's own (DAZZLER_AUTOSTART) or one of its
+ * channels' (SIO2_CHB_AUTOSTART). */
+function companionsOf(inst) {
+  const all = S.preview?.dryrun?.companions || [];
+  const re = new RegExp(`^${inst}_(CH[AB]_)?AUTOSTART$`, "i");
+  return all.filter((c) => re.test(c.autostart_key || ""));
+}
+
+function companionByKey(key) {
+  return (S.preview?.dryrun?.companions || []).find((c) => c.autostart_key === key);
+}
+
+function companionBox(c) {
+  const name = c.program || c.id.toLowerCase();
+  const what = c.channel ? `${name} on ${c.channel}` : name;
+  const status = !c.startable ? c.reason
+    : c.autostart ? "cpmemu starts it" : "start it yourself, or switch on " + c.autostart_key;
+  const cmdText = c.command && c.args ? c.command : null;
+  const kids = [h("div", { class: "comp-head" }, h("b", {}, "Companion: "), what,
+    h("span", { class: `muted small` }, ` - ${status}`))];
+  if (cmdText) {
+    const code = h("code", { class: "comp-cmd", title: "Run this in the folder that holds cpmemu.exe" }, cmdText);
+    const copy = h("button", { class: "link", type: "button", "aria-label": `Copy the ${name} command`,
+      onclick: async () => {
+        try { await navigator.clipboard.writeText(cmdText); copy.textContent = "Copied"; }
+        catch { copy.textContent = "Select and copy"; }
+        setTimeout(() => { copy.textContent = "Copy"; }, 1500);
+      } }, "Copy");
+    kids.push(h("div", { class: "ctl" }, code, copy));
+  }
+  return h("div", { class: "companion", "data-key": c.autostart_key }, kids);
 }
 
 function keyRow(card, inst, def) {
@@ -371,6 +409,7 @@ function control(card, inst, def, key) {
 
   switch (def.type) {
     case "bool": {
+      if (/_AUTOSTART$/.test(key)) return autostartControl(key, v, dflt, commit, wrap);
       const fit = def.flags.includes("enable");
       const on = fit ? isOnValue(def, v) : truthy(v ?? dflt);
       const box = h("input", { type: "checkbox", "aria-label": key,
@@ -428,6 +467,21 @@ function control(card, inst, def, key) {
   }
 }
 
+/* "Start automatically": greyed out with the reason when cpmemu couldn't
+ * start the companion - unless it is already on, so it can be switched
+ * off (cpmemu's dry-run warns about it meanwhile). */
+function autostartControl(key, v, dflt, commit, wrap) {
+  const on = truthy(v ?? dflt);
+  const c = companionByKey(key);
+  const blocked = c && !c.startable;
+  const box = h("input", { type: "checkbox", "aria-label": key, disabled: blocked && !on,
+    onchange: (e) => commit(e.target.checked ? "on" : "off") });
+  box.checked = on;
+  return wrap(h("label", { class: `switch ${blocked && !on ? "disabled" : ""}` }, box, h("span")),
+    h("span", {}, on ? "starts with cpmemu" : "start by hand"),
+    blocked ? h("span", { class: "muted small" }, ` (can't start: ${c.reason})`) : null);
+}
+
 function selectOf(choices, v, dflt, commit) {
   const sel = h("select", { onchange: (e) => commit(e.target.value || undefined) },
     h("option", { value: "" }, dflt ? `(default: ${dflt})` : "(not set)"),
@@ -467,6 +521,7 @@ function pickerFor(key, commit) {
   else if (key === "FIF_DISKMAP") kind = "diskmap";
   else if (/^DCDD_DRIVE_[A-D]$/.test(key)) kind = "disk";
   else if (/^CFDC_DRIVE_[A-D]$/.test(key)) { kind = "disk"; cfdc = true; }
+  else if (key === "SOUND_CART") kind = "cart";
   if (!kind) return null;
   const sel = h("select", { "aria-label": `Pick a file for ${key}` }, h("option", { value: "" }, "Pick..."));
   sel.onfocus = async () => {
@@ -799,6 +854,20 @@ async function validate() {
   renderBar();
   renderBackplane();
   renderInspector();
+  refreshCompanions();
+}
+
+/* The companion boxes and autostart switches come from the dry-run, so
+ * redraw the card panel when they change - but not under a text field
+ * being typed in. */
+const companionSig = (inst) => JSON.stringify(companionsOf(inst));
+
+function refreshCompanions() {
+  const box = $("#card");
+  if (!S.sel || box.dataset.comp === companionSig(S.sel.inst)) return;
+  const active = document.activeElement;
+  if (active && box.contains(active) && active.matches("input:not([type=checkbox]), select")) return;
+  renderCard();
 }
 
 function adopt(model) {

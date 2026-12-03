@@ -75,6 +75,15 @@ int cnf_set(cnf_profile_t *p, cnf_file_t *target, const char *full_key,
 int cnf_remove(cnf_profile_t *p, cnf_file_t *target, const char *full_key,
                char *err, size_t errlen);
 
+/* Companion command comments (COMPANIONS.md section 9): remove every
+ * "#>" line from the profile's writable files, then write "#> cmds[i]"
+ * on the line after the effective definition of keys[i] (a card's on/off
+ * key), in order. A file whose text comes out the same is left alone;
+ * others are marked dirty. Ordinary "#" comments are never touched.
+ * Returns how many files changed. */
+int cnf_set_commands(cnf_profile_t *p, const char *const *keys,
+                     const char *const *cmds, int n);
+
 /* The line model as JSON (one object per file). */
 void cnf_profile_json(const cnf_profile_t *p, sb_t *out);
 

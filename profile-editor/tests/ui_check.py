@@ -264,9 +264,9 @@ def run(p):
     check(p.wait("S.edits.size === 0 && !document.querySelector('#banner').hidden"), "saved")
     text = A.read("quiet.cnf").decode("latin-1").splitlines()
     i = next((n for n, l in enumerate(text) if l.startswith("D7A ")), -1)
-    check(i >= 0 and text[i] == "D7A     = on" and text[i + 1].startswith("D7A_BASE = 20")
-          and text[i - 1].startswith("SIO2 "),
-          "file: D7A = on added after the card lines, D7A_BASE = 20 on the next line")
+    check(i >= 0 and text[i] == "D7A     = on" and text[i + 1].startswith("#> d7a-player.exe ")
+          and text[i + 2].startswith("D7A_BASE = 20") and text[i - 1].startswith("SIO2 "),
+          "file: D7A = on added after the card lines, its #> command, then D7A_BASE = 20")
     check("Saved" in p.js("document.querySelector('#banner').textContent"), "banner: Saved")
 
     print("[ui] jump")
@@ -341,6 +341,41 @@ def run(p):
     check(not any(l.startswith("SIO2 ") or l.startswith("SIO2=") for l in
                   A.read("ui_made.cnf").decode("latin-1").splitlines()),
           "switching SIO2 off and saving removes its line from the file")
+
+    print("[ui] companions (COMPANIONS.md section 9)")
+    p.js("document.querySelector('#btn-revert').click()")
+    p.idle()
+    p.js(slot_js("DAZZLER", ".querySelector('input[type=checkbox]').click()"))
+    p.idle()
+    p.js(slot_js("DAZZLER", ".click()"))
+    p.wait("!!document.getElementById('key-DAZZLER_AUTOSTART')")
+    auto = "document.querySelector('#key-DAZZLER_AUTOSTART input[type=checkbox]')"
+    check(p.js(f"{auto}.disabled") and "DAZZLER_DISPLAY is not set" in
+          p.js("document.getElementById('key-DAZZLER_AUTOSTART').textContent"),
+          "no display set: Start automatically is greyed out, with the reason")
+    p.js("setValue('DAZZLER_DISPLAY', '127.0.0.1:13750')")
+    p.idle()
+    check(p.wait("document.querySelector('#card .companion .comp-cmd')?.textContent === "
+                 "'dazzler-display.exe 13750'"),
+          "the card shows its companion's command")
+    check(p.js("!!document.querySelector('#card .companion button')"), "... with a Copy button")
+    check(p.js(f"{auto}.disabled") is False, "display set: Start automatically can be switched on")
+    p.js(f"{auto}.click()")
+    p.idle()
+    check(p.js("S.edits.get('DAZZLER_AUTOSTART')?.value") == "on" and
+          p.wait("document.querySelector('#card .companion').textContent.includes('cpmemu starts it')"),
+          "switched on: the companion box says cpmemu starts it")
+    p.shot("5-companion")
+    p.js(slot_js("SOUND", ".querySelector('input[type=checkbox]').click()"))
+    p.idle()
+    p.js(slot_js("SOUND", ".click()"))
+    p.wait("!!document.querySelector('[aria-label=\"Pick a file for SOUND_CART\"]')")
+    p.js("document.querySelector('[aria-label=\"Pick a file for SOUND_CART\"]').onfocus()")
+    check(p.wait("[...document.querySelector('[aria-label=\"Pick a file for SOUND_CART\"]').options]"
+                 ".some(o => o.value === '..\\\\carts\\\\testcart')"),
+          "SOUND_CART has a cartridge picker listing carts\\")
+    p.js("document.querySelector('#btn-revert').click()")
+    p.idle()
 
     print("[ui] dark mode")
     p.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "dark"}])

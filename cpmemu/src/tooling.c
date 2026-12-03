@@ -573,6 +573,75 @@ static void autostart_warnings(const companion_t *c, int n) {
     }
 }
 
+/* The "#>" command comments the profile editor writes under each card's
+ * on/off line (COMPANIONS.md section 9): warn about one that no longer
+ * matches, and - once a profile has any - about a companion without one.
+ * Reads the top file and every file a key came from. */
+static void command_comment_warnings(const companion_t *c, int n, const char *top) {
+    const char *files[32];
+    int nf = 0;
+    files[nf++] = top;
+    for (int k = 0; k < g_nkeys && nf < 32; k++) {
+        const char *f = g_keys[k].file;
+        int seen = !f;
+        for (int i = 0; i < nf && !seen; i++) seen = _stricmp(files[i], f) == 0;
+        if (!seen) files[nf++] = f;
+    }
+
+    char want[COMP_MAX][800];
+    int  found[COMP_MAX] = { 0 }, nwant = 0, any = 0;
+    int  idx[COMP_MAX];
+    for (int i = 0; i < n && nwant < COMP_MAX; i++)
+        if (c[i].program && c[i].args[0]) {
+            companions_command(&c[i], want[nwant], sizeof want[nwant]);
+            idx[nwant++] = i;
+        }
+
+    for (int i = 0; i < nf; i++) {
+        FILE *fp = fopen(files[i], "r");
+        if (!fp) continue;
+        char line[1024];
+        int ln = 0;
+        while (fgets(line, sizeof line, fp)) {
+            ln++;
+            char *t = line;
+            while (*t == ' ' || *t == '\t') t++;
+            if (t[0] != '#' || t[1] != '>') continue;
+            t += 2;
+            while (*t == ' ' || *t == '\t') t++;
+            size_t len = strlen(t);
+            while (len && (t[len - 1] == '\n' || t[len - 1] == '\r' ||
+                           t[len - 1] == ' ' || t[len - 1] == '\t')) t[--len] = 0;
+            any = 1;
+            int match = -1, same_prog = -1;
+            for (int w = 0; w < nwant; w++) {
+                if (strcmp(t, want[w]) == 0) { match = w; break; }
+                size_t pl = strlen(c[idx[w]].program);
+                if (same_prog < 0 && _strnicmp(t, c[idx[w]].program, pl) == 0 &&
+                    (t[pl] == ' ' || !t[pl]) && !found[w]) same_prog = w;
+            }
+            char m[1200];
+            if (match >= 0) { found[match] = 1; continue; }
+            if (same_prog >= 0)
+                snprintf(m, sizeof m, "\"#> %s\" is out of date; the command is now: %s "
+                         "(the profile editor rewrites #> lines on save)", t, want[same_prog]);
+            else
+                snprintf(m, sizeof m, "\"#> %s\" is not a companion of this profile "
+                         "(the profile editor rewrites #> lines on save)", t);
+            add_diag(0, files[i], ln, m);
+        }
+        fclose(fp);
+    }
+    if (!any) return;            /* a profile the editor hasn't written yet */
+    for (int w = 0; w < nwant; w++)
+        if (!found[w]) {
+            char m[1000];
+            snprintf(m, sizeof m, "no \"#> %s\" line for %s (the profile editor adds it "
+                     "on save)", want[w], c[idx[w]].program);
+            add_diag(0, top, 0, m);
+        }
+}
+
 /* The companions as a JSON array, its rows indented four spaces. */
 static void companions_json(const companion_t *c, int n) {
     printf("[");
@@ -729,6 +798,7 @@ int tooling_dry_run(const char *cnf_path, int is_profile) {
     companion_t comp[COMP_MAX];
     int ncomp = companions_resolve(comp, COMP_MAX);
     autostart_warnings(comp, ncomp);
+    command_comment_warnings(comp, ncomp, cnf_path);
 
     /* ---- JSON ---- */
     printf("{\n  \"cpmemu_version\": "); jstr(CPMEMU_VERSION);

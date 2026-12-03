@@ -99,6 +99,11 @@ h2 { font-size: 14px; margin: 0; font-weight: 650; }
 .card-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .card-title h2 { font-size: 17px; }
 .facts { color: var(--muted); font-size: 13px; margin: 4px 0 2px; }
+.switch.disabled { opacity: .45; }
+.switch.disabled input { cursor: not-allowed; }
+.companion { font-size: 13px; margin: 8px 0 0; padding: 6px 10px; border-left: 3px solid var(--accent); }
+.companion .ctl { margin-top: 4px; }
+.comp-cmd { user-select: all; white-space: pre-wrap; word-break: break-all; }
 .note { font-size: 13px; margin: 6px 0 0; padding: 6px 10px; border-left: 3px solid var(--line); }
 .keys { margin-top: 14px; display: grid; gap: 14px; }
 .key { display: grid; grid-template-columns: 1fr; gap: 4px; }

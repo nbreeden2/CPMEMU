@@ -284,7 +284,14 @@ and your web browser shows the editor. The editor only answers on this PC
 - **The middle panel holds the selected card's settings:**
   - jumpered addresses offer only the settings the board allows;
   - serial channels offer your PC's COM ports and MIDI devices;
-  - ROMs, disk images and diskmaps come from file pickers.
+  - ROMs, disk images, diskmaps and sound cartridges (`carts\`) come
+    from pickers.
+  - A card with a companion program (a display, a player, the Tek window
+    on a serial channel whose "plugged in" device is `tek`) shows the
+    command that starts it, with a Copy button, and a "Start automatically"
+    switch: on, cpmemu starts the program itself. The switch is greyed out,
+    with the reason, when cpmemu couldn't start it (no display address, a
+    display on another PC, no cartridge).
 
   "Use default" removes a setting.
 - **The tabs on the right are cpmemu's own view of the machine.** After
@@ -296,7 +303,11 @@ and your web browser shows the editor. The editor only answers on this PC
   - **Source:** the file as it will be saved.
 - **Save** writes only the lines you changed. Comments, layout and keys the
   editor doesn't know are kept. A setting that lives in an `INCLUDE`d file is
-  saved in that file.
+  saved in that file. Save also writes each companion's command as a
+  comment starting `#>` under the card's on/off line
+  (`#> dazzler-display.exe 13750`), and rewrites those lines every time, so
+  don't edit them by hand; `--dry-run` warns about one that no longer
+  matches.
 - **Save is refused in two cases:**
   - cpmemu would refuse to start the profile; fix the problems first;
   - the file changed on disk since you opened it, for example after a

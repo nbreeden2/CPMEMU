@@ -26,6 +26,15 @@ Companions
     ends). cpmemu looks for the programs next to cpmemu.exe; one that is
     missing is reported and the machine runs without it.
 
+Profile editor
+  - Cards with a companion program show the command that starts it (with
+    a Copy button) and a "Start automatically" switch, greyed out with the
+    reason when cpmemu couldn't start it. Serial channels say what is
+    plugged in; the sound card gets a cartridge picker.
+  - Save writes each companion's command under its card as a "#>"
+    comment and keeps those lines up to date. --dry-run warns about a #>
+    line that no longer matches the profile.
+
 Console and logs
   - Background messages (a display connecting or dropping, the modem
     ringing, a serial link failing, the front panel's POWER switch) no

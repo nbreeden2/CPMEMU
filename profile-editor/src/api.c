@@ -260,6 +260,72 @@ done:
     return code;
 }
 
+/* The companions' start commands as "#>" lines under each card's on/off
+ * key (COMPANIONS.md section 9), from a --dry-run result. A companion with
+ * nothing to run (no program, or no arguments because its card has no
+ * display set) gets no line. The key is its _AUTOSTART key less the suffix
+ * and channel: SIO2_CHB_AUTOSTART -> SIO2. Returns how many files changed. */
+static int apply_commands(cnf_profile_t *p, const char *dryrun) {
+    jv_t *root = jv_parse(dryrun, strlen(dryrun));
+    const jv_t *list = jv_get(root, "companions");
+    const char *keys[32], *cmds[32];
+    char kb[32][48];
+    int n = 0;
+    for (int i = 0; list && list->type == JV_ARR && i < list->n && n < 32; i++) {
+        const jv_t *c = list->items[i];
+        const char *cmd  = jv_str(jv_get(c, "command"));
+        const char *args = jv_str(jv_get(c, "args"));
+        const char *ak   = jv_str(jv_get(c, "autostart_key"));
+        if (!cmd || !args || !*args || !ak) continue;
+        snprintf(kb[n], sizeof kb[n], "%s", ak);
+        size_t len = strlen(kb[n]);
+        if (len > 10 && _stricmp(kb[n] + len - 10, "_AUTOSTART") == 0) kb[n][len -= 10] = 0;
+        if (len > 4 && (_stricmp(kb[n] + len - 4, "_CHA") == 0 ||
+                        _stricmp(kb[n] + len - 4, "_CHB") == 0)) kb[n][len - 4] = 0;
+        keys[n] = kb[n];
+        cmds[n] = cmd;
+        n++;
+    }
+    int changed = cnf_set_commands(p, keys, cmds, n);
+    jv_free(root);
+    return changed;
+}
+
+/* Rewrite the "#>" lines from a dry-run and, if any moved, dry-run again
+ * so the line numbers in its problems match the rewritten files. */
+static int with_commands(cnf_profile_t *p, sb_t *dr, int code) {
+    if (code < 0 || !dr->p || !apply_commands(p, dr->p)) return code;
+    sb_free(dr);
+    sb_init(dr);
+    return dry_run(p, dr);
+}
+
+/* 10.5: answer 409 (and return 1) if a file we would write changed on disk
+ * since it was loaded; 400 if the request lacks its mtime. */
+static int conflicts(const cnf_profile_t *p, const jv_t *mt, http_resp_t *r) {
+    sb_t b; sb_init(&b);
+    int n = 0;
+    sb_puts(&b, "{\"error\": \"changed on disk since loaded; reload them\", \"conflicts\": [");
+    for (int i = 0; i < p->nfiles; i++) {
+        cnf_file_t *f = p->files[i];
+        if (!f->dirty) continue;
+        const char *want = jv_str(jv_get(mt, f->rel));
+        if (!want) {
+            sb_free(&b);
+            http_error(r, 400, "mtimes must give the loaded mtime of every file being changed");
+            return 1;
+        }
+        if (_strtoui64(want, NULL, 10) != f->mtime) {
+            if (n++) sb_puts(&b, ", ");
+            sb_jstr(&b, f->rel);
+        }
+    }
+    if (!n) { sb_free(&b); return 0; }
+    sb_puts(&b, "]}");
+    http_json(r, 409, sb_take(&b));
+    return 1;
+}
+
 /* ---- Endpoints ------------------------------------------------------------ */
 
 static void get_profiles(http_resp_t *r) {
@@ -376,6 +442,10 @@ static void post_validate(const http_req_t *q, http_resp_t *r) {
     if (!p) { jv_free(body); return; }
     sb_t dr; sb_init(&dr);
     int code = dry_run(p, &dr);
+    /* The preview shows the "#>" lines a save would write - once there is
+     * an edit to save, so an untouched profile shows no changes. */
+    const jv_t *ed = jv_get(body, "edits");
+    if (ed && ed->type == JV_ARR && ed->n) code = with_commands(p, &dr, code);
     if (code < 0 || !dr.p) {
         http_error(r, 500, "could not run cpmemu --dry-run");
     } else {
@@ -403,28 +473,7 @@ static void post_save(const http_req_t *q, http_resp_t *r) {
     sb_t dr; sb_init(&dr);
 
     /* 10.5: refuse if a file we would write changed since it was loaded. */
-    int conflicts = 0;
-    sb_puts(&b, "{\"error\": \"changed on disk since loaded; reload them\", \"conflicts\": [");
-    for (int i = 0; i < p->nfiles; i++) {
-        cnf_file_t *f = p->files[i];
-        if (!f->dirty) continue;
-        const char *want = jv_str(jv_get(mt, f->rel));
-        if (!want) {
-            sb_free(&b);
-            http_error(r, 400, "mtimes must give the loaded mtime of every file being changed");
-            goto out;
-        }
-        if (_strtoui64(want, NULL, 10) != f->mtime) {
-            if (conflicts++) sb_puts(&b, ", ");
-            sb_jstr(&b, f->rel);
-        }
-    }
-    if (conflicts) {
-        sb_puts(&b, "]}");
-        http_json(r, 409, sb_take(&b));
-        goto out;
-    }
-    sb_free(&b);
+    if (conflicts(p, mt, r)) goto out;
 
     /* Section 11: a profile cpmemu would refuse to start is not saved. */
     int code = dry_run(p, &dr);
@@ -436,6 +485,11 @@ static void post_save(const http_req_t *q, http_resp_t *r) {
         http_json(r, 422, sb_take(&b));
         goto out;
     }
+    /* The "#>" command lines (COMPANIONS.md section 9); they may touch a
+     * file no edit did, so check that one for conflicts too. */
+    code = with_commands(p, &dr, code);
+    if (code < 0 || !dr.p) { http_error(r, 500, "could not run cpmemu --dry-run"); goto out; }
+    if (conflicts(p, mt, r)) goto out;
 
     for (int i = 0; i < p->nfiles; i++) {
         cnf_file_t *f = p->files[i];
@@ -598,12 +652,31 @@ static void get_files(const http_req_t *q, http_resp_t *r) {
             } while (FindNextFileA(h, &fd));
             FindClose(h);
         }
+    } else if (strcmp(kind, "cart") == 0) {
+        /* Sound cartridges: each folder in carts\ next to the profiles
+         * folder (SOUND_CART is relative to the profile). */
+        char pat[MAX_PATH];
+        snprintf(pat, sizeof pat, "%s\\..\\carts\\*", g_dir);
+        WIN32_FIND_DATAA fd;
+        HANDLE h = FindFirstFileA(pat, &fd);
+        if (h != INVALID_HANDLE_VALUE) {
+            do {
+                if (fd.cFileName[0] == '.' || !(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+                    continue;
+                char rel[MAX_PATH];
+                snprintf(rel, sizeof rel, "..\\carts\\%s", fd.cFileName);
+                sb_puts(&b, count++ ? ",\n  {" : "\n  {");
+                sb_puts(&b, "\"path\": "); sb_jstr(&b, rel);
+                sb_puts(&b, "}");
+            } while (FindNextFileA(h, &fd));
+            FindClose(h);
+        }
     } else if (strcmp(kind, "disk") == 0 || strcmp(kind, "diskmap") == 0) {
         snprintf(root, sizeof root, "%s\\..\\disks", g_dir);
         walk_files(root, "..\\disks", strcmp(kind, "diskmap") == 0, 0, &b, &count);
     } else {
         sb_free(&b);
-        http_error(r, 400, "kind= must be rom, disk or diskmap");
+        http_error(r, 400, "kind= must be rom, disk, diskmap or cart");
         return;
     }
     sb_puts(&b, "\n]}");

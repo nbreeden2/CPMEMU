@@ -324,6 +324,79 @@ int cnf_effective(const cnf_profile_t *p, const char *key, cnf_ref_t *out) {
     return e.found;
 }
 
+/* ---- Companion command comments (COMPANIONS.md section 9) ---------------- */
+
+static int is_cmd_comment(const char *t) {
+    while (is_ws(*t)) t++;
+    return t[0] == '#' && t[1] == '>';
+}
+
+/* The lines `f` would have: no "#>" lines, then each command after the
+ * line that holds its key's effective definition. new_at[k] = the text of
+ * line k, owned by f or by cmds (not copied). */
+static int planned(const cnf_profile_t *p, const cnf_file_t *f, const char *const *keys,
+                   const char *const *cmds, int n, const char **out, char **made) {
+    int *at = (int *)malloc((size_t)(n ? n : 1) * sizeof *at);
+    if (!at) exit(3);
+    for (int i = 0; i < n; i++) {
+        cnf_ref_t r;
+        at[i] = cnf_effective(p, keys[i], &r) && r.file == f ? r.line : -1;
+    }
+    int m = 0;
+    for (int j = 0; j < f->n; j++) {
+        if (is_cmd_comment(f->lines[j].text)) continue;
+        out[m++] = f->lines[j].text;
+        for (int i = 0; i < n; i++)
+            if (at[i] == j) out[m++] = made[i];
+    }
+    free(at);
+    return m;
+}
+
+int cnf_set_commands(cnf_profile_t *p, const char *const *keys, const char *const *cmds,
+                     int n) {
+    char **made = (char **)calloc((size_t)(n ? n : 1), sizeof *made);
+    if (!made) exit(3);
+    for (int i = 0; i < n; i++) {
+        size_t len = strlen(cmds[i]) + 4;
+        made[i] = (char *)malloc(len);
+        if (!made[i]) exit(3);
+        snprintf(made[i], len, "#> %s", cmds[i]);
+    }
+    int changed = 0;
+    for (int fi = 0; fi < p->nfiles; fi++) {
+        cnf_file_t *f = p->files[fi];
+        if (!f->writable) continue;
+        const char **want = (const char **)malloc((size_t)(f->n + n + 1) * sizeof *want);
+        if (!want) exit(3);
+        int m = planned(p, f, keys, cmds, n, want, made);
+        int same = m == f->n;
+        for (int j = 0; same && j < m; j++) same = strcmp(want[j], f->lines[j].text) == 0;
+        free(want);
+        if (same) continue;
+
+        /* Take the old ones out, then put each command after its key's
+         * line (found again, since the line numbers moved). Back to front
+         * keeps the earlier positions valid. */
+        for (int j = f->n - 1; j >= 0; j--)
+            if (is_cmd_comment(f->lines[j].text)) delete_line(f, j);
+        reclassify_file(f);
+        for (int i = n - 1; i >= 0; i--) {
+            cnf_ref_t r;
+            if (!cnf_effective(p, keys[i], &r) || r.file != f) continue;
+            /* After any commands already placed for the same key line. */
+            int k = r.line + 1;
+            insert_line(f, k, made[i]);
+        }
+        reclassify_file(f);
+        f->dirty = 1;
+        changed++;
+    }
+    for (int i = 0; i < n; i++) free(made[i]);
+    free(made);
+    return changed;
+}
+
 /* ---- Edits --------------------------------------------------------------- */
 
 /* A value cpmemu reads back exactly: printable ASCII, no surrounding

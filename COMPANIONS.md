@@ -1,7 +1,7 @@
 # Companion programs: launched from the profile
 
-Status: agreed with Neil 2026-12-02. Steps 1-4 built (section 12);
-the profile editor (step 5) and GameNight (step 6) are next.
+Status: agreed with Neil 2026-12-02. Steps 1-5 built (section 12);
+GameNight and packaging (step 6) are next.
 
 ## Contents
 
@@ -419,6 +419,42 @@ so.
   it, and `--dry-run` warns about a `#>` line that doesn't match.
   `.cnf` comments are ASCII only, as today.
 
+### 9.1 As built (step 5)
+
+- **Data:** everything comes from the `companions` block of `--dry-run`,
+  so the editor holds no companion rules of its own.
+- **Card panel:** a "Companion:" box per companion of the selected card
+  instance (its `_AUTOSTART` key is `<inst>_AUTOSTART` or
+  `<inst>_CHx_AUTOSTART`): the program, the channel, whether cpmemu starts
+  it or why it can't, and the command with a Copy button. The command is
+  shown only when there is one to run (a Dazzler with no
+  `DAZZLER_DISPLAY` has none).
+- **`_AUTOSTART` switch:** "starts with cpmemu" / "start by hand". Greyed
+  out with the reason when the companion can't start, unless it is
+  already on, so it can still be switched off.
+- **`_DEVICE`** is the schema's drop-down, as before; no special control.
+- **Cartridge picker:** `/api/files?kind=cart` lists the folders in
+  `carts\` beside the profiles folder, as `..\carts\<name>`.
+- **`#>` lines** (`cnf_set_commands` in `profile-editor\src\cnf.c`): on
+  save, after the edits and a clean dry-run, every `#>` line in the
+  profile's writable files is removed and one is written for each
+  companion that has a command, on the line after its card's on/off key
+  (`SIO2_CHB_AUTOSTART` -> the `SIO2` line). A file whose text comes out
+  the same is not touched. If a file changes the dry-run runs again, so
+  problem line numbers match. Validate shows the same lines in the Source
+  tab, but only once there is an edit, so opening a profile shows no
+  changes.
+- **`--dry-run`** warns about a `#>` line that is out of date (same
+  program, different command) or names a companion the profile doesn't
+  have, at its file and line; and, in a profile that has `#>` lines,
+  about a companion without one.
+- Tests: `api_check.py` (14 new checks: lines written, rewritten, removed,
+  ordinary comments untouched, the stale-line warning and its line, the
+  next save fixing it, the cartridge list) and `ui_check.py` (6: the
+  greyed switch and its reason, the command and Copy button, switching
+  autostart on, the cartridge picker). Two older checks now expect the
+  `#>` line under `D7A = on`.
+
 ## 10. Retiring the splash screen and the generated GameNight.bat
 
 ### 10.1 Splash
@@ -476,6 +512,7 @@ Each step builds, passes the existing tests, and is committed on its own.
    hook (no real mouse or screen capture). Done (section 7.1).
 5. **Profile editor:** checkboxes, drop-down, cartridge picker, command
    display, `#>` lines on save. Update the PROFILE_EDITOR.md non-goals.
+   Done (section 9.1).
 6. **GameNight and packaging:** update `GameNight.cnf`, retire the
    generated `GameNight.bat`, seed `cpmemu\build\carts` from
    `sound-player\carts` in `build.bat`, update README.txt, GUIDE and the
