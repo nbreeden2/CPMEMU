@@ -38,9 +38,14 @@
  * a 64 KB payload as hex is 128 KB + overhead. */
 #define RECV_BUF_LIMIT   (192 * 1024)
 
-/* Max number of buffered events per topic per client. Beyond this, we
- * drop the oldest events and emit an events.dropped notification. */
+/* Max number of buffered events per topic per client. When a topic's
+ * queue fills between ticks (a MON> command prints its whole output in
+ * one go, one event per byte), the queue is moved into the send buffer
+ * rather than dropped. Only when the send buffer itself passes
+ * SEND_BUF_LIMIT - a client that has stopped reading - do we drop the
+ * oldest events and emit an events.dropped notification. */
 #define EVENT_QUEUE_MAX  256
+#define SEND_BUF_LIMIT   (8 * 1024 * 1024)
 
 /* ----- Connection state ------------------------------------------------- */
 
@@ -467,13 +472,34 @@ static void topic_unsubscribe(const char *name) {
     g_client.topic_count--;
 }
 
+/* Move one topic's queued events (and any drop notice) to the send buffer. */
+static void topic_drain(topic_t *t) {
+    while (t->q_count > 0) {
+        char *msg = t->queue[t->q_head];
+        client_enqueue_str(msg);
+        free(msg);
+        t->q_head = (t->q_head + 1) % EVENT_QUEUE_MAX;
+        t->q_count--;
+    }
+    if (t->dropped > 0) {
+        client_enqueue_fmt(
+          "{\"jsonrpc\":\"2.0\",\"method\":\"events.dropped\","
+          "\"params\":{\"topic\":\"%s\",\"count\":%d}}\n",
+          t->name, t->dropped);
+        t->dropped = 0;
+    }
+}
+
 /* Called when a new event occurs. If the client is subscribed, queue it.
- * If the queue is full, drop-and-count. The send pump flushes later. */
+ * If the queue is full, spill it to the send buffer; if that is past
+ * SEND_BUF_LIMIT too, drop-and-count. The send pump flushes later. */
 static void event_push(const char *topic, const char *notification_json) {
     if (!g_client_active) return;
     int idx = topic_index(topic);
     if (idx < 0) return;
     topic_t *t = &g_client.topics[idx];
+    if (t->q_count >= EVENT_QUEUE_MAX && g_client.send_len < SEND_BUF_LIMIT)
+        topic_drain(t);
     if (t->q_count >= EVENT_QUEUE_MAX) {
         /* Drop oldest. */
         free(t->queue[t->q_head]);
@@ -488,23 +514,8 @@ static void event_push(const char *topic, const char *notification_json) {
 
 static void event_drain(void) {
     if (!g_client_active) return;
-    for (int i = 0; i < g_client.topic_count; i++) {
-        topic_t *t = &g_client.topics[i];
-        while (t->q_count > 0) {
-            char *msg = t->queue[t->q_head];
-            client_enqueue_str(msg);
-            free(msg);
-            t->q_head = (t->q_head + 1) % EVENT_QUEUE_MAX;
-            t->q_count--;
-        }
-        if (t->dropped > 0) {
-            client_enqueue_fmt(
-              "{\"jsonrpc\":\"2.0\",\"method\":\"events.dropped\","
-              "\"params\":{\"topic\":\"%s\",\"count\":%d}}\n",
-              t->name, t->dropped);
-            t->dropped = 0;
-        }
-    }
+    for (int i = 0; i < g_client.topic_count; i++)
+        topic_drain(&g_client.topics[i]);
 }
 
 void control_event_cpu_stopped(const char *reason) {

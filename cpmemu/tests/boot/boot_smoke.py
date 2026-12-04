@@ -278,6 +278,11 @@ def run_case(name, steps):
         if not rd or int(rd.group(1)) == 0:
             ok = False
             log.append("[disk] FAIL: MON> DISK recorded no sector reads")
+        # The report's top must arrive too: the control port once kept
+        # only the last 256 output bytes of a MON> command.
+        if "DISK 8" not in disk or "Drive  Kind" not in disk:
+            ok = False
+            log.append("[disk] FAIL: top of MON> DISK lost on the control port")
         try:
             c.rpc("emulator.shutdown", timeout=3)
         except Exception:

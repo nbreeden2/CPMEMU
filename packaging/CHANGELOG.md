@@ -13,6 +13,11 @@ Monitor
     totals. First step towards the disk activity display
     (DISK_DISPLAY.md).
 
+Control port / MCP
+  - Long MON> output (CARDS, DISK, HELP, memory dumps) now arrives
+    whole. The control port used to keep only the last 256 characters a
+    MON> command printed, so a client saw the bottom of the output only.
+
 ## 1.4 - 2026-12-04
 
 Profile editor
