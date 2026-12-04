@@ -1209,22 +1209,16 @@ async def disks_root() -> dict:
 
 
 @mcp.tool()
-async def disk_timing(on: Optional[bool] = None,
-                      card: Optional[str] = None) -> dict:
-    """Real-drive disk timing (DISK_DISPLAY.md): seeks, head load and
-    rotation take as long as on the real drive. With no arguments,
-    report each fitted disk controller's state. With `on`, switch it:
-    for one controller when `card` is FIF, DCDD, CFDC or WDI, else for
-    every fitted one. Live and safe at any moment; the profile file is
-    not changed. Not available for FIF = fdcserver (fdcServer has its
-    own switch)."""
+async def disk_timing(on: Optional[bool] = None) -> dict:
+    """Real-drive disk timing for the IMSAI FIF (DISK_DISPLAY.md): seeks,
+    head load and rotation take as long as on a real 8" drive. With no
+    argument, report {available, timing}; with `on`, switch it. Live and
+    safe at any moment; the profile file is not changed. Only with
+    FIF = internal (fdcServer has its own switch)."""
     await ensure_connected()
     if on is None:
         return await client.rpc("disk.timing.get")
-    params = {"on": on}
-    if card:
-        params["card"] = card
-    return await client.rpc("disk.timing.set", params)
+    return await client.rpc("disk.timing.set", {"on": on})
 
 
 @mcp.tool()

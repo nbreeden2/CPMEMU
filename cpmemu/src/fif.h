@@ -25,4 +25,11 @@ uint8_t fif_port_in (void);
  * the fifc module, which the standard build now links unconditionally. */
 int fif_local_enable(const char *diskmap_path);
 
+/* Disk timing (DISK_DISPLAY.md 9.1, FIF = internal with FIF_TIMING on):
+ * fif_tick completes a timed DD once the modelled drive is done (the card's
+ * tick); fif_timing_cancel drops a pending one unfinished (reset, snapshot
+ * restore). Both do nothing otherwise. */
+void fif_tick(void);
+void fif_timing_cancel(void);
+
 #endif

@@ -12,21 +12,20 @@ Monitor
     the last n sector reads and writes (16 if n is left out), then
     totals. First step towards the disk activity display
     (DISK_DISPLAY.md).
-  - New MON> TIMING [card] [ON|OFF] command: shows or switches real-drive
-    disk timing for each disk controller (FIF, DCDD, CFDC, WDI). With no
-    card it switches them all.
+  - New MON> TIMING [ON|OFF] command: shows or switches the FIF's disk
+    timing.
 
-Disk timing (in progress)
-  - New keys FIF_TIMING, DCDD_TIMING, CFDC_TIMING and WDI_TIMING (all off
-    by default) switch on real-drive timing per controller: seeks, head
-    load and rotation will take as long as on the real drive (8" floppy
-    360 rpm, 5.25" 300 rpm, 10 ms a track, 25 ms head load; FIF hard disk
-    and FDC+ 8 MB drive 3000 rpm, 1 ms a track; WDI-II 3600 rpm, 3 ms a
-    track). The timing model is built, but the controllers don't use it
-    yet, so for now a key only makes the disks turn in disk-display.
-  - FIF_TIMING needs FIF = internal; with FIF = fdcserver, fdcServer's
-    own Timing switch does the job, and the profile editor greys the key
-    out. cpmemutk ignores the timing keys and says so.
+Disk timing
+  - New FIF_TIMING key (off by default) for the IMSAI FIF with
+    FIF = internal: each sector read or write completes when a real
+    drive would have finished (8" floppy: 360 rpm, 10 ms a track, 25 ms
+    head load; hard disk: 3000 rpm, 1 ms a track), while the BIOS waits
+    on the result byte as it did on the real board. The CPU, console and
+    displays keep running. Booting CP/M takes about 10 s instead of a
+    blink. MON> TIMING ON|OFF switches it live.
+  - With FIF = fdcserver, fdcServer's own Timing switch does the job and
+    the profile editor greys the key out. cpmemutk ignores the key and
+    says so. The other disk controllers have no timing.
 
 Disk activity display
   - New window disk-display.exe: a platter for the drive in use (each
@@ -36,13 +35,20 @@ Disk activity display
     platter. disk-display --demo shows it without cpmemu.
   - New card "Disk activity display" (DISKVIEW, DISKVIEW_DISPLAY,
     DISKVIEW_AUTOSTART) connects cpmemu to it on port 13795. No profile
-    turns it on yet. Its Timing switch switches every controller's disk
-    timing; with timing on, the window shows the index hole and a line
-    sweeping round where the head is in the turn.
+    turns it on yet. Its Timing switch switches the FIF's disk timing;
+    with timing on, the window shows the index hole and a line sweeping
+    round where the head is in the turn.
   - It works with FIF = internal, the 88-DCDD and the 16FDC/WDI. With
     FIF = fdcserver (fdcServer has its own window) or no disk controller,
     cpmemu warns and leaves it off, and the profile editor greys the card
     out with the reason.
+
+Cromemco D+7A I/O
+  - Fixed: with d7a-player not running, the emulator ran at about 1/250
+    speed (0.02 MHz instead of 4 MHz in GameNight). The card's connection
+    attempt blocked for about 2 s each time and it retried every 2 s.
+    It now connects in the background, and a player started later is
+    still picked up.
 
 Control port / MCP
   - Long MON> output (CARDS, DISK, HELP, memory dumps) now arrives

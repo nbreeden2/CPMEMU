@@ -1017,7 +1017,6 @@ Port 08 is also SIO-2 card 1's control port.
 | `DCDD_DRIVE_C` | path (relative to the .cnf) | none | Drive C .dsk image. |
 | `DCDD_DRIVE_D` | path (relative to the .cnf) | none | Drive D .dsk image. |
 | `DCDD_READONLY` | drive letters | none | Read-only drive letters, e.g. A,C. |
-| `DCDD_TIMING` | on / off | `off` | Real drive timing: seeks, head load and rotation take as long as on a real drive. MON&gt; TIMING switches it live. |
 
 ### Cromemco 16FDC floppy controller
 
@@ -1032,7 +1031,6 @@ Port 04 sits in SIO-2 block 00-0F.
 | `CFDC_DRIVE_B` | text | none | Drive B image (in CFDC_DISKS_DIR). |
 | `CFDC_DRIVE_C` | text | none | Drive C image (in CFDC_DISKS_DIR). |
 | `CFDC_DRIVE_D` | text | none | Drive D image (in CFDC_DISKS_DIR). |
-| `CFDC_TIMING` | on / off | `off` | Real drive timing: seeks, head load and rotation take as long as on a real drive. MON&gt; TIMING switches it live. |
 
 ### Cromemco WDI-II hard-disk controller
 
@@ -1043,7 +1041,6 @@ Coexists with any floppy controller.
 |-----|--------|---------|---------|
 | `WDI` | on / off | `off` | Install the WDI-II hard-disk controller. Coexists with the floppy controller (cromix boots from hd0.hdd). |
 | `WDI_DISKS_DIR` | path (relative to the .cnf) | none | Folder of hd0..hd2.hdd (default: CFDC_DISKS_DIR). |
-| `WDI_TIMING` | on / off | `off` | Real drive timing: seeks and rotation take as long as on a real hard disk. MON&gt; TIMING switches it live. |
 
 ### Cromemco Dazzler graphics
 

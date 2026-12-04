@@ -2349,60 +2349,25 @@ static int wrap_disk(const char *p) {
     return MON_CONTINUE;
 }
 
-/* TIMING [card] [ON|OFF] - real-drive disk timing (DISK_DISPLAY.md 11).
- * No argument: each fitted controller's state. ON / OFF: every fitted
- * controller. FIF / DCDD / CFDC / WDI ON|OFF: that one. Live, and safe at
- * any moment; the profile file is not changed. */
-static void timing_show(void) {
-    char line[96];
-    for (int c = 0; c < DA_NCTRL; c++) {
-        if (!dt_available(c)) continue;
-        snprintf(line, sizeof line, "%-4s timing %s\r\n", dt_ctrl_name(c),
-                 dt_enabled(c) ? "on" : "off");
-        mon_puts(line);
-    }
-}
-
-static int timing_word(const char *w, int n) {      /* 1 on, 0 off, -1 neither */
-    if (n == 2 && _strnicmp(w, "ON", 2) == 0) return 1;
-    if (n == 3 && _strnicmp(w, "OFF", 3) == 0) return 0;
-    return -1;
-}
-
+/* TIMING [ON|OFF] - real-drive disk timing for the IMSAI FIF
+ * (DISK_DISPLAY.md 11). No argument: its state. Live, and safe at any
+ * moment; the profile file is not changed. */
 static int wrap_timing(const char *p) {
-    const char *usage = "? TIMING [FIF | DCDD | CFDC | WDI] [ON | OFF]\r\n";
-    char tok[2][16];
-    int nt = 0;
-    while (nt < 3) {
-        while (*p == ' ' || *p == '\t') p++;
-        if (!*p) break;
+    while (*p == ' ' || *p == '\t') p++;
+    if (!dt_available(DA_FIF)) {
+        mon_puts("? Disk timing is for the IMSAI FIF with FIF = internal\r\n");
+        return MON_CONTINUE;
+    }
+    if (*p) {
+        char w[8];
         int n = 0;
-        while (p[n] && p[n] != ' ' && p[n] != '\t') n++;
-        if (nt == 2 || n >= (int)sizeof tok[0]) { mon_puts(usage); return MON_CONTINUE; }
-        memcpy(tok[nt], p, (size_t)n);
-        tok[nt][n] = 0;
-        nt++;
-        p += n;
+        while (p[n] && p[n] != ' ' && p[n] != '\t' && n < 7) { w[n] = p[n]; n++; }
+        w[n] = 0;
+        if (_stricmp(w, "ON") == 0)       dt_set(DA_FIF, 1);
+        else if (_stricmp(w, "OFF") == 0) dt_set(DA_FIF, 0);
+        else { mon_puts("? TIMING [ON | OFF]\r\n"); return MON_CONTINUE; }
     }
-    if (nt == 0) { timing_show(); return MON_CONTINUE; }
-    int ctrl = -1, on;
-    if (nt == 1) {
-        on = timing_word(tok[0], (int)strlen(tok[0]));
-        if (on < 0) { mon_puts(usage); return MON_CONTINUE; }
-        for (int c = 0; c < DA_NCTRL; c++) if (dt_available(c)) dt_set(c, on);
-    } else {
-        ctrl = dt_ctrl_by_name(tok[0]);
-        on = timing_word(tok[1], (int)strlen(tok[1]));
-        if (ctrl < 0 || on < 0) { mon_puts(usage); return MON_CONTINUE; }
-        if (dt_set(ctrl, on) != 0) {
-            char m[80];
-            snprintf(m, sizeof m, "? %s is not fitted (or its disks are fdcServer's)\r\n",
-                     dt_ctrl_name(ctrl));
-            mon_puts(m);
-            return MON_CONTINUE;
-        }
-    }
-    timing_show();
+    mon_puts(dt_enabled(DA_FIF) ? "FIF timing on\r\n" : "FIF timing off\r\n");
     return MON_CONTINUE;
 }
 
@@ -2504,7 +2469,7 @@ static const cmd_entry_t CMDS[] = {
     { "FIF",      3, wrap_fif,       "FIF [DIR | letter | MOUNT x file | UNMOUNT x]",  "list images / show / mount / unmount FIF drives",  G_SYS, avail_fif_internal },
     { "CFDC",     2, wrap_cfdc,      "CFDC [DIR | letter | MOUNT x file | UNMOUNT x]", "list images / show / mount / unmount 16FDC drives", G_SYS, avail_cfdc },
     { "DISK",     4, wrap_disk,      "DISK [n]",                               "disk drives, totals and the last n (16) accesses", G_SYS, avail_disk },
-    { "TIMING",   2, wrap_timing,    "TIMING [card] [ON|OFF]",                 "real-drive disk timing: show, or switch it (all / FIF DCDD CFDC WDI)", G_SYS, avail_disk },
+    { "TIMING",   2, wrap_timing,    "TIMING [ON|OFF]",                        "real-drive disk timing for the FIF: show, or switch it", G_SYS, avail_disk },
     { "APU",      3, wrap_apu,       "APU",                                    "show Am9511 APU status (flags, error code)", G_SYS  },
     { "SAVE",     2, wrap_save,      "SAVE folder",                            "snapshot CPU + RAM to folder",                 G_SYS  },
     { "RESTORE",  4, wrap_restore,   "RESTORE folder",                         "restore CPU + RAM from folder",                G_SYS  },

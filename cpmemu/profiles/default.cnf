@@ -330,8 +330,6 @@ FRONTPANEL_AUTOSTART = on
 # DCDD_DRIVE_D =
 # Read-only drive letters, e.g. A,C.  [drive letters, e.g. A,C]
 # DCDD_READONLY =
-# Real drive timing: seeks, head load and rotation take as long as on a real drive. MON> TIMING switches it live.  [on | off]
-# DCDD_TIMING = off
 
 # ===== Cromemco 16FDC floppy controller (Cromemco) =====
 # Ports: 04 30-34
@@ -348,8 +346,6 @@ FRONTPANEL_AUTOSTART = on
 # CFDC_DRIVE_C =
 # Drive D image (in CFDC_DISKS_DIR).  [text]
 # CFDC_DRIVE_D =
-# Real drive timing: seeks, head load and rotation take as long as on a real drive. MON> TIMING switches it live.  [on | off]
-# CFDC_TIMING = off
 
 # ===== Cromemco WDI-II hard-disk controller (Cromemco) =====
 # Ports: E0-EF
@@ -359,8 +355,6 @@ FRONTPANEL_AUTOSTART = on
 # WDI = on
 # Folder of hd0..hd2.hdd (default: CFDC_DISKS_DIR).  [path, relative to this file]
 # WDI_DISKS_DIR =
-# Real drive timing: seeks and rotation take as long as on a real hard disk. MON> TIMING switches it live.  [on | off]
-# WDI_TIMING = off
 
 # ===== Cromemco Dazzler graphics (Cromemco) =====
 # Ports: 0E-0F (moves with the base)

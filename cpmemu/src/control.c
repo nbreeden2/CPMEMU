@@ -1170,25 +1170,19 @@ static char *m_disk_disks_root(const char *p, int pl, char *e, size_t es) {
 
 /* ----- Disk timing and activity (DISK_DISPLAY.md 11) ------------------- */
 
-/* {"controllers":[{"card":"FIF","timing":false},...]} - fitted ones only. */
+/* {"available":bool,"timing":bool} - the IMSAI FIF's disk timing
+ * (available = FIF = internal). */
 static char *m_disk_timing_get(const char *p, int pl, char *e, size_t es) {
     (void)p; (void)pl; (void)e; (void)es;
-    char *out = (char *)malloc(256);
+    char *out = (char *)malloc(64);
     if (!out) { snprintf(e, es, "oom"); return NULL; }
-    int o = sprintf(out, "{\"controllers\":[");
-    int first = 1;
-    for (int c = 0; c < DA_NCTRL; c++) {
-        if (!dt_available(c)) continue;
-        o += sprintf(out + o, "%s{\"card\":\"%s\",\"timing\":%s}",
-                     first ? "" : ",", dt_ctrl_name(c),
-                     dt_enabled(c) ? "true" : "false");
-        first = 0;
-    }
-    sprintf(out + o, "]}");
+    sprintf(out, "{\"available\":%s,\"timing\":%s}",
+            dt_available(DA_FIF) ? "true" : "false",
+            dt_enabled(DA_FIF) ? "true" : "false");
     return out;
 }
 
-/* {"on":true|false, "card":"FIF"?} - no card = every fitted controller. */
+/* {"on":true|false} - switch the FIF's disk timing; returns as .get. */
 static char *m_disk_timing_set(const char *p, int pl, char *e, size_t es) {
     int v = js_find_key(p, 0, pl, "on");
     if (v < 0) { snprintf(e, es, "on (true/false) required"); return NULL; }
@@ -1198,19 +1192,9 @@ static char *m_disk_timing_set(const char *p, int pl, char *e, size_t es) {
     else { long n; if (js_read_int(p, v, pl, &n) == v) {
                snprintf(e, es, "on must be true or false"); return NULL; }
            on = n != 0; }
-    char card[16];
-    if (js_get_str(p, pl, "card", card, sizeof card)) {
-        int c = dt_ctrl_by_name(card);
-        if (c < 0) { snprintf(e, es, "card must be FIF, DCDD, CFDC or WDI"); return NULL; }
-        if (dt_set(c, on) != 0) {
-            snprintf(e, es, "%s is not fitted (or its disks are fdcServer's)", dt_ctrl_name(c));
-            return NULL;
-        }
-    } else {
-        int any = 0;
-        for (int c = 0; c < DA_NCTRL; c++)
-            if (dt_available(c)) { dt_set(c, on); any = 1; }
-        if (!any) { snprintf(e, es, "no disk controller with timing"); return NULL; }
+    if (dt_set(DA_FIF, on) != 0) {
+        snprintf(e, es, "disk timing is for the IMSAI FIF with FIF = internal");
+        return NULL;
     }
     return m_disk_timing_get(p, pl, e, es);
 }

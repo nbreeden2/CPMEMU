@@ -50,13 +50,90 @@ static int fif_da_list(da_drive_t *out, int max) {
     return n;
 }
 
+/* ---- disk timing (DISK_DISPLAY.md 9.1) ----------------------------------
+ * With FIF_TIMING on, OUT FDh captures the DD and asks the timing model how
+ * long the drive takes; nothing is written until then, so the BIOS spins on
+ * the result byte it zeroed, as it did on the real board. The card's tick
+ * runs the DD when the time is up. A second OUT FDh while one is pending is
+ * a new command: the pending one is dropped, no data moved. */
+#include "disk_timing.h"
+
+static struct {
+    int      pending;
+    uint16_t addr;
+    uint8_t  dd[7];
+    uint64_t done_at;              /* dt_now() microseconds */
+} g_tm;
+
+/* Run a DD through fifc and record it for the disk activity view. */
+static void local_run(uint16_t addr, const uint8_t dd[7]) {
+    fif_local_execute_ddbytes(addr, dd);
+    int op = ((dd[0] >> 4) == 0x2) ? DA_READ
+           : ((dd[0] >> 4) == 0x1) ? DA_WRITE : 0;
+    if (op)
+        da_access(DA_FIF, dd[0] & 0x0F, op, dd[3], 0, dd[4],
+                  dd[5] | (dd[6] << 8), mem_read((uint16_t)(addr + 1)));
+}
+
+/* Sectors per track of a mounted unit, 0 if none. */
+static int unit_spt(int unit) {
+    for (int i = 0; i < 5; i++) {
+        char letter, path[260];
+        int u, type, tracks, sectors, wp;
+        if (fif_local_drive_geom(i, &letter, &u, &type, &tracks, &sectors,
+                                 &wp, path, sizeof path) != 0) continue;
+        if (u == unit) return type ? sectors : 0;
+    }
+    return 0;
+}
+
+/* Finish the pending DD now (its time is up, timing was switched off, or a
+ * snapshot is being saved). */
+static void timing_done(void) {
+    if (!g_tm.pending) return;
+    g_tm.pending = 0;
+    local_run(g_tm.addr, g_tm.dd);
+}
+
+void fif_tick(void) {
+    if (g_tm.pending && dt_now() >= g_tm.done_at) timing_done();
+}
+
+void fif_timing_cancel(void) { g_tm.pending = 0; }
+
+/* A DD from OUT FDh. Returns 1 when it was handled here. */
+static int local_dd(uint16_t addr) {
+    if (!fif_local_active()) return 0;
+    uint8_t dd[7];
+    for (int i = 0; i < 7; i++) dd[i] = mem_read((uint16_t)(addr + i));
+    g_tm.pending = 0;                              /* a new command */
+    int cmd = dd[0] >> 4, unit = dd[0] & 0x0F;
+    int spt = (cmd == 0x1 || cmd == 0x2) && dt_enabled(DA_FIF) ? unit_spt(unit) : 0;
+    if (spt > 0) {
+        int sec = dd[4] > 0 ? dd[4] - 1 : 0;       /* the FIF counts from 1 */
+        g_tm.done_at = dt_now() + dt_access(DA_FIF, unit, dd[3], sec, spt);
+        g_tm.addr = addr;
+        memcpy(g_tm.dd, dd, sizeof dd);
+        g_tm.pending = 1;
+        return 1;
+    }
+    local_run(addr, dd);                           /* untimed: at once */
+    return 1;
+}
+
 /* Mount the diskmap and activate FIF=local. Call once at startup when the
  * CNF selects FIF=local. Returns drives mounted (>=0) or -1 (no map). */
 int fif_local_enable(const char *diskmap_path) {
     int r = fif_local_init(diskmap_path);
-    if (fif_local_active()) da_register(DA_FIF, "IMSAI FIF (internal)", fif_da_list);
+    if (fif_local_active()) {
+        da_register(DA_FIF, "IMSAI FIF (internal)", fif_da_list);
+        dt_register_flush(DA_FIF, timing_done);
+    }
     return r;
 }
+#else
+void fif_tick(void) {}
+void fif_timing_cancel(void) {}
 #endif
 
 /* ====================================================================== */
@@ -296,22 +373,7 @@ static int ensure_connected(void) {
 static void execute_dd(void) {
 #ifdef FIF_LOCAL
     /* FIF=local: serve the DD in-process; never touch the socket. */
-    if (fif_local_active()) {
-        fif_local_execute_dd(dd_addr);
-        /* Disk activity (DISK_DISPLAY.md 5.1): the DD as it now stands in
-         * RAM, result byte included. */
-        uint8_t c = mem_read(dd_addr);
-        int op = ((c >> 4) == CMD_READ) ? DA_READ
-               : ((c >> 4) == CMD_WRITE) ? DA_WRITE : 0;
-        if (op)
-            da_access(DA_FIF, c & 0x0F, op,
-                      mem_read((uint16_t)(dd_addr + DD_LTRK)), 0,
-                      mem_read((uint16_t)(dd_addr + DD_SEC)),
-                      mem_read((uint16_t)(dd_addr + DD_DMAL)) |
-                      (mem_read((uint16_t)(dd_addr + DD_DMAH)) << 8),
-                      mem_read((uint16_t)(dd_addr + DD_RES)));
-        return;
-    }
+    if (local_dd(dd_addr)) return;
 #endif
     if (ensure_connected() != 0) {
         mem_write((uint16_t)(dd_addr + DD_RES), FIF_NOT_READY);

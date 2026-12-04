@@ -227,7 +227,6 @@ static const key_desc_t dcdd_keys[] = {
     KSTR("DCDD_DRIVE_C", KT_PATH, NULL, KF_REL_CNF, "Drive C .dsk image."),
     KSTR("DCDD_DRIVE_D", KT_PATH, NULL, KF_REL_CNF, "Drive D .dsk image."),
     KSTR("DCDD_READONLY", KT_DRIVES, NULL, 0, "Read-only drive letters, e.g. A,C."),
-    KBOOL("DCDD_TIMING", "off", 0, "Real drive timing: seeks, head load and rotation take as long as on a real drive. MON> TIMING switches it live."),
 };
 
 /* ---- Cromemco 16FDC -------------------------------------------------- */
@@ -247,7 +246,6 @@ static const key_desc_t cfdc_keys[] = {
     KSTR("CFDC_DRIVE_B", KT_STRING, NULL, 0, "Drive B image (in CFDC_DISKS_DIR)."),
     KSTR("CFDC_DRIVE_C", KT_STRING, NULL, 0, "Drive C image (in CFDC_DISKS_DIR)."),
     KSTR("CFDC_DRIVE_D", KT_STRING, NULL, 0, "Drive D image (in CFDC_DISKS_DIR)."),
-    KBOOL("CFDC_TIMING", "off", 0, "Real drive timing: seeks, head load and rotation take as long as on a real drive. MON> TIMING switches it live."),
 };
 
 /* ---- Cromemco WDI-II ------------------------------------------------- */
@@ -259,7 +257,6 @@ static const key_desc_t wdi_keys[] = {
     KBOOL("WDI", "off", KF_ENABLE, "Install the WDI-II hard-disk controller. Coexists with the floppy controller (cromix boots from hd0.hdd)."),
     KSTR("WDI_DISKS_DIR", KT_PATH, NULL, KF_REL_CNF,
          "Folder of hd0..hd2.hdd (default: CFDC_DISKS_DIR)."),
-    KBOOL("WDI_TIMING", "off", 0, "Real drive timing: seeks and rotation take as long as on a real hard disk. MON> TIMING switches it live."),
 };
 
 /* ---- Cromemco Dazzler ------------------------------------------------ */

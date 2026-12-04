@@ -37,6 +37,11 @@ int  fif_local_active(void);
  * through fif_execute_command, and write the result byte (+ READ data) back. */
 void fif_local_execute_dd(uint16_t dd_addr);
 
+/* The same for a DD captured earlier (cpmemu's disk timing reads the DD
+ * at OUT FDh and runs it when the modelled drive is done). The result
+ * byte still goes to dd_addr + 1; WRITE data is read from RAM now. */
+void fif_local_execute_ddbytes(uint16_t dd_addr, const uint8_t dd[7]);
+
 /* Query the LIVE directory model of a mounted .unpacked (DIR) drive: is
  * `name` ("NAME.EXT", case-insensitive 8.3) present for user `user`? The
  * directory is re-parsed on every CP/M write, so this reflects both mount-

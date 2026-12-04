@@ -8,6 +8,7 @@ run before and after a core change can be diffed.
 
     python tests\\boot\\boot_smoke.py              all cases
     python tests\\boot\\boot_smoke.py quiet cdos   just these
+    python tests\\boot\\boot_smoke.py --timing     with FIF_TIMING = on
 
 Exit 0 = every case reached every expected prompt. Companion programs
 (displays, players) are NOT started; their cards just go quiet.
@@ -206,41 +207,44 @@ def mon_cmd(c, cmd):
     return "".join(c.text)[m:].replace("\r", "")
 
 
-# case -> controllers whose *_TIMING key the profile sets (diskview_check
-# adds such cases); every other case must start with timing off.
-TIMING_ON = {}
+# cases whose profile sets FIF_TIMING = on (diskview_check, --timing);
+# every other case must start with timing off.
+TIMING_ON = set()
 
 
 def check_timing(c, log, name=""):
-    """Disk timing switches (DISK_DISPLAY.md phase 4): MON> TIMING and the
-    control port's disk.timing.get / .set / disk.activity, every case."""
+    """FIF disk timing switches (DISK_DISPLAY.md 11): MON> TIMING and the
+    control port's disk.timing.get / .set, and disk.activity, every case.
+    Timing exists only for the FIF with FIF = internal; elsewhere both say
+    so and refuse."""
     errs = []
     out = mon_cmd(c, "TIMING")
     log.append("[timing]\n" + out)
-    names = re.findall(r"^(\w+) +timing (on|off)$", out, re.M)
-    if not names:
-        return [f"MON> TIMING listed no controller: {out!r}"]
-    want_on = TIMING_ON.get(name, set())
-    if {n for n, st in names if st == "on"} != want_on:
-        errs.append(f"timing at start {names}, want on: {sorted(want_on) or 'none'}")
-    if set(re.findall(r"^(\w+) +timing on$", mon_cmd(c, "TI ON"), re.M)) != {n for n, _ in names}:
-        errs.append("TI ON did not switch every controller on")
     got = c.rpc("disk.timing.get")
-    if not all(x["timing"] for x in got.get("controllers", [])) or not got.get("controllers"):
-        errs.append(f"disk.timing.get after TI ON: {got}")
-    got = c.rpc("disk.timing.set", {"on": False})
-    if any(x["timing"] for x in got.get("controllers", [])):
-        errs.append(f"disk.timing.set off: {got}")
-    first = names[0][0]
-    got = c.rpc("disk.timing.set", {"on": True, "card": first})
-    on = [x["card"] for x in got.get("controllers", []) if x["timing"]]
-    if on != [first]:
-        errs.append(f"disk.timing.set {first} on: {got}")
-    out = mon_cmd(c, f"TIMING {first} OFF")
-    if not re.search(rf"^{first} +timing off$", out, re.M):
-        errs.append(f"TIMING {first} OFF: {out!r}")
-    if "? TIMING" not in mon_cmd(c, "TIMING SIDEWAYS"):
-        errs.append("TIMING SIDEWAYS was not refused")
+    if "FIF timing" not in out:
+        if "Disk timing is for the IMSAI FIF" not in out or got.get("available"):
+            errs.append(f"no FIF: MON> TIMING {out!r}, get {got}")
+        try:
+            c.rpc("disk.timing.set", {"on": True})
+            errs.append("no FIF: disk.timing.set on was accepted")
+        except RuntimeError:
+            pass
+    else:
+        want = "on" if name in TIMING_ON else "off"
+        if f"FIF timing {want}" not in out or got.get("timing") != (want == "on"):
+            errs.append(f"timing at start: {out!r} {got}, want {want}")
+        if "FIF timing on" not in mon_cmd(c, "TI ON"):
+            errs.append("TI ON did not switch timing on")
+        if c.rpc("disk.timing.get") != {"available": True, "timing": True}:
+            errs.append("disk.timing.get after TI ON")
+        if c.rpc("disk.timing.set", {"on": False}).get("timing") is not False:
+            errs.append("disk.timing.set off")
+        if c.rpc("disk.timing.set", {"on": True}).get("timing") is not True:
+            errs.append("disk.timing.set on")
+        if "FIF timing off" not in mon_cmd(c, "TIMING OFF"):
+            errs.append("TIMING OFF")
+        if "? TIMING" not in mon_cmd(c, "TIMING SIDEWAYS"):
+            errs.append("TIMING SIDEWAYS was not refused")
     act = c.rpc("disk.activity", {"n": 4})
     if not act.get("totals", {}).get("reads") or not 0 < len(act.get("accesses", [])) <= 4:
         errs.append(f"disk.activity n=4: {str(act)[:200]}")
@@ -361,8 +365,24 @@ def run_case(name, steps):
     return ok, log[-2] if len(log) > 1 else (log[0] if log else "")
 
 
+def timing_profile(name):
+    """rt\\profiles\\_tm_<name>.cnf: the profile with FIF_TIMING = on (a
+    profile without the FIF just draws a startup warning)."""
+    src = os.path.join(RT, "profiles", name + ".cnf")
+    with open(src, newline="") as f:
+        body = f.read()
+    tname = "_tm_" + name
+    with open(os.path.join(RT, "profiles", tname + ".cnf"), "w", newline="") as f:
+        f.write("FIF_TIMING = on\r\n" + body)
+    TIMING_ON.add(tname)
+    return tname
+
+
 def main():
-    names = sys.argv[1:] or list(CASES)
+    args = sys.argv[1:]
+    timing = "--timing" in args
+    args = [a for a in args if a != "--timing"]
+    names = args or list(CASES)
     if not os.path.exists(BUILD_EXE):
         print(f"[boot] {BUILD_EXE} not found - run build.bat")
         return 2
@@ -371,7 +391,12 @@ def main():
     xfails = 0
     for n in names:
         t0 = time.time()
-        ok, last = run_case(n, CASES[n])
+        if timing:
+            # Disk timing on (DISK_DISPLAY.md 12): the same boot, slower.
+            tn = timing_profile(n)
+            ok, last = run_case(tn, [(snd, exp, tmo * 5) for snd, exp, tmo in CASES[n]])
+        else:
+            ok, last = run_case(n, CASES[n])
         if n in KNOWN_FAIL:
             tag = "XPASS (known-fail now passes!)" if ok else "XFAIL"
             print(f"[boot] {n:13s} {tag}  ({time.time() - t0:5.1f}s)  "

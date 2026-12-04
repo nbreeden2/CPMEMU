@@ -4,6 +4,7 @@
 #include "config.h"
 #include "s100.h"
 #include "disk_timing.h"
+#include "fif.h"
 
 #include <stdio.h>
 #include <stdint.h>
@@ -494,6 +495,9 @@ int snapshot_restore(const char *path) {
 
     char cards_csv[1024];
     if (read_manifest(path, cards_csv, sizeof cards_csv) != 0) return -1;
+
+    /* A timed disk operation still in flight belongs to the old machine. */
+    fif_timing_cancel();
 
     char p[1024];
     path_join(p, sizeof p, path, "cpu.bin");

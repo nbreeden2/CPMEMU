@@ -952,9 +952,8 @@ int main(int argc, char **argv) {
         if (rc == 0) fprintf(stderr, "config: loaded %s\n", cnf);
     }
     /* A build tool wants its disks fast: real-drive timing stays off. */
-    if (g_config.fif_timing || g_config.dcdd_timing ||
-        g_config.cfdc_timing || g_config.wdi_timing)
-        fprintf(stderr, "cpmemutk: *_TIMING keys ignored (disks run at full speed)\n");
+    if (g_config.fif_timing)
+        fprintf(stderr, "cpmemutk: FIF_TIMING ignored (disks run at full speed)\n");
 
     if (g_config.rom_path) {
         hex_result_t r;

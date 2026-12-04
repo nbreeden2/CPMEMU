@@ -28,7 +28,7 @@ first-class function calls:
 | `cpm_compile_bdsc` | run CC (BDS C), parse Error/Warning diagnostics |
 | `cpm_upload_file` | write a host file into a CP/M drive (CR/LF + Ctrl-Z for text). Trusts fdcServer's file watcher on A:/B:/C:/D:; warns when uploading to I: (not watched in fdcServer 1.3.0) or when `refresh=True` is used (halts running CP/M with [B1]) |
 | `disks_root` | return the host path of the .unpacked disk tree |
-| `disk_timing` | show, or switch, real-drive disk timing (all controllers or one) |
+| `disk_timing` | show, or switch, the FIF's real-drive disk timing |
 | `disk_activity` | disk access totals and the newest n sector accesses |
 | `dazzler_snapshot`, `dazzler_screenshot` | grab a framebuffer (raw or rendered PNG) for visual tests |
 | `monitor_state`, `monitor_break`, `monitor_command`, `monitor_exit` | streaming MON> session — see [MON> sessions](#mon-sessions) below |

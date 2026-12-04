@@ -33,7 +33,7 @@ CASES = {
 }
 
 # cases run again with one controller's *_TIMING key set in the profile
-TIMING_CASES = [("default", "FIF"), ("altair", "DCDD"), ("cromix", "WDI")]
+TIMING_CASES = [("default", "FIF")]
 
 
 def make_profile(name, extra):
@@ -60,7 +60,7 @@ def check_case(name, want_ctrls, lst, timing_key=None):
         os.replace(os.path.join(bs.RT, "profiles", tname + ".cnf"),
                    os.path.join(bs.RT, "profiles", tname_t + ".cnf"))
         tname = tname_t
-        bs.TIMING_ON[tname] = {timing_key}
+        bs.TIMING_ON.add(tname)
     bs.CASES[tname] = bs.CASES[name]
     first = len(lst.sessions)
     ok, last = bs.run_case(tname, bs.CASES[tname])
@@ -103,11 +103,13 @@ def check_case(name, want_ctrls, lst, timing_key=None):
             errs.append(f"ACTIVITY has {len(a['heads'])} heads for {len(drives)} drives")
             break
 
-    # Timing (phase 4): every drive has a model speed; angles are FFFF while
-    # timing is off and turn while it is on. boot_smoke's MON> TIMING checks
-    # switch it on and off during the run.
+    # Timing (FIF only): FIF drives have a model speed, others 0; angles
+    # are FFFF while timing is off and turn while it is on. boot_smoke's
+    # MON> TIMING checks switch it on and off during the run.
+    fif = 0 in want_ctrls
     for d in drives:
-        if d["rpm"] not in (300, 360, 3000, 3600):
+        want_rpm = (360, 3000) if d["ctrl"] == 0 else (0,)
+        if d["rpm"] not in want_rpm:
             errs.append(f"DRIVES: {d['label']} rpm {d['rpm']}")
     timing, seen_on, angles = 0, False, []
     for f in sess:
@@ -124,8 +126,10 @@ def check_case(name, want_ctrls, lst, timing_key=None):
                     errs.append("timing on but every angle is FFFF")
                     break
                 angles.append(live[0])
-    if not seen_on:
+    if fif and not seen_on:
         errs.append("no TIMING 1 frame (MON> TI ON / the profile key)")
+    elif not fif and seen_on:
+        errs.append("TIMING 1 sent without a FIF")
     elif timing_key and len(set(angles)) < 2:
         # Only checked when timing was on through the boot: under MON> the
         # CPU stands still, and with CPU_SPEED set so does the model clock.

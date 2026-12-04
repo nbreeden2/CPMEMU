@@ -13,7 +13,8 @@
  * time (dt_now). */
 
 /* ---- drive parameters (8.4) ----------------------------------------------
- * One generic drive per kind, from Neil's recall of the Shugart 800/801.
+ * The FIF's two kinds of drive: the generic 8" floppy, from Neil's recall
+ * of the Shugart 800/801, and the 4 MB hard disk (fdcServer's numbers).
  * Settle is part of the step time. Change them here. */
 typedef struct {
     const char *what;
@@ -23,10 +24,7 @@ typedef struct {
 } drive_par_t;
 
 static const drive_par_t P_8IN   = { "8\" floppy",       360, 10000, 25000 };
-static const drive_par_t P_525   = { "5.25\" floppy",    300, 10000, 25000 };
 static const drive_par_t P_FIFHD = { "FIF hard disk",   3000,  1000,     0 };
-static const drive_par_t P_FDCP  = { "FDC+ 8 MB drive", 3000,  1000,     0 };
-static const drive_par_t P_WDI   = { "WDI-II hard disk",3600,  3000,     0 };
 
 /* ---- state -------------------------------------------------------------- */
 
@@ -47,12 +45,6 @@ static const char *const k_names[DA_NCTRL] = { "FIF", "DCDD", "CFDC", "WDI" };
 
 const char *dt_ctrl_name(int ctrl) {
     return ctrl >= 0 && ctrl < DA_NCTRL ? k_names[ctrl] : "?";
-}
-
-int dt_ctrl_by_name(const char *name) {
-    for (int c = 0; c < DA_NCTRL; c++)
-        if (_stricmp(name, k_names[c]) == 0) return c;
-    return -1;
 }
 
 static int ok(int ctrl, int unit) {
@@ -106,12 +98,7 @@ static int kind_of(int ctrl, int unit) {
 }
 
 static const drive_par_t *par(int ctrl, int unit) {
-    switch (kind_of(ctrl, unit)) {
-    case DA_KIND_525:  return &P_525;
-    case DA_KIND_HARD: return ctrl == DA_WDI  ? &P_WDI
-                            : ctrl == DA_DCDD ? &P_FDCP : &P_FIFHD;
-    default:           return &P_8IN;
-    }
+    return kind_of(ctrl, unit) == DA_KIND_HARD ? &P_FIFHD : &P_8IN;
 }
 
 static uint64_t rev_us(const drive_par_t *p) { return 60000000ull / (uint64_t)p->rpm; }
@@ -133,32 +120,6 @@ static dt_drive_t *drive(int ctrl, int unit, uint64_t now) {
 static uint64_t steps(const drive_par_t *p, int from, int to) {
     int n = from > to ? from - to : to - from;
     return (uint64_t)n * (uint64_t)p->step_us;
-}
-
-uint64_t dt_seek(int ctrl, int unit, int cyl) {
-    if (!ok(ctrl, unit)) return 0;
-    uint64_t now = dt_now();
-    dt_drive_t *d = drive(ctrl, unit, now);
-    uint64_t t = steps(par(ctrl, unit), d->cyl, cyl);
-    d->cyl = cyl;
-    return t;
-}
-
-uint64_t dt_step_us(int ctrl, int unit) {
-    return ok(ctrl, unit) ? (uint64_t)par(ctrl, unit)->step_us : 0;
-}
-
-uint64_t dt_head_load(int ctrl, int unit) {
-    if (!ok(ctrl, unit)) return 0;
-    dt_drive_t *d = drive(ctrl, unit, dt_now());
-    const drive_par_t *p = par(ctrl, unit);
-    if (d->loaded || !p->load_us) { d->loaded = 1; return 0; }
-    d->loaded = 1;
-    return (uint64_t)p->load_us;
-}
-
-void dt_head_unload(int ctrl, int unit) {
-    if (ok(ctrl, unit)) g_drv[ctrl][unit].loaded = 0;
 }
 
 uint64_t dt_access(int ctrl, int unit, int cyl, int sec, int spt) {
@@ -183,14 +144,6 @@ uint64_t dt_access(int ctrl, int unit, int cyl, int sec, int spt) {
     return t + t_rot + rev / (uint64_t)spt;                 /* + the sector */
 }
 
-int dt_sector_under_head(int ctrl, int unit, int spt) {
-    if (!ok(ctrl, unit) || spt < 1) return 0;
-    uint64_t now = dt_now();
-    dt_drive_t *d = drive(ctrl, unit, now);
-    uint64_t rev = rev_us(par(ctrl, unit));
-    return (int)(((now - d->epoch) % rev) * (uint64_t)spt / rev);
-}
-
 int dt_angle(int ctrl, int unit) {
     if (!ok(ctrl, unit) || !g_on[ctrl]) return -1;
     uint64_t now = dt_now();
@@ -200,13 +153,13 @@ int dt_angle(int ctrl, int unit) {
 }
 
 int dt_rpm(int ctrl, int unit) {
-    return ok(ctrl, unit) ? par(ctrl, unit)->rpm : 0;
+    return ok(ctrl, unit) && dt_available(ctrl) ? par(ctrl, unit)->rpm : 0;
 }
 
 /* ---- the switches --------------------------------------------------------- */
 
 int dt_available(int ctrl) {
-    return ctrl >= 0 && ctrl < DA_NCTRL && da_registered(ctrl);
+    return ctrl == DA_FIF && da_registered(ctrl);
 }
 
 int dt_enabled(int ctrl) { return ctrl >= 0 && ctrl < DA_NCTRL && g_on[ctrl]; }
@@ -248,8 +201,5 @@ int dt_set(int ctrl, int on) {
 }
 
 void dt_init(void) {
-    const int want[DA_NCTRL] = { g_config.fif_timing, g_config.dcdd_timing,
-                                 g_config.cfdc_timing, g_config.wdi_timing };
-    for (int c = 0; c < DA_NCTRL; c++)
-        if (want[c] && dt_available(c)) dt_set(c, 1);
+    if (g_config.fif_timing && dt_available(DA_FIF)) dt_set(DA_FIF, 1);
 }

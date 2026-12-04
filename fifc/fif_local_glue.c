@@ -57,14 +57,17 @@ void fif_local_shutdown(void) {
 int fif_local_active(void) { return g_dm != NULL; }
 
 void fif_local_execute_dd(uint16_t dd_addr) {
+    uint8_t dd[DD_LEN];
+    for (int i = 0; i < DD_LEN; i++)
+        dd[i] = fif_host_mem_read((uint16_t)(dd_addr + i));
+    fif_local_execute_ddbytes(dd_addr, dd);
+}
+
+void fif_local_execute_ddbytes(uint16_t dd_addr, const uint8_t dd[7]) {
     if (!g_dm) {
         fif_host_mem_write((uint16_t)(dd_addr + DD_RES), FIF_NOT_READY_BYTE);
         return;
     }
-
-    uint8_t dd[DD_LEN];
-    for (int i = 0; i < DD_LEN; i++)
-        dd[i] = fif_host_mem_read((uint16_t)(dd_addr + i));
 
     int      cmd  = dd[DD_CMD] >> 4;
     int      unit = dd[DD_CMD] & 0x0F;

@@ -59,7 +59,7 @@ rest is the design as proposed. Decision log in section 15.
   later phase (13, phase 9).
 - **No byte-level timing.** Timing stops at the sector: we model when a
   sector arrives under the head, not the 32 microseconds between bytes.
-  See 9.2 for why that is enough.
+  Near enough for "look how slow it was" (8.5).
 - **No sound** (head-step clicks, motor hum). A nice later idea; the
   front panel already has a sound path to borrow from.
 
@@ -375,24 +375,18 @@ controllers that need finer pieces: `dt_step_done()` (88-DCDD MOVEOK),
 
 **One generic 8" floppy** **(Neil)**, from recall of the Shugart 800/801:
 **360 rpm, 10 ms per track step (settle included), 25 ms head load.**
-Every 8" floppy on every controller uses it - FIF A-D, 88-DCDD, 16FDC
-8". There are no original controllers or drives to measure against
-(the hardware at hand is emulated FDCs too), so these numbers are the
+These are the FIF's A-D drives. There are no original controllers or
+drives to measure against (the hardware at hand is emulated FDCs too),
+so these numbers are the
 reference; they live in one table in `disk_timing.c`, easy to change.
 
 | Drive | Used by | rpm | Step | Head load | Notes |
 |---|---|---|---|---|---|
-| **8" floppy (generic)** | FIF A-D, 88-DCDD, 16FDC 8" | 360 | 10 ms | 25 ms | **(Neil)** |
-| 5.25" floppy | 16FDC 5.25" | 300 | 10 ms | 25 ms | generic step / load, 5.25" speed **(Neil)** |
+| **8" floppy (generic)** | FIF A-D | 360 | 10 ms | 25 ms | **(Neil)** |
 | FIF 4 MB hard disk | FIF I: | 3000 | 1 ms | - | not a real drive; fdcServer's numbers **(Neil)** |
-| FDC+ 8 MB drive | 88-DCDD 8 MB | 3000 | 1 ms | - | not a real drive; same as the FIF hard disk **(Neil)** |
-| WDI-II hard disk | Cromix | 3600 | 3 ms | - | **(Neil)** |
 
-The 16FDC's WD controller chip times its own steps from the command
-(`r1 r0` rate bits) and adds its own 15 ms delay when the command asks
-for it (E/V flags). The generic 10 ms is the floor - a step
-is never faster than the drive allows, but software that asks the chip
-for a slower rate gets it **(Neil)**.
+(Figures for the 5.25" floppy, FDC+ 8 MB drive and WDI-II hard disk
+were agreed too, then dropped with their controllers' timing - 9.)
 
 ### 8.5 Near enough is the goal **(Neil)**
 
@@ -411,9 +405,17 @@ It is not a faithful drive simulation. So:
 
 ## 9. Disk timing: per controller
 
-With its timing key off (`FIF_TIMING`, `DCDD_TIMING`, `CFDC_TIMING`,
-`WDI_TIMING` - section 10) a controller behaves exactly as today - same
-code path, no extra cycles. All changes below apply only when it is on.
+**Only the IMSAI FIF has timing** **(Neil, 2026-12-04)**. Timing was
+planned for all four controllers, but every one other than the FIF needs
+its own status-bit busy logic (sector counter, MOVEOK, WD BUSY/DRQ,
+autowait, DMA completion) - a lot of complication for a "look how slow
+it was" feature. The FIF, the main machine, has it; the plans for the
+others (old 9.2-9.4) were retired, and their `DCDD_TIMING`,
+`CFDC_TIMING` and `WDI_TIMING` keys removed before release.
+
+With `FIF_TIMING` off (section 10) the FIF behaves exactly as without
+timing - same code path, no extra cycles. All changes below apply only
+when it is on.
 
 **Switching at any moment is safe** (from `MON> TIMING`, the window's
 switch, or the control port):
@@ -423,9 +425,6 @@ switch, or the control port):
   along. Nothing is left half done.
 - **Off -> on**: applies from the next operation. The modelled heads start
   on the cylinder each controller already has; rotation starts now.
-- The 88-DCDD's status bits and the 16FDC's BUSY/DRQ are re-derived from
-  the current mode on every port read, so a switch between two status
-  polls is seen at once.
 
 ### 9.1 IMSAI FIF
 
@@ -442,54 +441,6 @@ switch, or the control port):
 - `FIF = internal` only; with `fdcserver` the timing model is off and
   fdcServer's own Timing switch applies (10.1).
 
-### 9.2 MITS 88-DCDD (and the FDC+ 8 MB drive)
-
-Today the sector counter advances one sector per status poll - SimH's
-shortcut, documented in `dcdd.c`. With timing on:
-
-- **Sector counter from rotation.** Port 09h IN reports the sector under
-  the head from `dt_sector_under_head()`, and "sector true" for the
-  first part of each sector's window. The BIOS's "wait for sector N"
-  loop now waits real time.
-- **MOVEOK** (ok to move head) goes false for `step_ms` (10 ms, settle
-  included) after each STEPI/STEPO; the BIOS's step loop waits on it, as
-  with a real drive.
-- **Head load** (HDSTAT) becomes true `head_load_ms` after HDLOAD.
-- **Bytes stay unpaced.** NRDA (new read data available) stays ready as
-  today. On a real disk the 137 bytes of a sector take ~4.4 ms
-  (250 kbit/s), close to one sector's slice of a turn, and the BIOS read
-  loop is written to keep up; modelling it would only matter for software
-  that is too slow for the real drive. Possible later refinement.
-
-### 9.3 Cromemco 16FDC
-
-The vendored z80pack code (`cromemco-fdc.c`) runs each command at once
-and fakes the index pulse. With timing on:
-
-- **Type I (restore, seek, step):** BUSY stays set for
-  `tracks * max(10 ms, step_rate(r1 r0))`, plus the chip's 15 ms if the
-  command sets V (8.4); the track register and `da_seek` update when it
-  finishes.
-- **Type II (read/write sector):** BUSY with DRQ low until
-  `dt_access()` says the sector has arrived; then DRQ as today.
-  Multi-sector commands wait for each following sector in turn.
-- **Autowait.** With autowait enabled the board holds the CPU in WAIT
-  until DRQ. If the CPU reads the data port before DRQ, the CPU really is
-  stopped for the rest of the wait: with `CPU_SPEED` set we charge the
-  remaining time to `cpu.cycles` (the throttle then sleeps it off); with
-  `CPU_SPEED = 0` cpmemu sleeps for the remaining wall time (at most a
-  seek plus one turn). Either way the console stays quiet for that long,
-  as on the real machine.
-- **Index pulse** from rotation instead of the fake counter.
-- Edits to the vendored file are kept to hook calls and one "busy until"
-  check per site, each marked `/* cpmemu: disk timing */`.
-
-### 9.4 Cromemco WDI-II
-
-Hard-disk timing (seek + rotation) delays the DMA completion and the
-status the Cromix driver polls (or the interrupt, if it uses one -
-check). Last phase; Cromix is the only user.
-
 ## 10. Configuration
 
 ```ini
@@ -499,21 +450,15 @@ DISKVIEW_DISPLAY   = 127.0.0.1:13795   ; default
 DISKVIEW_AUTOSTART = on                ; cpmemu starts disk-display.exe
 #> disk-display.exe --port 13795
 
-# Disk timing - one key per disk-controller card, with or without the window
-FIF_TIMING         = off               ; IMSAI FIF (FIF = internal only)
-DCDD_TIMING        = off               ; MITS 88-DCDD / FDC+
-CFDC_TIMING        = off               ; Cromemco 16FDC
-WDI_TIMING         = off               ; Cromemco WDI-II hard disk
+# Disk timing - the IMSAI FIF only, with or without the window
+FIF_TIMING         = off               ; FIF = internal only
 ```
 
-- **Timing is a setting of each disk-controller card** **(Neil)**, not
-  of the display: you can run timed with no window. In the profile
-  editor each controller card gets its own "Real drive timing" switch.
-  (Only one floppy controller can be fitted at a time; the WDI sits
-  beside the 16FDC, so a Cromix profile can time floppies and hard disk
-  separately.)
-- **Everything defaults off** **(Neil)** - today's behaviour. A profile
-  turns the keys on itself; no profile changes until someone sets them.
+- **Timing is a setting of the FIF card** **(Neil)**, not of the
+  display: you can run timed with no window. In the profile editor the
+  FIF card has a `FIF_TIMING` switch.
+- **It defaults off** **(Neil)** - today's behaviour. A profile turns
+  the key on itself; no profile changes until someone sets it.
 - New card descriptor "Disk activity display" (maker `emulator`) for the
   `DISKVIEW*` keys, so the profile editor shows it with the usual
   "Fit this card" and "Start disk-display.exe with cpmemu" switches.
@@ -548,13 +493,11 @@ are disabled:
 ## 11. MON>, control port, snapshots, CPMEMUTK
 
 - **`MON> TIMING [ON|OFF]`** **(Neil)** - with no argument, shows
-  timing for each fitted disk controller (`FIF timing off`,
-  `WDI timing on`...). `TIMING ON` / `TIMING OFF` sets every fitted
-  controller at once; `TIMING <card> ON|OFF` (FIF, DCDD, CFDC, WDI) sets
-  one. Takes effect immediately, safe at any moment (9); it changes the
-  running machine, not the profile file. `TI` is a unique prefix (`TR`
-  is TRACE). The window's Timing switch does the same as
-  `TIMING ON|OFF`.
+  `FIF timing on` / `off`; `TIMING ON` / `OFF` switches it. Without
+  `FIF = internal` it says disk timing is for the IMSAI FIF. Takes
+  effect immediately, safe at any moment (9); it changes the running
+  machine, not the profile file. `TI` is a unique prefix (`TR` is
+  TRACE). The window's Timing switch does the same.
 - **`MON> DISK [n]`** - drive list per controller, head positions, the
   last n (default 16, up to 256) accesses from the ring, then totals
   (reads, writes, formats, head moves) on the last line. Useful with no
@@ -563,9 +506,9 @@ are disabled:
   per byte, so a long report seen there loses its top; that's why the
   totals come last.
 - **Control port / MCP:** `disk.timing.get` returns
-  `{"controllers":[{"card":"FIF","timing":false},...]}` (fitted ones);
-  `disk.timing.set {"on":true|false, "card":"WDI"?}` switches one or all
-  and returns the same; `disk.activity {"n":16}` returns the totals and
+  `{"available":bool,"timing":bool}` (available = `FIF = internal`);
+  `disk.timing.set {"on":true|false}` switches it and returns the same
+  (an error without the FIF); `disk.activity {"n":16}` returns the totals and
   the newest n accesses (the same data as `MON> DISK`). MCP tools
   `disk_timing` and `disk_activity`. The `disk.access` event topic is
   not built (nothing has needed it).
@@ -651,9 +594,19 @@ without any timing.
    (and now redraws a card when the dry run's blocked list changes).
 5. **FIF timing** (9.1), `FIF = internal`. Boot + the arithmetic
    checks (12).
-6. **88-DCDD timing** (9.2). Boot altair / altair63k / altair8mb.
-7. **16FDC timing** (9.3). Boot cromemco / cdos / z1.
-8. **WDI timing** (9.4). Boot cromix.
+   *Done:* `fif.c` captures the DD at `OUT FDh` and the FIF card's tick
+   runs it (through fifc's new `fif_local_execute_ddbytes`) once the
+   model's time is up; reset and snapshot restore drop a DD in flight.
+   `cpmemu\tests\timing\fif_timing.py` times single DDs by CPU cycles at
+   CPU_SPEED 4: seek 0 to 76 + one sector 839 ms (766-936 allowed); the
+   25 reads after the first of a skew-6 track 968 ms, exactly the
+   predicted 5.81 turns; timing off mid-seek completes it at once; a
+   timed read returns the same bytes. BO to `A>` takes 9.8 s timed
+   against 0.1 s untimed: the boot loader reads consecutive sectors
+   with no skew, so nearly every one waits most of a turn - as on the
+   real board. `boot_smoke.py --timing` boots every profile with
+   `FIF_TIMING = on`, timeouts x5.
+6.-8. ~~88-DCDD, 16FDC and WDI timing~~ - dropped (9): FIF only.
 9. **Later:** sector colouring by CP/M structure (boot / directory /
    data / free) from each format's DPB; mount buttons; drive sounds;
    byte-paced 88-DCDD reads.
@@ -703,11 +656,14 @@ None at the moment - all answered (section 15).
   - **Q4** The proposed numbers for the other drives are fine: 5.25"
     300 rpm with generic step / head load; FIF 4 MB and FDC+ 8 MB
     3000 rpm / 1 ms; WDI-II 3600 rpm / 3 ms; the 16FDC honours slower WD
-    step rates and the chip's 15 ms delay (8.4, 9.3).
+    step rates and the chip's 15 ms delay. *Only the FIF's figures are
+    used now (9).*
   - **Q5** Disk timing independent of `CPU_SPEED`; any combination
     works. Cycles when `CPU_SPEED` is set, wall clock when it is 0 (8.2).
   - **Q7** One timing key per disk-controller card: `FIF_TIMING`,
-    `DCDD_TIMING`, `CFDC_TIMING`, `WDI_TIMING` (10).
+    `DCDD_TIMING`, `CFDC_TIMING`, `WDI_TIMING` (10). *Superseded
+    2026-12-04: timing is FIF only; the other three keys were removed
+    before release (9).*
   - **Q8** Names agreed: `disk-display.exe`, `DISKVIEW*`, `MON> DISK`,
     `MON> TIMING` - and timing can be switched on and off from `MON>`
     (11).

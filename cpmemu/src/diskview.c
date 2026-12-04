@@ -34,7 +34,7 @@
  *                    whenever it changes (MON> TIMING, control port, here).
  *   display -> cpmemu
  *     0x81 HELLO     version u8 (ignored)
- *     0x82 SET_TIMING u8 0/1: switch every fitted controller's timing. */
+ *     0x82 SET_TIMING u8 0/1: switch the FIF's disk timing. */
 
 #include "diskview.h"
 #include "disk_activity.h"
@@ -347,8 +347,7 @@ static void poll_connect(void) {
 static void on_frame(uint8_t type, const uint8_t *p, int len) {
     if (type == R_SET_TIMING && len >= 1) {
         int on = p[0] != 0;
-        for (int c = 0; c < DA_NCTRL; c++)
-            if (dt_available(c)) dt_set(c, on);
+        dt_set(DA_FIF, on);                  /* the only controller with timing */
         log_status("diskview: timing %s from the display\n", on ? "on" : "off");
         check_timing();
     }

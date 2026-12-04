@@ -119,6 +119,8 @@ static s100_card_t fif_card = {
     .name = "IMSAI FIF",
     .port_in  = fif_card_port_in,
     .port_out = fif_card_port_out,
+    .tick     = fif_tick,             /* a timed DD completes (FIF_TIMING) */
+    .reset    = fif_timing_cancel,    /* reset drops a DD still in flight */
 };
 
 /* ---- CP-A front panel (port FF: LEDs + DATA switches) ---------------- */
