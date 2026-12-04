@@ -5,7 +5,13 @@ Newest first.
 
 ## 1.5 - unreleased
 
-(no changes yet)
+Monitor
+  - New MON> DISK [n] command: for each disk controller (IMSAI FIF with
+    FIF = internal, MITS 88-DCDD, Cromemco 16FDC, Cromemco WDI-II) it
+    lists the drives with their geometry, image and head position, then
+    the last n sector reads and writes (16 if n is left out), then
+    totals. First step towards the disk activity display
+    (DISK_DISPLAY.md).
 
 ## 1.4 - 2026-12-04
 

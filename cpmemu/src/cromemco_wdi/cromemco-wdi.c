@@ -29,6 +29,7 @@
 #include "netsrv.h"
 #endif
 #include "cromemco-wdi.h"
+#include "../disk_activity.h"	/* cpmemu: disk activity (DISK_DISPLAY.md) */
 
 #define LOG_LOCAL_LEVEL LOG_ERROR
 #include "log.h"
@@ -220,6 +221,22 @@ void wdi_exit(void)
 		}
 		wdi.hd[unit].online = 0;
 	}
+}
+
+/* cpmemu: disk activity (DISK_DISPLAY.md) - describe a unit for the
+ * drive list. Returns 0, or -1 for a unit number out of range. */
+int cromemco_wdi_unit_info(int unit, int *online, int *cyls, int *heads,
+			   int *sectors, int *wp, const char **fn)
+{
+	if (unit < 0 || unit >= WDI_UNITS)
+		return -1;
+	*online = wdi.hd[unit].online;
+	*cyls = disk_param[wdi.hd[unit].type].cyl;
+	*heads = disk_param[wdi.hd[unit].type].heads;
+	*sectors = WDI_SECTORS;
+	*wp = wdi.hd[unit].status.write_prot;
+	*fn = wdi.hd[unit].fn ? wdi.hd[unit].fn : images[unit];
+	return 0;
 }
 
 void wdi_init(void)
@@ -423,6 +440,9 @@ static Tstates_t wdi_dma_write(BYTE bus_ack)
 		wdi.hd[wdi.unit]._fault = 1;
 	else
 		wdi.hd[wdi.unit]._fault = 0; /* write fault */
+	/* cpmemu: disk activity (DISK_DISPLAY.md) */
+	da_access(DA_WDI, wdi.unit, DA_WRITE, cyl, buffer[1], buffer[4],
+		  wdi.dma.wr4.b_start, wdi.hd[wdi.unit]._fault ? 0 : 1);
 
 	// if (fsync(wdi.hd[wdi.unit].fd) == -1) {
 	// 	LOGW(TAG, "WRITE: SYNC FAILED - %s [%d]", strerror(errno), errno);
@@ -476,6 +496,11 @@ static Tstates_t wdi_dma_read(BYTE bus_ack)
 		wdi.hd[wdi.unit]._fault = 0; /* read fault */
 		return 0;
 	}
+
+	if (wdi.dma.wr0.len != 4)	/* a data read, not a header read */
+		da_access(DA_WDI, wdi.unit, DA_READ,	/* cpmemu: disk activity (DISK_DISPLAY.md) */
+			  wdi.hd[wdi.unit].status.cav, wdi.hd[wdi.unit].status.hav,
+			  buffer[3], wdi.dma.wr4.b_addr_counter, 0);
 
 	for (i = 0; i < wdi.dma.wr0.len; i++) {
 		v = buffer[i];
@@ -702,6 +727,7 @@ static void command_bus_strobe(void)
 		wdi.hd[wdi.unit].status.rezeroing = 0;
 		wdi.hd[wdi.unit].status.on_cyl = 1;
 		wdi.hd[wdi.unit].status.unit_rdy = 1;
+		da_seek(DA_WDI, wdi.unit, 0);	/* cpmemu: disk activity (DISK_DISPLAY.md) */
 	}
 	/* Only seek if online */
 	if (wdi.hd[wdi.unit].status.seeking && wdi.hd[wdi.unit].online) {
@@ -714,6 +740,8 @@ static void command_bus_strobe(void)
 		wdi.hd[wdi.unit].status.seeking = 0;
 		wdi.hd[wdi.unit].status.on_cyl = 1;
 		wdi.hd[wdi.unit].status.unit_rdy = 1;
+		da_seek(DA_WDI, wdi.unit,	/* cpmemu: disk activity (DISK_DISPLAY.md) */
+			wdi.hd[wdi.unit].status.cav);
 	}
 
 	switch (bus) {

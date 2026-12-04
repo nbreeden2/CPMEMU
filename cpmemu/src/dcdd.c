@@ -2,6 +2,7 @@
 #include "s100.h"
 #include "config.h"
 #include "trace.h"
+#include "disk_activity.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -110,6 +111,8 @@ static void flush_sector(dcdd_drive_t *d) {
     if (fseek(d->fp, off, SEEK_SET) == 0) {
         size_t w = fwrite(d->track_buf + sec * DCDD_SECTOR_BYTES,
                           1, DCDD_SECTOR_BYTES, d->fp);
+        da_access(DA_DCDD, (int)(d - g_drv), DA_WRITE, d->current_track,
+                  0, sec, -1, 0);
         if (w != DCDD_SECTOR_BYTES) {
             trace_printf("DCDD: drive %d track %d sec %d "
                          "short write (%zu/%d)",
@@ -205,6 +208,9 @@ static uint8_t dcdd_port_in(uint8_t port) {
         if (!ensure_track_loaded(d)) return 0xFF;
         int sec = d->sector_counter;
         if (d->data_offset >= DCDD_SECTOR_BYTES) return 0xFF;
+        if (d->data_offset == 0)        /* first byte: a sector read starts */
+            da_access(DA_DCDD, g_selected, DA_READ, d->current_track,
+                      0, sec, -1, 0);
         uint8_t b = d->track_buf[sec * DCDD_SECTOR_BYTES + d->data_offset];
         d->data_offset++;
         return b;
@@ -223,6 +229,7 @@ static void dcdd_port_out(uint8_t port, uint8_t val) {
             int n = val & 0x0F;
             if (n < DCDD_NUM_DRIVES) g_selected = n;
             else                     g_selected = -1;
+            if (g_selected >= 0) da_select(DA_DCDD, g_selected);
         }
         return;
     case 0x09: {  /* DRVCMD */
@@ -242,6 +249,8 @@ static void dcdd_port_out(uint8_t port, uint8_t val) {
                 d->track_loaded = 0;
             }
         }
+        if (val & (CMD_STEPI | CMD_STEPO))
+            da_seek(DA_DCDD, g_selected, d->current_track);
         if (val & CMD_HDLOAD) { d->head_loaded = 1; }
         if (val & CMD_HDUNLD) {
             d->head_loaded = 0;
@@ -722,9 +731,33 @@ void dcdd_persist(void) {
     fclose(f);
 }
 
+/* Drive list for the disk activity view (DISK_DISPLAY.md section 5). */
+static int dcdd_da_list(da_drive_t *out, int max) {
+    int n = 0;
+    for (int i = 0; i < DCDD_NUM_DRIVES && n < max; i++) {
+        dcdd_drive_t *d = &g_drv[i];
+        da_drive_t *o = &out[n++];
+        memset(o, 0, sizeof *o);
+        snprintf(o->label, sizeof o->label, "%c:", 'A' + i);
+        o->unit    = i;
+        o->kind    = (d->tracks_per_disk > DCDD_FLOPPY_TRACKS) ? DA_KIND_HARD
+                                                               : DA_KIND_8IN;
+        o->cyls    = d->mounted ? d->tracks_per_disk : DCDD_FLOPPY_TRACKS;
+        o->heads   = 1;
+        o->spt     = DCDD_SECTORS_PER;
+        o->secsize = DCDD_SECTOR_BYTES;
+        o->mounted = d->mounted;
+        o->ro      = d->readonly;
+        const char *p = dcdd_display_path(i);
+        snprintf(o->name, sizeof o->name, "%s", p ? p : "");
+    }
+    return n;
+}
+
 void dcdd_init(void) {
     static const uint8_t dcdd_ports[] = { 0x08, 0x09, 0x0A };
     s100_register(&dcdd_card, dcdd_ports, sizeof dcdd_ports, 0, 0);
+    da_register(DA_DCDD, "MITS 88-DCDD", dcdd_da_list);
 
     for (int i = 0; i < DCDD_NUM_DRIVES; i++) g_drv[i].dirty_sec = -1;
 

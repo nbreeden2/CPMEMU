@@ -23,6 +23,10 @@
 void wdi_exit(void);
 void wdi_init(void);
 
+/* cpmemu: disk activity (DISK_DISPLAY.md) */
+int cromemco_wdi_unit_info(int unit, int *online, int *cyls, int *heads,
+			   int *sectors, int *wp, const char **fn);
+
 #ifdef HAS_NETSERVER
 extern void sendHardDisks(HttpdConnection_t *conn);
 #endif

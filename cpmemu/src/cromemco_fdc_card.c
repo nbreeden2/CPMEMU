@@ -2,6 +2,7 @@
 #include "s100.h"
 #include "config.h"
 #include "io.h"          /* io_get_switches - we mirror CP-A switches into fp_port */
+#include "disk_activity.h"
 
 /* sim.h before cromemco-fdc.h - the upstream header uses BYTE in
  * its prototypes but doesn't include sim.h itself. */
@@ -15,6 +16,8 @@
                        * with sign-extension (implicit-int rule). */
 #include <string.h>
 #include <io.h>       /* _access - existence check for CFDC MOUNT */
+#include <sys/types.h>
+#include <sys/stat.h> /* _stat - image size for the disk activity view */
 
 /* Thin s100 wrapper over the vendored Cromemco 4FDC/16FDC chip
  * code. The chip itself owns its state in file-scope globals
@@ -86,6 +89,54 @@ static void set_drive(int idx, const char *filename) {
     }
 }
 
+/* Drive list for the disk activity view (DISK_DISPLAY.md section 5).
+ * Geometry from the image size, the same table the vendored config_disk()
+ * uses (it only runs on a disk access, so disks[] may not know yet). */
+static const struct { long size; int kind, heads, spt, secsize; } k_cfdc_fmt[] = {
+    {   92160, DA_KIND_525, 1, 18, 128 },   /* 5.25" SS SD */
+    {  184320, DA_KIND_525, 2, 18, 128 },   /* 5.25" DS SD */
+    {  201984, DA_KIND_525, 1, 10, 512 },   /* 5.25" SS DD */
+    {  406784, DA_KIND_525, 2, 10, 512 },   /* 5.25" DS DD */
+    {  256256, DA_KIND_8IN, 1, 26, 128 },   /* 8" SS SD    */
+    {  512512, DA_KIND_8IN, 2, 26, 128 },   /* 8" DS SD    */
+    {  625920, DA_KIND_8IN, 1, 16, 512 },   /* 8" SS DD    */
+    { 1256704, DA_KIND_8IN, 2, 16, 512 },   /* 8" DS DD    */
+    { 1261568, DA_KIND_8IN, 2, 16, 512 },   /* 8" DS DD, no SD track 0 */
+};
+
+static int cfdc_da_list(da_drive_t *out, int max) {
+    int n = 0;
+    for (int i = 0; i < 4 && n < max; i++) {
+        da_drive_t *o = &out[n++];
+        memset(o, 0, sizeof *o);
+        snprintf(o->label, sizeof o->label, "%c:", 'A' + i);
+        o->unit    = i;
+        o->kind    = DA_KIND_8IN;
+        o->cyls    = 77;
+        o->heads   = 1;
+        o->spt     = 26;
+        o->secsize = 128;
+        if (!g_drive_fn[i]) continue;
+        snprintf(o->name, sizeof o->name, "%s", g_drive_fn[i]);
+        char path[600];
+        if (diskd[0]) snprintf(path, sizeof path, "%s/%s", diskd, g_drive_fn[i]);
+        else          snprintf(path, sizeof path, "%s", g_drive_fn[i]);
+        struct _stat st;
+        if (_stat(path, &st) != 0) continue;          /* listed, not mounted */
+        o->mounted = 1;
+        o->ro      = (_access(path, 2) != 0);
+        for (size_t f = 0; f < sizeof k_cfdc_fmt / sizeof k_cfdc_fmt[0]; f++)
+            if (k_cfdc_fmt[f].size == (long)st.st_size) {
+                o->kind    = k_cfdc_fmt[f].kind;
+                o->heads   = k_cfdc_fmt[f].heads;
+                o->spt     = k_cfdc_fmt[f].spt;
+                o->secsize = k_cfdc_fmt[f].secsize;
+                o->cyls    = (o->kind == DA_KIND_525) ? 40 : 77;
+            }
+    }
+    return n;
+}
+
 void cromemco_fdc_card_init(const char *disks_dir,
                             const char *drive_a,
                             const char *drive_b,
@@ -125,6 +176,7 @@ void cromemco_fdc_card_init(const char *disks_dir,
     s100_register(&cromemco_fdc_card,
                   cromemco_fdc_ports, sizeof cromemco_fdc_ports,
                   0, 0);
+    da_register(DA_CFDC, "Cromemco 16FDC", cfdc_da_list);
 
     log_status("cfdc: disks_dir=%s drives=[%s,%s,%s,%s]\n",
                (diskd[0] ? diskd : "(none)"),

@@ -150,13 +150,19 @@ a head on a cylinder, and sectors that get read or written.
 
 ### 5.1 The hooks
 
+Drives are **pulled**, activity is **pushed**. Each controller registers
+once, at init, with a lister that describes its drives as they are right
+now; the record asks for the list when it needs it (`MON> DISK`, a wire
+frame). So a mount, an unmount or a fdcServer-style `/reload` is never
+missed and needs no hook, and the controller stays the single owner of
+its drive table. The hot path (once per sector) only pushes:
+
 ```c
-/* A drive appeared, changed or went away. geom = cylinders, heads,
- * sectors per track, bytes per sector, kind (FLOPPY_8, FLOPPY_525,
- * HARD); name = image or folder name ("" = empty). */
-void da_mount  (int ctrl, int unit, char letter, const da_geom_t *g,
-                const char *name, int read_only);
-void da_unmount(int ctrl, int unit);
+/* Fill out[] with the controller's drives (label "A:" / "hd0", unit,
+ * kind DA_KIND_8IN / 525 / HARD, cyls, heads, spt, secsize, mounted,
+ * ro, image or folder name); return the count. */
+typedef int (*da_list_fn)(da_drive_t *out, int max);
+void da_register(int ctrl, const char *title, da_list_fn list);
 
 void da_select (int ctrl, int unit);              /* drive select / motor */
 void da_seek   (int ctrl, int unit, int cyl);     /* head arrived at cyl  */
@@ -172,8 +178,8 @@ Where each controller calls them:
 
 - **FIF** (`fif.c`, `FIF = internal` path only): `da_access` when a DD
   completes, with track, sector, DMA and the result byte straight from
-  the DD. Mounts from the fifc drivemap. The `fdcserver` socket path gets
-  no hooks (10.1).
+  the DD. Drives listed from the fifc drivemap. The `fdcserver` socket
+  path gets no hooks (10.1).
 - **88-DCDD** (`dcdd.c`): `da_seek` on each STEPI/STEPO, `da_select` on
   drive select, `da_access` when a sector's 137 bytes have been read
   (or a write sector is flushed). dma = -1.
@@ -535,9 +541,13 @@ are disabled:
   running machine, not the profile file. `TI` is a unique prefix (`TR`
   is TRACE). The window's Timing switch does the same as
   `TIMING ON|OFF`.
-- **`MON> DISK`** - drive list, head positions, and the last 16 accesses
-  from the ring. Useful with no window, and for tests. (`DI` clashes
-  with DISASS, so the minimum prefix is `DISK`.)
+- **`MON> DISK [n]`** - drive list per controller, head positions, the
+  last n (default 16, up to 256) accesses from the ring, then totals
+  (reads, writes, formats, head moves) on the last line. Useful with no
+  window, and for tests. (`DI` clashes with DISASS, so the minimum prefix
+  is `DISK`.) The control port queues at most 256 output events, one
+  per byte, so a long report seen there loses its top; that's why the
+  totals come last.
 - **Control port / MCP:** `disk.timing.get/set`, `disk.activity` (the
   same data as `MON> DISK`), and an optional `disk.access` event topic.
 - **Snapshots:** a pending timed operation is completed immediately

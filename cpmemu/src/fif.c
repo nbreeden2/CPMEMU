@@ -21,9 +21,42 @@
 /* Host-memory hooks the glue calls; forward to memory.h's inlines. */
 uint8_t fif_host_mem_read(uint16_t a)             { return mem_read(a); }
 void    fif_host_mem_write(uint16_t a, uint8_t v) { mem_write(a, v); }
+#include "disk_activity.h"
+
+/* Drive list for the disk activity view (DISK_DISPLAY.md section 5). */
+static int fif_da_list(da_drive_t *out, int max) {
+    int n = 0;
+    for (int i = 0; i < 5 && n < max; i++) {
+        char letter, path[260];
+        int unit, type, tracks, sectors, wp;
+        if (fif_local_drive_geom(i, &letter, &unit, &type, &tracks, &sectors,
+                                 &wp, path, sizeof path) != 0) continue;
+        da_drive_t *d = &out[n++];
+        memset(d, 0, sizeof *d);
+        snprintf(d->label, sizeof d->label, "%c:", letter);
+        d->unit    = unit;
+        d->kind    = (tracks > 77) ? DA_KIND_HARD : DA_KIND_8IN;
+        d->cyls    = tracks;
+        d->heads   = 1;
+        d->spt     = sectors;
+        d->secsize = 128;                /* FIF sectors are always 128 bytes */
+        d->mounted = (type != 0);
+        d->ro      = wp;
+        const char *base = path;     /* show the image / folder name only */
+        for (const char *q = path; *q; q++)
+            if (*q == '/' || *q == '\\') base = q + 1;
+        snprintf(d->name, sizeof d->name, "%s", base);
+    }
+    return n;
+}
+
 /* Mount the diskmap and activate FIF=local. Call once at startup when the
  * CNF selects FIF=local. Returns drives mounted (>=0) or -1 (no map). */
-int fif_local_enable(const char *diskmap_path) { return fif_local_init(diskmap_path); }
+int fif_local_enable(const char *diskmap_path) {
+    int r = fif_local_init(diskmap_path);
+    if (fif_local_active()) da_register(DA_FIF, "IMSAI FIF (internal)", fif_da_list);
+    return r;
+}
 #endif
 
 /* ====================================================================== */
@@ -263,7 +296,22 @@ static int ensure_connected(void) {
 static void execute_dd(void) {
 #ifdef FIF_LOCAL
     /* FIF=local: serve the DD in-process; never touch the socket. */
-    if (fif_local_active()) { fif_local_execute_dd(dd_addr); return; }
+    if (fif_local_active()) {
+        fif_local_execute_dd(dd_addr);
+        /* Disk activity (DISK_DISPLAY.md 5.1): the DD as it now stands in
+         * RAM, result byte included. */
+        uint8_t c = mem_read(dd_addr);
+        int op = ((c >> 4) == CMD_READ) ? DA_READ
+               : ((c >> 4) == CMD_WRITE) ? DA_WRITE : 0;
+        if (op)
+            da_access(DA_FIF, c & 0x0F, op,
+                      mem_read((uint16_t)(dd_addr + DD_LTRK)), 0,
+                      mem_read((uint16_t)(dd_addr + DD_SEC)),
+                      mem_read((uint16_t)(dd_addr + DD_DMAL)) |
+                      (mem_read((uint16_t)(dd_addr + DD_DMAH)) << 8),
+                      mem_read((uint16_t)(dd_addr + DD_RES)));
+        return;
+    }
 #endif
     if (ensure_connected() != 0) {
         mem_write((uint16_t)(dd_addr + DD_RES), FIF_NOT_READY);

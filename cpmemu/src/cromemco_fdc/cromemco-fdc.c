@@ -56,6 +56,7 @@
 #include "cromemco-fdc.h"
 
 #include "log.h"
+#include "../disk_activity.h"	/* cpmemu: disk activity (DISK_DISPLAY.md) */
 static const char *TAG = "16FDC";
 
 /* internal state of the fdc */
@@ -380,6 +381,8 @@ void cromemco_fdc_diskctl_out(BYTE data)
 		motoron = false;
 		motortimer = 0;
 	}
+
+	da_select(DA_CFDC, disk);	/* cpmemu: disk activity (DISK_DISPLAY.md) */
 }
 
 /*
@@ -458,6 +461,9 @@ BYTE cromemco_fdc_data_in(void)
 				return (BYTE) 0;
 			}
 			close(fd);
+			/* cpmemu: disk activity (DISK_DISPLAY.md) */
+			da_access(DA_CFDC, disk, DA_READ, fdc_track, side,
+				  fdc_sec, -1, 0);
 		}
 		/* last byte? */
 		if (dcnt == secsz - 1) {
@@ -598,6 +604,9 @@ void cromemco_fdc_data_out(BYTE data)
 			else
 				fdc_stat = 0x20;	/* write fault */
 			close(fd);
+			/* cpmemu: disk activity (DISK_DISPLAY.md) */
+			da_access(DA_CFDC, disk, DA_WRITE, fdc_track, side,
+				  fdc_sec, -1, fdc_stat);
 		}
 		break;
 
@@ -692,6 +701,9 @@ void cromemco_fdc_data_out(BYTE data)
 				else
 					fdc_stat = 0x20; /* write fault */
 				wrtstat = 1;
+				/* cpmemu: disk activity (DISK_DISPLAY.md) */
+				da_access(DA_CFDC, disk, DA_FORMAT, fdc_track,
+					  side, secs, -1, fdc_stat);
 			}
 		}
 		/* all sectors of track written? */
@@ -839,8 +851,10 @@ BYTE cromemco_fdc_aux_in(void)
 void cromemco_fdc_aux_out(BYTE data)
 {
 	/* fast seek for the PERSCI disk drives */
-	if (!(data & 8))
+	if (!(data & 8)) {
 		fdc_track = 0;
+		da_seek(DA_CFDC, disk, 0);	/* cpmemu: disk activity (DISK_DISPLAY.md) */
+	}
 
 	/* get disk side */
 	if (!(data & 2))
@@ -1016,6 +1030,10 @@ void cromemco_fdc_cmd_out(BYTE data)
 		fdc_stat = 16 | 8;		/* not found & CRC error */
 		fdc_flags |= 1;			/* set EOJ */
 	}
+
+	/* cpmemu: disk activity (DISK_DISPLAY.md) */
+	if ((data & 0x80) == 0)			/* type I: restore/seek/step */
+		da_seek(DA_CFDC, disk, fdc_track);
 }
 
 /*

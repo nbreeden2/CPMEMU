@@ -267,6 +267,17 @@ def run_case(name, steps):
         c.wait_for(r"MON>\s*$", m, 10)
         cards = "".join(c.text)[m:]
         log.append("[cards]\n" + cards.replace("\r", ""))
+        # Disk activity record (DISK_DISPLAY.md phase 1): every case boots
+        # from disk, so MON> DISK must show its drives and some reads.
+        m = c.mark()
+        c.send("DISK 8\r")
+        c.wait_for(r"MON>\s*$", m, 10)
+        disk = "".join(c.text)[m:]
+        log.append("[disk]\n" + disk.replace("\r", ""))
+        rd = re.search(r"Totals: (\d+) reads", disk)
+        if not rd or int(rd.group(1)) == 0:
+            ok = False
+            log.append("[disk] FAIL: MON> DISK recorded no sector reads")
         try:
             c.rpc("emulator.shutdown", timeout=3)
         except Exception:

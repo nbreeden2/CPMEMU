@@ -77,6 +77,14 @@ int fif_local_save(void);
  * 0 = LOCAL/unmounted, -1 = bad drive letter. */
 int fif_local_drive_type(char letter);
 
+/* Describe drive slot `idx` (0..4 = A,B,C,D,I) for the disk activity view:
+ * letter, FIF unit number (1,2,4,8,15), backend kind (as fif_local_drive_type),
+ * tracks and sectors per track of its geometry, write protect, and its path
+ * ("" when unmounted). Returns 0 ok, -1 bad index or internal backend off. */
+int fif_local_drive_geom(int idx, char *letter, int *unit, int *type,
+                         int *tracks, int *sectors, int *wp,
+                         char *path, size_t pathsz);
+
 /* Copy drive `letter`'s current backend path (IMG image file or DIR root) into
  * `out`. 0 ok, -1 bad drive letter, -2 nothing mounted (out set to ""). */
 int fif_local_drive_path(char letter, char *out, size_t outsz);

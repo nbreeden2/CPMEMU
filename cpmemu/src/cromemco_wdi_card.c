@@ -3,6 +3,7 @@
 #include "config.h"
 #include "memory.h"      /* mem_read / mem_write - the WDI's DMA target */
 #include "cpu.h"         /* cpu.cycles - drives the WDI's T-state clock */
+#include "disk_activity.h"
 
 /* sim.h before cromemco-wdi.h: the upstream header uses BYTE/WORD in
  * its prototypes but doesn't include sim.h itself. simcore.h declares
@@ -120,6 +121,31 @@ static const uint8_t cromemco_wdi_ports[] = {
 extern char *diskdir;
 extern char  diskd[];
 
+/* Drive list for the disk activity view (DISK_DISPLAY.md section 5). */
+static int wdi_da_list(da_drive_t *out, int max)
+{
+    int n = 0;
+    for (int u = 0; u < 3 && n < max; u++) {
+        int online, cyls, heads, spt, wp;
+        const char *fn;
+        if (cromemco_wdi_unit_info(u, &online, &cyls, &heads, &spt, &wp, &fn) != 0)
+            continue;
+        da_drive_t *o = &out[n++];
+        memset(o, 0, sizeof *o);
+        snprintf(o->label, sizeof o->label, "hd%d", u);
+        o->unit    = u;
+        o->kind    = DA_KIND_HARD;
+        o->cyls    = cyls;
+        o->heads   = heads;
+        o->spt     = spt;
+        o->secsize = 512;
+        o->mounted = online;
+        o->ro      = wp;
+        snprintf(o->name, sizeof o->name, "%s", fn ? fn : "");
+    }
+    return n;
+}
+
 void cromemco_wdi_card_init(const char *disks_dir)
 {
     if (disks_dir && *disks_dir) {
@@ -139,6 +165,7 @@ void cromemco_wdi_card_init(const char *disks_dir)
     s100_register(&cromemco_wdi_card,
                   cromemco_wdi_ports, sizeof cromemco_wdi_ports,
                   0, 0);
+    da_register(DA_WDI, "Cromemco WDI-II", wdi_da_list);
 
     log_status("wdi: disks_dir=%s (hd0.hdd..hd2.hdd)\n",
                (diskd[0] ? diskd : "(none)"));

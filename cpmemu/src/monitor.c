@@ -16,6 +16,7 @@
 #include "dcdd.h"
 #include "cromemco_fdc_card.h"
 #include "fif_local_glue.h"
+#include "disk_activity.h"
 #include "am9511_card.h"
 #include "snapshot.h"
 #include "bglog.h"
@@ -2333,10 +2334,25 @@ static int wrap_fif    (const char *p) { cmd_fif(p);        return MON_CONTINUE;
 static int wrap_cfdc   (const char *p) { cmd_cfdc(p);       return MON_CONTINUE; }
 static int wrap_apu    (const char *p) { cmd_apu(p);        return MON_CONTINUE; }
 
+/* DISK [n] - the disk activity record (DISK_DISPLAY.md section 11): each
+ * controller's drives, totals, and the last n (default 16) accesses. */
+static void disk_out(const char *s) { mon_puts(s); }
+static int wrap_disk(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+    int n = 16;
+    if (*p) {
+        n = atoi(p);
+        if (n < 1 || n > DA_RING) { mon_puts("? DISK [n]  (n = 1-256)\r\n"); return MON_CONTINUE; }
+    }
+    da_report(disk_out, n);
+    return MON_CONTINUE;
+}
+
 /* Command availability predicates (cmd_entry_t.avail). A command whose avail()
  * returns 0 is hidden from HELP and not dispatchable; NULL avail = always on. */
 static int avail_dcdd(void)         { return g_config.dcdd_enabled; }
 static int avail_cfdc(void)         { return g_config.cfdc_enabled; }
+static int avail_disk(void)         { return da_any_registered(); }
 static int avail_fif_internal(void) {
     return g_config.fif_enabled &&
            g_config.fif_backend == FIF_BACKEND_INTERNAL &&
@@ -2429,6 +2445,7 @@ static const cmd_entry_t CMDS[] = {
     { "DCDD",     2, wrap_dcdd,      "DCDD [DIR | letter | MOUNT x file | UNMOUNT x]", "list images / show / mount / unmount DCDD drives", G_SYS, avail_dcdd },
     { "FIF",      3, wrap_fif,       "FIF [DIR | letter | MOUNT x file | UNMOUNT x]",  "list images / show / mount / unmount FIF drives",  G_SYS, avail_fif_internal },
     { "CFDC",     2, wrap_cfdc,      "CFDC [DIR | letter | MOUNT x file | UNMOUNT x]", "list images / show / mount / unmount 16FDC drives", G_SYS, avail_cfdc },
+    { "DISK",     4, wrap_disk,      "DISK [n]",                               "disk drives, totals and the last n (16) accesses", G_SYS, avail_disk },
     { "APU",      3, wrap_apu,       "APU",                                    "show Am9511 APU status (flags, error code)", G_SYS  },
     { "SAVE",     2, wrap_save,      "SAVE folder",                            "snapshot CPU + RAM to folder",                 G_SYS  },
     { "RESTORE",  4, wrap_restore,   "RESTORE folder",                         "restore CPU + RAM from folder",                G_SYS  },

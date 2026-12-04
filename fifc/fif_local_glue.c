@@ -195,6 +195,22 @@ int fif_local_drive_type(char letter) {
     return (d->type == FIF_DT_DIR) ? 2 : (d->type == FIF_DT_IMG) ? 1 : 0;
 }
 
+int fif_local_drive_geom(int idx, char *letter, int *unit, int *type,
+                         int *tracks, int *sectors, int *wp,
+                         char *path, size_t pathsz) {
+    if (pathsz) path[0] = '\0';
+    if (!g_dm || idx < 0 || idx >= FIF_NUM_DRIVES) return -1;
+    const fif_drive_t *d = &g_dm->drives[idx];
+    *letter  = d->drive;
+    *unit    = d->unit;
+    *type    = (d->type == FIF_DT_DIR) ? 2 : (d->type == FIF_DT_IMG) ? 1 : 0;
+    *tracks  = d->geom ? d->geom->tracks  : 0;
+    *sectors = d->geom ? d->geom->sectors : 0;
+    *wp      = d->write_protected;
+    if (d->type != FIF_DT_LOCAL) snprintf(path, pathsz, "%s", d->path);
+    return 0;
+}
+
 int fif_local_drive_path(char letter, char *out, size_t outsz) {
     if (outsz) out[0] = '\0';
     if (!g_dm) return -1;
