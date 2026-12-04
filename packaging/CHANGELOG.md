@@ -3,7 +3,7 @@ CPMEMU changelog
 
 Newest first.
 
-## 1.4 - unreleased
+## 1.4 - 2026-12-04
 
 Profile editor
   - Every switch reads the same way: a fixed label saying what it does,
