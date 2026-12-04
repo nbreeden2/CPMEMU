@@ -85,6 +85,7 @@ static char     tcp_host_name[128] = "127.0.0.1";
 static uint16_t tcp_host_port      = 13753;
 
 static SOCKET   sock = INVALID_SOCKET;
+static SOCKET   pending = INVALID_SOCKET;   /* connect() in progress */
 static int      wsa_started = 0;
 static uint8_t  rx_buf[256];
 static size_t   rx_len = 0;
@@ -108,27 +109,11 @@ static void sock_close(void) {
     for (int i = 0; i < D7A_NUM_ANALOG; i++) g_analog_in[i] = g_analog_in_default;
 }
 
-static int do_connect(void) {
-    sock_close();
-    last_connect_ms = GetTickCount();
-    ever_tried_connect = 1;
-
-    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (s == INVALID_SOCKET) return -1;
-
-    struct addrinfo hints = {0};
-    hints.ai_family   = AF_INET;
-    hints.ai_socktype = SOCK_STREAM;
-    char portstr[16];
-    snprintf(portstr, sizeof portstr, "%u", (unsigned)tcp_host_port);
-    struct addrinfo *ai = NULL;
-    if (getaddrinfo(tcp_host_name, portstr, &hints, &ai) != 0 || ai == NULL) {
-        closesocket(s);
-        return -1;
-    }
-    int rc = connect(s, ai->ai_addr, (int)ai->ai_addrlen);
-    freeaddrinfo(ai);
-    if (rc != 0) { closesocket(s); return -1; }
+/* The connection is up: back to a blocking socket (the send path relies
+ * on SO_SNDTIMEO), then the resync burst. */
+static void connected(SOCKET s) {
+    u_long nb = 0;
+    ioctlsocket(s, FIONBIO, &nb);
 
     /* Tight send timeout - a stuck player must not stall an 8 kHz
      * sample stream. 50ms is plenty for localhost and short enough
@@ -155,12 +140,64 @@ static int do_connect(void) {
         uint8_t pay[2] = { (uint8_t)(i + 1), g_analog_out[i] };
         send_frame(FRAME_ANALOG_OUT, pay, sizeof pay);
     }
-    return 0;
+}
+
+/* Start a connection. Non-blocking: a blocking connect() to a closed port
+ * on Windows takes about 2 s to fail, which froze the whole emulator on
+ * every retry while d7a-player wasn't running (0.02 MHz effective).
+ * Returns 0 if connected at once, else -1 (in progress, or failed). */
+static int do_connect(void) {
+    sock_close();
+    last_connect_ms = GetTickCount();
+    ever_tried_connect = 1;
+
+    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s == INVALID_SOCKET) return -1;
+
+    struct addrinfo hints = {0};
+    hints.ai_family   = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    char portstr[16];
+    snprintf(portstr, sizeof portstr, "%u", (unsigned)tcp_host_port);
+    struct addrinfo *ai = NULL;
+    if (getaddrinfo(tcp_host_name, portstr, &hints, &ai) != 0 || ai == NULL) {
+        closesocket(s);
+        return -1;
+    }
+    u_long nb = 1;
+    ioctlsocket(s, FIONBIO, &nb);
+    int rc = connect(s, ai->ai_addr, (int)ai->ai_addrlen);
+    freeaddrinfo(ai);
+    if (rc == 0) { connected(s); return 0; }
+    if (WSAGetLastError() == WSAEWOULDBLOCK) { pending = s; return -1; }
+    closesocket(s);
+    return -1;
+}
+
+/* A connect() in progress: 0 once it is up, -1 while waiting or refused
+ * (the backoff window from do_connect then applies). */
+static int poll_pending(void) {
+    fd_set wr, ex;
+    FD_ZERO(&wr); FD_ZERO(&ex);
+    FD_SET(pending, &wr); FD_SET(pending, &ex);
+    struct timeval tv = {0, 0};
+    if (select(0, NULL, &wr, &ex, &tv) <= 0) return -1;     /* still going */
+    SOCKET s = pending;
+    pending = INVALID_SOCKET;
+    int err = 0, len = (int)sizeof err;
+    if (FD_ISSET(s, &wr) &&
+        getsockopt(s, SOL_SOCKET, SO_ERROR, (char *)&err, &len) == 0 && err == 0) {
+        connected(s);
+        return 0;
+    }
+    closesocket(s);                                          /* refused */
+    return -1;
 }
 
 /* Lazy connect with backoff. Returns 0 if a usable socket exists. */
 static int ensure_connected(void) {
     if (sock != INVALID_SOCKET) return 0;
+    if (pending != INVALID_SOCKET) return poll_pending();
     DWORD now = GetTickCount();
     if (ever_tried_connect &&
         (DWORD)(now - last_connect_ms) < D7A_RECONNECT_BACKOFF_MS) {
@@ -331,6 +368,7 @@ static void d7a_tick(void) {
 
 static void d7a_shutdown(void) {
     sock_close();
+    if (pending != INVALID_SOCKET) { closesocket(pending); pending = INVALID_SOCKET; }
     if (wsa_started) {
         WSACleanup();
         wsa_started = 0;
