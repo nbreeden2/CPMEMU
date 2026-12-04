@@ -210,7 +210,12 @@ function installed(inst) {
 /* Why this profile can't use a card at all (the dry-run's "blocked" list,
  * e.g. DISKVIEW with FIF = fdcserver), or undefined. */
 function blockedReason(card) {
-  return S.preview?.dryrun?.blocked?.find((b) => b.card === card.id)?.reason;
+  return S.preview?.dryrun?.blocked?.find((b) => b.card === card.id && !b.key)?.reason;
+}
+
+/* The same for one switch on a card (FIF_TIMING with FIF = fdcserver). */
+function blockedKeyReason(key) {
+  return S.preview?.dryrun?.blocked?.find((b) => b.key === key)?.reason;
 }
 
 /* ---- Top bar --------------------------------------------------------------- */
@@ -428,9 +433,11 @@ function control(card, inst, def, key) {
         onchange: (e) => fit ? setEnabled(card, inst, e.target.checked)
                              : commit(e.target.checked ? "on" : "off") });
       box.checked = on;
-      const blocked = fit && !!blockedReason(card) && !on;
+      const why = fit ? blockedReason(card) : blockedKeyReason(key);
+      const blocked = !!why && !on;         /* still switchable off */
       box.disabled = blocked;
       return wrap(switchRow(fit ? "Fit this card" : `Turn ${key} on`, box, on, blocked),
+        !fit && why ? h("span", { class: "muted small" }, ` (not used: ${why})`) : null,
         fit && v !== undefined && !/^(on|off|yes|no|true|false|1|0)$/i.test(v)
           ? h("span", { class: "muted small" }, ` (older form: ${v})`) : null);
     }
@@ -881,10 +888,11 @@ async function validate() {
   refreshCompanions();
 }
 
-/* The companion boxes and autostart switches come from the dry-run, so
- * redraw the card panel when they change - but not under a text field
- * being typed in. */
-const companionSig = (inst) => JSON.stringify(companionsOf(inst));
+/* The companion boxes, autostart switches and greyed (blocked) switches
+ * come from the dry-run, so redraw the card panel when they change - but
+ * not under a text field being typed in. */
+const companionSig = (inst) =>
+  JSON.stringify([companionsOf(inst), S.preview?.dryrun?.blocked ?? []]);
 
 function refreshCompanions() {
   const box = $("#card");

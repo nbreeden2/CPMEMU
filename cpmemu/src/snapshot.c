@@ -3,6 +3,7 @@
 #include "memory.h"
 #include "config.h"
 #include "s100.h"
+#include "disk_timing.h"
 
 #include <stdio.h>
 #include <stdint.h>
@@ -433,6 +434,10 @@ int snapshot_save(const char *path) {
         fprintf(stderr, "snapshot: missing path\n");
         return -1;
     }
+    /* A timed disk operation still pending completes now (DISK_DISPLAY.md
+     * 11): its result is what the next instruction would have seen anyway,
+     * just early, and the snapshot then holds no half-done command. */
+    dt_flush_all();
     if (ensure_dir(path) != 0) {
         fprintf(stderr, "snapshot: cannot create folder %s: %s\n",
                 path, strerror(errno));

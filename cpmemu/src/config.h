@@ -205,6 +205,12 @@ typedef struct {
     int       diskview_enabled;
     char     *diskview_host;       /* NULL => 127.0.0.1 */
     uint16_t  diskview_port;       /* 0    => 13795     */
+    /* Real-drive disk timing per controller (DISK_DISPLAY.md section 9),
+     * all off by default. disk_timing.c applies them (dt_init). */
+    int       fif_timing;          /* FIF = internal only */
+    int       dcdd_timing;
+    int       cfdc_timing;
+    int       wdi_timing;
     int       sdi_enabled;
     char     *sdi_host;            /* NULL ⇒ no external display */
     uint16_t  sdi_port_tcp;        /* 0    ⇒ default 13752       */
@@ -374,5 +380,8 @@ int config_instance_base(const char *name);
 /* Why the disk activity display can't be used with the loaded config
  * (FIF = fdcserver, or no disk controller), or NULL when it can. */
 const char *config_diskview_blocked(void);
+
+/* Why FIF_TIMING can't act (FIF = fdcserver, or no FIF), or NULL. */
+const char *config_fif_timing_blocked(void);
 
 #endif

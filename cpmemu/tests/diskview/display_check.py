@@ -147,8 +147,8 @@ def check_fake():
     # An 88-DCDD: 77 tracks x 32 sectors of 137 bytes, programmed I/O.
     sock.sendall(frame(0x01, bytes([1, 1, 1]) + s("MITS 88-DCDD")))
     drives = bytes([2])
-    drives += bytes([1, 0]) + s("A:") + struct.pack("<BHBHHB", 1, 77, 1, 32, 137, 1) + s("cpm48k.dsk")
-    drives += bytes([1, 1]) + s("B:") + struct.pack("<BHBHHB", 1, 77, 1, 32, 137, 0) + s("")
+    drives += bytes([1, 0]) + s("A:") + struct.pack("<BHBHHB", 1, 77, 1, 32, 137, 1) + s("cpm48k.dsk") + struct.pack("<H", 360)
+    drives += bytes([1, 1]) + s("B:") + struct.pack("<BHBHHB", 1, 77, 1, 32, 137, 0) + s("") + struct.pack("<H", 360)
     sock.sendall(frame(0x02, drives))
     sock.sendall(frame(0x04, bytes([0])))
     recs = [(1, 0, 1, 5, 0, 3, 0), (1, 0, 1, 5, 0, 4, 0), (1, 0, 2, 40, 0, 17, 0)]

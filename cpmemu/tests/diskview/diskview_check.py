@@ -32,6 +32,9 @@ CASES = {
     "cromix":    {2, 3},
 }
 
+# cases run again with one controller's *_TIMING key set in the profile
+TIMING_CASES = [("default", "FIF"), ("altair", "DCDD"), ("cromix", "WDI")]
+
 
 def make_profile(name, extra):
     """rt\\profiles\\_dv_<name>.cnf: `extra` lines, then the profile. At the
@@ -45,8 +48,19 @@ def make_profile(name, extra):
     return tname
 
 
-def check_case(name, want_ctrls, lst):
-    tname = make_profile(name, ["DISKVIEW = on"])
+def check_case(name, want_ctrls, lst, timing_key=None):
+    """timing_key: a controller name whose *_TIMING key the profile sets
+    (e.g. "FIF" -> FIF_TIMING = on)."""
+    extra = ["DISKVIEW = on"]
+    if timing_key:
+        extra.append(f"{timing_key}_TIMING = on")
+    tname = make_profile(name, extra)
+    if timing_key:
+        tname_t = tname + "_t"
+        os.replace(os.path.join(bs.RT, "profiles", tname + ".cnf"),
+                   os.path.join(bs.RT, "profiles", tname_t + ".cnf"))
+        tname = tname_t
+        bs.TIMING_ON[tname] = {timing_key}
     bs.CASES[tname] = bs.CASES[name]
     first = len(lst.sessions)
     ok, last = bs.run_case(tname, bs.CASES[tname])
@@ -55,7 +69,9 @@ def check_case(name, want_ctrls, lst):
     lst.errors.clear()
 
     # The startup-message run connects too; the boot run is the busiest.
-    sess = max(lst.sessions[first:], key=len, default=[])
+    # (With timing on every session streams ACTIVITY, so count records.)
+    sess = max(lst.sessions[first:], default=[],
+               key=lambda s: (sum(len(f.get("recs", [])) for f in s), len(s)))
     if not sess:
         return errs + ["cpmemu never connected to the listener"]
     types = [f["type"] for f in sess]
@@ -86,6 +102,39 @@ def check_case(name, want_ctrls, lst):
         if len(a["heads"]) != len(drives):
             errs.append(f"ACTIVITY has {len(a['heads'])} heads for {len(drives)} drives")
             break
+
+    # Timing (phase 4): every drive has a model speed; angles are FFFF while
+    # timing is off and turn while it is on. boot_smoke's MON> TIMING checks
+    # switch it on and off during the run.
+    for d in drives:
+        if d["rpm"] not in (300, 360, 3000, 3600):
+            errs.append(f"DRIVES: {d['label']} rpm {d['rpm']}")
+    timing, seen_on, angles = 0, False, []
+    for f in sess:
+        if f["type"] == "TIMING":
+            timing = f["on"]
+            seen_on |= bool(timing)
+        elif f["type"] == "ACTIVITY":
+            live = [a for _, a in f["heads"] if a != 0xFFFF]
+            if not timing and live:
+                errs.append(f"angles {live} sent with timing off")
+                break
+            if timing and f["heads"]:
+                if not live:
+                    errs.append("timing on but every angle is FFFF")
+                    break
+                angles.append(live[0])
+    if not seen_on:
+        errs.append("no TIMING 1 frame (MON> TI ON / the profile key)")
+    elif timing_key and len(set(angles)) < 2:
+        # Only checked when timing was on through the boot: under MON> the
+        # CPU stands still, and with CPU_SPEED set so does the model clock.
+        errs.append(f"timing on, but the disks did not turn: {angles[:8]}")
+    tfr = [f["on"] for f in sess if f["type"] == "TIMING"]
+    if tfr[:1] != [1 if timing_key else 0]:
+        errs.append(f"first TIMING frame {tfr[:1]}, want {1 if timing_key else 0}")
+    if timing != 0:                         # boot_smoke ends with every one off
+        errs.append(f"last TIMING frame {timing}")
 
     # The last record of each drive puts its head there.
     if acts and recs:
@@ -169,6 +218,15 @@ def main():
         for n in names:
             errs = check_case(n, CASES[n], lst)
             print(f"[diskview] {n:10s} {'PASS' if not errs else 'FAIL'}")
+            for e in errs:
+                print(f"[diskview]   {e}")
+            fails += bool(errs)
+        # A profile that sets a *_TIMING key starts with that timing on.
+        for n, key in TIMING_CASES:
+            if n not in names:
+                continue
+            errs = check_case(n, CASES[n], lst, key)
+            print(f"[diskview] {n + '+' + key:10s} {'PASS' if not errs else 'FAIL'}")
             for e in errs:
                 print(f"[diskview]   {e}")
             fails += bool(errs)

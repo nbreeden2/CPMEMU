@@ -174,6 +174,7 @@ static const key_desc_t fif_keys[] = {
     KALIAS("FIF_LOCAL", KT_PATH, "FIF_DISKMAP", KF_REL_CNF),
     KSTR("FIF_HOST", KT_HOST, "127.0.0.1", 0, "fdcserver backend: fdcServer host (--host overrides)."),
     KINT("FIF_PORT", "13740", 1, 65535, "fdcserver backend: fdcServer TCP port (--port overrides)."),
+    KBOOL("FIF_TIMING", "off", 0, "Real drive timing: seeks, head load and rotation take as long as on real drives (8\" floppy, hard disk) (FIF = internal only; fdcServer has its own switch). MON> TIMING switches it live."),
 };
 
 /* ---- IMSAI CP-A front panel ----------------------------------------- */
@@ -226,6 +227,7 @@ static const key_desc_t dcdd_keys[] = {
     KSTR("DCDD_DRIVE_C", KT_PATH, NULL, KF_REL_CNF, "Drive C .dsk image."),
     KSTR("DCDD_DRIVE_D", KT_PATH, NULL, KF_REL_CNF, "Drive D .dsk image."),
     KSTR("DCDD_READONLY", KT_DRIVES, NULL, 0, "Read-only drive letters, e.g. A,C."),
+    KBOOL("DCDD_TIMING", "off", 0, "Real drive timing: seeks, head load and rotation take as long as on a real drive. MON> TIMING switches it live."),
 };
 
 /* ---- Cromemco 16FDC -------------------------------------------------- */
@@ -245,6 +247,7 @@ static const key_desc_t cfdc_keys[] = {
     KSTR("CFDC_DRIVE_B", KT_STRING, NULL, 0, "Drive B image (in CFDC_DISKS_DIR)."),
     KSTR("CFDC_DRIVE_C", KT_STRING, NULL, 0, "Drive C image (in CFDC_DISKS_DIR)."),
     KSTR("CFDC_DRIVE_D", KT_STRING, NULL, 0, "Drive D image (in CFDC_DISKS_DIR)."),
+    KBOOL("CFDC_TIMING", "off", 0, "Real drive timing: seeks, head load and rotation take as long as on a real drive. MON> TIMING switches it live."),
 };
 
 /* ---- Cromemco WDI-II ------------------------------------------------- */
@@ -256,6 +259,7 @@ static const key_desc_t wdi_keys[] = {
     KBOOL("WDI", "off", KF_ENABLE, "Install the WDI-II hard-disk controller. Coexists with the floppy controller (cromix boots from hd0.hdd)."),
     KSTR("WDI_DISKS_DIR", KT_PATH, NULL, KF_REL_CNF,
          "Folder of hd0..hd2.hdd (default: CFDC_DISKS_DIR)."),
+    KBOOL("WDI_TIMING", "off", 0, "Real drive timing: seeks and rotation take as long as on a real hard disk. MON> TIMING switches it live."),
 };
 
 /* ---- Cromemco Dazzler ------------------------------------------------ */

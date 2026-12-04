@@ -890,13 +890,22 @@ int tooling_dry_run(const char *cnf_path, int is_profile) {
     companions_json(comp, ncomp);
     /* Cards this config would refuse even if switched on, with why: the
      * profile editor greys their "Fit this card" switch (DISK_DISPLAY 10.1). */
+    /* Keys (switches on another card) likewise: FIF_TIMING. */
     printf(",\n  \"blocked\": [");
+    int nb = 0;
     if (config_diskview_blocked()) {
-        printf("\n    {\"card\": \"DISKVIEW\", \"reason\": ");
+        printf("\n    {\"card\": \"DISKVIEW\", \"key\": null, \"reason\": ");
         jstr(config_diskview_blocked());
-        printf("}\n  ");
+        printf("}");
+        nb++;
     }
-    printf("]");
+    if (g_config.fif_enabled && config_fif_timing_blocked()) {
+        printf("%s\n    {\"card\": \"FIF\", \"key\": \"FIF_TIMING\", \"reason\": ", nb ? "," : "");
+        jstr(config_fif_timing_blocked());
+        printf("}");
+        nb++;
+    }
+    printf("%s]", nb ? "\n  " : "");
     printf(",\n  \"errors\": [");
     first = 1;
     for (int pass = 1; pass >= 0; pass--) {

@@ -54,7 +54,8 @@ def decode(t, p):
             d["drives"].append({
                 "ctrl": r.u8(), "unit": r.u8(), "label": r.s(), "kind": r.u8(),
                 "cyls": r.u16(), "heads": r.u8(), "spt": r.u16(),
-                "secsize": r.u16(), "flags": r.u8(), "name": r.s()})
+                "secsize": r.u16(), "flags": r.u8(), "name": r.s(),
+                "rpm": r.u16()})
     elif t == T_ACTIVITY:
         d = {"type": "ACTIVITY", "sel": (r.u8(), r.u8())}
         d["last"] = dict(ctrl=r.u8(), unit=r.u8(), op=r.u8(), cyl=r.u16(),
@@ -135,7 +136,7 @@ def show(f):
         for d in f["drives"]:
             print(f"  {CTRL.get(d['ctrl'])} {d['label']:4} unit {d['unit']:2} kind {d['kind']} "
                   f"{d['cyls']}x{d['heads']}x{d['spt']}x{d['secsize']} flags {d['flags']:02X} "
-                  f"{d['name']}")
+                  f"{d['rpm']} rpm {d['name']}")
     elif f["type"] == "ACTIVITY":
         l = f["last"]
         recs = " ".join(f"{OPS.get(r['op'], '?')}{r['cyl']}/{r['sec']}" for r in f["recs"])

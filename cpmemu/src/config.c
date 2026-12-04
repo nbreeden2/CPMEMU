@@ -555,6 +555,16 @@ int config_load(const char *path) {
     if (g_config.diskview_enabled && config_diskview_blocked())
         cfg_note(0, NULL, "DISKVIEW is on but not used: %s\n",
                  config_diskview_blocked());
+    /* Disk timing keys that can't act (10.1). */
+    if (g_config.fif_timing && config_fif_timing_blocked())
+        cfg_note(0, NULL, "FIF_TIMING is on but not used: %s\n",
+                 config_fif_timing_blocked());
+    if (g_config.dcdd_timing && !g_config.dcdd_enabled)
+        cfg_note(0, NULL, "DCDD_TIMING is on but no 88-DCDD is fitted\n");
+    if (g_config.cfdc_timing && !g_config.cfdc_enabled)
+        cfg_note(0, NULL, "CFDC_TIMING is on but no 16FDC is fitted\n");
+    if (g_config.wdi_timing && !g_config.wdi_enabled)
+        cfg_note(0, NULL, "WDI_TIMING is on but no WDI-II is fitted\n");
     if (rc == 0 && check_uart_instances()) rc = -1;
     return rc;
 }
@@ -569,6 +579,15 @@ const char *config_diskview_blocked(void) {
     if (g_config.fif_enabled)
         return "FIF = fdcserver: use fdcServer's own window and Timing switch";
     return "no disk controller (it needs FIF = internal, DCDD or CFDC)";
+}
+
+/* 10.1: FIF timing is cpmemu's only with FIF = internal. */
+const char *config_fif_timing_blocked(void) {
+    if (g_config.fif_enabled && g_config.fif_backend == FIF_BACKEND_FDCSERVER)
+        return "FIF = fdcserver: use fdcServer's own Timing switch";
+    if (!g_config.fif_enabled)
+        return "no FIF is fitted";
+    return NULL;
 }
 
 static int parse_one(const char *path, int depth) {
@@ -876,6 +895,19 @@ static int parse_one(const char *path, int depth) {
                 had_error = 1; continue;
             }
             g_config.diskview_enabled = v;
+        } else if (ieq(key, "FIF_TIMING") || ieq(key, "DCDD_TIMING") ||
+                   ieq(key, "CFDC_TIMING") || ieq(key, "WDI_TIMING")) {
+            int v;
+            if (parse_on_off(val, &v) != 0) {
+                cfg_err(path, lineno, "bad %s '%s' "
+                                "(use on/off, yes/no, true/false, 1/0)\n", key, val);
+                had_error = 1; continue;
+            }
+            int *dst = ieq(key, "FIF_TIMING")  ? &g_config.fif_timing
+                     : ieq(key, "DCDD_TIMING") ? &g_config.dcdd_timing
+                     : ieq(key, "CFDC_TIMING") ? &g_config.cfdc_timing
+                     :                           &g_config.wdi_timing;
+            *dst = v;
         } else if (ieq(key, "DISKVIEW_DISPLAY")) {
             /* host:port, as FRONTPANEL_DISPLAY. */
             char *colon = strrchr(val, ':');

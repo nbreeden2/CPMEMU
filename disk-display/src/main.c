@@ -7,7 +7,9 @@
  *   - a platter for the drive in use: track 0 outermost, sectors as
  *     wedges, each access an arc that fades over about 4 s (reads green,
  *     writes orange, formats blue); disks with more than 200 cylinders are
- *     drawn in bands; a marker shows the head's cylinder;
+ *     drawn in bands; a marker shows the head's cylinder; with timing
+ *     on, the index hole and a line sweeping round where the head is in
+ *     the turn;
  *   - 7-segment clusters DRV TRK SID SEC DMA RES for the last access;
  *   - the drive list, with an activity light per drive;
  *   - the Timing switch, sent to cpmemu as SET_TIMING. The switch shows
@@ -57,6 +59,9 @@ typedef struct {
     int      ctrl, unit, kind, cyls, heads, spt, secsize, flags;
     char     label[16], name[128];
     int      head;                 /* cylinder, -1 unknown */
+    int      rpm;                  /* the timing model's speed */
+    int      angle;                /* 0..65535 since the index, -1 timing off */
+    Uint64   angle_at;             /* when that angle arrived */
     int      rings;                /* drawn rings (cylinders or bands) */
     Uint64  *when;                 /* rings * MAX_SPT: last access time, 0 never */
     uint8_t *op;                   /* rings * MAX_SPT: its op */
@@ -103,6 +108,7 @@ static void set_drives(drive_t *nd, int n) {
         drive_t *d = &nd[i];
         d->rings = d->cyls < 1 ? 1 : d->cyls > MAX_RINGS ? MAX_RINGS : d->cyls;
         d->head = -1;
+        d->angle = -1;
         int old = find_drive(d->ctrl, d->unit);
         if (old >= 0 && M.d[old].when && M.d[old].rings == d->rings &&
             M.d[old].spt == d->spt) {
@@ -219,6 +225,7 @@ static void on_frame(uint8_t type, const uint8_t *p, int len, Uint64 now) {
             d.kind = u8(&r); d.cyls = u16(&r); d.heads = u8(&r);
             d.spt = u16(&r); d.secsize = u16(&r); d.flags = u8(&r);
             str(&r, d.name, sizeof d.name);
+            d.rpm = u16(&r);
             if (k < MAX_DRIVES) nd[k++] = d;
         }
         if (!r.bad) set_drives(nd, k);
@@ -234,9 +241,12 @@ static void on_frame(uint8_t type, const uint8_t *p, int len, Uint64 now) {
         }
         int nd = u8(&r);
         for (int i = 0; i < nd && !r.bad; i++) {
-            int h = u16(&r);
-            (void)u16(&r);                                  /* rotation: timing phase */
-            if (i < M.n) M.d[i].head = h == 0xFFFF ? -1 : h;
+            int h = u16(&r), a = u16(&r);
+            if (i < M.n) {
+                M.d[i].head = h == 0xFFFF ? -1 : h;
+                M.d[i].angle = a == 0xFFFF ? -1 : a;
+                M.d[i].angle_at = now;
+            }
         }
         int nrec = u8(&r);
         for (int i = 0; i < nrec && !r.bad; i++) {
@@ -353,16 +363,17 @@ static void demo_init(void) {
     SDL_strlcpy(g_title_ctrls, M.title[C_FIF], sizeof g_title_ctrls);
     static drive_t nd[4];
     SDL_zeroa(nd);
-    const struct { int unit; const char *l, *n; int kind, cyls, spt, ro; } t[] = {
-        { 1, "A:", "cpm22.unpacked",      K_8IN,  77,  26, 0 },
-        { 2, "B:", "games.unpacked",      K_8IN,  77,  26, 0 },
-        { 4, "C:", "",                    K_8IN,  77,  26, 0 },
-        { 15, "I:", "hd-mbasic.unpacked", K_HARD, 255, 128, 1 },
+    const struct { int unit; const char *l, *n; int kind, cyls, spt, ro, rpm; } t[] = {
+        { 1, "A:", "cpm22.unpacked",      K_8IN,  77,  26, 0, 360 },
+        { 2, "B:", "games.unpacked",      K_8IN,  77,  26, 0, 360 },
+        { 4, "C:", "",                    K_8IN,  77,  26, 0, 360 },
+        { 15, "I:", "hd-mbasic.unpacked", K_HARD, 255, 128, 1, 3000 },
     };
     for (int i = 0; i < 4; i++) {
         nd[i].ctrl = C_FIF; nd[i].unit = t[i].unit; nd[i].kind = t[i].kind;
         nd[i].cyls = t[i].cyls; nd[i].heads = 1; nd[i].spt = t[i].spt;
         nd[i].secsize = 128;
+        nd[i].rpm = t[i].rpm;
         nd[i].flags = (t[i].n[0] ? 1 : 0) | (t[i].ro ? 2 : 0) | 4;
         SDL_strlcpy(nd[i].label, t[i].l, sizeof nd[i].label);
         SDL_strlcpy(nd[i].name, t[i].n, sizeof nd[i].name);
@@ -489,6 +500,27 @@ static void ring_radii(const drive_t *d, int ring, float *r0, float *r1) {
     *r0 = *r1 - step;
 }
 
+/* Fraction of a turn (0..1) since the index pulse, or -1 with timing off.
+ * cpmemu's angle arrives ~30 times a second; between frames the disk is
+ * carried on at its rpm (floppies), for no more than one frame gap so a
+ * paused CPU does not keep turning. A hard disk turns 50-60 times a
+ * second, too fast to follow, so it is drawn where cpmemu last saw it. */
+static float disk_angle(const drive_t *d, Uint64 now) {
+    if (g_demo) {
+        if (!M.timing || d->rpm <= 0) return -1;
+        Uint64 per = 60000u / (Uint64)d->rpm;               /* ms a turn */
+        return (float)(now % per) / (float)per;
+    }
+    if (!M.timing || d->angle < 0) return -1;
+    float a = (float)d->angle / 65536.0f;
+    if (d->rpm > 0 && d->rpm < 1000) {
+        Uint64 dt = now - d->angle_at;
+        if (dt > 50) dt = 50;
+        a += (float)dt * (float)d->rpm / 60000.0f;
+    }
+    return a - floorf(a);
+}
+
 static void draw_platter(int di, Uint64 now) {
     const drive_t *d = &M.d[di];
     int hard = d->kind == K_HARD;
@@ -536,6 +568,21 @@ static void draw_platter(int di, Uint64 now) {
             arc(PL_CX, PL_CY, r0, r1, a0, a0 + wedge, op_colour(d->op[r * MAX_SPT + s]),
                 0.25f + 0.75f * a);
         }
+    }
+    /* timing on: the index hole (fixed: this map is drawn in the disk's own
+     * frame, sector 1 at the top) and the line where the head is in the
+     * turn, sweeping round the map with a short fading tail */
+    float ang = disk_angle(d, now);
+    if (ang >= 0) {
+        float ix = PL_CX, iy = PL_CY - PL_HUB * 0.78f;
+        float lit = ang < 0.04f || ang > 0.96f ? 1.0f : 0.45f;  /* index pulse */
+        arc(ix, iy, 0, 5, 0, 2 * PI_F, COL_HEAD, lit);
+        float a = -PI_F / 2 + 2 * PI_F * ang;
+        float tail = 2 * PI_F / (d->spt > 0 && d->spt < 32 ? (float)d->spt : 32.0f);
+        arc(PL_CX, PL_CY, PL_HUB, PL_R, a - tail, a, COL_HEAD, 0.18f);
+        colour(COL_HEAD, 0.9f);
+        SDL_RenderLine(g_ren, PL_CX + PL_HUB * cosf(a), PL_CY + PL_HUB * sinf(a),
+                       PL_CX + PL_R * cosf(a), PL_CY + PL_R * sinf(a));
     }
     /* the head: its cylinder outlined, and an arm from the right */
     int hr = ring_of(d, d->head);

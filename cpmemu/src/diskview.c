@@ -14,10 +14,12 @@
  *     0x02 DRIVES    count u8; per drive: ctrl u8, unit u8, label str,
  *                    kind u8 (1 8", 2 5.25", 3 hard disk), cylinders u16,
  *                    heads u8, sectors u16, sector bytes u16,
- *                    flags u8 (bit0 mounted, bit1 R/O, bit2 DMA), name str.
+ *                    flags u8 (bit0 mounted, bit1 R/O, bit2 DMA), name str,
+ *                    rpm u16 (the timing model's speed for the drive).
  *                    On connect and whenever the list changes. The order
  *                    is the drive index ACTIVITY uses.
- *     0x03 ACTIVITY  at most 30 a second, only when something changed:
+ *     0x03 ACTIVITY  at most 30 a second, only when something changed
+ *                    (every frame while any timing is on: the disks turn):
  *                    selected: ctrl u8, unit u8 (FF FF = none);
  *                    last access: ctrl u8 (FF = none yet), unit u8, op u8,
  *                      cyl u16, head u8, sec u16, dma u16 (FFFF = none),
@@ -28,13 +30,15 @@
  *                      cyl u16, head u8, sec u16, result u8;
  *                    dropped u16 (accesses since the last frame that
  *                      didn't fit, saturating).
- *     0x04 TIMING    u8 0/1 (always 0 until the timing phase)
+ *     0x04 TIMING    u8 0/1: timing on for any controller. On connect and
+ *                    whenever it changes (MON> TIMING, control port, here).
  *   display -> cpmemu
  *     0x81 HELLO     version u8 (ignored)
- *     0x82 SET_TIMING u8 0/1 (ignored until the timing phase) */
+ *     0x82 SET_TIMING u8 0/1: switch every fitted controller's timing. */
 
 #include "diskview.h"
 #include "disk_activity.h"
+#include "disk_timing.h"
 #include "bglog.h"
 #include "config.h"
 #include "s100.h"
@@ -83,6 +87,7 @@ static struct {
     uint32_t  gen;                /* da_state_gen at the last ACTIVITY */
     int       sent_any;
     int       resend;             /* send ACTIVITY even if unchanged */
+    int       timing;             /* TIMING value last sent, -1 = none */
 
     uint8_t   tx[16384];          /* unsent bytes */
     int       tx_len, tx_off;
@@ -195,6 +200,7 @@ static void check_drives(int force) {
             put8(&b, (d[i].mounted ? 1u : 0u) | (d[i].ro ? 2u : 0u) |
                      (ctrl_has_dma(c) ? 4u : 0u));
             putstr(&b, d[i].mounted ? d[i].name : "");
+            put16(&b, (unsigned)dt_rpm(c, d[i].unit));
             ref[nref].ctrl = (uint8_t)c;
             ref[nref].unit = (uint8_t)d[i].unit;
             nref++;
@@ -211,9 +217,18 @@ static void check_drives(int force) {
     V.resend = 1;                                         /* heads per new list */
 }
 
+/* Tell the display when "timing on for any controller" changes. */
+static void check_timing(void) {
+    int t = dt_any_enabled() ? 1 : 0;
+    if (t == V.timing) return;
+    uint8_t b = (uint8_t)t;
+    if (queue_frame(T_TIMING, &b, 1)) V.timing = t;
+}
+
 static void send_activity(void) {
     uint32_t gen = da_state_gen();
-    if (V.sent_any && !V.resend && da_seq() == V.seq && gen == V.gen) return;   /* nothing new */
+    if (V.sent_any && !V.resend && !dt_any_enabled() &&
+        da_seq() == V.seq && gen == V.gen) return;                  /* nothing new */
 
     static da_rec_t recs[DV_MAX_RECS];
     uint64_t seq = V.seq;
@@ -243,7 +258,8 @@ static void send_activity(void) {
     for (int i = 0; i < V.nref; i++) {
         int h = da_head(V.ref[i].ctrl, V.ref[i].unit);
         put16(&b, h < 0 ? 0xFFFFu : (unsigned)h);
-        put16(&b, 0xFFFF);                                /* no timing yet */
+        int a = dt_angle(V.ref[i].ctrl, V.ref[i].unit);
+        put16(&b, a < 0 ? 0xFFFFu : (unsigned)a);
     }
 
     put8(&b, (unsigned)n);
@@ -277,8 +293,8 @@ static void on_connected(void) {
 
     send_hello();
     check_drives(1);
-    uint8_t t = 0;                        /* timing: phase 4 */
-    queue_frame(T_TIMING, &t, 1);
+    V.timing = -1;
+    check_timing();
     V.next_frame = 0;
     V.next_drives = GetTickCount64() + DV_DRIVES_MS;
 }
@@ -329,8 +345,14 @@ static void poll_connect(void) {
 }
 
 static void on_frame(uint8_t type, const uint8_t *p, int len) {
-    (void)type; (void)p; (void)len;
-    /* R_HELLO: nothing to do. R_SET_TIMING: the timing phase. */
+    if (type == R_SET_TIMING && len >= 1) {
+        int on = p[0] != 0;
+        for (int c = 0; c < DA_NCTRL; c++)
+            if (dt_available(c)) dt_set(c, on);
+        log_status("diskview: timing %s from the display\n", on ? "on" : "off");
+        check_timing();
+    }
+    /* R_HELLO: nothing to do. */
 }
 
 /* Read the display's frames; notice a closed link. */
@@ -371,6 +393,7 @@ static void diskview_tick(void) {
         V.next_drives = now + DV_DRIVES_MS;
         check_drives(0);
     }
+    check_timing();
     if (now >= V.next_frame) {
         V.next_frame = now + DV_FRAME_MS;
         send_activity();

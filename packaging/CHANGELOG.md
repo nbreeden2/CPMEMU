@@ -12,6 +12,21 @@ Monitor
     the last n sector reads and writes (16 if n is left out), then
     totals. First step towards the disk activity display
     (DISK_DISPLAY.md).
+  - New MON> TIMING [card] [ON|OFF] command: shows or switches real-drive
+    disk timing for each disk controller (FIF, DCDD, CFDC, WDI). With no
+    card it switches them all.
+
+Disk timing (in progress)
+  - New keys FIF_TIMING, DCDD_TIMING, CFDC_TIMING and WDI_TIMING (all off
+    by default) switch on real-drive timing per controller: seeks, head
+    load and rotation will take as long as on the real drive (8" floppy
+    360 rpm, 5.25" 300 rpm, 10 ms a track, 25 ms head load; FIF hard disk
+    and FDC+ 8 MB drive 3000 rpm, 1 ms a track; WDI-II 3600 rpm, 3 ms a
+    track). The timing model is built, but the controllers don't use it
+    yet, so for now a key only makes the disks turn in disk-display.
+  - FIF_TIMING needs FIF = internal; with FIF = fdcserver, fdcServer's
+    own Timing switch does the job, and the profile editor greys the key
+    out. cpmemutk ignores the timing keys and says so.
 
 Disk activity display
   - New window disk-display.exe: a platter for the drive in use (each
@@ -21,8 +36,9 @@ Disk activity display
     platter. disk-display --demo shows it without cpmemu.
   - New card "Disk activity display" (DISKVIEW, DISKVIEW_DISPLAY,
     DISKVIEW_AUTOSTART) connects cpmemu to it on port 13795. No profile
-    turns it on yet. Its Timing switch does nothing until disk timing
-    arrives.
+    turns it on yet. Its Timing switch switches every controller's disk
+    timing; with timing on, the window shows the index hole and a line
+    sweeping round where the head is in the turn.
   - It works with FIF = internal, the 88-DCDD and the 16FDC/WDI. With
     FIF = fdcserver (fdcServer has its own window) or no disk controller,
     cpmemu warns and leaves it off, and the profile editor greys the card
@@ -32,6 +48,13 @@ Control port / MCP
   - Long MON> output (CARDS, DISK, HELP, memory dumps) now arrives
     whole. The control port used to keep only the last 256 characters a
     MON> command printed, so a client saw the bottom of the output only.
+  - New methods disk.timing.get, disk.timing.set and disk.activity, and
+    MCP tools disk_timing and disk_activity.
+
+Profile editor
+  - A switch greyed out by the dry run (the disk activity display,
+    FIF_TIMING) now greys as soon as the change that blocks it is made,
+    not at the next redraw.
 
 ## 1.4 - 2026-12-04
 

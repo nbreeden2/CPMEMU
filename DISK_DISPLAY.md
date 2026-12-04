@@ -260,9 +260,9 @@ carries its controller.
 | Type | Name | Payload |
 |---|---|---|
 | 0x01 | HELLO | protocol version u8 (1); controllers u8; per controller: id u8, title str ("IMSAI FIF (internal)") |
-| 0x02 | DRIVES | count u8; per drive: ctrl u8, unit u8, label str ("A:", "hd0"), kind u8 (1 8", 2 5.25", 3 hard disk), cylinders u16, heads u8, sectors u16, sector bytes u16, flags u8 (bit0 mounted, bit1 R/O, bit2 DMA), name str. Sent on connect and whenever the list changes (cpmemu re-reads the controllers' listers twice a second). The order is the drive index ACTIVITY uses. |
-| 0x03 | ACTIVITY | up to 30 times a second, only when something changed: selected ctrl u8 + unit u8 (FF FF none); last access (ctrl u8, FF = none yet; unit u8, op u8, cyl u16, head u8, sec u16, dma u16 or FFFF, result u8); drives u8 + per drive head cylinder u16 (FFFF unknown) + rotation angle u16 (0-65535, timing on only, else FFFF); records u8 (at most 64) + each (ctrl u8, unit u8, op u8, cyl u16, head u8, sec u16, result u8); dropped u16 (accesses since the last frame that didn't fit, saturating) |
-| 0x04 | TIMING | u8 0/1, sent on connect and whenever it changes |
+| 0x02 | DRIVES | count u8; per drive: ctrl u8, unit u8, label str ("A:", "hd0"), kind u8 (1 8", 2 5.25", 3 hard disk), cylinders u16, heads u8, sectors u16, sector bytes u16, flags u8 (bit0 mounted, bit1 R/O, bit2 DMA), name str, rpm u16 (the timing model's speed for the drive, so the window can carry a floppy round between frames). Sent on connect and whenever the list changes (cpmemu re-reads the controllers' listers twice a second). The order is the drive index ACTIVITY uses. |
+| 0x03 | ACTIVITY | up to 30 times a second, only when something changed (every frame while any timing is on, as the disks turn): selected ctrl u8 + unit u8 (FF FF none); last access (ctrl u8, FF = none yet; unit u8, op u8, cyl u16, head u8, sec u16, dma u16 or FFFF, result u8); drives u8 + per drive head cylinder u16 (FFFF unknown) + rotation angle u16 (0-65535, timing on only, else FFFF); records u8 (at most 64) + each (ctrl u8, unit u8, op u8, cyl u16, head u8, sec u16, result u8); dropped u16 (accesses since the last frame that didn't fit, saturating) |
+| 0x04 | TIMING | u8 0/1 (timing on for any controller), sent on connect and whenever it changes |
 
 No skew table: every controller reports the physical sector (the BIOS
 has already translated it), so the platter draws sectors in the order
@@ -278,7 +278,7 @@ Display to cpmemu:
 | Type | Name | Payload |
 |---|---|---|
 | 0x81 | HELLO | protocol version u8 |
-| 0x82 | SET_TIMING | u8 0/1 |
+| 0x82 | SET_TIMING | u8 0/1: every fitted controller |
 | 0x83-0x8F | reserved | mount/unmount/reload buttons (later) |
 
 With timing off, CP/M reads thousands of sectors a second; one ACTIVITY
@@ -562,8 +562,13 @@ are disabled:
   is `DISK`.) The control port queues at most 256 output events, one
   per byte, so a long report seen there loses its top; that's why the
   totals come last.
-- **Control port / MCP:** `disk.timing.get/set`, `disk.activity` (the
-  same data as `MON> DISK`), and an optional `disk.access` event topic.
+- **Control port / MCP:** `disk.timing.get` returns
+  `{"controllers":[{"card":"FIF","timing":false},...]}` (fitted ones);
+  `disk.timing.set {"on":true|false, "card":"WDI"?}` switches one or all
+  and returns the same; `disk.activity {"n":16}` returns the totals and
+  the newest n accesses (the same data as `MON> DISK`). MCP tools
+  `disk_timing` and `disk_activity`. The `disk.access` event topic is
+  not built (nothing has needed it).
 - **Snapshots:** a pending timed operation is completed immediately
   before a save (its result is what the next instruction would have
   seen anyway, just early); rotation and head positions aren't saved -
@@ -632,6 +637,18 @@ without any timing.
 4. **Timing core.** `disk_timing.c` (both clocks, 8.2), the four
    `*_TIMING` keys, `MON> TIMING`, control-port methods, safe on/off
    switching (9); head marker and index mark in the window.
+   *Done:* `cpmemu\src\disk_timing.c`. The model only answers questions
+   (time to a sector, angle, sector under the head); no controller uses
+   it yet, so a timing key changes nothing but the window until phases
+   5-8. The window draws the index hole and a line sweeping round the
+   platter where the head is in the turn (a floppy is carried on at its
+   rpm between frames, at most one frame gap; a hard disk is drawn where
+   cpmemu last saw it). Under MON> the CPU stands still, so with
+   CPU_SPEED set the disks stop too. boot_smoke checks MON> TIMING and
+   the control-port methods in every case; diskview_check checks the
+   TIMING frames, rpm and angles, and three profiles with a `*_TIMING`
+   key set. The profile editor greys FIF_TIMING under FIF = fdcserver
+   (and now redraws a card when the dry run's blocked list changes).
 5. **FIF timing** (9.1), `FIF = internal`. Boot + the arithmetic
    checks (12).
 6. **88-DCDD timing** (9.2). Boot altair / altair63k / altair8mb.

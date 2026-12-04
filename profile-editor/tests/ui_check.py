@@ -339,6 +339,21 @@ def run(p):
     check(p.js("S.edits.size") == 0, "FIF back on: internal again, nothing to save")
     check(p.js(slot_js("DISKVIEW", ".querySelector('input[type=checkbox]').disabled")) is False,
           "FIF = internal: the disk activity display can be fitted")
+    # One switch on a card greyed (DISK_DISPLAY.md 10.1): FIF_TIMING needs
+    # the disks inside cpmemu.
+    p.js(slot_js("FIF", ".click()"))
+    p.wait("!!document.getElementById('key-FIF_TIMING')")
+    tbox = "document.querySelector('#key-FIF_TIMING input[type=checkbox]')"
+    check(p.js(f"{tbox}.disabled") is False, "FIF = internal: FIF_TIMING can be switched on")
+    p.js("setValue('FIF', 'fdcserver')")
+    p.idle()
+    p.wait(f"{tbox}?.disabled === true")
+    check(p.js(f"{tbox}.disabled") is True and "fdcServer's own Timing switch" in
+          (p.js("document.getElementById('key-FIF_TIMING').textContent") or ""),
+          "FIF = fdcserver: FIF_TIMING greyed out, with the reason")
+    p.js("document.querySelector('#btn-revert').click()")
+    p.idle()
+    check(p.js("S.edits.size") == 0, "revert: FIF = internal again")
     p.js(slot_js("SIO2", ".querySelector('input[type=checkbox]').click()"))
     p.idle()
     p.js("document.querySelector('#btn-save').click()")

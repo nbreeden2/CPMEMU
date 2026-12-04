@@ -970,6 +970,7 @@ One disk controller at a time: FIF / DCDD / CFDC.
 | `FIF_DISKMAP` | path (relative to the .cnf) | none | internal backend: the diskmap.json to serve (default: diskmap.json in the folder cpmemu runs from). A missing file stops cpmemu (exit 2). Also accepted: `FIF_LOCAL`. |
 | `FIF_HOST` | IPv4 host | `127.0.0.1` | fdcserver backend: fdcServer host (--host overrides). |
 | `FIF_PORT` | 1–65535 | `13740` | fdcserver backend: fdcServer TCP port (--port overrides). |
+| `FIF_TIMING` | on / off | `off` | Real drive timing: seeks, head load and rotation take as long as on real drives (8" floppy, hard disk) (FIF = internal only; fdcServer has its own switch). MON&gt; TIMING switches it live. |
 
 ### IMSAI CP-A front panel
 
@@ -1016,6 +1017,7 @@ Port 08 is also SIO-2 card 1's control port.
 | `DCDD_DRIVE_C` | path (relative to the .cnf) | none | Drive C .dsk image. |
 | `DCDD_DRIVE_D` | path (relative to the .cnf) | none | Drive D .dsk image. |
 | `DCDD_READONLY` | drive letters | none | Read-only drive letters, e.g. A,C. |
+| `DCDD_TIMING` | on / off | `off` | Real drive timing: seeks, head load and rotation take as long as on a real drive. MON&gt; TIMING switches it live. |
 
 ### Cromemco 16FDC floppy controller
 
@@ -1030,6 +1032,7 @@ Port 04 sits in SIO-2 block 00-0F.
 | `CFDC_DRIVE_B` | text | none | Drive B image (in CFDC_DISKS_DIR). |
 | `CFDC_DRIVE_C` | text | none | Drive C image (in CFDC_DISKS_DIR). |
 | `CFDC_DRIVE_D` | text | none | Drive D image (in CFDC_DISKS_DIR). |
+| `CFDC_TIMING` | on / off | `off` | Real drive timing: seeks, head load and rotation take as long as on a real drive. MON&gt; TIMING switches it live. |
 
 ### Cromemco WDI-II hard-disk controller
 
@@ -1040,6 +1043,7 @@ Coexists with any floppy controller.
 |-----|--------|---------|---------|
 | `WDI` | on / off | `off` | Install the WDI-II hard-disk controller. Coexists with the floppy controller (cromix boots from hd0.hdd). |
 | `WDI_DISKS_DIR` | path (relative to the .cnf) | none | Folder of hd0..hd2.hdd (default: CFDC_DISKS_DIR). |
+| `WDI_TIMING` | on / off | `off` | Real drive timing: seeks and rotation take as long as on a real hard disk. MON&gt; TIMING switches it live. |
 
 ### Cromemco Dazzler graphics
 

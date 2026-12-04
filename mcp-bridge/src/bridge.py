@@ -1209,6 +1209,36 @@ async def disks_root() -> dict:
 
 
 @mcp.tool()
+async def disk_timing(on: Optional[bool] = None,
+                      card: Optional[str] = None) -> dict:
+    """Real-drive disk timing (DISK_DISPLAY.md): seeks, head load and
+    rotation take as long as on the real drive. With no arguments,
+    report each fitted disk controller's state. With `on`, switch it:
+    for one controller when `card` is FIF, DCDD, CFDC or WDI, else for
+    every fitted one. Live and safe at any moment; the profile file is
+    not changed. Not available for FIF = fdcserver (fdcServer has its
+    own switch)."""
+    await ensure_connected()
+    if on is None:
+        return await client.rpc("disk.timing.get")
+    params = {"on": on}
+    if card:
+        params["card"] = card
+    return await client.rpc("disk.timing.set", params)
+
+
+@mcp.tool()
+async def disk_activity(n: int = 16) -> dict:
+    """The disk activity record: running totals (reads, writes,
+    formats, seeks) and the newest n (max 256) sector accesses, oldest
+    first, each with cpu cycles, card, unit, op, cyl, head, sec, dma
+    (-1 = programmed I/O) and the controller's result code. MON> DISK
+    shows the same as text."""
+    await ensure_connected()
+    return await client.rpc("disk.activity", {"n": n})
+
+
+@mcp.tool()
 async def dazzler_snapshot() -> dict:
     """Return the live DAZZLER register shadow: enable flag, mode
     byte (port 0F), FBBASE (the program's actual 512-byte-aligned

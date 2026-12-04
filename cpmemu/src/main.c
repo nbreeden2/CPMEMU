@@ -17,6 +17,7 @@
 #include "dazzler.h"
 #include "panel.h"
 #include "diskview.h"
+#include "disk_timing.h"
 #include "machine.h"
 #include "cromemco_sdi.h"
 #include "control.h"
@@ -458,6 +459,11 @@ int main(int argc, char **argv) {
             log_status("FIF: internal disk core - %d drive(s) from %s\n", nm, dm);
         }
     }
+
+    /* Disk timing (DISK_DISPLAY.md 8-9): the *_TIMING keys of the fitted
+     * controllers, now that each (the FIF just above) has registered with
+     * disk_activity. */
+    dt_init();
 
     /* Apply CPU personality from config — drives the disassembler,
      * register display, and 8080-mode opcode trap. Runtime-overridable

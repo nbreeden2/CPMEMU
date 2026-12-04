@@ -199,6 +199,54 @@ def startup_output(profile, secs=3):
     return out.decode("latin-1", "replace").replace("\r", "")
 
 
+def mon_cmd(c, cmd):
+    m = c.mark()
+    c.send(cmd + "\r")
+    c.wait_for(r"MON>\s*$", m, 10)
+    return "".join(c.text)[m:].replace("\r", "")
+
+
+# case -> controllers whose *_TIMING key the profile sets (diskview_check
+# adds such cases); every other case must start with timing off.
+TIMING_ON = {}
+
+
+def check_timing(c, log, name=""):
+    """Disk timing switches (DISK_DISPLAY.md phase 4): MON> TIMING and the
+    control port's disk.timing.get / .set / disk.activity, every case."""
+    errs = []
+    out = mon_cmd(c, "TIMING")
+    log.append("[timing]\n" + out)
+    names = re.findall(r"^(\w+) +timing (on|off)$", out, re.M)
+    if not names:
+        return [f"MON> TIMING listed no controller: {out!r}"]
+    want_on = TIMING_ON.get(name, set())
+    if {n for n, st in names if st == "on"} != want_on:
+        errs.append(f"timing at start {names}, want on: {sorted(want_on) or 'none'}")
+    if set(re.findall(r"^(\w+) +timing on$", mon_cmd(c, "TI ON"), re.M)) != {n for n, _ in names}:
+        errs.append("TI ON did not switch every controller on")
+    got = c.rpc("disk.timing.get")
+    if not all(x["timing"] for x in got.get("controllers", [])) or not got.get("controllers"):
+        errs.append(f"disk.timing.get after TI ON: {got}")
+    got = c.rpc("disk.timing.set", {"on": False})
+    if any(x["timing"] for x in got.get("controllers", [])):
+        errs.append(f"disk.timing.set off: {got}")
+    first = names[0][0]
+    got = c.rpc("disk.timing.set", {"on": True, "card": first})
+    on = [x["card"] for x in got.get("controllers", []) if x["timing"]]
+    if on != [first]:
+        errs.append(f"disk.timing.set {first} on: {got}")
+    out = mon_cmd(c, f"TIMING {first} OFF")
+    if not re.search(rf"^{first} +timing off$", out, re.M):
+        errs.append(f"TIMING {first} OFF: {out!r}")
+    if "? TIMING" not in mon_cmd(c, "TIMING SIDEWAYS"):
+        errs.append("TIMING SIDEWAYS was not refused")
+    act = c.rpc("disk.activity", {"n": 4})
+    if not act.get("totals", {}).get("reads") or not 0 < len(act.get("accesses", [])) <= 4:
+        errs.append(f"disk.activity n=4: {str(act)[:200]}")
+    return errs
+
+
 def run_case(name, steps):
     log = []
     ok = True
@@ -283,6 +331,10 @@ def run_case(name, steps):
         if "DISK 8" not in disk or "Drive  Kind" not in disk:
             ok = False
             log.append("[disk] FAIL: top of MON> DISK lost on the control port")
+        terrs = check_timing(c, log, name)
+        if terrs:
+            ok = False
+            log.extend("[timing] FAIL: " + e for e in terrs)
         try:
             c.rpc("emulator.shutdown", timeout=3)
         except Exception:

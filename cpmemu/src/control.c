@@ -12,6 +12,8 @@
 #include "snapshot.h"
 #include "machine.h"
 #include "panel.h"
+#include "disk_activity.h"
+#include "disk_timing.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -118,6 +120,9 @@ static char *m_emulator_shutdown(const char *p, int pl, char *e, size_t es);
 static char *m_emulator_save   (const char *p, int pl, char *e, size_t es);
 static char *m_emulator_restore(const char *p, int pl, char *e, size_t es);
 static char *m_disk_disks_root (const char *p, int pl, char *e, size_t es);
+static char *m_disk_timing_get (const char *p, int pl, char *e, size_t es);
+static char *m_disk_timing_set (const char *p, int pl, char *e, size_t es);
+static char *m_disk_activity   (const char *p, int pl, char *e, size_t es);
 
 static const struct {
     const char *name;
@@ -148,6 +153,9 @@ static const struct {
     {"emulator.save",       m_emulator_save},
     {"emulator.restore",    m_emulator_restore},
     {"disk.disks_root",     m_disk_disks_root},
+    {"disk.timing.get",     m_disk_timing_get},
+    {"disk.timing.set",     m_disk_timing_set},
+    {"disk.activity",       m_disk_activity},
     {NULL, NULL}
 };
 
@@ -1157,6 +1165,84 @@ static char *m_disk_disks_root(const char *p, int pl, char *e, size_t es) {
     char *out = (char *)malloc(need);
     if (!out) { snprintf(e, es, "oom"); return NULL; }
     snprintf(out, need, "{\"path\":\"%s\"}", esc);
+    return out;
+}
+
+/* ----- Disk timing and activity (DISK_DISPLAY.md 11) ------------------- */
+
+/* {"controllers":[{"card":"FIF","timing":false},...]} - fitted ones only. */
+static char *m_disk_timing_get(const char *p, int pl, char *e, size_t es) {
+    (void)p; (void)pl; (void)e; (void)es;
+    char *out = (char *)malloc(256);
+    if (!out) { snprintf(e, es, "oom"); return NULL; }
+    int o = sprintf(out, "{\"controllers\":[");
+    int first = 1;
+    for (int c = 0; c < DA_NCTRL; c++) {
+        if (!dt_available(c)) continue;
+        o += sprintf(out + o, "%s{\"card\":\"%s\",\"timing\":%s}",
+                     first ? "" : ",", dt_ctrl_name(c),
+                     dt_enabled(c) ? "true" : "false");
+        first = 0;
+    }
+    sprintf(out + o, "]}");
+    return out;
+}
+
+/* {"on":true|false, "card":"FIF"?} - no card = every fitted controller. */
+static char *m_disk_timing_set(const char *p, int pl, char *e, size_t es) {
+    int v = js_find_key(p, 0, pl, "on");
+    if (v < 0) { snprintf(e, es, "on (true/false) required"); return NULL; }
+    int on;
+    if (pl - v >= 4 && strncmp(p + v, "true", 4) == 0) on = 1;
+    else if (pl - v >= 5 && strncmp(p + v, "false", 5) == 0) on = 0;
+    else { long n; if (js_read_int(p, v, pl, &n) == v) {
+               snprintf(e, es, "on must be true or false"); return NULL; }
+           on = n != 0; }
+    char card[16];
+    if (js_get_str(p, pl, "card", card, sizeof card)) {
+        int c = dt_ctrl_by_name(card);
+        if (c < 0) { snprintf(e, es, "card must be FIF, DCDD, CFDC or WDI"); return NULL; }
+        if (dt_set(c, on) != 0) {
+            snprintf(e, es, "%s is not fitted (or its disks are fdcServer's)", dt_ctrl_name(c));
+            return NULL;
+        }
+    } else {
+        int any = 0;
+        for (int c = 0; c < DA_NCTRL; c++)
+            if (dt_available(c)) { dt_set(c, on); any = 1; }
+        if (!any) { snprintf(e, es, "no disk controller with timing"); return NULL; }
+    }
+    return m_disk_timing_get(p, pl, e, es);
+}
+
+/* {"n":16} -> the newest n (max 256) accesses, oldest first. */
+static char *m_disk_activity(const char *p, int pl, char *e, size_t es) {
+    long n = 16;
+    js_get_int(p, pl, "n", &n);
+    if (n < 1) n = 1;
+    if (n > DA_RING) n = DA_RING;
+    da_rec_t *r = (da_rec_t *)malloc(sizeof(da_rec_t) * (size_t)n);
+    char *out = (char *)malloc(200 + 160 * (size_t)n);
+    if (!r || !out) { free(r); free(out); snprintf(e, es, "oom"); return NULL; }
+    int k = da_recent(r, (int)n);
+    da_totals_t t;
+    da_get_totals(&t);
+    static const char *OPS[] = { "?", "read", "write", "format" };
+    int o = sprintf(out, "{\"totals\":{\"reads\":%llu,\"writes\":%llu,"
+                    "\"formats\":%llu,\"seeks\":%llu},\"accesses\":[",
+                    (unsigned long long)t.reads, (unsigned long long)t.writes,
+                    (unsigned long long)t.formats, (unsigned long long)t.seeks);
+    for (int i = 0; i < k; i++) {
+        const char *op = r[i].op < 4 ? OPS[r[i].op] : "?";
+        o += sprintf(out + o, "%s{\"cycles\":%llu,\"card\":\"%s\",\"unit\":%u,"
+                     "\"op\":\"%s\",\"cyl\":%u,\"head\":%u,\"sec\":%u,"
+                     "\"dma\":%ld,\"result\":%u}",
+                     i ? "," : "", (unsigned long long)r[i].cycles,
+                     dt_ctrl_name(r[i].ctrl), r[i].unit, op, r[i].cyl,
+                     r[i].head, r[i].sec, (long)r[i].dma, r[i].result);
+    }
+    sprintf(out + o, "]}");
+    free(r);
     return out;
 }
 
