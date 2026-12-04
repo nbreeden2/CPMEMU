@@ -3,6 +3,10 @@ CPMEMU changelog
 
 Newest first.
 
+## 1.5 - unreleased
+
+(no changes yet)
+
 ## 1.4 - 2026-12-04
 
 Profile editor
