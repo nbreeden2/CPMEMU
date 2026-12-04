@@ -1,30 +1,33 @@
 == altair.cnf (exit 0)
-No companion programs.
+frontpanel-display.exe --port 13785                  autostart
 == altair63k.cnf (exit 0)
-No companion programs.
+frontpanel-display.exe --port 13785                  autostart
 == altair8mb.cnf (exit 0)
-No companion programs.
+frontpanel-display.exe --port 13785                  autostart
 == cdos.cnf (exit 0)
-No companion programs.
+frontpanel-display.exe --port 13785                  autostart
 == comms.cnf (exit 0)
 No companion programs.
 == cromemco-sdi.cnf (exit 0)
-sdi-display.exe 13752                                manual
+sdi-display.exe 13752                                autostart
+frontpanel-display.exe --port 13785                  autostart
 == cromemco.cnf (exit 0)
-No companion programs.
+frontpanel-display.exe --port 13785                  autostart
 == cromix.cnf (exit 0)
-No companion programs.
+frontpanel-display.exe --port 13785                  autostart
 == dazbench.cnf (exit 0)
 dazzler-display.exe 13750                            manual
 == dazzler.cnf (exit 0)
-dazzler-display.exe 13750                            manual
+dazzler-display.exe 13750                            autostart
+frontpanel-display.exe --port 13785                  autostart
 == default.cnf (exit 0)
-No companion programs.
+frontpanel-display.exe --port 13785                  autostart
 == GameNight.cnf (exit 0)
 dazzler-display.exe 13750                            autostart
 sdi-display.exe 13752                                autostart
 d7a-player.exe 13753                                 autostart
 sound-player.exe: not started - SOUND_CART <cpmemu>\profiles\..\carts\tetris does not exist
+frontpanel-display.exe --port 13785                  autostart
 tek-display.exe --connect 13770                      autostart   (SIO2 CHB)
 == mandel.cnf (exit 0)
 No companion programs.
@@ -61,4 +64,4 @@ sdi-display.exe 13752                                manual
 == tek4010.cnf (exit 0)
 No companion programs.
 == z1.cnf (exit 0)
-No companion programs.
+frontpanel-display.exe --port 13785                  autostart

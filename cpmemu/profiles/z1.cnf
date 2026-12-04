@@ -24,3 +24,7 @@ TUART0A = cmd
 
 # CFDC drive mounts.
 INCLUDE CFDC.disks.cnf
+FRONTPANEL_MODEL = cromemco
+FRONTPANEL       = on
+#> frontpanel-display.exe --port 13785
+FRONTPANEL_AUTOSTART = on

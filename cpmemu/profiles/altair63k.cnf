@@ -19,6 +19,10 @@ SIO88   = on    # ports 10-13     - Altair 88-2SIO serial (console, below)
 
 # DCDD drive mounts.
 INCLUDE DCDD.disks-63k.cnf
+FRONTPANEL = on
+#> frontpanel-display.exe --port 13785
+FRONTPANEL_MODEL = altair
+FRONTPANEL_AUTOSTART = on
 
 # Console on the 88-2SIO card 1 CHA; CHB a raw TCP wire for file transfer.
 [SIO88]

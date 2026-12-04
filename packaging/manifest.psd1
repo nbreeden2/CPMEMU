@@ -75,16 +75,17 @@
     #     Staging adds "FIF_DISKMAP = ..\disks\diskmap.json" to any profile that
     #     neither sets FIF_DISKMAP nor INCLUDEs the base CNF, so every profile
     #     can find the disks under the default internal FIF backend.
+    #     The shipped set (Neil's 1.4 curation, 2026-12-04). The other profiles
+    #     in cpmemu/profiles (quiet, tek4010, mandel, comms, midi, midi2, panel,
+    #     sdi-demo and the sdi*/dazbench test rigs) stay in source for
+    #     developers and tests but are not shipped.
     Profiles = @{
         From = 'cpmemu/profiles'
         Names = @(
-            'default.cnf', 'quiet.cnf', 'dazzler.cnf', 'tek4010.cnf', 'mandel.cnf',
-            'cromemco.cnf', 'cdos.cnf', 'cromix.cnf', 'comms.cnf',
-            'cromemco-sdi.cnf', 'sdi-demo.cnf',
-            'midi.cnf', 'midi2.cnf',
-            'panel.cnf',
-            'altair.cnf', 'altair63k.cnf', 'altair8mb.cnf', 'DCDD.disks.cnf',
-            'DCDD.disks-63k.cnf', 'DCDD.disks-8mb.cnf', 'GameNight.cnf', 'z1.cnf',
+            'default.cnf', 'GameNight.cnf', 'dazzler.cnf',
+            'altair.cnf', 'altair63k.cnf', 'altair8mb.cnf',
+            'DCDD.disks.cnf', 'DCDD.disks-63k.cnf', 'DCDD.disks-8mb.cnf',
+            'cromemco.cnf', 'cdos.cnf', 'cromix.cnf', 'cromemco-sdi.cnf', 'z1.cnf',
             'CFDC.disks.cnf', 'CFDC.disks-cdos.cnf', 'CFDC.disks-cromix.cnf'
         )
     }

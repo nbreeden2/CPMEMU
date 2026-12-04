@@ -20,6 +20,10 @@ SIO88   = on    # ports 10-13     - Altair 88-2SIO serial (console, below)
 
 # DCDD drive mounts (a dedicated include so MON> DCDD MOUNT can rewrite it).
 INCLUDE DCDD.disks.cnf
+FRONTPANEL = on
+#> frontpanel-display.exe --port 13785
+FRONTPANEL_AUTOSTART = on
+FRONTPANEL_MODEL     = altair
 
 # Console on the 88-2SIO card 1 CHA; CHB is a raw TCP wire (e.g. Tera Term
 # for XMODEM transfers, PCGET/PCPUT).

@@ -47,6 +47,9 @@ SOUND_AUTOSTART   = on
 # 1); OUT 40h,01 banks main memory back. Needs no MMU / CROMEMCO_BANK
 # (both also own port 40h); GameNight uses neither, so 48KTP stays live.
 SDI_48KTP       = 2
+FRONTPANEL      = on
+#> frontpanel-display.exe --port 13785
+FRONTPANEL_AUTOSTART = on
 
 # Console on card 1 CHA; Tek 4010 on card 1 CHB (1200 baud), its window
 # started with cpmemu; modem on card 2 CHA.

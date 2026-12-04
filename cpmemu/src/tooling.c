@@ -248,21 +248,26 @@ int tooling_dump_schema(void) {
 /* --dump-default-cnf                                                      */
 /* ====================================================================== */
 
-/* The machine default.cnf configures: quiet.cnf's (PROFILE_EDITOR §9). */
-static const struct { const char *key, *val; } k_machine[] = {
-    { "ROM",           "..\\rom\\memon80.hex" },
-    { "CPU_SPEED",     "4" },
-    { "FIF",           "internal" },
-    { "FIF_DISKMAP",   "..\\disks\\FIF\\diskmap.json" },
-    { "SIO2",          "on" },
-    { "SIO2_CHA",      "cmd" },
-    { "SIO2_CHA_BAUD", "9600" },
+/* The machine default.cnf configures (PROFILE_EDITOR §9): the minimal
+ * console machine plus the IMSAI front panel, which cpmemu starts. `cmd` is
+ * the "#>" start-command line the profile editor writes under the key
+ * (COMPANIONS.md section 9), so --dry-run finds it up to date. */
+static const struct { const char *key, *val, *cmd; } k_machine[] = {
+    { "ROM",                  "..\\rom\\memon80.hex",           NULL },
+    { "CPU_SPEED",            "4",                              NULL },
+    { "FIF",                  "internal",                       NULL },
+    { "FIF_DISKMAP",          "..\\disks\\FIF\\diskmap.json",   NULL },
+    { "SIO2",                 "on",                             NULL },
+    { "SIO2_CHA",             "cmd",                            NULL },
+    { "SIO2_CHA_BAUD",        "9600",                           NULL },
+    { "FRONTPANEL",           "on", "frontpanel-display.exe --port 13785" },
+    { "FRONTPANEL_AUTOSTART", "on",                             NULL },
 };
 
-static const char *machine_value(const char *key) {
+static int machine_index(const char *key) {
     for (size_t i = 0; i < sizeof k_machine / sizeof k_machine[0]; i++)
-        if (_stricmp(k_machine[i].key, key) == 0) return k_machine[i].val;
-    return NULL;
+        if (_stricmp(k_machine[i].key, key) == 0) return (int)i;
+    return -1;
 }
 
 static void value_hint(const key_desc_t *k, char *buf, size_t n) {
@@ -301,10 +306,11 @@ static void cnf_key(const key_desc_t *k, const char *name, int inst_base) {
     char hint[160];
     value_hint(k, hint, sizeof hint);
     printf("# %s  [%s]\n", k->help, hint);
-    const char *mv = machine_value(name);
-    if (mv)
-        printf("%s = %s\n", name, mv);
-    else if ((k->flags & KF_ENABLE) && k->type == KT_BOOL)
+    int mi = machine_index(name);
+    if (mi >= 0) {
+        printf("%s = %s\n", name, k_machine[mi].val);
+        if (k_machine[mi].cmd) printf("#> %s\n", k_machine[mi].cmd);
+    } else if ((k->flags & KF_ENABLE) && k->type == KT_BOOL)
         printf("# %s = on\n", name);        /* cards are off unless listed */
     else {
         char def[16];
@@ -329,10 +335,11 @@ int tooling_dump_default_cnf(void) {
 "# (CPMEMU %s). Do not edit by hand: build.bat regenerates it and fails if\n"
 "# this copy differs. Copy it to a new name to make your own profile.\n"
 "#\n"
-"# The machine it sets up is the minimal console machine (like quiet.cnf):\n"
-"# the built-in FIF disk core, an IMSAI SIO-2 with channel A on the cpmemu\n"
-"# window. Every card is off unless the profile switches it on, so a\n"
-"# profile only needs the cards it fits and their settings.\n"
+"# The machine it sets up is the minimal console machine: the built-in FIF\n"
+"# disk core, an IMSAI SIO-2 with channel A on the cpmemu window, and the\n"
+"# IMSAI front panel, which cpmemu starts (frontpanel-display). Every card\n"
+"# is off unless the profile switches it on, so a profile only needs the\n"
+"# cards it fits and their settings.\n"
 "#     cpmemu --profile default\n"
 "# At MON> type GO F800, then BO, to boot CP/M.\n"
 "#\n"

@@ -1,8 +1,7 @@
 # Profile: dazzler
 #
-# IMSAI 8080 + Cromemco Dazzler graphics demo. Launch the display, then
-# cpmemu:
-#     dazzler-display.exe
+# IMSAI 8080 + Cromemco Dazzler graphics demo. cpmemu starts the Dazzler
+# window and the IMSAI front panel itself:
 #     cpmemu --profile dazzler
 # Boot CP/M at the MON> prompt: GO F800 then BO.
 
@@ -10,12 +9,17 @@ ROM       = ..\rom\memon80.hex
 CPU_SPEED = 4
 FIF_DISKMAP = ..\disks\FIF\diskmap.json
 DAZZLER_DISPLAY = 127.0.0.1:13750
+DAZZLER_AUTOSTART = on
 
 # ----- S-100 cards (all default OFF; this profile enables what it needs) -----
 # Disk controllers FIF / DCDD / CFDC are mutually exclusive - only one active.
 FIF     = internal  # port FD         - IMSAI FIF disk (internal | fdcserver | off)
 DAZZLER = on        # ports 0E, 0F    - Cromemco Dazzler graphics
+#> dazzler-display.exe 13750
 SIO2    = on        # ports 02-05     - IMSAI SIO-2 serial (console, below)
+FRONTPANEL = on
+#> frontpanel-display.exe --port 13785
+FRONTPANEL_AUTOSTART = on
 
 # Console: SIO-2 card 1, channel A on the cpmemu window.
 [SIO2]

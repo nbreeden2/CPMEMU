@@ -433,9 +433,11 @@ comments. The defaults drift fixed in `74b22bb` then can't recur.
 - **Every key, commented.** Each card has a block listing every key with
   its ports, allowed values and help text. Keys the machine doesn't use
   are present but commented out.
-- **The machine it configures is quiet.cnf's:** `FIF = internal` plus an
-  SIO-2 at block 00 with channel A as the `cmd` console; every other card
-  off. It boots with `GO F800` then `BO`.
+- **The machine it configures is quiet.cnf's plus the front panel:**
+  `FIF = internal`, an SIO-2 at block 00 with channel A as the `cmd`
+  console, and `FRONTPANEL = on` with `FRONTPANEL_AUTOSTART = on` (and its
+  `#>` line); every other card off. It boots with `GO F800` then `BO`.
+  (Front panel added 2026-12-04 with the 1.4 profile set.)
 
 **Decisions of 2026-11-13 (Neil), after using the Phase 6 editor:**
 

@@ -23,3 +23,7 @@ TUART0A = cmd
 
 # CFDC drive mounts (drive A = the Cromix boot floppy).
 INCLUDE CFDC.disks-cromix.cnf
+FRONTPANEL = on
+#> frontpanel-display.exe --port 13785
+FRONTPANEL_AUTOSTART = on
+FRONTPANEL_MODEL     = cromemco

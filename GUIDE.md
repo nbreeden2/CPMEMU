@@ -197,7 +197,7 @@ boot code — at the `MON>` prompt, `GO <addr>` *is* the front-panel operation
 | Profile | Machine / disk controller | Disks | Boot at `MON>` |
 |---|---|---|---|
 | *(default `CPMEMU.CNF`)* | IMSAI 8080 · **FIF** | `disks\FIF\` | `GO F800` then `BO` |
-| `dazzler` `tek4010` `mandel` `comms` `midi` `midi2` `GameNight` `quiet` | IMSAI 8080 · FIF (each adds a card/demo) | `disks\FIF\` | `GO F800` then `BO` |
+| `default` `dazzler` `GameNight` | IMSAI 8080 · FIF (dazzler and GameNight add cards/demos) | `disks\FIF\` | `GO F800` then `BO` |
 | `altair` | MITS Altair 8800 · **88-DCDD** | `disks\DCDD\` | `GO F800` (ALTMON) then `*BOOT` |
 | `altair63k` | Altair 8800, 63 K build · 88-DCDD | `disks\DCDD\` | `GO FF00` (CDBL direct) |
 | `altair8mb` | Altair 8800, 56 K CP/M for the FDC+ **8 MB drive** · 88-DCDD (8 MB on A:/B:, floppy on C:) | `disks\DCDD\` | `GO F800` (ALTMON) then `*BOOT`; prompt is `A0>` |
@@ -205,7 +205,6 @@ boot code — at the `MON>` prompt, `GO <addr>` *is* the front-panel operation
 | `cdos` | Cromemco System Two/Three · 16FDC, **CDOS 2.58** | `disks\CFDC\` | auto-boots to the CDOS `A.` prompt |
 | `cromix` | Cromemco · 16FDC **+ WDI-II hard disk**, **Cromix 11.27** | `disks\CFDC\` | auto-boots; answer device `2`/`0`, date/time, then `Login: system` |
 | `z1` | **Cromemco Z-1** · 16FDC | `disks\CFDC\` | `GO C000` boots CP/M · `GO E000` = the ZM1 chassis monitor |
-| `sdi-demo` | Cromemco **SDI** colour graphics demo (16 colour bars) | *(none)* | auto-runs; start `sdi-display.exe` first |
 | `cromemco-sdi` | Cromemco CP/M 2.2 · 16FDC **+ SDI** colour card | `disks\CFDC\` | auto-boots to `A>`; start `sdi-display.exe` first |
 
 Notes:
@@ -435,8 +434,9 @@ license**:
 
 A CP/M program writes raw MIDI bytes (note-on/off, program change, SysEx) to the
 port and the synth plays them — the period-correct way an 8-bit machine drove an
-external sound module. Two ready demos: `--profile midi` → `MIDIPLAY` (via an
-SIO-2 channel) and `--profile midi2` → `MIDPLAY2` (via the on-board 6850). See
+external sound module. The CPMEMU source tree has two demo profiles (not in
+the package): `cpmemu\profiles\midi.cnf` → `MIDIPLAY` (via an SIO-2 channel)
+and `midi2.cnf` → `MIDPLAY2` (via the on-board 6850). See
 [Demos/midi/README.md](Demos/midi/README.md).
 
 ### Printer (IMSAI PTR-300)
@@ -671,11 +671,9 @@ SDI_PORT_TCP = 13752            ; default
 ```
 
 Launch the window with `sdi-display.exe` (optional port argument; default
-13752), then start cpmemu. Two ready profiles:
-
-- `--profile sdi-demo` → 16 vertical colour bars, an immediate "it works" view.
-- `--profile cromemco-sdi` → Cromemco CP/M 2.2 + the SDI card, for running your
-  own SDI software.
+13752), then start cpmemu. The ready profile is `--profile cromemco-sdi`:
+Cromemco CP/M 2.2 + the SDI card with two 48KTP boards, for running your own
+SDI software. It starts `sdi-display.exe` itself.
 
 **48KTP dual-port RAM (48K modes under CP/M).** A 48K SDI picture normally
 *is* the memory at `0x4000–0xFFFF`, leaving no room for CP/M + a program.
@@ -745,24 +743,23 @@ real machines. The lights follow the emulated bus: each glows in proportion to
 how often its line is high, so a tight loop shows a steady pattern rather than
 a flicker. The switches run the machine.
 
-Start the display first, then cpmemu with a profile that turns the panel on:
+Every shipped profile turns the panel on, and cpmemu starts the display itself
+(`FRONTPANEL_AUTOSTART = on`):
 
 ```
-start frontpanel-display.exe
-cpmemu.exe --profile panel
+cpmemu.exe --profile altair
 ```
 
-The `panel` profile is the quiet CP/M machine with the IMSAI panel. The
-`altair`, `altair63k`, `altair8mb` and `z1` profiles carry two commented lines
-to uncomment:
+To add the panel to another profile, set:
 
 ```ini
-FRONTPANEL       = on
-FRONTPANEL_MODEL = altair      ; imsai | altair | cromemco
+FRONTPANEL           = on
+FRONTPANEL_MODEL     = altair      ; imsai | altair | cromemco
+FRONTPANEL_AUTOSTART = on          ; or start frontpanel-display.exe yourself
 ```
 
-No profile turns the panel on by default. If the display isn't running, cpmemu
-runs without it and connects when it appears.
+If the display isn't running, cpmemu runs without it and connects when it
+appears.
 
 **The switches:**
 

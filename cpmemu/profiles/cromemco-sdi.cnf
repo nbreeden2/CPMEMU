@@ -15,13 +15,20 @@ AUTOSTART = C000
 # Disk controllers FIF / DCDD / CFDC are mutually exclusive - only one active.
 CFDC    = on    # ports 04, 30-34 - Cromemco 16FDC floppy (the disk here)
 SDI     = on    # ports 80-83     - Cromemco SDI colour graphics
+#> sdi-display.exe 13752
 
 # SDI external display target.
 SDI_HOST     = 127.0.0.1
 SDI_PORT_TCP = 13752
+SDI_AUTOSTART = on
+SDI_48KTP     = 2
 
 # Console: Cromemco master TU-ART on the cpmemu window.
 TUART0A = cmd
 
 # CFDC drive mounts.
 INCLUDE CFDC.disks.cnf
+FRONTPANEL = on
+#> frontpanel-display.exe --port 13785
+FRONTPANEL_AUTOSTART = on
+FRONTPANEL_MODEL     = cromemco

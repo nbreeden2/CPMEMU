@@ -320,12 +320,10 @@ CHANGING THE MACHINE
 FRONT PANEL
   frontpanel-display.exe draws a working IMSAI 8080, Altair 8800 or Cromemco
   Z-1 front panel: lights that follow the bus, and switches that run the
-  machine (RUN/STOP, EXAMINE, DEPOSIT, SINGLE STEP, RESET, POWER). Start it
-  first, then cpmemu:
-         start frontpanel-display.exe
-         cpmemu.exe --profile panel
-  The altair, altair63k, altair8mb and z1 profiles have the two lines to
-  uncomment. See docs\GUIDE.md section 7.
+  machine (RUN/STOP, EXAMINE, DEPOSIT, SINGLE STEP, RESET, POWER). Every
+  profile turns it on, and cpmemu opens the panel window itself:
+         cpmemu.exe --profile altair
+  See docs\GUIDE.md section 7.
 
 DEMOS
   GameNight.bat - the graphics + sound showcase: cpmemu --profile GameNight.

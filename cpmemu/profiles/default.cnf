@@ -2,10 +2,11 @@
 # (CPMEMU 1.4). Do not edit by hand: build.bat regenerates it and fails if
 # this copy differs. Copy it to a new name to make your own profile.
 #
-# The machine it sets up is the minimal console machine (like quiet.cnf):
-# the built-in FIF disk core, an IMSAI SIO-2 with channel A on the cpmemu
-# window. Every card is off unless the profile switches it on, so a
-# profile only needs the cards it fits and their settings.
+# The machine it sets up is the minimal console machine: the built-in FIF
+# disk core, an IMSAI SIO-2 with channel A on the cpmemu window, and the
+# IMSAI front panel, which cpmemu starts (frontpanel-display). Every card
+# is off unless the profile switches it on, so a profile only needs the
+# cards it fits and their settings.
 #     cpmemu --profile default
 # At MON> type GO F800, then BO, to boot CP/M.
 #
@@ -290,7 +291,8 @@ FIF_DISKMAP = ..\disks\FIF\diskmap.json
 # ===== Graphical front panel =====
 # Lights and switches in frontpanel-display; start the display first.
 # Connect to frontpanel-display and drive its lights and switches.  [on | off]
-# FRONTPANEL = on
+FRONTPANEL = on
+#> frontpanel-display.exe --port 13785
 # Which panel the display draws: IMSAI 8080, Altair 8800 or Cromemco Z-1.  [imsai | altair | cromemco]
 # FRONTPANEL_MODEL = imsai
 # frontpanel-display address.  [host:port]
@@ -298,7 +300,7 @@ FIF_DISKMAP = ..\disks\FIF\diskmap.json
 # Light frames per second sent to the display.  [10-60]
 # FRONTPANEL_FPS = 30
 # Start frontpanel-display with cpmemu (only when its host is this machine).  [on | off]
-# FRONTPANEL_AUTOSTART = off
+FRONTPANEL_AUTOSTART = on
 
 # ===== MITS 88-DCDD floppy controller (MITS) =====
 # Ports: 08-0A

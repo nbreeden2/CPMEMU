@@ -13,6 +13,18 @@ Profile editor
     cpmemu  [switch]  off"; green = on = cpmemu starts the program. Card
     switches read "Fit this card".
 
+Profiles
+  - The package ships a smaller set: default, GameNight, dazzler, altair,
+    altair63k, altair8mb, cromemco, cdos, cromix, cromemco-sdi, z1 and
+    their DCDD/CFDC disk includes. quiet, tek4010, mandel, comms, midi,
+    midi2, panel and sdi-demo are no longer included.
+  - The front panel is on, and cpmemu starts frontpanel-display, in every
+    profile (IMSAI panel for default, dazzler and GameNight, Altair panel
+    for the altair profiles, Cromemco Z-1 panel for the Cromemco ones).
+  - dazzler starts dazzler-display itself.
+  - cromemco-sdi starts sdi-display itself and fits two 48KTP boards
+    (SDI_48KTP = 2).
+
 ## 1.3 - 2026-12-03
 
 Companions
