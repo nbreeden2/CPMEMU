@@ -25,6 +25,9 @@
         # graphical IMSAI / Altair / Cromemco Z-1 front panel (FRONT_PANEL.md);
         # loads panels\<model>\ from beside itself (see Dirs below)
         @{ Src = 'frontpanel-display/build/frontpanel-display.exe'; Dst = 'frontpanel-display.exe' }
+        # disk activity window (DISK_DISPLAY.md): platter, 7-segment registers,
+        # drive list; profiles turn it on with DISKVIEW = on
+        @{ Src = 'disk-display/build/disk-display.exe';           Dst = 'disk-display.exe' }
         # profile editor: loopback web UI, embedded; runs the cpmemu.exe beside it
         @{ Src = 'profile-editor/build/profile-editor.exe';       Dst = 'profile-editor.exe' }
         # frozen Python audio player (self-contained; bundles Python + mido +

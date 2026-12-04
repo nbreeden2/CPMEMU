@@ -621,6 +621,14 @@ without any timing.
 3. **disk-display.exe.** SDL3 window: platter with fading arcs, bands for
    big disks, 7-segment clusters, drive list, the Timing switch (sending
    SET_TIMING, but nothing listens yet). `--test-script` PNG checks.
+   *Done:* `disk-display\` (README), packaged. Two small departures from
+   section 6: the head marker shows whenever cpmemu reports a head
+   position, not only with timing on (it is useful either way; the
+   rotating index mark still waits for timing), and a drive can be
+   pinned to the platter by clicking it in the list. Text uses SDL3's
+   built-in 8x8 font, so no font library. `--test-script` runs hidden;
+   `cpmemu\tests\diskview\display_check.py` checks it against a pretend
+   cpmemu (pixels + SET_TIMING) and a live Cromix boot.
 4. **Timing core.** `disk_timing.c` (both clocks, 8.2), the four
    `*_TIMING` keys, `MON> TIMING`, control-port methods, safe on/off
    switching (9); head marker and index mark in the window.
