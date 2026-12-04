@@ -11,7 +11,7 @@
 
 typedef struct {
     const char *id;          /* "DAZZLER", "SDI", "D7A", "SOUND",
-                                "FRONTPANEL", "TEK", "PLOTTER"            */
+                                "FRONTPANEL", "DISKVIEW", "TEK", "PLOTTER" */
     char        channel[24]; /* serial device: "SIO2 CHB"; card: ""      */
     char        key[32];     /* its _AUTOSTART key: "SIO2_CHB_AUTOSTART" */
     const char *program;     /* "dazzler-display.exe"; NULL = none yet    */

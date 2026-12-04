@@ -67,7 +67,7 @@ const S = {
 const GROUPS = [
   ["System", ["SYSTEM"]],
   ["Serial", ["SIO2", "SIO88", "TUART", "SIO"]],
-  ["Disk", ["FIF", "DCDD", "CFDC", "WDI"]],
+  ["Disk", ["FIF", "DCDD", "CFDC", "WDI", "DISKVIEW"]],
   ["Graphics, sound and I/O", ["DAZZLER", "SDI", "D7A", "SOUND", "SOUND_MIDI", "APU", "PTR300"]],
   ["Front panel, memory and clock", ["CPA", "CROMEMCO_BANK", "MMU", "RTC"]],
 ];
@@ -207,6 +207,12 @@ function installed(inst) {
   return !!S.preview?.dryrun?.cards?.some((c) => c.instance === inst);
 }
 
+/* Why this profile can't use a card at all (the dry-run's "blocked" list,
+ * e.g. DISKVIEW with FIF = fdcserver), or undefined. */
+function blockedReason(card) {
+  return S.preview?.dryrun?.blocked?.find((b) => b.card === card.id)?.reason;
+}
+
 /* ---- Top bar --------------------------------------------------------------- */
 
 function renderBar() {
@@ -273,7 +279,10 @@ function slot(card, inst) {
       onclick: (e) => e.stopPropagation(),
       onchange: (e) => setEnabled(card, inst, e.target.checked) });
     box.checked = on;
-    ctl = h("label", { class: "switch", title: `Fit this card: ${on ? "on" : "off"}` }, box, h("span"));
+    const why = blockedReason(card);
+    box.disabled = !!why && !on;          /* still switchable off */
+    ctl = h("label", { class: `switch ${box.disabled ? "disabled" : ""}`,
+      title: why ? `Can't be used in this profile: ${why}` : `Fit this card: ${on ? "on" : "off"}` }, box, h("span"));
   }
   const base = baseOf(card, inst);
   const ports = ranges(portsOf(card, inst, base));
@@ -321,6 +330,8 @@ function renderCard() {
     h("p", { class: "facts" }, [ports ? `Ports ${ports}` : null, decodeText,
       card.verified ? `checked: ${card.verified}` : null].filter(Boolean).join(" · ")));
   if (card.notes) box.append(h("p", { class: "note" }, card.notes));
+  const why = blockedReason(card);
+  if (why) box.append(h("p", { class: "note warn" }, `Can't be used in this profile: ${why}.`));
   for (const c of companionsOf(inst)) box.append(companionBox(c));
   box.dataset.comp = companionSig(inst);
 
@@ -417,7 +428,9 @@ function control(card, inst, def, key) {
         onchange: (e) => fit ? setEnabled(card, inst, e.target.checked)
                              : commit(e.target.checked ? "on" : "off") });
       box.checked = on;
-      return wrap(switchRow(fit ? "Fit this card" : `Turn ${key} on`, box, on),
+      const blocked = fit && !!blockedReason(card) && !on;
+      box.disabled = blocked;
+      return wrap(switchRow(fit ? "Fit this card" : `Turn ${key} on`, box, on, blocked),
         fit && v !== undefined && !/^(on|off|yes|no|true|false|1|0)$/i.test(v)
           ? h("span", { class: "muted small" }, ` (older form: ${v})`) : null);
     }

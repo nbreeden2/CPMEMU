@@ -302,6 +302,15 @@ FRONTPANEL = on
 # Start frontpanel-display with cpmemu (only when its host is this machine).  [on | off]
 FRONTPANEL_AUTOSTART = on
 
+# ===== Disk activity display =====
+# Drives, head and sector activity in disk-display. Only with FIF = internal, DCDD or CFDC: with FIF = fdcserver use fdcServer's own window.
+# Connect to disk-display and show what the disks are doing. Needs FIF = internal, DCDD or CFDC.  [on | off]
+# DISKVIEW = on
+# disk-display address.  [host:port]
+# DISKVIEW_DISPLAY = 127.0.0.1:13795
+# Start disk-display with cpmemu (only when its host is this machine).  [on | off]
+# DISKVIEW_AUTOSTART = off
+
 # ===== MITS 88-DCDD floppy controller (MITS) =====
 # Ports: 08-0A
 # Port 08 is also SIO-2 card 1's control port.

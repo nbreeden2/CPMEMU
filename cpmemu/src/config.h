@@ -198,6 +198,13 @@ typedef struct {
     char     *frontpanel_host;     /* NULL ⇒ 127.0.0.1 */
     uint16_t  frontpanel_port;     /* 0    ⇒ 13785     */
     int       frontpanel_fps;      /* 10..60, default 30 */
+    /* Disk activity display (DISK_DISPLAY.md): cpmemu connects to
+     * disk-display at diskview_host:diskview_port. Off by default, and
+     * only with a disk controller whose disk work is inside cpmemu
+     * (config_diskview_blocked). */
+    int       diskview_enabled;
+    char     *diskview_host;       /* NULL => 127.0.0.1 */
+    uint16_t  diskview_port;       /* 0    => 13795     */
     int       sdi_enabled;
     char     *sdi_host;            /* NULL ⇒ no external display */
     uint16_t  sdi_port_tcp;        /* 0    ⇒ default 13752       */
@@ -322,6 +329,7 @@ typedef struct {
     int       d7a_autostart;
     int       sound_autostart;
     int       frontpanel_autostart;
+    int       diskview_autostart;
     char     *sound_cart;
 } cpmemu_config_t;
 
@@ -362,5 +370,9 @@ void config_set_observers(config_key_fn on_key, config_diag_fn on_diag);
  * "DAZZLER", ...) via <name>_BASE or a legacy alias; -1 if it didn't set
  * one (the descriptor default then applies - see card_desc.h). */
 int config_instance_base(const char *name);
+
+/* Why the disk activity display can't be used with the loaded config
+ * (FIF = fdcserver, or no disk controller), or NULL when it can. */
+const char *config_diskview_blocked(void);
 
 #endif

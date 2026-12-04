@@ -16,6 +16,7 @@
 #include "autostart.h"
 #include "dazzler.h"
 #include "panel.h"
+#include "diskview.h"
 #include "machine.h"
 #include "cromemco_sdi.h"
 #include "control.h"
@@ -404,6 +405,10 @@ int main(int argc, char **argv) {
     /* Graphical front panel (FRONT_PANEL.md): a port-less card whose
      * tick keeps the link to frontpanel-display. */
     if (g_config.frontpanel_enabled) panel_init();
+    /* Disk activity display (DISK_DISPLAY.md): same pattern, and only with
+     * a disk controller whose disk work is inside cpmemu (config.c warned
+     * at load time otherwise). */
+    if (g_config.diskview_enabled && !config_diskview_blocked()) diskview_init();
 
     if (g_config.dazzler_enabled) {
         dazzler_init(g_config.dazzler_host, g_config.dazzler_port,

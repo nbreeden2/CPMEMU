@@ -109,6 +109,7 @@ h2 { font-size: 14px; margin: 0; font-weight: 650; }
 .companion .ctl { margin-top: 4px; }
 .comp-cmd { user-select: all; white-space: pre-wrap; word-break: break-all; }
 .note { font-size: 13px; margin: 6px 0 0; padding: 6px 10px; border-left: 3px solid var(--line); }
+.note.warn { border-left-color: var(--warn); background: var(--warn-soft); }
 .keys { margin-top: 14px; display: grid; gap: 14px; }
 .key { display: grid; grid-template-columns: 1fr; gap: 4px; }
 .key-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }

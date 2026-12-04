@@ -252,12 +252,26 @@ little-endian throughout.
 
 cpmemu to display:
 
+A `str` is a length u8 then that many bytes. Controller ids: 0 IMSAI
+FIF, 1 MITS 88-DCDD, 2 Cromemco 16FDC, 3 Cromemco WDI-II. One profile
+can have two at once (Cromix: 16FDC + WDI), so every drive and record
+carries its controller.
+
 | Type | Name | Payload |
 |---|---|---|
-| 0x01 | HELLO | protocol version u8; controller u8 (1 FIF internal, 2 88-DCDD, 3 16FDC) |
-| 0x02 | DRIVES | count u8; per drive: unit u8, letter char, kind u8, cylinders u16, heads u8, sectors u16, sector bytes u16, flags u8 (bit0 mounted, bit1 R/O, bit2 DMA, bit3 is the WDI), skew table length u8 + table, name length-prefixed. Sent on connect and on every mount change. |
-| 0x03 | ACTIVITY | up to 30 times a second, only when something changed: selected unit u8; registers (unit u8, cyl u16, head u8, sec u16, dma u16 or FFFF, result u8); per drive head cylinder u16 + rotation angle u16 (0-65535, timing on only, else FFFF); access count u8 + that many records (unit u8, op u8, cyl u16, head u8, sec u16, result u8); dropped u16 (accesses that didn't fit) |
+| 0x01 | HELLO | protocol version u8 (1); controllers u8; per controller: id u8, title str ("IMSAI FIF (internal)") |
+| 0x02 | DRIVES | count u8; per drive: ctrl u8, unit u8, label str ("A:", "hd0"), kind u8 (1 8", 2 5.25", 3 hard disk), cylinders u16, heads u8, sectors u16, sector bytes u16, flags u8 (bit0 mounted, bit1 R/O, bit2 DMA), name str. Sent on connect and whenever the list changes (cpmemu re-reads the controllers' listers twice a second). The order is the drive index ACTIVITY uses. |
+| 0x03 | ACTIVITY | up to 30 times a second, only when something changed: selected ctrl u8 + unit u8 (FF FF none); last access (ctrl u8, FF = none yet; unit u8, op u8, cyl u16, head u8, sec u16, dma u16 or FFFF, result u8); drives u8 + per drive head cylinder u16 (FFFF unknown) + rotation angle u16 (0-65535, timing on only, else FFFF); records u8 (at most 64) + each (ctrl u8, unit u8, op u8, cyl u16, head u8, sec u16, result u8); dropped u16 (accesses since the last frame that didn't fit, saturating) |
 | 0x04 | TIMING | u8 0/1, sent on connect and whenever it changes |
+
+No skew table: every controller reports the physical sector (the BIOS
+has already translated it), so the platter draws sectors in the order
+they pass the head.
+
+Only accesses after the connection is made are sent; a window opened
+mid-session starts with the current drive list and head positions.
+`tests\diskview\wire.py` decodes the protocol and, run on its own,
+stands in for disk-display and prints every frame.
 
 Display to cpmemu:
 
@@ -599,7 +613,11 @@ without any timing.
 2. **Wire + cpmemu client.** `diskview.c`, the `DISKVIEW*` keys, card
    descriptor, companions entry, the fdcserver rule (10.1) in cpmemu and
    the schema. Check with a tiny Python listener that dumps frames, and
-   `--dry-run` on an fdcserver profile.
+   `--dry-run` on an fdcserver profile. *Done:* `diskview.c`; the
+   `--dry-run` JSON has a `blocked` list (card + reason) that the profile
+   editor uses to grey out "Fit this card"; `tests\diskview\diskview_check.py`
+   checks the wire against `MON> DISK` for FIF, 88-DCDD, 8 MB FDC+, 16FDC
+   and Cromix (16FDC + WDI), and the 10.1 rule.
 3. **disk-display.exe.** SDL3 window: platter with fading arcs, bands for
    big disks, 7-segment clusters, drive list, the Timing switch (sending
    SET_TIMING, but nothing listens yet). `--test-script` PNG checks.

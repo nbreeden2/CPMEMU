@@ -211,6 +211,7 @@ void config_free(void) {
     free(g_config.rom_path);
     free(g_config.dazzler_host);
     free(g_config.frontpanel_host);
+    free(g_config.diskview_host);
     free(g_config.sio_backend_spec);
     free(g_config.con_aux_spec);
     for (int i = 0; i < CFG_UART_INSTANCES; i++) {
@@ -550,8 +551,24 @@ int config_load(const char *path) {
     /* Enforce "only one disk controller" now that every file (and its
      * INCLUDEs) has been parsed. */
     resolve_disk_controllers();
+    /* DISKVIEW only works with disk work done inside cpmemu (10.1). */
+    if (g_config.diskview_enabled && config_diskview_blocked())
+        cfg_note(0, NULL, "DISKVIEW is on but not used: %s\n",
+                 config_diskview_blocked());
     if (rc == 0 && check_uart_instances()) rc = -1;
     return rc;
+}
+
+/* DISK_DISPLAY.md 10.1: why the disk activity display can't be used with
+ * this config, or NULL when it can. Checked whether DISKVIEW is on or not,
+ * so the profile editor can grey the card out before it is switched on. */
+const char *config_diskview_blocked(void) {
+    int fif_int = g_config.fif_enabled && g_config.fif_backend == FIF_BACKEND_INTERNAL;
+    if (fif_int || g_config.dcdd_enabled || g_config.cfdc_enabled || g_config.wdi_enabled)
+        return NULL;
+    if (g_config.fif_enabled)
+        return "FIF = fdcserver: use fdcServer's own window and Timing switch";
+    return "no disk controller (it needs FIF = internal, DCDD or CFDC)";
 }
 
 static int parse_one(const char *path, int depth) {
@@ -851,6 +868,26 @@ static int parse_one(const char *path, int depth) {
                 had_error = 1; continue;
             }
             g_config.frontpanel_fps = (int)n;
+        } else if (ieq(key, "DISKVIEW")) {
+            int v;
+            if (parse_on_off(val, &v) != 0) {
+                cfg_err(path, lineno, "bad DISKVIEW '%s' "
+                                "(use on/off, yes/no, true/false, 1/0)\n", val);
+                had_error = 1; continue;
+            }
+            g_config.diskview_enabled = v;
+        } else if (ieq(key, "DISKVIEW_DISPLAY")) {
+            /* host:port, as FRONTPANEL_DISPLAY. */
+            char *colon = strrchr(val, ':');
+            int portnum = colon ? atoi(colon + 1) : 0;
+            if (!colon || colon == val || portnum <= 0 || portnum > 65535) {
+                cfg_err(path, lineno, "DISKVIEW_DISPLAY must be host:port\n");
+                had_error = 1; continue;
+            }
+            *colon = 0;
+            free(g_config.diskview_host);
+            g_config.diskview_host = dup_str(val);
+            g_config.diskview_port = (uint16_t)portnum;
         } else if (ieq(key, "SIO_BACKEND")) {
             /* Opaque string — io.c parses it. Copy as-is so typos
              * and syntax errors surface there with the full value. */
@@ -897,11 +934,12 @@ static int parse_one(const char *path, int depth) {
             if (!ok) { had_error = 1; continue; }
         } else if (ieq(key, "DAZZLER_AUTOSTART") || ieq(key, "SDI_AUTOSTART") ||
                    ieq(key, "D7A_AUTOSTART") || ieq(key, "SOUND_AUTOSTART") ||
-                   ieq(key, "FRONTPANEL_AUTOSTART")) {
+                   ieq(key, "FRONTPANEL_AUTOSTART") || ieq(key, "DISKVIEW_AUTOSTART")) {
             int *dst = ieq(key, "DAZZLER_AUTOSTART") ? &g_config.dazzler_autostart
                      : ieq(key, "SDI_AUTOSTART")     ? &g_config.sdi_autostart
                      : ieq(key, "D7A_AUTOSTART")     ? &g_config.d7a_autostart
                      : ieq(key, "SOUND_AUTOSTART")   ? &g_config.sound_autostart
+                     : ieq(key, "DISKVIEW_AUTOSTART") ? &g_config.diskview_autostart
                      :                                 &g_config.frontpanel_autostart;
             if (!parse_autostart(key, val, path, lineno, dst)) { had_error = 1; continue; }
         } else if (ieq(key, "SOUND_CART")) {

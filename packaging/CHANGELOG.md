@@ -13,6 +13,16 @@ Monitor
     totals. First step towards the disk activity display
     (DISK_DISPLAY.md).
 
+Disk activity display (in progress)
+  - New card "Disk activity display" (DISKVIEW, DISKVIEW_DISPLAY,
+    DISKVIEW_AUTOSTART): cpmemu streams the drives and every sector
+    access to a disk-display window on port 13795. The window itself
+    isn't in this release yet, so the card does nothing visible.
+  - It works with FIF = internal, the 88-DCDD and the 16FDC/WDI. With
+    FIF = fdcserver (fdcServer has its own window) or no disk controller,
+    cpmemu warns and leaves it off, and the profile editor greys the card
+    out with the reason.
+
 Control port / MCP
   - Long MON> output (CARDS, DISK, HELP, memory dumps) now arrives
     whole. The control port used to keep only the last 256 characters a

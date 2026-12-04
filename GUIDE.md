@@ -992,6 +992,16 @@ Lights and switches in frontpanel-display; start the display first.
 | `FRONTPANEL_FPS` | 10–60 | `30` | Light frames per second sent to the display. |
 | `FRONTPANEL_AUTOSTART` | on / off | `off` | Start frontpanel-display with cpmemu (only when its host is this machine). |
 
+### Disk activity display
+
+Drives, head and sector activity in disk-display. Only with FIF = internal, DCDD or CFDC: with FIF = fdcserver use fdcServer's own window.
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `DISKVIEW` | on / off | `off` | Connect to disk-display and show what the disks are doing. Needs FIF = internal, DCDD or CFDC. |
+| `DISKVIEW_DISPLAY` | host:port | `127.0.0.1:13795` | disk-display address. |
+| `DISKVIEW_AUTOSTART` | on / off | `off` | Start disk-display with cpmemu (only when its host is this machine). |
+
 ### MITS 88-DCDD floppy controller
 
 MITS; ports 08-0A.

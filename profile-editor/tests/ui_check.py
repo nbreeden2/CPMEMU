@@ -331,9 +331,14 @@ def run(p):
     check(p.js("S.preview.dryrun.exit_code") == 0 and
           not p.js("S.preview.dryrun.cards.some(c=>c.instance==='FIF')"),
           "no FIF line: starts fine, no disk controller")
+    check(p.js(slot_js("DISKVIEW", ".querySelector('input[type=checkbox]').disabled")) is True
+          and "no disk controller" in (p.js(slot_js("DISKVIEW", ".querySelector('.switch').title")) or ""),
+          "no disk controller: the disk activity display can't be fitted, and says why")
     p.js(slot_js("FIF", ".querySelector('input[type=checkbox]').click()"))
     p.idle()
     check(p.js("S.edits.size") == 0, "FIF back on: internal again, nothing to save")
+    check(p.js(slot_js("DISKVIEW", ".querySelector('input[type=checkbox]').disabled")) is False,
+          "FIF = internal: the disk activity display can be fitted")
     p.js(slot_js("SIO2", ".querySelector('input[type=checkbox]').click()"))
     p.idle()
     p.js("document.querySelector('#btn-save').click()")

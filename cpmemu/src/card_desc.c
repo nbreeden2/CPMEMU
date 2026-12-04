@@ -200,6 +200,16 @@ static const key_desc_t frontpanel_keys[] = {
     KBOOL("FRONTPANEL_AUTOSTART", "off", 0, AUTOSTART_HELP("frontpanel-display")),
 };
 
+/* ---- Disk activity display (DISK_DISPLAY.md) ------------------------- */
+static const card_inst_t diskview_inst[] = { { "DISKVIEW", 0x00, NULL } };
+static const key_desc_t diskview_keys[] = {
+    KBOOL("DISKVIEW", "off", KF_ENABLE,
+          "Connect to disk-display and show what the disks are doing. Needs FIF = internal, DCDD or CFDC."),
+    KSTR("DISKVIEW_DISPLAY", KT_HOSTPORT, "127.0.0.1:13795", 0,
+         "disk-display address."),
+    KBOOL("DISKVIEW_AUTOSTART", "off", 0, AUTOSTART_HELP("disk-display")),
+};
+
 /* ---- MITS 88-DCDD ---------------------------------------------------- */
 static const card_inst_t dcdd_inst[] = { { "DCDD", 0x08, NULL } };
 static const port_role_t dcdd_ports[] = {
@@ -422,6 +432,11 @@ static const card_desc_t g_cards[] = {
       DECODE_NONE, 0, NULL,
       frontpanel_inst, N(frontpanel_inst), NO_PORTS, frontpanel_keys, N(frontpanel_keys),
       "", "Lights and switches in frontpanel-display; start the display first." },
+    { "DISKVIEW", "Disk activity display", "emulator", NULL,
+      DECODE_NONE, 0, NULL,
+      diskview_inst, N(diskview_inst), NO_PORTS, diskview_keys, N(diskview_keys),
+      "", "Drives, head and sector activity in disk-display. Only with FIF = internal, "
+          "DCDD or CFDC: with FIF = fdcserver use fdcServer's own window." },
     { "DCDD", "MITS 88-DCDD floppy controller", "MITS", "Altair 88-DCDD",
       DECODE_FULL, 0, NULL, CARD_ARRAYS(dcdd_inst, dcdd_ports, dcdd_keys),
       "", "Port 08 is also SIO-2 card 1's control port." },

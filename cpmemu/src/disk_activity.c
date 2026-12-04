@@ -21,6 +21,9 @@ static da_rec_t    g_ring[DA_RING];
 static unsigned    g_ring_next;        /* next slot to write */
 static unsigned    g_ring_count;       /* valid records, <= DA_RING */
 static da_totals_t g_totals;
+static uint64_t    g_seq;              /* accesses recorded, ever */
+static int         g_last_ctrl = -1;
+static uint32_t    g_gen;              /* selection / head changes */
 static int         g_init;
 
 static void init_once(void) {
@@ -57,7 +60,9 @@ int da_any_registered(void) {
 void da_select(int ctrl, int unit) {
     init_once();
     if (!ok(ctrl, unit)) return;
+    if (g_ctrl[ctrl].selected != unit || g_last_ctrl != ctrl) g_gen++;
     g_ctrl[ctrl].selected = unit;
+    g_last_ctrl = ctrl;
 }
 
 void da_seek(int ctrl, int unit, int cyl) {
@@ -66,6 +71,7 @@ void da_seek(int ctrl, int unit, int cyl) {
     if (g_ctrl[ctrl].head[unit] != cyl) {
         g_ctrl[ctrl].head[unit] = cyl;
         g_totals.seeks++;
+        g_gen++;
     }
 }
 
@@ -74,7 +80,7 @@ void da_access(int ctrl, int unit, int op, int cyl, int head, int sec,
     init_once();
     if (!ok(ctrl, unit)) return;
     da_seek(ctrl, unit, cyl);
-    g_ctrl[ctrl].selected = unit;
+    da_select(ctrl, unit);
 
     da_rec_t *r = &g_ring[g_ring_next];
     r->cycles = cpu.cycles;
@@ -88,6 +94,7 @@ void da_access(int ctrl, int unit, int op, int cyl, int head, int sec,
     r->dma    = dma;
     g_ring_next = (g_ring_next + 1) % DA_RING;
     if (g_ring_count < DA_RING) g_ring_count++;
+    g_seq++;
 
     if      (op == DA_READ)   g_totals.reads++;
     else if (op == DA_WRITE)  g_totals.writes++;
@@ -102,6 +109,23 @@ int da_recent(da_rec_t *out, int max) {
     for (int i = 0; i < n; i++) out[i] = g_ring[(start + (unsigned)i) % DA_RING];
     return n;
 }
+
+uint64_t da_seq(void) { return g_seq; }
+
+int da_since(uint64_t *seq, da_rec_t *out, int max, uint32_t *dropped) {
+    uint64_t pending = g_seq - *seq;           /* accesses the reader hasn't had */
+    int n = (int)(pending < (uint64_t)max ? pending : (uint64_t)max);
+    if (n > (int)g_ring_count) n = (int)g_ring_count;
+    uint64_t skipped = pending - (uint64_t)n;
+    *dropped = (skipped > 0xFFFFFFFFull - *dropped) ? 0xFFFFFFFFu
+                                                    : *dropped + (uint32_t)skipped;
+    *seq = g_seq;
+    return da_recent(out, n);                   /* the newest n */
+}
+
+int da_last_ctrl(void) { return g_last_ctrl; }
+
+uint32_t da_state_gen(void) { return g_gen; }
 
 void da_get_totals(da_totals_t *t) { *t = g_totals; }
 

@@ -238,6 +238,9 @@ int tooling_dump_schema(void) {
            "\"by\": [\"SIO2\", \"SIO88\", \"TUART\"], "
            "\"note\": \"the legacy console only installs when no serial card does\"},\n");
     printf("    {\"kind\": \"global_only\", \"key\": \"CON_AUX\"},\n");
+    printf("    {\"kind\": \"needs_internal_disk\", \"card\": \"DISKVIEW\", "
+           "\"note\": \"only with FIF = internal, DCDD or CFDC; the dry-run's "
+           "\\\"blocked\\\" list gives the reason for a given profile\"},\n");
     printf("    {\"kind\": \"base_required\", \"instances\": "
            "[\"SIO2C\", \"SIO2D\", \"SIO88C\", \"SIO88D\"]}\n");
     printf("  ]\n}\n");
@@ -495,6 +498,8 @@ static int card_installed(const card_desc_t *d, int i) {
     if (!strcmp(id, "FIF"))      return g_config.fif_enabled;
     if (!strcmp(id, "CPA"))      return g_config.cpa_enabled || g_config.frontpanel_enabled;
     if (!strcmp(id, "FRONTPANEL")) return g_config.frontpanel_enabled;
+    if (!strcmp(id, "DISKVIEW"))
+        return g_config.diskview_enabled && !config_diskview_blocked();
     if (!strcmp(id, "DCDD"))     return g_config.dcdd_enabled;
     if (!strcmp(id, "CFDC"))     return g_config.cfdc_enabled;
     if (!strcmp(id, "WDI"))      return g_config.wdi_enabled;
@@ -883,6 +888,15 @@ int tooling_dry_run(const char *cnf_path, int is_profile) {
 #undef MEM
     printf("\n  ],\n  \"companions\": ");
     companions_json(comp, ncomp);
+    /* Cards this config would refuse even if switched on, with why: the
+     * profile editor greys their "Fit this card" switch (DISK_DISPLAY 10.1). */
+    printf(",\n  \"blocked\": [");
+    if (config_diskview_blocked()) {
+        printf("\n    {\"card\": \"DISKVIEW\", \"reason\": ");
+        jstr(config_diskview_blocked());
+        printf("}\n  ");
+    }
+    printf("]");
     printf(",\n  \"errors\": [");
     first = 1;
     for (int pass = 1; pass >= 0; pass--) {

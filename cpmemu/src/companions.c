@@ -4,6 +4,7 @@
  * Arguments follow each program's own command line:
  *   dazzler-display.exe PORT        sdi-display.exe PORT
  *   d7a-player.exe PORT             frontpanel-display.exe --port PORT
+ *   disk-display.exe --port PORT
  *   sound-player.exe --cart DIR --port PORT --exit-on-disconnect
  *   tek-display.exe --connect PORT  (it connects to cpmemu's tcp-listen)
  * The display/player programs listen; cpmemu connects to them and retries,
@@ -181,6 +182,16 @@ int companions_resolve(companion_t *out, int max) {
         c->port = g_config.frontpanel_port ? g_config.frontpanel_port : 13785;
         snprintf(c->args, sizeof c->args, "--port %d", c->port);
         check_host(c, g_config.frontpanel_host, "FRONTPANEL_DISPLAY");
+    }
+
+    if (g_config.diskview_enabled &&
+        (c = add(out, &n, max, "DISKVIEW", "disk-display.exe", "DISKVIEW_AUTOSTART"))) {
+        c->autostart_key = g_config.diskview_autostart;
+        c->port = g_config.diskview_port ? g_config.diskview_port : 13795;
+        snprintf(c->args, sizeof c->args, "--port %d", c->port);
+        check_host(c, g_config.diskview_host, "DISKVIEW_DISPLAY");
+        if (config_diskview_blocked())
+            not_startable(c, "%s", config_diskview_blocked());
     }
 
     /* Serial channels on fitted cards. */

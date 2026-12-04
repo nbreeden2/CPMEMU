@@ -72,6 +72,20 @@ typedef struct {
 /* Copy the newest `max` records (oldest first) into out; returns count. */
 int  da_recent(da_rec_t *out, int max);
 
+/* Accesses recorded since start-up; a reader's cursor for da_since. */
+uint64_t da_seq(void);
+
+/* The accesses after cursor *seq, oldest first: at most `max` of them, the
+ * newest ones. *seq moves to da_seq(); returns the count copied and adds
+ * to *dropped the ones skipped (too many, or already out of the ring). */
+int  da_since(uint64_t *seq, da_rec_t *out, int max, uint32_t *dropped);
+
+/* The controller the CPU used last (select or access), -1 = none yet. */
+int  da_last_ctrl(void);
+
+/* Changes whenever a selection or a head position changes. */
+uint32_t da_state_gen(void);
+
 /* Running totals since start-up. */
 typedef struct {
     uint64_t reads, writes, formats, seeks;
