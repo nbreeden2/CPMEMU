@@ -5,11 +5,10 @@
  * its disk activity record: the controllers, their drives, and every
  * sector access. The window draws:
  *   - a platter for the drive in use: track 0 outermost, sectors as
- *     wedges, each access an arc that fades over about 4 s (reads green,
- *     writes orange, formats blue); disks with more than 200 cylinders are
- *     drawn in bands; a marker shows the head's cylinder; with timing
- *     on, the index hole and a line sweeping round where the head is in
- *     the turn;
+ *     wedges, the last few accesses lit as a trail: the newest brightest,
+ *     each older one dimmer, and the trail fades out within a second once
+ *     the disk goes quiet (reads green, writes orange, formats blue); disks with more than 200 cylinders are
+ *     drawn in bands; a marker shows the head's cylinder;
  *   - 7-segment clusters DRV TRK SID SEC DMA RES for the last access;
  *   - the drive list, with an activity light per drive;
  *   - the Timing switch, sent to cpmemu as SET_TIMING. The switch shows
@@ -40,7 +39,8 @@
 #define DEFAULT_PORT 13795
 #define VIEW_W       960        /* logical size; the window scales it */
 #define VIEW_H       560
-#define FADE_MS      4000.0f
+#define TRAIL        4          /* accesses lit on the platter */
+#define TRAIL_MS     1000.0f    /* an access fades out this long after it */
 #define LED_MS       600.0f
 #define MAX_DRIVES   64
 #define MAX_RINGS    200        /* above this, cylinders are banded */
@@ -60,11 +60,9 @@ typedef struct {
     char     label[16], name[128];
     int      head;                 /* cylinder, -1 unknown */
     int      rpm;                  /* the timing model's speed */
-    int      angle;                /* 0..65535 since the index, -1 timing off */
-    Uint64   angle_at;             /* when that angle arrived */
     int      rings;                /* drawn rings (cylinders or bands) */
-    Uint64  *when;                 /* rings * MAX_SPT: last access time, 0 never */
-    uint8_t *op;                   /* rings * MAX_SPT: its op */
+    struct { int ring, sec, op; Uint64 when; } trail[TRAIL];   /* last accesses */
+    unsigned trail_n;              /* accesses recorded; newest at (n-1) % TRAIL */
     Uint64   led_when;
     int      led_op;
 } drive_t;
@@ -83,13 +81,7 @@ static struct {
     int      pin;                  /* drive pinned to the platter, -1 none */
 } M;
 
-static void drive_free(drive_t *d) {
-    SDL_free(d->when); SDL_free(d->op);
-    d->when = NULL; d->op = NULL;
-}
-
 static void model_reset(void) {
-    for (int i = 0; i < M.n; i++) drive_free(&M.d[i]);
     SDL_zero(M);
     M.sel_ctrl = M.sel_unit = -1;
     M.pin = -1;
@@ -108,22 +100,18 @@ static void set_drives(drive_t *nd, int n) {
         drive_t *d = &nd[i];
         d->rings = d->cyls < 1 ? 1 : d->cyls > MAX_RINGS ? MAX_RINGS : d->cyls;
         d->head = -1;
-        d->angle = -1;
         int old = find_drive(d->ctrl, d->unit);
-        if (old >= 0 && M.d[old].when && M.d[old].rings == d->rings &&
-            M.d[old].spt == d->spt) {
-            d->when = M.d[old].when; d->op = M.d[old].op;
+        SDL_zero(d->trail);
+        d->trail_n = 0;
+        if (old >= 0 && M.d[old].rings == d->rings && M.d[old].spt == d->spt) {
+            memcpy(d->trail, M.d[old].trail, sizeof d->trail);
+            d->trail_n = M.d[old].trail_n;
             d->head = M.d[old].head;
             d->led_when = M.d[old].led_when; d->led_op = M.d[old].led_op;
-            M.d[old].when = NULL; M.d[old].op = NULL;
-        } else {
-            d->when = (Uint64 *)SDL_calloc((size_t)d->rings * MAX_SPT, sizeof(Uint64));
-            d->op   = (uint8_t *)SDL_calloc((size_t)d->rings * MAX_SPT, 1);
         }
     }
     int pinned_ctrl = -1, pinned_unit = -1;
     if (M.pin >= 0 && M.pin < M.n) { pinned_ctrl = M.d[M.pin].ctrl; pinned_unit = M.d[M.pin].unit; }
-    for (int i = 0; i < M.n; i++) drive_free(&M.d[i]);
     memcpy(M.d, nd, sizeof(drive_t) * (size_t)n);
     M.n = n;
     M.pin = pinned_ctrl >= 0 ? find_drive(pinned_ctrl, pinned_unit) : -1;
@@ -136,6 +124,13 @@ static int ring_of(const drive_t *d, int cyl) {
     return r < d->rings ? r : d->rings - 1;
 }
 
+/* The controller's first sector number. The FIF and the 16FDC (a WD1793)
+ * count sectors from 1; the 88-DCDD and the WDI from 0. The platter's
+ * first wedge, just right of 12 o'clock, is the first sector. */
+static int first_sector(int ctrl) {
+    return ctrl == C_FIF || ctrl == C_CFDC ? 1 : 0;
+}
+
 static void record_access(int ctrl, int unit, int op, int cyl, int sec, Uint64 now) {
     int i = find_drive(ctrl, unit);
     M.accesses++;
@@ -145,10 +140,13 @@ static void record_access(int ctrl, int unit, int op, int cyl, int sec, Uint64 n
     d->led_op = op;
     int r = ring_of(d, cyl);
     int spt = d->spt > 0 ? (d->spt < MAX_SPT ? d->spt : MAX_SPT) : 1;
-    if (r < 0 || !d->when) return;
-    int w = sec % spt;
-    d->when[r * MAX_SPT + w] = now;
-    d->op[r * MAX_SPT + w] = (uint8_t)op;
+    if (r < 0) return;
+    int k = (int)(d->trail_n++ % TRAIL);
+    d->trail[k].ring = r;
+    int w = (sec - first_sector(ctrl)) % spt;
+    d->trail[k].sec  = w < 0 ? w + spt : w;
+    d->trail[k].op   = op;
+    d->trail[k].when = now;
 }
 
 /* The drive the platter shows: pinned, else the last one used. */
@@ -241,12 +239,9 @@ static void on_frame(uint8_t type, const uint8_t *p, int len, Uint64 now) {
         }
         int nd = u8(&r);
         for (int i = 0; i < nd && !r.bad; i++) {
-            int h = u16(&r), a = u16(&r);
-            if (i < M.n) {
-                M.d[i].head = h == 0xFFFF ? -1 : h;
-                M.d[i].angle = a == 0xFFFF ? -1 : a;
-                M.d[i].angle_at = now;
-            }
+            int h = u16(&r);
+            (void)u16(&r);       /* angle: sent with timing on, not drawn (Neil, 2026-12-05) */
+            if (i < M.n) M.d[i].head = h == 0xFFFF ? -1 : h;
         }
         int nrec = u8(&r);
         for (int i = 0; i < nrec && !r.bad; i++) {
@@ -409,7 +404,7 @@ static void demo_tick(Uint64 now) {
         demo_access(1, OP_WRITE, 40 + k / 26, (k % 26 * 6) % 26 + 1, now);
     } else {                                                 /* hard disk sweep */
         int k = s - 420;
-        demo_access(15, OP_READ, (k * 7) % 255, (k * 5) % 128, now);
+        demo_access(15, OP_READ, (k * 7) % 255, (k * 5) % 128 + 1, now);
     }
 }
 
@@ -500,27 +495,6 @@ static void ring_radii(const drive_t *d, int ring, float *r0, float *r1) {
     *r0 = *r1 - step;
 }
 
-/* Fraction of a turn (0..1) since the index pulse, or -1 with timing off.
- * cpmemu's angle arrives ~30 times a second; between frames the disk is
- * carried on at its rpm (floppies), for no more than one frame gap so a
- * paused CPU does not keep turning. A hard disk turns 50-60 times a
- * second, too fast to follow, so it is drawn where cpmemu last saw it. */
-static float disk_angle(const drive_t *d, Uint64 now) {
-    if (g_demo) {
-        if (!M.timing || d->rpm <= 0) return -1;
-        Uint64 per = 60000u / (Uint64)d->rpm;               /* ms a turn */
-        return (float)(now % per) / (float)per;
-    }
-    if (!M.timing || d->angle < 0) return -1;
-    float a = (float)d->angle / 65536.0f;
-    if (d->rpm > 0 && d->rpm < 1000) {
-        Uint64 dt = now - d->angle_at;
-        if (dt > 50) dt = 50;
-        a += (float)dt * (float)d->rpm / 60000.0f;
-    }
-    return a - floorf(a);
-}
-
 static void draw_platter(int di, Uint64 now) {
     const drive_t *d = &M.d[di];
     int hard = d->kind == K_HARD;
@@ -551,39 +525,34 @@ static void draw_platter(int di, Uint64 now) {
                            PL_CX + PL_R * cosf(a), PL_CY + PL_R * sinf(a));
         }
     }
-    /* accesses, fading */
+    /* the trail: the last TRAIL accesses, oldest drawn first so the newest
+     * is on top; each step back is dimmer, and each fades out TRAIL_MS
+     * after it happened */
     float wedge = 2 * PI_F / (float)spt;
-    for (int r = 0; r < d->rings; r++) {
-        for (int s = 0; s < spt; s++) {
-            Uint64 t = d->when[r * MAX_SPT + s];
-            if (!t || now - t >= (Uint64)FADE_MS) continue;
-            float a = 1.0f - (float)(now - t) / FADE_MS;
-            float r0, r1;
-            ring_radii(d, r, &r0, &r1);
-            if (r1 - r0 < 3.0f) {                      /* thin tracks: keep it visible */
-                float m = (r0 + r1) / 2;
-                r0 = m - 1.5f; r1 = m + 1.5f;
-            }
-            float a0 = -PI_F / 2 + wedge * (float)s;
-            arc(PL_CX, PL_CY, r0, r1, a0, a0 + wedge, op_colour(d->op[r * MAX_SPT + s]),
-                0.25f + 0.75f * a);
+    unsigned have = d->trail_n < TRAIL ? d->trail_n : TRAIL;
+    for (int back = (int)have - 1; back >= 0; back--) {
+        int k = (int)((d->trail_n - 1 - (unsigned)back) % TRAIL);
+        Uint64 t = d->trail[k].when;
+        if (now - t >= (Uint64)TRAIL_MS) continue;
+        float a = (float)(TRAIL - back) / TRAIL;           /* by position */
+        float f = 1.0f - (float)(now - t) / TRAIL_MS;      /* by time */
+        if (f < a) a = f;
+        int r = d->trail[k].ring, s = d->trail[k].sec;
+        if (r >= d->rings || s >= spt) continue;
+        float r0, r1;
+        ring_radii(d, r, &r0, &r1);
+        if (r1 - r0 < 3.0f) {                          /* thin tracks: keep it visible */
+            float m = (r0 + r1) / 2;
+            r0 = m - 1.5f; r1 = m + 1.5f;
         }
+        float a0 = -PI_F / 2 + wedge * (float)s;
+        arc(PL_CX, PL_CY, r0, r1, a0, a0 + wedge, op_colour(d->trail[k].op), a);
     }
-    /* timing on: the index hole (fixed: this map is drawn in the disk's own
-     * frame, sector 1 at the top) and the line where the head is in the
-     * turn, sweeping round the map with a short fading tail */
-    float ang = disk_angle(d, now);
-    if (ang >= 0) {
-        float ix = PL_CX, iy = PL_CY - PL_HUB * 0.78f;
-        float lit = ang < 0.04f || ang > 0.96f ? 1.0f : 0.45f;  /* index pulse */
-        arc(ix, iy, 0, 5, 0, 2 * PI_F, COL_HEAD, lit);
-        float a = -PI_F / 2 + 2 * PI_F * ang;
-        float tail = 2 * PI_F / (d->spt > 0 && d->spt < 32 ? (float)d->spt : 32.0f);
-        arc(PL_CX, PL_CY, PL_HUB, PL_R, a - tail, a, COL_HEAD, 0.18f);
-        colour(COL_HEAD, 0.9f);
-        SDL_RenderLine(g_ren, PL_CX + PL_HUB * cosf(a), PL_CY + PL_HUB * sinf(a),
-                       PL_CX + PL_R * cosf(a), PL_CY + PL_R * sinf(a));
-    }
+    /* start of the track: a slightly brighter line at 12 o'clock, between
+     * the last sector (left of it) and the first (right of it), as
+     * fdcServer draws it */
+    colour(COL_MUTED, 0.40f);
+    SDL_RenderLine(g_ren, PL_CX, PL_CY - PL_HUB, PL_CX, PL_CY - PL_R);
     /* the head: its cylinder outlined, and an arm from the right */
     int hr = ring_of(d, d->head);
     if (hr >= 0) {
@@ -596,6 +565,9 @@ static void draw_platter(int di, Uint64 now) {
         SDL_RenderLine(g_ren, PL_CX + rm + 4, PL_CY, PL_CX + PL_R + 30, PL_CY);
         SDL_RenderLine(g_ren, PL_CX + rm + 4, PL_CY - 1, PL_CX + PL_R + 30, PL_CY - 1);
     }
+    /* No index hole or turning marks with timing on: at 360 rpm they
+     * blinked and jumped rather than read as spinning (Neil, 2026-12-05).
+     * Timing shows as the slower pace of the trail and the head. */
 }
 
 /* ---- 7-segment digits -------------------------------------------------- */
@@ -683,13 +655,36 @@ static void draw_timing(void) {
 /* ---- the drive list ----------------------------------------------------- */
 
 #define LIST_X 456.0f
-#define LIST_Y 190.0f
 #define ROW_H  22.0f
+#define MID_Y  (VIEW_H / 2.0f)     /* the window's middle line */
+#define TOP_Y  44.0f               /* below the title bar */
+#define FOOT_Y (VIEW_H - 32.0f)    /* above the legend */
+#define SEG_H  64.0f               /* a 7-segment cluster, label to box bottom */
+#define SEG_Y  ((TOP_Y + MID_Y - SEG_H) / 2)   /* centred in the upper half */
+
+/* The list (heading + rows) is centred vertically in the lower half; a
+ * list too long for that starts higher, up to just under the 7-segment
+ * block, so every drive that can fit is shown and clickable. */
+static float g_list_y;             /* first row's y, set by draw_drives */
+static int   g_list_rows;          /* rows drawn */
+
+static void place_list(void) {
+    float lo = SEG_Y + SEG_H + 40;             /* first row no higher */
+    int fit = (int)((FOOT_Y - lo) / ROW_H);    /* lines, "..." included */
+    int lines = M.n < fit ? M.n : fit;
+    g_list_rows = lines < M.n ? lines - 1 : lines;     /* last line: "...and N more" */
+    float h = 24 + lines * ROW_H;              /* heading + lines */
+    g_list_y = (MID_Y + FOOT_Y - h) / 2 + 24;  /* centred in the lower half */
+    if (g_list_y + lines * ROW_H > FOOT_Y) g_list_y = FOOT_Y - lines * ROW_H;
+    if (g_list_y < lo) g_list_y = lo;
+}
 
 static void draw_drives(Uint64 now, int shown) {
+    place_list();
+    const float LIST_Y = g_list_y;
     text(LIST_X, LIST_Y - 24, 1.5f, COL_MUTED, "Drive Image");
     text(LIST_X + 330, LIST_Y - 24, 1.5f, COL_MUTED, "Format");
-    for (int i = 0; i < M.n && i < 15; i++) {
+    for (int i = 0; i < g_list_rows; i++) {
         const drive_t *d = &M.d[i];
         float y = LIST_Y + i * ROW_H;
         if (i == shown) {
@@ -713,13 +708,18 @@ static void draw_drives(Uint64 now, int shown) {
         text(LIST_X + 330, y, 1.5f, c, fmt);
         if (d->flags & 2) text(VIEW_W - 16 - text_w("R/O", 1.5f), y, 1.5f, COL_WRITE, "R/O");
     }
-    if (M.n > 15) text(LIST_X, LIST_Y + 15 * ROW_H, 1.5f, COL_MUTED, "...");
+    if (g_list_rows < M.n) {
+        char more[32];
+        SDL_snprintf(more, sizeof more, "...and %d more", M.n - g_list_rows);
+        text(LIST_X, LIST_Y + g_list_rows * ROW_H, 1.5f, COL_MUTED, more);
+    }
 }
 
 static int drive_at(float x, float y) {
-    if (x < LIST_X - 6 || x > VIEW_W - 10 || y < LIST_Y - 4) return -1;
-    int i = (int)((y - LIST_Y + 4) / ROW_H);
-    return i >= 0 && i < M.n && i < 15 ? i : -1;
+    place_list();
+    if (x < LIST_X - 6 || x > VIEW_W - 10 || y < g_list_y - 4) return -1;
+    int i = (int)((y - g_list_y + 4) / ROW_H);
+    return i >= 0 && i < g_list_rows ? i : -1;
 }
 
 static void draw(Uint64 now) {
@@ -743,14 +743,20 @@ static void draw(Uint64 now) {
     if (di >= 0) {
         const drive_t *d = &M.d[di];
         draw_platter(di, now);
+        /* one fixed width, so the centred caption never moves: name padded
+         * to 3, TRK/CYL, number padded to 3; "(pinned)" on its own line */
         char cap[96];
         if (d->head >= 0)
-            SDL_snprintf(cap, sizeof cap, "%s  %s %d%s", d->label,
-                         d->kind == K_HARD ? "cylinder" : "track", d->head,
-                         M.pin == di ? "   (pinned)" : "");
+            SDL_snprintf(cap, sizeof cap, "%-3.3s %s %3d", d->label,
+                         d->kind == K_HARD ? "CYL" : "TRK", d->head);
         else
-            SDL_snprintf(cap, sizeof cap, "%s%s", d->label, M.pin == di ? "   (pinned)" : "");
+            SDL_snprintf(cap, sizeof cap, "%-3.3s %s ---", d->label,
+                         d->kind == K_HARD ? "CYL" : "TRK");
         text(PL_CX - text_w(cap, 2) / 2, PL_CY + PL_R + 22, 2, COL_TEXT, cap);
+        if (M.pin == di) {
+            const char *pn = "(pinned)";
+            text(PL_CX - text_w(pn, 1.5f) / 2, PL_CY + PL_R + 44, 1.5f, COL_MUTED, pn);
+        }
     } else {
         const char *e = "no drives";
         text(PL_CX - text_w(e, 2) / 2, PL_CY - 8, 2, COL_MUTED, e);
@@ -772,7 +778,7 @@ static void draw(Uint64 now) {
         else SDL_snprintf(dma, sizeof dma, "%04X", M.last_dma);
         SDL_snprintf(res, sizeof res, "%02X", M.last_result);
     }
-    float x = LIST_X - 6, y = 62;
+    float x = LIST_X - 6, y = SEG_Y;
     x = cluster(x, y, "DRV", drv, 2, lit);
     x = cluster(x, y, "TRK", trk, 4, lit);
     if (has_side) x = cluster(x, y, "SID", sid, 1, lit);

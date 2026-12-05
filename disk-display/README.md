@@ -13,20 +13,26 @@ use this one.
 
 ## What it shows
 
-- **Platter** - the drive in use (or the one you pinned). Track 0 is the
-  outer ring, sectors are wedges, and each access lights its sector for
-  about 4 seconds: green = read, orange = write, blue = format. Disks with
-  more than 200 cylinders are drawn in bands. The yellow marker is the
-  head's cylinder.
+- **Platter** - the drive in use (or the one you pinned). It doesn't
+  turn: track 0 is the outer ring and sectors are fixed wedges, the
+  first sector just right of the line at 12 o'clock and the last just
+  left of it (sector 1 on the FIF and 16FDC, sector 0 on the 88-DCDD
+  and WDI). The last 4 accesses are lit as a trail: the newest
+  brightest, each older one dimmer, all gone within a second once the
+  disk is quiet. Green = read, orange = write, blue = format. Disks
+  with more than 200 cylinders are drawn in bands. The yellow marker is
+  the head's cylinder.
 - **DRV TRK SID SEC DMA RES** - the last access, on 7-segment displays.
   DMA reads `----` on the programmed-I/O controllers (88-DCDD, 16FDC);
   the 88-DCDD has no SID. RES is the controller's own status byte.
 - **Drive list** - every drive with its image and format. The square
   lights on each access. Click a drive to keep it on the platter; click
   it again to follow the drive in use.
-- **Timing** switch - asks cpmemu to slow its disks down to real-drive
-  speed. The switch shows what cpmemu reports, so it only moves once
-  cpmemu supports disk timing (a later step of DISK_DISPLAY.md).
+- **Timing** switch - asks cpmemu to slow the IMSAI FIF's disks down to
+  real-drive speed (`FIF = internal` only; the same as `MON> TIMING`).
+  The switch shows what cpmemu reports back. With timing on, sectors
+  light at the real drive's pace; nothing on the platter shows the disk
+  turning (at 360 rpm it only blinked and jumped).
 
 ## Build
 

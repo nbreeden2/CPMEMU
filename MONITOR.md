@@ -1430,6 +1430,31 @@ program's own output when cpmemu started it (its `_AUTOSTART` key is on;
 see COMPANIONS.md). A program you started yourself writes no log there, so
 `LOG DA` says `no log yet` (or shows an earlier session's).
 
+#### `DISK` — disk activity
+
+```
+DISK            drives, heads, the last 16 accesses, totals
+DISK n          the last n accesses (up to 256)
+```
+
+For each disk controller whose disks are inside cpmemu (`FIF = internal`,
+88-DCDD, 16FDC, WDI-II): its drives with geometry, image and head
+position, then the most recent sector reads and writes, then running
+totals on the last line. The same record feeds the disk-display window.
+`DI` is DISASS, so type the whole word.
+
+#### `TIMING` — real-drive disk timing
+
+```
+TI              show it: FIF timing on / off
+TI ON           seeks, head load and rotation take real time
+TI OFF          back to instant disks
+```
+
+IMSAI FIF with `FIF = internal` only (profile key `FIF_TIMING`). Safe at
+any moment: switching off finishes a pending sector at once. Changes the
+running machine, not the profile.
+
 ---
 
 ### 6.9 Admin
@@ -1668,6 +1693,8 @@ are ambiguous and need more (`RES` and `REG`; `CART` and `CARD`/
 | `DCDD` | `[DC]` | `DC`, `DC DIR`, `DC x`, `DC MOUNT x file`, `DC UNMOUNT x` | DCDD floppy list-images / mount / unmount / status (shown only when the DCDD card is enabled) |
 | `FIF` | `[FIF]` | `FIF`, `FIF DIR`, `FIF x`, `FIF MOUNT x file`, `FIF UNMOUNT x` | Internal FIF disk list-images / mount / unmount / status (shown only when `FIF = internal`) |
 | `CFDC` | `[CF]` | `CFDC`, `CFDC DIR`, `CFDC x`, `CFDC MOUNT x file`, `CFDC UNMOUNT x` | Cromemco 16FDC list-images / mount / unmount / status; persists to `CFDC.disks.cnf` (shown only when `CFDC = on`) |
+| `DISK` | `[DISK]` | `DISK`, `DISK n` | Disk controllers' drives, head positions, the last n (16) sector accesses and totals |
+| `TIMING` | `[TI]` | `TI`, `TI ON`, `TI OFF` | Show / switch real-drive disk timing (IMSAI FIF with `FIF = internal` only) |
 | `SAVE` | `[SA]` | `SA folder` | Snapshot CPU + RAM to folder |
 | `RESTORE` | `[REST]` | `REST folder` | Restore CPU + RAM from folder |
 | `TRACE` | `[TR]` | `TR`, `TR file`, `TR -` | Trace on/off |

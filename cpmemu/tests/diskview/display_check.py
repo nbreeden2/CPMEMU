@@ -8,8 +8,9 @@ handler and saves PNG shots from the renderer.
      machine (HELLO, DRIVES, TIMING, ACTIVITY with reads and writes on
      known tracks), then checks what came back (HELLO, and SET_TIMING 1
      from a scripted click on the Timing switch) and the pixels of the
-     shot: the accessed sectors are lit in read green / write orange, the
-     SID cluster is gone (the 88-DCDD has no side), the drive list is
+     shot: the last 4 accesses are lit in read green / write orange, the
+     newest brightest, the 5th-last off the trail; a second shot 1.3 s
+     later has them all faded; the SID cluster is gone (the 88-DCDD has no side), the drive list is
      drawn.
   2. The real thing: disk-display, then cpmemu booting Cromix with
      DISKVIEW = on (boot_smoke's harness); a shot once 400 sectors have
@@ -89,8 +90,8 @@ def read_png(path):
 
 
 def looks(px, rgb):
-    """Is px the hue of rgb (read green or write orange)? Arcs fade over
-    4 s, so brightness depends on when the shot was taken; hue doesn't."""
+    """Is px the hue of rgb (read green or write orange)? Trail arcs dim
+    with age and position, so brightness varies; hue doesn't."""
     r, g, b = px
     if rgb == READ_RGB:
         return g > r + 40 and g > b + 30
@@ -139,7 +140,9 @@ def connect(deadline):
 def check_fake():
     errs = []
     shot = os.path.join(OUT, "fake.png")
-    p, log = run_display(["wait 1500", f"shot {shot}", "click 900 20", "wait 500", "quit"], "fake")
+    later = os.path.join(OUT, "fake_later.png")
+    p, log = run_display(["sectors 5 10000", f"shot {shot}", "wait 1300", f"shot {later}",
+                          "click 900 20", "wait 500", "quit"], "fake")
     sock = connect(time.time() + 10)
     if not sock:
         p.kill()
@@ -151,7 +154,8 @@ def check_fake():
     drives += bytes([1, 1]) + s("B:") + struct.pack("<BHBHHB", 1, 77, 1, 32, 137, 0) + s("") + struct.pack("<H", 360)
     sock.sendall(frame(0x02, drives))
     sock.sendall(frame(0x04, bytes([0])))
-    recs = [(1, 0, 1, 5, 0, 3, 0), (1, 0, 1, 5, 0, 4, 0), (1, 0, 2, 40, 0, 17, 0)]
+    # five accesses: the trail keeps the last four, so 5/1 has dropped out
+    recs = [(1, 0, 1, 5, 0, s_, 0) for s_ in (1, 2, 3, 4)] + [(1, 0, 2, 40, 0, 17, 0)]
     act = bytes([1, 0])                                         # selected A:
     act += struct.pack("<BBBHBHHB", 1, 0, 2, 40, 0, 17, 0xFFFF, 0)   # last: write 40/17
     act += bytes([2]) + struct.pack("<HHHH", 40, 0xFFFF, 0xFFFF, 0xFFFF)
@@ -170,7 +174,17 @@ def check_fake():
             got += d
         except socket.timeout:
             pass
+        except OSError:
+            break
     p.wait(timeout=10)
+    try:                                   # drain what arrived just before exit
+        while True:
+            d = sock.recv(4096)
+            if not d:
+                break
+            got += d
+    except OSError:
+        pass
     sock.close()
     log.close()
 
@@ -192,6 +206,20 @@ def check_fake():
     x, y = sector_point(77, 32, 20, 10)                         # never touched
     if looks(px[y][x], READ_RGB) or looks(px[y][x], WRITE_RGB):
         errs.append(f"untouched sector 20/10 is lit: {px[y][x]}")
+    x, y = sector_point(77, 32, 5, 1)                           # off the trail
+    if looks(px[y][x], READ_RGB):
+        errs.append(f"read 5/1 is still lit (trail is 4 long): {px[y][x]}")
+    p3, p4 = px[sector_point(77, 32, 5, 3)[1]][sector_point(77, 32, 5, 3)[0]], \
+             px[sector_point(77, 32, 5, 4)[1]][sector_point(77, 32, 5, 4)[0]]
+    if not p4[1] > p3[1] + 20:
+        errs.append(f"read 5/4 (newer) isn't brighter than 5/3: {p4} vs {p3}")
+    if not os.path.exists(later):
+        return errs + ["no later shot saved"]
+    _, _, px = read_png(later)
+    for cyl, sec in ((5, 3), (5, 4), (40, 17)):
+        x, y = sector_point(77, 32, cyl, sec)
+        if looks(px[y][x], READ_RGB) or looks(px[y][x], WRITE_RGB):
+            errs.append(f"{cyl}/{sec} still lit 1.3 s later: {px[y][x]}")
     return errs
 
 

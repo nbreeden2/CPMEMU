@@ -219,8 +219,16 @@ Where each controller calls them:
 
 - **Platter.** Track 0 is the outer ring; sectors are wedges in physical
   order (after skew, so a skewed read pattern looks the way the disk
-  really turns). Each access is an arc that fades over about 4 s; reads
-  and writes have different colours. Floppies and hard disks get
+  really turns). The platter doesn't turn: the first sector is the
+  wedge just right of 12 o'clock, the last just left of it, with a
+  slightly brighter start-of-track line between them, as fdcServer
+  draws it; the window knows the FIF and 16FDC count sectors from 1,
+  the 88-DCDD and WDI from 0 (Neil, 2026-12-05). The last 4 accesses
+  are lit as a trail, the newest
+  brightest and each older one dimmer, so sector 17 dims as 18 is read
+  at any disk speed; the trail fades out within a second once the disk
+  goes quiet (Neil, 2026-12-05: a 4 s fade lit whole tracks at full
+  speed). Reads and writes have different colours. Floppies and hard disks get
   different looks (as fdcServer does).
 - **Which platter.** The most recently accessed drive. A small strip of
   per-drive "activity LEDs" next to the list shows the others at a
@@ -583,8 +591,11 @@ without any timing.
    *Done:* `cpmemu\src\disk_timing.c`. The model only answers questions
    (time to a sector, angle, sector under the head); no controller uses
    it yet, so a timing key changes nothing but the window until phases
-   5-8. The window draws the index hole and a line sweeping round the
-   platter where the head is in the turn (a floppy is carried on at its
+   5-8. The window drew the index hole and a line where the head is in
+   the turn (later a dot on the head's track). *Removed (Neil,
+   2026-12-05):* at 360 rpm they blinked and jumped rather than read as
+   spinning, so the window ignores the angle; cpmemu still sends it
+   (a floppy is carried on at its
    rpm between frames, at most one frame gap; a hard disk is drawn where
    cpmemu last saw it). Under MON> the CPU stands still, so with
    CPU_SPEED set the disks stop too. boot_smoke checks MON> TIMING and
@@ -613,6 +624,10 @@ without any timing.
 10. **Packaging + docs** (alongside each phase as it lands): manifest,
     LICENSES (SDL3 already there), GUIDE section, CHANGELOG, profiles
     that turn it on.
+    *Done:* disk-display.exe in the manifest and stop.bat; GUIDE section
+    7 entry, port tables and index; MON> DISK and TIMING in MONITOR.md;
+    CHANGELOG 1.5. **No shipped profile turns it on** **(Neil)**: users
+    switch it on in the profile editor or with `DISKVIEW = on`.
 
 ## 14. Open questions
 

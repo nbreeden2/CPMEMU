@@ -74,6 +74,7 @@ Every link is loopback-only. Default ports:
 | 13760 | **control port** (JSON-RPC, used by the MCP bridge) | tools → cpmemu |
 | 13770 | **tek-display** (and other serial-over-TCP wires) | cpmemu ↔ display |
 | 13785 | **frontpanel-display** | cpmemu ↔ display |
+| 13795 | **disk-display** | cpmemu ↔ display |
 
 All ports are configurable; these are the defaults the docs and example configs
 assume.
@@ -791,6 +792,39 @@ profile's `FRONTPANEL_MODEL` takes over when cpmemu connects), `--port N`
 are in [Appendix A](#graphical-front-panel). Design and wire protocol:
 [FRONT_PANEL.md](FRONT_PANEL.md).
 
+### Disk activity display
+
+`disk-display.exe` shows what the disks are doing: a platter for the drive
+in use, with each sector lighting up as it is read (green) or written
+(orange) and fading over a few seconds; the head's track; 7-segment
+DRV / TRK / SID / SEC / DMA / RES readouts of the last access; and the
+drive list. Click a drive to keep it on the platter.
+
+It works with the disk controllers whose disks are inside cpmemu:
+`FIF = internal`, the 88-DCDD and the 16FDC (with the WDI-II). With
+`FIF = fdcserver`, fdcServer has its own window and cpmemu leaves this one
+off. To use it, add to a profile:
+
+```ini
+DISKVIEW           = on
+DISKVIEW_AUTOSTART = on          ; or start disk-display.exe yourself
+```
+
+`disk-display.exe --demo` shows it with made-up disk traffic, no cpmemu
+needed. `MON> DISK` prints the same record as text.
+
+**Disk timing (IMSAI FIF).** Real disks were slow: a seek stepped track by
+track and every sector waited for the disk to turn round. With
+`FIF_TIMING = on` (or `MON> TIMING ON`, or the window's Timing switch) the
+FIF takes as long as a real drive would - 8" floppy at 360 rpm, 10 ms a
+track, 25 ms head load; the hard disk at 3000 rpm. The BIOS waits on the
+FIF as it did on the real machine while everything else keeps running;
+booting CP/M takes about 10 seconds, and the window's sectors light at the
+real drive's pace. It is
+for seeing how slow it was, so switch it off again for real work. Only the
+FIF has timing, and only with `FIF = internal`. Design:
+[DISK_DISPLAY.md](DISK_DISPLAY.md).
+
 ---
 
 ## 8. External hardware
@@ -843,6 +877,7 @@ Two companions can bridge to **real** equipment:
 | MIDI (serial `midi:` + on-board 6850 UART) | [Demos/midi/README.md](Demos/midi/README.md) |
 | Modem card | [MODEM_CARD.md](MODEM_CARD.md) |
 | Graphical front panel | [FRONT_PANEL.md](FRONT_PANEL.md) · [frontpanel-display/README.md](frontpanel-display/README.md) |
+| Disk activity display, disk timing | [DISK_DISPLAY.md](DISK_DISPLAY.md) · [disk-display/README.md](disk-display/README.md) |
 | Machine monitor (MON>) | [MONITOR.md](MONITOR.md) |
 | Save / restore state | [SNAPSHOT.md](SNAPSHOT.md) |
 | Headless / turnkey builds | [cpmemu/CPMEMUTK.md](cpmemu/CPMEMUTK.md) |
@@ -1166,5 +1201,6 @@ Ports 41-42.
 | 13760 | cpmemu control port (JSON-RPC) |
 | 13770 | tek-display / serial-over-TCP wire |
 | 13785 | frontpanel-display |
+| 13795 | disk-display |
 
 All loopback (`127.0.0.1`) by default and individually configurable.

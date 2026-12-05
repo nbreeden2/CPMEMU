@@ -28,16 +28,17 @@ Disk timing
     says so. The other disk controllers have no timing.
 
 Disk activity display
-  - New window disk-display.exe: a platter for the drive in use (each
-    sector lights up as it is read or written, then fades), the head's
+  - New window disk-display.exe: a platter for the drive in use (the
+    last 4 sectors read or written lit as a trail, newest brightest,
+    fading out once the disk is quiet), the head's
     track, 7-segment DRV / TRK / SID / SEC / DMA / RES readouts of the
     last access, and the drive list. Click a drive to keep it on the
     platter. disk-display --demo shows it without cpmemu.
   - New card "Disk activity display" (DISKVIEW, DISKVIEW_DISPLAY,
-    DISKVIEW_AUTOSTART) connects cpmemu to it on port 13795. No profile
-    turns it on yet. Its Timing switch switches the FIF's disk timing;
-    with timing on, the window shows the index hole and a line sweeping
-    round where the head is in the turn.
+    DISKVIEW_AUTOSTART) connects cpmemu to it on port 13795. No shipped
+    profile turns it on: switch it on in the profile editor (Disk group)
+    or add DISKVIEW = on. Its Timing switch switches the FIF's disk
+    timing.
   - It works with FIF = internal, the 88-DCDD and the 16FDC/WDI. With
     FIF = fdcserver (fdcServer has its own window) or no disk controller,
     cpmemu warns and leaves it off, and the profile editor greys the card
