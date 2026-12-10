@@ -270,8 +270,9 @@ static const key_desc_t dazzler_keys[] = {
     KHEX8("DAZZLER_BASE", "0E", 0x00, 0xFE,
           "Strapped port pair. Stock Dazzler software expects 0E; moving it "
           "needs patched software."),
-    KSTR("DAZZLER_DISPLAY", KT_HOSTPORT, NULL, 0,
-         "dazzler-display address, e.g. 127.0.0.1:13750."),
+    { "DAZZLER_DISPLAY", KT_HOSTPORT, NULL, NULL, 0, 0, 0, NULL,
+      "dazzler-display address, e.g. 127.0.0.1:13750.",
+      "127.0.0.1:13750" },
     KBOOL("DAZZLER_AUTOSTART", "off", 0,
           "Start dazzler-display with cpmemu (needs DAZZLER_DISPLAY on this machine)."),
 };
@@ -288,7 +289,8 @@ static const port_role_t sdi_ports[] = {
 };
 static const key_desc_t sdi_keys[] = {
     KBOOL("SDI", "off", KF_ENABLE, "Install the SDI."),
-    KSTR("SDI_HOST", KT_HOST, NULL, 0, "sdi-display host (unset = no display)."),
+    { "SDI_HOST", KT_HOST, NULL, NULL, 0, 0, 0, NULL,
+      "sdi-display host (unset = no display).", "127.0.0.1" },
     KINT("SDI_PORT_TCP", "13752", 1, 65535, "sdi-display TCP port."),
     KINT("SDI_48KTP", "0", 0, 2,
          "48KTP dual-port RAM boards (banks 5/6 on port 40h, 4000-FFFF)."),

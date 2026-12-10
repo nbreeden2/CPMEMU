@@ -162,9 +162,11 @@ def main():
     A.stage()
     with open(os.path.join(A.PROF, "_ui_bad.cnf"), "w", newline="\r\n") as f:
         f.write("INCLUDE quiet.cnf\nD7A = on\nD7A_BASE = 1C\n")
-    ed = subprocess.Popen([A.EDITOR, "--cpmemu", os.path.join(A.RT, "cpmemu.exe"),
-                           "--port", str(PORT), "--no-browser"],
-                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    def start_editor():
+        return subprocess.Popen([A.EDITOR, "--cpmemu", os.path.join(A.RT, "cpmemu.exe"),
+                                 "--port", str(PORT), "--no-browser"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    ed = start_editor()
     prof = os.path.join(A.RT, "chrome-profile")
     br = subprocess.Popen([browser, "--headless=new", "--disable-gpu", "--hide-scrollbars",
                            f"--remote-debugging-port={CDP}", "--remote-allow-origins=*",
@@ -183,6 +185,7 @@ def main():
         page.call("Page.enable")
         page.call("Runtime.enable")
         run(page)
+        ed = editor_gone(page, ed, start_editor)
     finally:
         br.kill()
         ed.kill()
@@ -369,17 +372,18 @@ def run(p):
     p.idle()
     p.js(slot_js("DAZZLER", ".click()"))
     p.wait("!!document.getElementById('key-DAZZLER_AUTOSTART')")
+    disp = "document.getElementById('key-DAZZLER_DISPLAY')"
+    check("not set: the card has no display" in p.js(f"{disp}.textContent") and
+          p.js(f"[...{disp}.querySelectorAll('button')].some(b => b.textContent === 'Use 127.0.0.1:13750')"),
+          "no display set: DAZZLER_DISPLAY says not set and offers Use 127.0.0.1:13750")
+    check(p.js(f"{disp}.querySelector('[aria-label=\"DAZZLER_DISPLAY port\"]').placeholder") == "13750",
+          "DAZZLER_DISPLAY port hint is 13750")
+    p.shot("5-companion-unset")
     auto = "document.querySelector('#key-DAZZLER_AUTOSTART input[type=checkbox]')"
-    check(p.js(f"{auto}.disabled") and "DAZZLER_DISPLAY is not set" in
+    check(p.js(f"{auto}.disabled") is False and
+          "also sets DAZZLER_DISPLAY = 127.0.0.1:13750" in
           p.js("document.getElementById('key-DAZZLER_AUTOSTART').textContent"),
-          "no display set: Start automatically is greyed out, with the reason")
-    p.js("setValue('DAZZLER_DISPLAY', '127.0.0.1:13750')")
-    p.idle()
-    check(p.wait("document.querySelector('#card .companion .comp-cmd')?.textContent === "
-                 "'dazzler-display.exe 13750'"),
-          "the card shows its companion's command")
-    check(p.js("!!document.querySelector('#card .companion button')"), "... with a Copy button")
-    check(p.js(f"{auto}.disabled") is False, "display set: Start automatically can be switched on")
+          "no display set: Start automatically can be switched on, and says it sets DAZZLER_DISPLAY")
     row = "document.querySelector('#key-DAZZLER_AUTOSTART .switch-row')"
     lbl = p.js(f"{row}.querySelector('.switch-label').textContent")
     check(lbl == "Start dazzler-display.exe with cpmemu" and
@@ -388,25 +392,67 @@ def run(p):
     p.js(f"{auto}.click()")
     p.idle()
     p.wait("!!document.querySelector('#key-DAZZLER_AUTOSTART .switch-row')")
+    check(p.js("S.edits.get('DAZZLER_DISPLAY')?.value") == "127.0.0.1:13750" and
+          p.js("S.edits.get('DAZZLER_AUTOSTART')?.value") == "on",
+          "switching it on sets DAZZLER_DISPLAY = 127.0.0.1:13750 too")
     check(p.js(f"{row}.querySelector('.switch-label').textContent") == lbl and
           p.js(f"{row}.querySelector('.switch-state').textContent") == "on",
           "switched on: same label, state on")
+    check(p.wait("document.querySelector('#card .companion .comp-cmd')?.textContent === "
+                 "'dazzler-display.exe 13750'"),
+          "the card shows its companion's command")
+    check(p.js("!!document.querySelector('#card .companion button')"), "... with a Copy button")
     check(p.js("document.querySelector('#key-DAZZLER .switch-label')?.textContent") == "Fit this card",
           "the fit switch reads: Fit this card")
-    check(p.js("S.edits.get('DAZZLER_AUTOSTART')?.value") == "on" and
-          p.wait("document.querySelector('#card .companion').textContent.includes('cpmemu starts it')"),
+    check(p.wait("document.querySelector('#card .companion').textContent.includes('cpmemu starts it')"),
           "switched on: the companion box says cpmemu starts it")
     p.shot("5-companion")
+    p.js("setValue('DAZZLER_DISPLAY', undefined); setValue('DAZZLER_AUTOSTART', undefined); renderCard()")
+    p.idle()
+    p.js(f"[...{disp}.querySelectorAll('button')].find(b => b.textContent === 'Use 127.0.0.1:13750').click()")
+    p.idle()
+    check(p.js("S.edits.get('DAZZLER_DISPLAY')?.value") == "127.0.0.1:13750",
+          "Use 127.0.0.1:13750 sets DAZZLER_DISPLAY")
+    p.js("document.querySelector('#btn-revert').click()")
+    p.idle()
+    p.js(slot_js("SDI", ".querySelector('input[type=checkbox]').click()"))
+    p.idle()
+    p.js(slot_js("SDI", ".click()"))
+    p.wait("!!document.getElementById('key-SDI_AUTOSTART')")
+    check("not set: the card has no display" in p.js("document.getElementById('key-SDI_HOST').textContent") and
+          p.js("document.querySelector('#key-SDI_AUTOSTART input[type=checkbox]').disabled") is False,
+          "SDI: SDI_HOST says not set, Start automatically can be switched on")
+    p.js("document.querySelector('#key-SDI_AUTOSTART input[type=checkbox]').click()")
+    p.idle()
+    check(p.js("S.edits.get('SDI_HOST')?.value") == "127.0.0.1" and
+          p.wait("document.querySelector('#card .companion .comp-cmd')?.textContent === 'sdi-display.exe 13752'"),
+          "SDI: switching it on sets SDI_HOST = 127.0.0.1; companion command sdi-display.exe 13752")
+    p.js("document.querySelector('#btn-revert').click()")
+    p.idle()
+    p.js("select(S.cardById.get('FRONTPANEL'), 'FRONTPANEL')")
+    p.wait("!!document.getElementById('key-FRONTPANEL_DISPLAY')")
+    check(p.js("document.querySelector('[aria-label=\"FRONTPANEL_DISPLAY port\"]').placeholder") == "13785" and
+          "not set" not in p.js("document.getElementById('key-FRONTPANEL_DISPLAY').textContent"),
+          "FRONTPANEL_DISPLAY port hint shows its default 13785, and no not-set note")
     p.js(slot_js("SOUND", ".querySelector('input[type=checkbox]').click()"))
     p.idle()
     p.js(slot_js("SOUND", ".click()"))
     p.wait("!!document.querySelector('[aria-label=\"Pick a file for SOUND_CART\"]')")
-    p.js("document.querySelector('[aria-label=\"Pick a file for SOUND_CART\"]').onfocus()")
     check(p.wait("[...document.querySelector('[aria-label=\"Pick a file for SOUND_CART\"]').options]"
                  ".some(o => o.value === '..\\\\carts\\\\testcart')"),
           "SOUND_CART has a cartridge picker listing carts\\")
     p.js("document.querySelector('#btn-revert').click()")
     p.idle()
+
+    print("[ui] file pickers fill without a focus (cromemco: CFDC_DISKS_DIR in an INCLUDE)")
+    p.call("Page.navigate", url=base + "#cromemco")
+    p.wait("S.name === 'cromemco'")
+    p.idle()
+    p.js("select(S.cardById.get('CFDC'), 'CFDC')")
+    pick = "document.querySelector('[aria-label=\"Pick a file for CFDC_DRIVE_{}\"]')"
+    for d in "ABCD":
+        check(p.wait(f"[...{pick.format(d)}.options].map(o => o.value).join('|') === '|test.dsk'"),
+              f"CFDC_DRIVE_{d} picker lists test.dsk (only CFDC_DISKS_DIR's disks), no click needed")
 
     print("[ui] dark mode")
     p.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "dark"}])
@@ -417,6 +463,43 @@ def run(p):
     bg = p.js("getComputedStyle(document.body).backgroundColor")
     check(bg != "rgb(247, 246, 242)", f"dark palette applies ({bg})")
     p.shot("5-dark-gamenight")
+
+
+def editor_gone(p, ed, start_editor):
+    """The page notices profile-editor.exe stopping (GET /api/ping every 2 s):
+    a tab with one history entry and no edits closes itself; one with
+    unsaved edits shows the notice instead, and drops it when an editor
+    comes back on the same port. Returns the (restarted) editor."""
+    print("[ui] editor gone")
+    base = f"http://127.0.0.1:{PORT}/"
+    tid = p.call("Target.createTarget", url=base + "#quiet")["targetId"]
+    tabs = lambda: [t["id"] for t in json.load(  # noqa: E731
+        urllib.request.urlopen(f"http://127.0.0.1:{CDP}/json/list", timeout=2)) if t["type"] == "page"]
+    time.sleep(2.5)                                    # let the new tab load and ping once
+    check(tid in tabs(), "a second tab is open on the editor")
+    p.js(slot_js("SIO2B", ".querySelector('input[type=checkbox]').click()"))
+    check(p.wait("S.edits.size > 0"), "the main tab has an unsaved edit")
+    ed.kill()
+    ed.wait()
+    t0 = time.time()
+    closed = False
+    while time.time() - t0 < 12:
+        if tid not in tabs():
+            closed = True
+            break
+        time.sleep(0.25)
+    check(closed, f"editor stopped: the tab with no edits closed itself ({time.time() - t0:.1f} s)")
+    check(p.wait("!document.querySelector('#gone').hidden", timeout=12) and
+          "unsaved changes" in p.js("document.querySelector('#gone').textContent"),
+          "the tab with unsaved edits stays open and says the editor has stopped")
+    check(p.js("S.edits.size > 0") and p.js("document.body.classList.contains('gone')"),
+          "... its edits are kept and Save / New / Revert go dead")
+    p.shot("6-editor-gone")
+    ed = start_editor()
+    check(p.wait("document.querySelector('#gone').hidden", timeout=15) and
+          not p.js("document.body.classList.contains('gone')"),
+          "editor started again on the same port: the notice goes away")
+    return ed
 
 
 if __name__ == "__main__":

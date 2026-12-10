@@ -435,6 +435,14 @@ so.
   editor switch now reads label, switch, state.) Greyed
   out with the reason when the companion can't start, unless it is
   already on, so it can still be switched off.
+- **No display set** (`DAZZLER_DISPLAY`, `SDI_HOST`; 2026-12-06): these keys
+  have no default, so the schema gives them a `suggest` value
+  (`127.0.0.1:13750`, `127.0.0.1`). The editor shows it as the field's
+  hint, says "not set: the card has no display" with a "Use ..." button
+  instead of "default", and leaves the `_AUTOSTART` switch usable:
+  switching it on also writes the suggested value. A `host:port` key
+  with a default (`FRONTPANEL_DISPLAY`) shows that default's port as its
+  hint.
 - **`_DEVICE`** is the schema's drop-down, as before; no special control.
 - **Cartridge picker:** `/api/files?kind=cart` lists the folders in
   `carts\` beside the profiles folder, as `..\carts\<name>`.

@@ -768,6 +768,11 @@ void api_handle(const http_req_t *q, http_resp_t *r) {
     else if (get  && !strcmp(p, "/api/profile"))  get_profile(q, r);
     else if (get  && !strcmp(p, "/api/files"))    get_files(q, r);
     else if (get  && !strcmp(p, "/api/host"))     get_host(r);
+    else if (get  && !strcmp(p, "/api/ping"))     {      /* the page's "still here?" */
+        static const char pong[] = "{\"ok\": true}";
+        r->status = 200; r->ctype = "application/json";
+        r->body = (char *)pong; r->len = sizeof pong - 1; r->static_body = 1;
+    }
     else if (post && !strcmp(p, "/api/validate")) post_validate(q, r);
     else if (post && !strcmp(p, "/api/save"))     post_save(q, r);
     else if (post && !strcmp(p, "/api/new"))      post_new(q, r);

@@ -57,6 +57,8 @@ typedef struct {
     unsigned    flags;
     const char *alias_of;     /* KF_ALIAS: the canonical key                 */
     const char *help;         /* one line, for the editor + generated docs   */
+    const char *suggest;      /* no default: the value most setups want
+                                 ("127.0.0.1:13750"); the editor offers it    */
 } key_desc_t;
 
 /* port_role_t.rw */

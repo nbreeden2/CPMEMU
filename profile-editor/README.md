@@ -153,6 +153,7 @@ All responses are JSON. Errors come back as `{"error": "..."}` with a
 | `GET /api/files?kind=disk` | - | `{"files": [{path, size, format}]}`, `.dsk`/`.hdd` under `..\disks` (skips `.unpacked`) |
 | `GET /api/files?kind=diskmap` | - | `{"files": [{path}]}` |
 | `GET /api/host` | - | `{"com_ports": ["COM3", ..], "midi_out": [{index, name}]}` |
+| `GET /api/ping` | - | `{"ok": true}`. The page asks every 2 s; after two failures in a row it closes its tab, or shows "The profile editor has stopped" if the browser won't close it or there are unsaved edits |
 
 - **EDIT** is `{"op": "set", "key", "value", "file"?}` or
   `{"op": "remove", "key", "file"?}`.

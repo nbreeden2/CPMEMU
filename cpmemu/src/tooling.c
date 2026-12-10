@@ -150,6 +150,7 @@ static void dump_key(const key_desc_t *k) {
     if (k->alias_of) { printf(", \"alias_of\": "); jstr(k->alias_of); }
     printf(", \"per_instance\": %s", strchr(k->key, '@') ? "true" : "false");
     printf(", \"help\": "); jstr(k->help);
+    if (k->suggest) { printf(", \"suggest\": "); jstr(k->suggest); }
     printf("}");
 }
 

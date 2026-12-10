@@ -410,6 +410,16 @@ function keyRow(card, inst, def) {
   return row;
 }
 
+/* A key with no default whose absence switches something off (the
+ * Dazzler's DAZZLER_DISPLAY, the SDI's SDI_HOST: no display): say it is
+ * not set, and offer the value cpmemu's schema suggests. */
+function suggestBtn(suggest, commit) {
+  return h("span", {},
+    h("span", { class: "unset" }, "not set: the card has no display"),
+    h("button", { class: "link", type: "button", title: `Set it to ${suggest}`,
+      onclick: () => commit(suggest) }, `Use ${suggest}`));
+}
+
 function resetBtn(key) {
   return value(key) !== undefined
     ? h("button", { class: "link", type: "button", title: "Remove the key; the default applies",
@@ -421,12 +431,13 @@ function control(card, inst, def, key) {
   const v = value(key);
   const dflt = def.default ?? (def.per_instance && /_BASE$/.test(def.key)
     ? card.instances.find((i) => i.name === inst)?.base_default : null);
-  const wrap = (...els) => h("div", { class: "ctl" }, ...els, resetBtn(key));
   const commit = (x) => { setValue(key, x); renderCard(); };
+  const wrap = (...els) => h("div", { class: "ctl" }, ...els,
+    def.suggest && dflt == null && v === undefined ? suggestBtn(def.suggest, commit) : resetBtn(key));
 
   switch (def.type) {
     case "bool": {
-      if (/_AUTOSTART$/.test(key)) return autostartControl(key, v, dflt, commit, wrap);
+      if (/_AUTOSTART$/.test(key)) return autostartControl(card, inst, key, v, dflt, commit, wrap);
       const fit = def.flags.includes("enable");
       const on = fit ? isOnValue(def, v) : truthy(v ?? dflt);
       const box = h("input", { type: "checkbox", "aria-label": fit ? `Fit this card (${key})` : key,
@@ -457,9 +468,10 @@ function control(card, inst, def, key) {
     }
     case "hostport": {
       const [hh, pp] = (v || "").split(/:(?=\d+$)/);
-      const host = h("input", { value: hh || "", placeholder: "127.0.0.1", "aria-label": `${key} host` });
+      const [dh, dp] = (dflt ?? def.suggest ?? "").split(/:(?=\d+$)/);
+      const host = h("input", { value: hh || "", placeholder: dh || "host", "aria-label": `${key} host` });
       const port = h("input", { type: "number", class: "short", min: 1, max: 65535,
-        value: pp || "", placeholder: "port", "aria-label": `${key} port` });
+        value: pp || "", placeholder: dp || "port", "aria-label": `${key} port` });
       const go = () => {
         if (!host.value.trim() && !port.value) return commit(undefined);
         if (host.value.trim() && port.value && port.checkValidity()) commit(`${host.value.trim()}:${port.value}`);
@@ -483,7 +495,7 @@ function control(card, inst, def, key) {
     case "backend":
       return backendControl(key, v, dflt, commit);
     default:
-      return wrap(textInput(key, v, dflt, commit), pickerFor(key, commit));
+      return wrap(textInput(key, v, dflt ?? def.suggest, commit), pickerFor(key, commit));
   }
 }
 
@@ -500,17 +512,28 @@ function switchRow(label, box, on, disabled) {
 /* "Start <program> with cpmemu": greyed out with the reason when cpmemu
  * couldn't start the companion - unless it is already on, so it can be
  * switched off (cpmemu's dry-run warns about it meanwhile). */
-function autostartControl(key, v, dflt, commit, wrap) {
+function autostartControl(card, inst, key, v, dflt, commit, wrap) {
   const on = truthy(v ?? dflt);
   const c = companionByKey(key);
-  const blocked = c && !c.startable;
+  /* The one thing stopping it may be an unset key the schema has a
+   * suggestion for (DAZZLER_DISPLAY): then switching on sets that too. */
+  const fix = c && !c.startable ? card.keys
+    .filter((k) => k.suggest && k.default == null && !k.flags.includes("alias"))
+    .map((k) => ({ key: keyName(k.key, inst), value: k.suggest }))
+    .find((k) => value(k.key) === undefined && c.reason.includes(k.key)) : null;
+  const blocked = c && !c.startable && !fix;
   const prog = c ? (c.program || c.id.toLowerCase()) : "its companion program";
   const label = `Start ${prog} with cpmemu`;
   const box = h("input", { type: "checkbox", "aria-label": label, disabled: blocked && !on,
-    onchange: (e) => commit(e.target.checked ? "on" : "off") });
+    onchange: (e) => {
+      if (e.target.checked && fix) setValue(fix.key, fix.value, true);
+      commit(e.target.checked ? "on" : "off");
+    } });
   box.checked = on;
   return wrap(switchRow(label, box, on, blocked && !on),
-    blocked ? h("span", { class: "muted small" }, ` (can't start: ${c.reason})`) : null);
+    blocked ? h("span", { class: "muted small" }, ` (can't start: ${c.reason})`)
+    : fix && !on ? h("span", { class: "muted small" }, ` (switching it on also sets ${fix.key} = ${fix.value})`)
+    : null);
 }
 
 function selectOf(choices, v, dflt, commit) {
@@ -555,9 +578,10 @@ function pickerFor(key, commit) {
   else if (key === "SOUND_CART") kind = "cart";
   if (!kind) return null;
   const sel = h("select", { "aria-label": `Pick a file for ${key}` }, h("option", { value: "" }, "Pick..."));
-  sel.onfocus = async () => {
-    if (sel.options.length > 1) return;
-    const files = await filesOf(kind);
+  /* Filled as soon as it is drawn, not on focus: a click opens the list
+   * at once, and Chrome doesn't redraw an open list when options arrive
+   * later, so a focus-time fetch showed an empty "Pick...". */
+  filesOf(kind).then((files) => {
     const dir = (value("CFDC_DISKS_DIR") || "").replace(/[\\/]+$/, "").toLowerCase();
     for (const f of files) {
       let label = f.path, val = f.path;
@@ -572,16 +596,18 @@ function pickerFor(key, commit) {
       sel.append(h("option", { value: val }, label));
     }
     if (sel.options.length === 1) sel.append(h("option", { value: "", disabled: true }, "(none found)"));
-  };
+  });
   sel.onchange = () => { if (sel.value) commit(sel.value); };
   return sel;
 }
 
-async function filesOf(kind) {
-  if (!S.fileCache[kind]) {
-    const { status, data } = await api(`/api/files?kind=${kind}`);
-    S.fileCache[kind] = status === 200 ? data.files : [];
-  }
+/* One fetch per kind: the cache holds the promise, so the four
+ * CFDC_DRIVE pickers drawn together share it. */
+function filesOf(kind) {
+  if (!S.fileCache[kind])
+    S.fileCache[kind] = api(`/api/files?kind=${kind}`)
+      .then(({ status, data }) => status === 200 ? data.files : [])
+      .catch(() => { delete S.fileCache[kind]; return []; });
   return S.fileCache[kind];
 }
 
@@ -995,6 +1021,49 @@ async function createNew(e) {
   openProfile(name);
 }
 
+/* ---- Editor gone ------------------------------------------------------------------- */
+
+/* The tab outlives profile-editor.exe (Ctrl-C, console closed, crash), so
+ * ask it every 2 s whether it is still there. Two failed asks in a row and
+ * the tab closes itself; the browser allows that because the editor opened
+ * it and openProfile keeps its history at one entry. If the browser
+ * refuses, or there are unsaved edits, a notice says so instead and the
+ * page keeps asking, so an editor started again on the same port picks the
+ * tab back up. A slow answer (a validate in progress) is not a miss. */
+const PING_MS = 2000, PING_MISSES = 2;
+let pingMisses = 0, gone = false;
+
+async function ping() {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 5000);
+  let alive = null;                                  // null = no verdict (timed out)
+  try { alive = (await fetch("/api/ping", { cache: "no-store", signal: ctl.signal })).ok; }
+  catch (e) { if (e.name !== "AbortError") alive = false; }
+  clearTimeout(t);
+  if (alive === true) { pingMisses = 0; if (gone) editorBack(); }
+  else if (alive === false && ++pingMisses >= PING_MISSES && !gone) editorGone();
+  setTimeout(ping, PING_MS);
+}
+
+function editorGone() {
+  gone = true;
+  if (!S.edits.size) {
+    window.close();
+    // Still here: the browser refused (more than one history entry, or Firefox).
+  }
+  document.body.classList.add("gone");
+  $("#gone").textContent = S.edits.size
+    ? "The profile editor has stopped. Your unsaved changes can't be saved until it is started again; they are still shown here."
+    : "The profile editor has stopped. You can close this tab.";
+  $("#gone").hidden = false;
+}
+
+function editorBack() {
+  gone = false;
+  document.body.classList.remove("gone");
+  $("#gone").hidden = true;
+}
+
 /* ---- Start ------------------------------------------------------------------------- */
 
 async function start() {
@@ -1031,6 +1100,7 @@ async function start() {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
   });
   window.addEventListener("beforeunload", (e) => { if (S.edits.size) { e.preventDefault(); e.returnValue = ""; } });
+  setTimeout(ping, PING_MS);
 }
 
 start();

@@ -67,9 +67,24 @@ Control port / MCP
     MCP tools disk_timing and disk_activity.
 
 Profile editor
+  - Closing the editor (Ctrl-C, or closing its console window) now closes
+    its browser tab too, within about 4 s. If the tab has unsaved changes,
+    or the browser won't let it close, it stays open and says "The profile
+    editor has stopped" instead, with Save greyed out; starting the editor
+    again on the same port brings it back to life.
   - A switch greyed out by the dry run (the disk activity display,
     FIF_TIMING) now greys as soon as the change that blocks it is made,
     not at the next redraw.
+  - Dazzler and SDI with no display address set: the field now says
+    "not set: the card has no display" with a Use 127.0.0.1:13750
+    (SDI: Use 127.0.0.1) button, instead of grey example text that
+    looked like a default. "Start ... with cpmemu" is no longer greyed
+    out: switching it on fills in that address too.
+  - host:port fields with a default (front panel, disk activity
+    display) show the default port as the hint instead of "port".
+  - File pickers (ROM, diskmap, DCDD/CFDC drives, sound cartridge) are
+    filled when the card is shown. They used to load on the first
+    click, which opened an empty "Pick..." list.
 
 ## 1.4 - 2026-12-04
 

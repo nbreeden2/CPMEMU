@@ -495,6 +495,7 @@ Endpoints:
 | `POST /api/new` | new profile from `default.cnf` or any existing profile |
 | `GET /api/files?kind=rom\|disk\|diskmap` | file pickers: ROMs (with HEX load ranges), disk images (size-detected format), diskmap files |
 | `GET /api/host` | COM ports and MIDI devices, from Windows enumeration |
+| `GET /api/ping` | "still running?" The page asks every 2 s; when the editor stops (Ctrl-C, console closed) the tab closes itself, or shows a "stopped" notice if the browser refuses or there are unsaved edits |
 
 ### 10.2 Profile lifecycle
 
