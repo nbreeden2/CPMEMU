@@ -51,6 +51,14 @@ Cromemco D+7A I/O
     It now connects in the background, and a player started later is
     still picked up.
 
+Front panel
+  - Fixed: SINGLE STEP now steps one machine cycle per press, as the
+    real IMSAI CP-A does, instead of one whole instruction. Stepping
+    IN FF shows the opcode fetch, then the port byte, then the input
+    cycle at FFFF; JMP shows its two address bytes. The instruction
+    itself runs on its first press. panel.state reports the cycle as
+    step_cycle / step_cycles.
+
 Control port / MCP
   - Long MON> output (CARDS, DISK, HELP, memory dumps) now arrives
     whole. The control port used to keep only the last 256 characters a

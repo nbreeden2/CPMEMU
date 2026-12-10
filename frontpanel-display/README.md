@@ -15,8 +15,9 @@ profile that sets `FRONTPANEL = on` (try `cpmemu --profile panel`), cpmemu
 connects, the display loads the model the profile names, the lights
 follow the emulated bus, and the switches run the machine:
 
-- **RUN / STOP**, **SINGLE STEP** (one instruction). At cpmemu's `MON>`
-  prompt they type `GO` / `ST` for you.
+- **RUN / STOP**, **SINGLE STEP** (one machine cycle per press, as on
+  the real panel). At cpmemu's `MON>` prompt they type `GO` / `ST` for
+  you.
 - **EXAMINE / EXAMINE NEXT** and **DEPOSIT / DEPOSIT NEXT** use the
   address / data toggles; the CPU must be stopped.
 - **RESET** holds the CPU until released; **EXT CLR** also resets every

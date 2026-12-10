@@ -767,7 +767,7 @@ appears.
 | Switch | What it does |
 |--------|--------------|
 | RUN / STOP | Run or stop the CPU. At the MON> prompt RUN acts as `GO`. |
-| SINGLE STEP | One instruction (at MON>, acts as `STEP`). |
+| SINGLE STEP | One machine cycle per press, as on the real CP-A: `IN FF` takes three presses (opcode, port byte, input cycle). The instruction itself runs on its first press. At MON>, acts as `STEP` when a new instruction is due. |
 | EXAMINE / EXAMINE NEXT | Show the byte at the address toggles / at the next address. The CPU must be stopped. |
 | DEPOSIT / DEPOSIT NEXT | Write the low eight toggles at the address / at the next address. |
 | RESET / EXT CLR | RESET holds the CPU until released, then starts it at the power-on jump (`AUTOSTART`, else 0000). EXT CLR also resets every card. |

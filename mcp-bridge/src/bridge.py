@@ -265,7 +265,9 @@ async def cpu_reset() -> dict:
 async def panel_state() -> dict:
     """The graphical front panel (FRONTPANEL = on): whether the display is
     connected, the model, power, RESET held, the 16 toggles (high byte =
-    the sense switches IN FFh reads) and whether the CPU is stopped."""
+    the sense switches IN FFh reads), whether the CPU is stopped, and
+    step_cycle / step_cycles: which machine cycle of a SINGLE STEPped
+    instruction the lights show (0 / 0 when not part way through one)."""
     await ensure_connected()
     return await client.rpc("panel.state")
 

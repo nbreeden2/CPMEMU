@@ -23,6 +23,7 @@
  * into per-bit "fraction of cycles this line was high". While the CPU is
  * stopped (STOP, control pause, or MON>) the lights show the next opcode
  * fetch: address = PC, data = its byte, status M1 / MEMR / WO, WAIT lit.
+ * SINGLE STEP moves one machine cycle per press (the "step walk" below).
  *
  * Switches act on the machine as the real front panel does (section 8):
  * EXAMINE / DEPOSIT need a stopped CPU, RESET holds the CPU until the
@@ -103,6 +104,75 @@ void panel_bus(uint16_t addr, uint8_t data, uint8_t status) {
     PANEL_BUS(addr, data, status);
 }
 
+/* ------------------------------------------------------------ step walk
+ * SINGLE STEP on the real CP-A releases the CPU until the next pSYNC,
+ * which the 8080 raises at the start of every machine cycle: one press,
+ * one machine cycle. Our CPU core runs whole instructions, so a step that
+ * starts an instruction runs all of it with its bus cycles recorded, and
+ * the lights then walk through those cycles one press at a time. Its
+ * effects (an OUT, a memory write) land on the first press rather than on
+ * the press that shows the cycle. FRONT_PANEL.md section 8.3. */
+
+#define WALK_MAX 32                   /* plenty for any one instruction */
+
+int g_panel_rec = 0;                  /* the hooked core records bus cycles */
+
+static struct { uint16_t a; uint8_t d, s; } W_cyc[WALK_MAX];
+static int      W_n, W_pos;           /* lights show W_cyc[W_pos] while W_pos < W_n */
+static uint16_t W_pc;                 /* PC after the recorded instruction */
+static int      W_wait;               /* MON> ST typed; its cycles not in yet */
+static ULONGLONG W_wait_t;            /* when it was typed */
+
+void panel_rec_cycle(uint16_t addr, uint8_t data, uint8_t status) {
+    if (W_n < WALK_MAX) {
+        W_cyc[W_n].a = addr;
+        W_cyc[W_n].d = data;
+        W_cyc[W_n].s = status;
+        W_n++;
+    }
+}
+
+static int cpu_is_stopped(void);
+
+static void walk_clear(void) {
+    g_panel_rec = 0;
+    W_wait = 0;
+    W_n = W_pos = 0;
+}
+
+static void walk_arm(void) {
+    W_n = W_pos = 0;
+    g_panel_rec = 1;
+}
+
+/* The recorded instruction has run. Its first cycle is the opcode fetch
+ * the lights were already showing, so the walk starts at the second. */
+static void walk_start(void) {
+    g_panel_rec = 0;
+    W_wait = 0;
+    W_pc = cpu.pc;
+    W_pos = 1;
+    if (W_pos >= W_n) W_n = W_pos = 0;
+}
+
+/* Cycles still to show, and nothing has moved the CPU since. */
+static int walk_pending(void) {
+    return W_pos < W_n && cpu.pc == W_pc && cpu_is_stopped();
+}
+
+/* One press: show the next cycle; past the last, the lights go back to
+ * showing the next instruction's fetch. */
+static void walk_next(void) {
+    if (++W_pos >= W_n) W_n = W_pos = 0;
+}
+
+/* MON> ST runs the instruction in the monitor, after the press. */
+static void walk_settle(void) {
+    if (!W_wait) return;
+    if (W_n > 0) walk_start();
+    else if (GetTickCount64() - W_wait_t > 1000) walk_clear();  /* ST never ran */
+}
+
 void panel_set_datout(uint8_t val) { P.datout = val; }
 int  panel_connected(void)         { return P.connected; }
 
@@ -140,6 +210,7 @@ static void close_link(void) {
     P.tx_len = P.tx_off = 0;
     P.rx_len = 0;
     clear_hist();
+    walk_clear();
 }
 
 static void warn_once(void) {
@@ -300,6 +371,8 @@ static void on_switch(int id, int pos) {
             pos = (pos == PSW_UP) ? PSW_DOWN : PSW_UP;
         if (id == PSW_STEP && pos == PSW_DOWN) return;
     }
+    /* Anything but SINGLE STEP ends a step walk part way through. */
+    if (id != PSW_STEP && pos != PSW_CENTRE) walk_clear();
     if (id == PSW_POWER) {
         if (pos == PSW_UP)   power_on();
         if (pos == PSW_DOWN) power_off();
@@ -319,8 +392,19 @@ static void on_switch(int id, int pos) {
         break;
     case PSW_STEP:
         if (pos == PSW_CENTRE) break;
-        if (monitor_is_active())          inject("ST\r");
-        else if (control_cpu_stopped())   g_step_req++;
+        if (monitor_is_active()) {
+            walk_settle();
+            if (walk_pending())     walk_next();
+            else if (!W_wait) {
+                walk_arm();
+                W_wait = 1;
+                W_wait_t = GetTickCount64();
+                inject("ST\r");
+            }
+            /* else: the last ST hasn't run yet; this press is lost */
+        } else if (control_cpu_stopped()) {
+            g_step_req++;                                /* panel_run_step */
+        }
         break;
     case PSW_RESET:
         /* RESET (up) holds the CPU in reset; EXT CLR (down) also resets
@@ -397,6 +481,10 @@ static void build_frame(uint8_t *L) {
     const panel_hist_t *h = &g_panel_hist;
     int stopped = cpu_is_stopped();
 
+    walk_settle();
+    if (!stopped)              walk_clear();          /* running: no walk */
+    else if (!walk_pending())  W_n = W_pos = 0;       /* moved: drop it */
+
     if (g_reset_held) {
         /* RESET held: the bus floats high */
         steady_bits(0xFFFF, 16, L + L_ADDR);
@@ -411,6 +499,11 @@ static void build_frame(uint8_t *L) {
         /* running but no bus cycles this frame (CPU blocked in a console
          * read, say): hold the last picture rather than flash dark */
         memcpy(L + L_ADDR, P.last + L_ADDR, L_DOUT - L_ADDR);
+    } else if (W_pos < W_n) {
+        /* part way through a stepped instruction: that machine cycle */
+        steady_bits(W_cyc[W_pos].a, 16, L + L_ADDR);
+        steady_bits(W_cyc[W_pos].d, 8, L + L_DATA);
+        steady_bits(W_cyc[W_pos].s, 8, L + L_STAT);
     } else {
         uint16_t pc = cpu.pc;
         uint8_t st = cpu.halted ? (PST_HLTA | PST_MEMR | PST_WO)
@@ -491,10 +584,16 @@ static s100_card_t panel_card = {
 
 int panel_cpu_held(void) { return !g_power || g_reset_held; }
 
-int panel_take_step(void) {
-    if (g_step_req <= 0) return 0;
+/* Main loop, CPU STOPPED: one waiting SINGLE STEP press. Mid-walk it only
+ * moves the lights on a cycle; otherwise it runs the next instruction,
+ * recording its bus cycles for the walk. */
+void panel_run_step(void) {
+    if (g_step_req <= 0) return;
     g_step_req--;
-    return 1;
+    if (walk_pending()) { walk_next(); return; }
+    walk_arm();
+    cpu_step();
+    walk_start();
 }
 
 int panel_halt_runs(void) {
@@ -529,11 +628,13 @@ int panel_set_toggles(uint16_t v) {
 int panel_state_json(char *out, size_t n) {
     return snprintf(out, n,
         "{\"enabled\":%s,\"connected\":%s,\"model\":\"%s\",\"power\":%s,"
-        "\"reset_held\":%s,\"toggles\":%u,\"stopped\":%s}",
+        "\"reset_held\":%s,\"toggles\":%u,\"stopped\":%s,"
+        "\"step_cycle\":%d,\"step_cycles\":%d}",
         g_enabled ? "true" : "false", P.connected ? "true" : "false",
         g_model_names[P.model], g_power ? "true" : "false",
         g_reset_held ? "true" : "false", (unsigned)g_toggles,
-        cpu_is_stopped() ? "true" : "false");
+        cpu_is_stopped() ? "true" : "false",
+        walk_pending() ? W_pos : 0, walk_pending() ? W_n : 0);
 }
 
 void panel_init(void) {

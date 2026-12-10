@@ -530,7 +530,7 @@ int main(int argc, char **argv) {
                 control_set_stopped(0);
                 skip_bp_once = 1;
             } else {
-                if (!panel_cpu_held() && panel_take_step()) cpu_step();
+                if (!panel_cpu_held()) panel_run_step();
                 s100_tick_all();
                 control_tick();
                 tty_pump_stdin();

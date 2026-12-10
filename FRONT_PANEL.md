@@ -65,8 +65,9 @@ to the open questions are folded in, recorded in §17.
 
 ## 2. Non-goals (v1)
 
-- **Stepping one machine cycle at a time.** The real CP-A steps one
-  instruction per press, and so do we (§8.3).
+- **Mid-instruction effects.** The real CP-A steps one machine cycle per
+  press, and so do the lights (§8.3), but the CPU core still runs whole
+  instructions: an instruction's effects land on its first press.
 - **Bus-level power-on jump.** Real CPU cards force NOPs, or a forced
   JMP, onto the bus after reset. We emulate the result with `AUTOSTART`
   (§10.2) rather than the bus traffic.
@@ -324,7 +325,7 @@ Every control switch is ignored while the machine is powered off.
 | DEPOSIT | DEPOSIT: write the data toggles to mem[PC] | DEPOSIT NEXT: PC + 1, then write | stopped, not halted |
 | RESET | RESET: hold the CPU in reset; it releases at the centre position, with PC = the power-on jump (§10.2) | EXT CLR: as RESET, plus reset every card (`s100_reset_all`) | powered on |
 | RUN/STOP | RUN: go | STOP: stop at the next instruction (§9) | powered on |
-| SINGLE STEP | execute one instruction (§8.3) | the same | stopped |
+| SINGLE STEP | step one machine cycle (§8.3) | the same | stopped |
 | POWER | on: power-on reset (§10) | off: panel dark, CPU held (§8.5) | always |
 
 Two rules apply to deposits and resets:
@@ -337,10 +338,38 @@ Two rules apply to deposits and resets:
 
 ### 8.3 SINGLE STEP
 
-One instruction per press, as on the real CP-A (D3): XRDY is asserted
-until the end of the instruction. After the step, the lights hold the
-state of the next fetch (PC and its byte, M1 status). A step from a HALT
-does nothing until an interrupt arrives, as on the hardware.
+One machine cycle per press, as on the real CP-A (D3): the press
+releases the CPU, and the next pSYNC, which the 8080 raises at the start
+of every machine cycle, stops it again. So `IN FF` takes three presses
+(opcode fetch, port byte, input cycle at FFFF), `JMP` three, `NOP` one.
+
+The CPU core runs whole instructions, so cpmemu walks the cycles instead
+(the "step walk" in `panel.c`). A press at an instruction's start runs
+all of it with the hooked core recording its bus cycles, and the lights
+move to its second cycle; each further press shows the next cycle; a
+press past the last shows the next instruction's fetch (PC and its byte,
+M1 status). Example, `0000 IN FF / OUT FF / JMP 0000`, starting at 0000:
+
+| Press | Address | Data | Status |
+|---|---|---|---|
+| (start) | 0000 | DB | M1 MEMR WO |
+| 1 | 0001 | FF | MEMR WO |
+| 2 | FFFF | input byte | INP WO |
+| 3 | 0002 | D3 | M1 MEMR WO |
+| 4 | 0003 | FF | MEMR WO |
+| 5 | FFFF | output byte | OUT |
+| 6-8 | 0004-0006 | C3 00 00 | M1 MEMR WO, then MEMR WO |
+| 9 | 0000 | DB | M1 MEMR WO |
+
+The difference from the hardware: an instruction's effects (the OUT
+lights, a memory write, PC) land on its first press, not on the press
+that shows the cycle. Any other switch (EXAMINE, DEPOSIT, RESET, RUN,
+POWER), or anything that moves PC (MON>, `cpu.step`), ends a walk part
+way through. MON> `ST` and `cpu.step` still run a whole instruction; the
+panel's STEP at the MON> prompt types `ST` only when a new instruction
+is due. `panel.state` reports the walk as `step_cycle` / `step_cycles`
+(0 / 0 when none). A step from a HALT does nothing until an interrupt
+arrives, as on the hardware.
 
 ### 8.4 Altair differences
 
@@ -395,10 +424,10 @@ are identical, including waking a powered-off panel (§8.5).
 | RUNNING | HALT, with a panel connected | STOPPED, HLTA lit, until an interrupt or RESET (D6) |
 | RUNNING | HALT, no panel | MON> (as today) |
 | STOPPED | RUN (panel, `GO`, `cpu.run`) | RUNNING |
-| STOPPED | STEP (panel, `ST`, `cpu.step`) | runs one instruction, stays STOPPED |
+| STOPPED | STEP (panel, `ST`, `cpu.step`) | runs one instruction (panel: one machine cycle, §8.3), stays STOPPED |
 | RUNNING or STOPPED | Ctrl-\, or a breakpoint | MON> |
 | MON> | RUN (`GO`, or panel RUN) | RUNNING |
-| MON> | STEP (`ST`, or panel STEP) | one instruction, stays at MON> |
+| MON> | STEP (`ST`, or panel STEP) | one instruction (panel: one machine cycle), stays at MON> |
 | any | panel POWER off | POWERED OFF |
 | POWERED OFF | panel POWER on | power-on reset (§10), then RUNNING or STOPPED |
 | POWERED OFF | RUN or STEP from MON> / MCP | power back on, no reset, then RUN or STEP |
@@ -756,7 +785,7 @@ Neil's answers, 2026-11-14:
 |---|---|---|
 | D1 | Can the photo textures ship? | Yes: the notice's "data" includes them. |
 | D2 | What does POWER off do? | Darken the panel and hold the CPU; cpmemu keeps running (§8.5). |
-| D3 | SINGLE STEP granularity? | One instruction, as on the real CP-A (§8.3). |
+| D3 | SINGLE STEP granularity? | One machine cycle, as on the real CP-A (§8.3). Originally decided as one instruction, from a misreading of the CP-A notes; corrected 2026-12-10 after a bug report. |
 | D4 | Who answers `IN FFh`? | The panel, as the CP-A it is: one device on port FF for IMSAI / Z-1, and the Altair's own panel board for the Altair (§5). MON> `GO` / step while powered off wake the panel (power on, no reset), and it stays on (§8.5). |
 | D5 | z80pack's Altair `SW_INT`? | Hidden. |
 | D6 | HALT with a panel connected? | Stop with HLTA lit until an interrupt or RESET, without opening MON> (§9). |

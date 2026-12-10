@@ -261,6 +261,36 @@ def switches_and_power():
         check(ctl.rpc("cpu.state")["pc"] == 0x0102, "SINGLE STEP runs one instruction (MVI B: 0100 -> 0102)")
         check(ctl.rpc("panel.state")["stopped"], "still stopped after the step")
 
+        # SINGLE STEP is one machine cycle per press (FRONT_PANEL.md 8.3):
+        # 0200 IN FF / OUT FF / JMP 0200. The sense switches (high
+        # toggles) are 02 from the EXAMINE address, so IN reads 02.
+        ctl.rpc("memory.write", {"addr": 0x0200, "bytes": "dbffd3ffc30002"})
+        toggles(disp, 0x0200)
+        press(disp, "examine", UP)
+        M1F, RD, INP, OUT = (PST_M1 | PST_MEMR | PST_WO, PST_MEMR | PST_WO,
+                             0x40 | PST_WO, PST_OUT)
+        walk = [(0x0201, 0xFF, RD), (0xFFFF, 0x02, INP),
+                (0x0202, 0xD3, M1F), (0x0203, 0xFF, RD), (0xFFFF, 0x02, OUT),
+                (0x0204, 0xC3, M1F), (0x0205, 0x00, RD), (0x0206, 0x02, RD),
+                (0x0200, 0xDB, M1F)]
+        got = []
+        for _ in walk:
+            press(disp, "step", UP)
+            f = last_lights(disp)
+            got.append((bits_of(f, L_ADDR, 16), bits_of(f, L_DATA, 8), bits_of(f, L_STAT, 8)))
+        check(got == walk, "SINGLE STEP walks the machine cycles: " +
+              " ".join(f"{a:04X}:{d:02X}/{s:02X}" for a, d, s in got))
+        check(ctl.rpc("cpu.state")["pc"] == 0x0200, "after the walk: PC back at 0200")
+        press(disp, "step", UP)
+        st = ctl.rpc("panel.state")
+        check(ctl.rpc("cpu.state")["pc"] == 0x0202 and st["step_cycle"] == 1 and st["step_cycles"] == 3,
+              "a new instruction runs on its first press (IN: cycle 1 of 3, PC 0202)")
+        toggles(disp, 0x0200)
+        press(disp, "examine", UP)
+        f = last_lights(disp)
+        check(ctl.rpc("panel.state")["step_cycles"] == 0 and bits_of(f, L_ADDR, 16) == 0x0200
+              and bits_of(f, L_STAT, 8) == M1F, "EXAMINE ends a walk part way through")
+
         # Sense switches + HALT: IN FF / STA 0310 / HLT at 0300
         ctl.rpc("memory.write", {"addr": 0x0300, "bytes": "dbff321003" + "76"})
         toggles(disp, 0x0300)
