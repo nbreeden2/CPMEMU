@@ -39,3 +39,6 @@ _tek_upstream/
 
 # Runtime package staging + zips (produced by packaging\make-dist.ps1)
 /dist/
+
+# HTML copies of the docs (python packaging\md2html.py regenerates them)
+/docs-html/

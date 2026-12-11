@@ -103,6 +103,15 @@ if (-not (Test-Path (Src 'cpmemu/GameNight.bat'))) { $missing.Add('cpmemu/GameNi
 foreach ($n in $Man.ProgramManuals.Names) {
     if (-not (Test-Path (Src "$($Man.ProgramManuals.From)/$n"))) { $missing.Add("$($Man.ProgramManuals.From)/$n") }
 }
+# HTML copies of the docs are made by packaging\md2html.py: needs Python with
+# markdown-it-py + mdit-py-plugins. Checked here, before the stage is wiped.
+$Md2Html = Join-Path $PackagingDir 'md2html.py'
+$pyOk = $false
+try {
+    $null = & python -c "import markdown_it, mdit_py_plugins" 2>&1
+    $pyOk = ($LASTEXITCODE -eq 0)
+} catch { $pyOk = $false }
+if (-not $pyOk) { $missing.Add("python + markdown-it-py + mdit-py-plugins (for HTML docs: python -m pip install markdown-it-py mdit-py-plugins)") }
 $Sys32 = Join-Path $env:WINDIR 'System32'
 foreach ($n in $Man.VcRuntime) {
     if (-not (Test-Path (Join-Path $Sys32 $n))) { $missing.Add("System32\$n") }
@@ -164,7 +173,9 @@ if (Test-Path $spExe) {
 }
 
 # --- Clean + create staging ------------------------------------------------
-if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
+# Empty it rather than delete it: a window open in the folder (Explorer, a
+# console) locks the folder itself but not what is in it.
+if (Test-Path $Stage) { Get-ChildItem -LiteralPath $Stage -Force | Remove-Item -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $Stage | Out-Null
 
 $copied = 0
@@ -352,7 +363,9 @@ WHAT'S HERE
   disks\ .................. CP/M disk images + diskmap.json (drive letters)
   rom\ .................... boot ROM / monitor images
   panels\ ................. front panel artwork, layouts and sounds
-  docs\ .................. full manual (start with GUIDE.md) + card references
+  docs\ .................. full manual (start with GUIDE.md) + card references;
+                            every .md also comes as .html - open docs\index.html
+                            in a web browser for the lot
   LICENSES\ .............. licenses and credits for bundled components
 
 DISKS
@@ -368,6 +381,18 @@ Set-Content -LiteralPath (Dst 'README.txt') -Value $readme -Encoding Ascii
 Set-Content -LiteralPath (Dst 'VERSION') -Value $Version -Encoding Ascii
 
 Copy-Item -LiteralPath $ChangelogSrc -Destination (Dst 'CHANGELOG.md') -Force
+
+# --- HTML copies of the docs -----------------------------------------------
+#     Each staged .md gets a .html beside it (links between them kept
+#     relative), plus docs\index.html listing them. GUIDE first.
+Write-Host "Generating HTML docs..."
+$mdStaged = @()
+foreach ($n in $Man.Docs.Names) { if ($n -like '*.md') { $mdStaged += Dst "docs/$n" } }
+foreach ($n in $Man.ProgramManuals.Names) { if ($n -like '*.md') { $mdStaged += Dst "docs/$n" } }
+$mdStaged += Dst 'CHANGELOG.md'
+$null = & python $Md2Html --beside --index @mdStaged
+if ($LASTEXITCODE -ne 0) { throw "md2html.py failed (exit $LASTEXITCODE)" }
+$copied += $mdStaged.Count + 1
 
 # --- Normalize pre-1980 timestamps -----------------------------------------
 # The ZIP format can't represent dates before 1980; some disk-image files carry

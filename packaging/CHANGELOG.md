@@ -51,6 +51,11 @@ Cromemco D+7A I/O
     It now connects in the background, and a player started later is
     still picked up.
 
+Documentation
+  - Every manual in docs\ now also comes as a web page (.html beside the
+    .md), with a contents sidebar; open docs\index.html in a browser for
+    the list. CHANGELOG.html sits beside CHANGELOG.md.
+
 Front panel
   - Fixed: SINGLE STEP now steps one machine cycle per press, as the
     real IMSAI CP-A does, instead of one whole instruction. Stepping
