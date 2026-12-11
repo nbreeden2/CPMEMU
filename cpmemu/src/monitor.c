@@ -21,6 +21,7 @@
 #include "am9511_card.h"
 #include "snapshot.h"
 #include "bglog.h"
+#include "speed_meter.h"
 #include "docs_open.h"
 
 /* Defined in main.c. Asks the outer run loop to shut down. */
@@ -1599,13 +1600,26 @@ static void cmd_protect(const char *p) {
  *   V           show current speed
  *   V 0         unlimited (run at host speed)
  *   V n         throttle to n MHz (1..1000) */
+/* CLOCK with no argument: the setting, then the speed the CPU really ran
+ * at over the last few seconds of running (speed_meter.c). */
+static void speed_show(void) {
+    if (g_config.cpu_speed_mhz <= 0) mon_puts("CPU speed: unlimited\r\n");
+    else mon_printf("CPU speed: %d MHz\r\n", g_config.cpu_speed_mhz);
+    double mhz, secs;
+    if (speed_meter_get(&mhz, &secs)) {
+        const char *fmt = mhz >= 100 ? "%.0f" : mhz >= 10 ? "%.1f" : "%.2f";
+        char num[32];
+        snprintf(num, sizeof num, fmt, mhz);
+        mon_printf("Measured:  %s MHz over the last %.1f s of running\r\n",
+                   num, secs);
+    } else {
+        mon_puts("Measured:  not yet - let the CPU run a moment\r\n");
+    }
+}
+
 static void cmd_speed(const char *p) {
     while (*p == ' ' || *p == '\t') p++;
-    if (*p == 0) {
-        if (g_config.cpu_speed_mhz <= 0) mon_puts("CPU speed: unlimited\r\n");
-        else mon_printf("CPU speed: %d MHz\r\n", g_config.cpu_speed_mhz);
-        return;
-    }
+    if (*p == 0) { speed_show(); return; }
     /* parse integer */
     int n = 0, d = 0;
     while (*p >= '0' && *p <= '9') {
@@ -1618,6 +1632,7 @@ static void cmd_speed(const char *p) {
     if (*p != 0) { mon_puts("?\r\n"); return; }
     g_config.cpu_speed_mhz = n;
     speed_session_reset();
+    speed_meter_reset();            /* old speed's history no longer applies */
     trace_printf("MON: CLOCK cpu_speed=%d", n);
     if (n == 0) mon_puts("CPU speed: unlimited\r\n");
     else mon_printf("CPU speed: %d MHz\r\n", n);

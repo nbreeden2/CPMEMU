@@ -18,6 +18,10 @@ Monitor
     see docs\index.html) in your web browser. DOCS BR opens the monitor
     manual at BREAK; DOCS SDI opens SDI_CARD. F1 at the MON> prompt does
     DOCS for the word typed so far.
+  - MON> CLOCK now also shows the CPU's measured speed over the last
+    3 s of running, e.g. "Measured:  523 MHz" at CLOCK 0 or 4.00 MHz at
+    CLOCK 4. The control port's cpu.state gives it as "mhz" (with the
+    setting as "mhz_set").
   - Fixed: arrow and function keys at the MON> prompt no longer type
     stray characters ("[A", "OP") into the command line.
 

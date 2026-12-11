@@ -21,6 +21,7 @@
 #include "machine.h"
 #include "cromemco_sdi.h"
 #include "control.h"
+#include "speed_meter.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -83,6 +84,7 @@ static int      speed_session_start_pending = 1;
 
 void speed_session_reset(void) {
     speed_session_start_pending = 1;
+    speed_meter_gap();              /* the stop is not counted as running */
 }
 
 static void speed_throttle(void) {
@@ -539,6 +541,7 @@ int main(int argc, char **argv) {
             speed_session_reset();
             continue;
         }
+        speed_meter_batch(cpu.cycles);
         for (int i = 0; i < batch; i++) {
             int should_check = (g_bp_count > 0) && !skip_bp_once;
             skip_bp_once = 0;

@@ -1189,6 +1189,7 @@ here lasts until cpmemu exits and is not written back to the profile.
 ```
 MON> CL
 CPU speed: unlimited
+Measured:  523 MHz over the last 3.0 s of running
 MON> CL 4                     ← a 4 MHz Z80, as on a Cromemco ZPU
 CPU speed: 4 MHz
 MON> CL 0
@@ -1198,7 +1199,21 @@ CPU speed: unlimited
 Real speed matters to programs that time things with delay loops:
 games, music players, serial bit-banging, the Dazzler and SDI demos.
 Unlimited is best for assembling and compiling. The new speed takes
-effect from the next instruction; the speed meter starts afresh.
+effect from the next instruction.
+
+**Measured speed.** `CL` alone also shows how fast the CPU really ran:
+the clock cycles it executed divided by the time it took, over the last
+3 seconds of running. With a set speed it shows how well the emulator
+keeps it (4 MHz measures 3.99 to 4.01). With `CL 0` it shows how fast
+your PC can run the emulated CPU, typically several hundred MHz,
+depending on the PC and the program. Time spent stopped (at MON>,
+STOPPED, front panel POWER off) is never counted, so `CL` straight
+after you break in still gives the speed it was running at. A new
+`CL n` starts the measurement afresh. Until the CPU has run for a
+quarter of a second it says `Measured:  not yet - let the CPU run a
+moment`. The control port's `cpu.state` gives the same number as
+`mhz` (and the setting as `mhz_set`, 0 = unlimited). cpmemutk shows
+only the setting.
 
 ---
 

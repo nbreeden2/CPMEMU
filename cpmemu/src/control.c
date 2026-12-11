@@ -14,6 +14,7 @@
 #include "panel.h"
 #include "disk_activity.h"
 #include "disk_timing.h"
+#include "speed_meter.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -630,14 +631,19 @@ static void flags_letters(uint8_t f, char out[9]) {
 static char *m_cpu_state(const char *p, int pl, char *e, size_t es) {
     (void)p; (void)pl; (void)e; (void)es;
     char flags[9]; flags_letters(cpu.f, flags);
-    char *out = (char *)malloc(512);
+    /* mhz: measured speed over the last few seconds of running (null
+     * until measured); mhz_set: the CLOCK setting, 0 = unlimited. */
+    char mhz[32] = "null";
+    double m, secs;
+    if (speed_meter_get(&m, &secs)) snprintf(mhz, sizeof mhz, "%.3f", m);
+    char *out = (char *)malloc(600);
     if (!out) return NULL;
-    snprintf(out, 512,
+    snprintf(out, 600,
       "{\"pc\":%u,\"sp\":%u,\"a\":%u,\"f\":%u,\"flags\":\"%s\","
       "\"bc\":%u,\"de\":%u,\"hl\":%u,\"ix\":%u,\"iy\":%u,"
       "\"af_\":%u,\"bc_\":%u,\"de_\":%u,\"hl_\":%u,"
       "\"i\":%u,\"r\":%u,\"im\":%u,\"iff1\":%u,\"iff2\":%u,"
-      "\"halted\":%s,\"cycles\":%llu}",
+      "\"halted\":%s,\"cycles\":%llu,\"mhz\":%s,\"mhz_set\":%d}",
       (unsigned)cpu.pc, (unsigned)cpu.sp,
       (unsigned)cpu.a, (unsigned)cpu.f, flags,
       (unsigned)((cpu.b<<8)|cpu.c), (unsigned)((cpu.d<<8)|cpu.e),
@@ -648,7 +654,7 @@ static char *m_cpu_state(const char *p, int pl, char *e, size_t es) {
       (unsigned)cpu.i, (unsigned)cpu.r,
       (unsigned)cpu.im, (unsigned)cpu.iff1, (unsigned)cpu.iff2,
       cpu.halted ? "true" : "false",
-      (unsigned long long)cpu.cycles);
+      (unsigned long long)cpu.cycles, mhz, g_config.cpu_speed_mhz);
     return out;
 }
 

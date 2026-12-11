@@ -184,7 +184,10 @@ async def emulator_version() -> dict:
 async def cpu_state() -> dict:
     """Full Z80 CPU register state — PC, SP, A, F (decoded flag
     letters), BC, DE, HL, IX, IY, the shadow set (AF', BC', DE',
-    HL'), I, R, IM, IFF1, IFF2, halted flag, and total cycle count."""
+    HL'), I, R, IM, IFF1, IFF2, halted flag, and total cycle count.
+    Also mhz: the measured CPU speed over the last 3 s of running (null
+    until it has run a quarter second), and mhz_set: the CLOCK setting
+    (0 = unlimited)."""
     await ensure_connected()
     return await client.rpc("cpu.state")
 
