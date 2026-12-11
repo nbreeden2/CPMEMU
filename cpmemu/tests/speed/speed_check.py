@@ -6,6 +6,9 @@ loops forever, and checks:
     and is far above it with CLOCK 0 (unlimited), and "mhz_set" is the setting
   - a 2 s pause is not counted as running (the speed stays right after it)
   - MON> CLOCK prints the setting and the measured speed
+  - a loop polling console status (IN 03, as CP/M does waiting for a key)
+    runs fast with stdin a real console: the console is asked at most once
+    a millisecond (tty_rx_ready), not on every poll
 
 Run: python cpmemu/tests/speed/speed_check.py   (exit 0 = all pass)
 """
@@ -26,6 +29,9 @@ PORT = 13863
 # 0000: LD HL,8000 / LD B,0 / loop: LD A,(HL) / ADD A,(HL) / LD (HL),A /
 #       INC HL / DJNZ loop / JP 0000   - a mix of instruction lengths
 ROM = ":0E00000021008006007E86772310FAC30000E0\n:00000001FF\n"
+
+# 0000: IN A,(03) / JP 0000   - poll console status forever
+POLL = ":05000000DB03C300005A\n:00000001FF\n"
 
 fails = 0
 
@@ -105,6 +111,8 @@ def main():
     shutil.copy2(EXE, os.path.join(RT, "cpmemu.exe"))
     with open(os.path.join(RT, "loop.hex"), "w") as f:
         f.write(ROM)
+    with open(os.path.join(RT, "poll.hex"), "w") as f:
+        f.write(POLL)
 
     # --- throttled to 4 MHz -------------------------------------------
     p, c = start(4)
@@ -149,6 +157,15 @@ def main():
     check(st.get("mhz") is not None and st["mhz"] > 20,
           "CLOCK 0: mhz %.0f well above any real clock" % (st.get("mhz") or 0))
     check(st.get("mhz_set") == 0, "CLOCK 0: mhz_set = 0")
+    stop(p, c)
+
+    # --- console status polling, stdin a real console -------------------
+    p, c = start(0, rom="poll.hex", console=True)
+    time.sleep(1.5)
+    st = c.call("cpu.state")
+    check(st.get("mhz") is not None and st["mhz"] > 100,
+          "console polling at CLOCK 0: mhz %.0f (was ~10 when every poll "
+          "asked the console)" % (st.get("mhz") or 0))
     stop(p, c)
 
     print("\n%s" % ("ALL PASS" if not fails else "%d FAILED" % fails))

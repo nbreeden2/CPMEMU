@@ -69,6 +69,7 @@ typedef struct {
     uint8_t          rx_buf[RX_BUFSZ];
     int              rx_head;
     int              rx_tail;
+    LONGLONG next_poll;      /* rx_ready: next QPC time recv() is asked */
 } tcp_backend_t;
 
 /* ----- WSA singleton init (reference-counted) -------------------------- */
@@ -288,9 +289,19 @@ static void pump_recv(tcp_backend_t *t) {
 
 /* ----- serial_backend_t vtable ---------------------------------------- */
 
+/* A status poll with nothing buffered calls recv() at most once a
+ * millisecond (as tty_rx_ready does for the console): a CP/M program
+ * polling status in a tight loop would otherwise spend most of its time
+ * in the system call. The per-tick pump still runs. */
 static int tcp_rx_ready(serial_backend_t *b) {
     tcp_backend_t *t = (tcp_backend_t *)b;
+    static LARGE_INTEGER freq;
+    LARGE_INTEGER now;
     if (!ring_empty(t)) return 1;
+    if (!freq.QuadPart) QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&now);
+    if (now.QuadPart < t->next_poll) return 0;
+    t->next_poll = now.QuadPart + freq.QuadPart / 1000;
     pump_recv(t);
     return !ring_empty(t);
 }

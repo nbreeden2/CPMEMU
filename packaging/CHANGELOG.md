@@ -22,6 +22,11 @@ Monitor
     3 s of running, e.g. "Measured:  523 MHz" at CLOCK 0 or 4.00 MHz at
     CLOCK 4. The control port's cpu.state gives it as "mhz" (with the
     setting as "mhz_set").
+  - Fixed: a CP/M program waiting for a key (CP/M's own A> prompt
+    included) could run the emulated CPU well below its clock setting,
+    about 2 MHz at CLOCK 4 or CLOCK 0 in some console windows, because
+    every console-status check asked Windows for input. It now asks at
+    most once a millisecond, and the same for a TCP console.
   - Fixed: arrow and function keys at the MON> prompt no longer type
     stray characters ("[A", "OP") into the command line.
 

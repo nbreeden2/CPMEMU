@@ -183,9 +183,23 @@ int tty_init(void) {
     return 0;
 }
 
+/* Asking Windows for console input costs microseconds, which is
+ * a lot set against a CP/M program that polls console status in a tight
+ * loop: on some consoles it held the emulated CPU to about 2 MHz at
+ * CLOCK 0. So a status poll with nothing queued asks Windows at most
+ * once a millisecond, and in between answers "nothing yet". A keypress is
+ * seen at most 1 ms late, and nothing is lost: input waits in the console
+ * (or pipe) until the next ask. tty_rx and tty_pump_stdin still ask every
+ * time. */
 int tty_rx_ready(void) {
+    static LARGE_INTEGER freq, next;
     if (!initialized) return 0;
     if (!rx_empty()) return 1;
+    LARGE_INTEGER now;
+    if (!freq.QuadPart) QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&now);
+    if (now.QuadPart < next.QuadPart) return 0;
+    next.QuadPart = now.QuadPart + freq.QuadPart / 1000;
     pump_input_impl();
     return !rx_empty();
 }
