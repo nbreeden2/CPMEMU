@@ -54,7 +54,7 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
           align-items: center; flex-wrap: wrap; }
 .banner.bad { background: var(--bad-soft); }
 /* profile-editor.exe has stopped: nothing can reach it, so the actions go dead */
-body.gone .actions, body.gone #profile { pointer-events: none; opacity: .45; }
+body.gone .actions, body.gone #profile, body.gone #btn-docs { pointer-events: none; opacity: .45; }
 body.gone #status .pill { display: none; }
 
 /* ---- Layout ----------------------------------------------------------- */

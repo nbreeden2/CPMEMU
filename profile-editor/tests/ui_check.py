@@ -165,7 +165,8 @@ def main():
     def start_editor():
         return subprocess.Popen([A.EDITOR, "--cpmemu", os.path.join(A.RT, "cpmemu.exe"),
                                  "--port", str(PORT), "--no-browser"],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                env=dict(os.environ, CPMEMU_DOCS_NOOPEN="1"))  # Docs: no browser
     ed = start_editor()
     prof = os.path.join(A.RT, "chrome-profile")
     br = subprocess.Popen([browser, "--headless=new", "--disable-gpu", "--hide-scrollbars",
@@ -453,6 +454,18 @@ def run(p):
     for d in "ABCD":
         check(p.wait(f"[...{pick.format(d)}.options].map(o => o.value).join('|') === '|test.dsk'"),
               f"CFDC_DRIVE_{d} picker lists test.dsk (only CFDC_DISKS_DIR's disks), no click needed")
+
+    print("[ui] docs button")
+    p.js("window.__docs = null; (() => { const f = window.fetch; window.fetch = (u, o) => f(u, o).then(r => {"
+         " if (String(u).endsWith('/api/docs')) r.clone().json().then(d => { window.__docs = [r.status, d]; });"
+         " return r; }); })()")
+    p.js("document.querySelector('#btn-docs').click()")
+    check(p.wait("window.__docs !== null", timeout=10), "Docs button asks the editor (POST /api/docs)")
+    st, d = p.js("window.__docs") or [0, {}]
+    check(st == 200 and (d.get("opened") or "").lower().endswith("index.html"),
+          f"... which opens the docs index ({st} {d})")
+    check(p.js("document.querySelector('#banner').hidden") is True or
+          "Couldn't" not in p.js("document.querySelector('#banner').textContent"), "no error banner")
 
     print("[ui] dark mode")
     p.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "dark"}])

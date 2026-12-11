@@ -59,7 +59,8 @@ if errorlevel 1 goto :fail
 cl /nologo /W3 /O2 /D_CRT_SECURE_NO_WARNINGS /I src ^
    /Fe:build\profile-editor.exe /Fo:build\\ ^
    src\main.c src\http.c src\api.c src\cnf.c src\json.c build\ui_files.c ^
-   /link ws2_32.lib shell32.lib winmm.lib advapi32.lib
+   ..\cpmemu\src\docs_open.c ^
+   /link ws2_32.lib shell32.lib shlwapi.lib winmm.lib advapi32.lib
 if errorlevel 1 goto :fail
 
 rem Line-model self-test (section 13, phase 5): every shipped profile must

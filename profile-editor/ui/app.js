@@ -1093,6 +1093,10 @@ async function start() {
     scheduleValidate();
   };
   $("#btn-new").onclick = openNew;
+  $("#btn-docs").onclick = async () => {      // the editor opens them: http pages can't link file://
+    const { status, data } = await api("/api/docs", {});
+    if (status !== 200) banner(data?.error || "Couldn't open the docs.", "bad");
+  };
   $("#form-new").addEventListener("submit", createNew);
   $("#only-on").onchange = renderBackplane;
   for (const b of document.querySelectorAll(".tabs button")) b.onclick = () => setTab(b.dataset.tab);

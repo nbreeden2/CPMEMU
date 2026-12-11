@@ -12,6 +12,7 @@
 #include "cnf.h"
 #include "json.h"
 #include "ui_files.h"
+#include "../../cpmemu/src/docs_open.h"   /* compiled in from cpmemu\src */
 
 #include <ctype.h>
 #include <stdio.h>
@@ -715,6 +716,31 @@ static void get_host(http_resp_t *r) {
     http_json(r, 200, sb_take(&b));
 }
 
+/* POST /api/docs: open the HTML manuals' index in the browser. They sit in
+ * docs\ beside cpmemu.exe (the package) or docs-html\ above it (the dev
+ * tree). The editor opens them itself: a page served from http:// can't
+ * link to file:// pages. */
+static void post_docs(http_resp_t *r) {
+    char dir[MAX_PATH], file[MAX_PATH + 16];
+    snprintf(dir, sizeof dir, "%s", g_exe);
+    char *s = strrchr(dir, '\\');
+    if (s) *s = 0;
+    if (!docs_find(dir, dir, sizeof dir)) {
+        http_error(r, 404, "no HTML docs found (docs\\index.html beside cpmemu.exe)");
+        return;
+    }
+    snprintf(file, sizeof file, "%s\\index.html", dir);
+    if (docs_open(file, NULL) != 0) {
+        http_error(r, 500, "could not open a web browser");
+        return;
+    }
+    sb_t b; sb_init(&b);
+    sb_puts(&b, "{\"opened\": ");
+    sb_jstr(&b, file);
+    sb_puts(&b, "}");
+    http_json(r, 200, sb_take(&b));
+}
+
 static void get_static(const http_req_t *q, http_resp_t *r) {
     const char *path = strcmp(q->path, "/") == 0 ? "/index.html" : q->path;
     for (int i = 0; i < g_ui_nfiles; i++)
@@ -776,6 +802,7 @@ void api_handle(const http_req_t *q, http_resp_t *r) {
     else if (post && !strcmp(p, "/api/validate")) post_validate(q, r);
     else if (post && !strcmp(p, "/api/save"))     post_save(q, r);
     else if (post && !strcmp(p, "/api/new"))      post_new(q, r);
+    else if (post && !strcmp(p, "/api/docs"))     post_docs(r);
     else http_error(r, 404, "no such endpoint (or wrong method)");
 }
 

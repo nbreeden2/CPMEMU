@@ -14,6 +14,12 @@ Monitor
     (DISK_DISPLAY.md).
   - New MON> TIMING [ON|OFF] command: shows or switches the FIF's disk
     timing.
+  - New MON> DOCS command: opens the manuals (now also shipped as HTML,
+    see docs\index.html) in your web browser. DOCS BR opens the monitor
+    manual at BREAK; DOCS SDI opens SDI_CARD. F1 at the MON> prompt does
+    DOCS for the word typed so far.
+  - Fixed: arrow and function keys at the MON> prompt no longer type
+    stray characters ("[A", "OP") into the command line.
 
 Disk timing
   - New FIF_TIMING key (off by default) for the IMSAI FIF with
@@ -72,6 +78,7 @@ Control port / MCP
     MCP tools disk_timing and disk_activity.
 
 Profile editor
+  - New Docs button (top right): opens the manuals in your web browser.
   - Closing the editor (Ctrl-C, or closing its console window) now closes
     its browser tab too, within about 4 s. If the tab has unsaved changes,
     or the browser won't let it close, it stays open and says "The profile

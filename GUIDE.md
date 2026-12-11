@@ -333,6 +333,7 @@ and your web browser shows the editor. The editor only answers on this PC
   - cpmemu would refuse to start the profile; fix the problems first;
   - the file changed on disk since you opened it, for example after a
     `MON> CFDC MOUNT`. Reload it to see the change.
+- **Docs** (top right) opens these manuals in your web browser.
 
 Options: `profile-editor.exe [--profiles DIR] [--cpmemu PATH] [--port N]
 [--no-browser]`. The editor edits the profiles folder, not `CPMEMU.CNF`.
@@ -849,7 +850,8 @@ Two companions can bridge to **real** equipment:
 
 - **Monitor (MON>).** A built-in machine monitor for examining memory, setting
   the CPU mode and clock, mounting disks, and saving/restoring state. See
-  [MONITOR.md](MONITOR.md).
+  [MONITOR.md](MONITOR.md). At `MON>`, `DOCS` (or F1) opens these manuals in
+  your web browser; `DOCS BR` or `BR` then F1 goes straight to that command.
 - **Save / restore.** Snapshot and restore full machine state (CPU, RAM, MMU
   banks, cards). See [SNAPSHOT.md](SNAPSHOT.md).
 - **MCP bridge.** A Python bridge (`mcp-bridge/`) exposes cpmemu's control port

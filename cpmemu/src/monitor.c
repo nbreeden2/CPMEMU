@@ -21,6 +21,7 @@
 #include "am9511_card.h"
 #include "snapshot.h"
 #include "bglog.h"
+#include "docs_open.h"
 
 /* Defined in main.c. Asks the outer run loop to shut down. */
 extern void emulator_request_exit(void);
@@ -102,9 +103,16 @@ static const char *g_rl_buf;
 static size_t      g_rl_len;
 static int         g_prompt_live;
 
+static void con_puts(const char *s);
+
 /* Read one line with minimal editing. Returns bytes written (excluding NUL).
  * A byte of 0 from tty_rx means the main loop is shutting down — we return
- * a zero-length, NUL-terminated buffer so the caller can bail. */
+ * a zero-length, NUL-terminated buffer so the caller can bail.
+ *
+ * Key escape sequences (arrows, F-keys: ESC O x, ESC [ ... final) are
+ * swallowed whole rather than typed into the line. F1 at the main MON>
+ * prompt turns the line into "DOCS <first word typed>" and enters it:
+ * the manual, at that command's section. */
 static size_t mon_readline(char *buf, size_t bufsz) {
     size_t n = 0;
     g_rl_buf = buf;
@@ -114,6 +122,47 @@ static size_t mon_readline(char *buf, size_t bufsz) {
         if (c == 0) {
             buf[n] = 0;
             return 0;
+        }
+        if (c == 0x1B) {
+            uint8_t c2 = tty_rx();
+            if (c2 == 0) { buf[n] = 0; return 0; }
+            int f1 = 0, seq = 1;
+            if (c2 == 'O') {                            /* SS3: F1-F4, keypad */
+                uint8_t c3 = tty_rx();
+                if (c3 == 0) { buf[n] = 0; return 0; }
+                f1 = (c3 == 'P');
+            } else if (c2 == '[') {                     /* CSI ... final byte */
+                char s[8];
+                int k = 0;
+                for (;;) {
+                    uint8_t c3 = tty_rx();
+                    if (c3 == 0) { buf[n] = 0; return 0; }
+                    if (k < 7) s[k++] = (char)c3;
+                    if (c3 >= 0x40 && c3 <= 0x7E) break;
+                }
+                s[k] = 0;
+                f1 = (strcmp(s, "11~") == 0);           /* F1 on some terminals */
+            } else {
+                seq = 0;                                /* bare ESC: keep the key after it */
+                c = c2;
+            }
+            if (seq) {
+                if (f1 && g_prompt_live) {
+                    char word[24];
+                    size_t i = 0, w = 0;
+                    while (i < n && (buf[i] == ' ' || buf[i] == '\t')) i++;
+                    while (i < n && buf[i] != ' ' && buf[i] != '\t' && w + 1 < sizeof word)
+                        word[w++] = buf[i++];
+                    word[w] = 0;
+                    n = (size_t)snprintf(buf, bufsz, w ? "DOCS %s" : "DOCS", word);
+                    if (n >= bufsz) n = bufsz - 1;
+                    con_puts("\r\x1b[KMON> ");          /* show what F1 runs */
+                    con_puts(buf);
+                    mon_puts("\r\n");
+                    return n;
+                }
+                continue;
+            }
         }
         if (c == '\r' || c == '\n') {
             mon_puts("\r\n");
@@ -2291,6 +2340,7 @@ static int cmd_quit(const char *p) {
 
 /* HELP / ? — print the grouped command summary (defined further down,
  * forward-declared for the dispatch table). */
+static int cmd_docs(const char *args);
 static void cmd_help(void);
 static int cmd_help_disp(const char *p) {
     while (*p == ' ' || *p == '\t') p++;
@@ -2475,11 +2525,163 @@ static const cmd_entry_t CMDS[] = {
     { "RESTORE",  4, wrap_restore,   "RESTORE folder",                         "restore CPU + RAM from folder",                G_SYS  },
     { "TRACE",    2, wrap_trace,     "TRACE [file | -]",                       "show / start / stop tracing",                  G_SYS  },
     { "LOG",      3, wrap_log,       "LOG [name] [n]",                         "last n (20) lines of logs\\cpmemu.log; name: DAZZLER SDI D7A SOUND TEK PANEL DISKVIEW", G_SYS },
+    { "DOCS",     2, cmd_docs,       "DOCS [command | document]",              "open the manual in your web browser (F1 = DOCS for the word typed)", G_SYS },
     { "QUIT",     1, cmd_quit,       "QUIT (Q)",                               "exit emulator",                                G_SYS  },
     { "HELP",     1, cmd_help_disp,  "HELP (H, ?)",                            "this help",                                    G_SYS  },
 };
 
 #define CMDS_N ((int)(sizeof CMDS / sizeof CMDS[0]))
+
+/* The command a typed word names: the first available entry the word is
+ * a prefix of, typed at least min_chars long. tok must be upper case. */
+static const cmd_entry_t *find_cmd(const char *tok) {
+    int tn = (int)strlen(tok);
+    for (int i = 0; i < CMDS_N; i++) {
+        const cmd_entry_t *e = &CMDS[i];
+        if (e->avail && !e->avail()) continue;   /* hidden = not matchable */
+        if (tn < e->min_chars) continue;
+        int j = 0;
+        while (j < tn && e->name[j] && tok[j] == e->name[j]) j++;
+        if (j == tn) return e;                   /* tok is a prefix of name */
+    }
+    return NULL;
+}
+
+/* ---- DOCS: the manual in the browser ------------------------------------
+ * DOCS            the index of all documents
+ * DOCS <command>  MONITOR.html at that command's section. The section is
+ *                 found in the generated page, not kept in a table: the
+ *                 "`NAME` - ..." headings get GitHub-style ids that start
+ *                 "name--" (a second name: "--name--"; "... and `LOG`":
+ *                 ends "-log"). No heading of its own: the command summary.
+ * DOCS <name>     a document whose file name starts with name (SDI ->
+ *                 SDI_CARD.html); an exact name wins over a longer one.
+ * F1 at the prompt runs DOCS with the first word typed (mon_readline). */
+
+#define MAX_PATH_DOCS 260
+
+static int id_matches(const char *id, size_t len, const char *name, int pass) {
+    char pat[40];
+    size_t pl;
+    switch (pass) {
+    case 0:  pl = (size_t)snprintf(pat, sizeof pat, "%s--", name);
+             return len >= pl && strncmp(id, pat, pl) == 0;
+    case 1:  pl = (size_t)snprintf(pat, sizeof pat, "--%s--", name);
+             for (size_t i = 0; i + pl <= len; i++) if (strncmp(id + i, pat, pl) == 0) return 1;
+             return 0;
+    default: pl = (size_t)snprintf(pat, sizeof pat, "-%s", name);
+             return len >= pl && strncmp(id + len - pl, pat, pl) == 0;
+    }
+}
+
+/* The id of cmd's section in MONITOR.html, or "" if the page has none. */
+static void monitor_anchor(const char *page, const char *cmd, char *out, size_t n) {
+    out[0] = 0;
+    FILE *f = fopen(page, "rb");
+    if (!f) return;
+    static char text[512 * 1024];
+    size_t got = fread(text, 1, sizeof text - 1, f);
+    fclose(f);
+    text[got] = 0;
+
+    char name[24];
+    size_t k = 0;
+    for (; cmd[k] && k + 1 < sizeof name; k++) name[k] = (char)tolower((unsigned char)cmd[k]);
+    name[k] = 0;
+
+    for (int pass = 0; pass < 4; pass++) {
+        const char *want = pass == 3 ? "81-command-summary" : NULL;
+        for (const char *p = text; (p = strstr(p, " id=\"")) != NULL; ) {
+            const char *id = p + 5;
+            const char *e = strchr(id, '"');
+            if (!e) break;
+            size_t len = (size_t)(e - id);
+            if (want ? (len == strlen(want) && strncmp(id, want, len) == 0)
+                     : id_matches(id, len, name, pass)) {
+                if (len >= n) len = n - 1;
+                memcpy(out, id, len);
+                out[len] = 0;
+                return;
+            }
+            p = e;
+        }
+    }
+}
+
+static int cmd_docs(const char *args) {
+    char dir[MAX_PATH_DOCS], file[MAX_PATH_DOCS + 64], anchor[96] = "";
+    if (!docs_find(NULL, dir, sizeof dir)) {
+        mon_puts("? no HTML docs found (docs\\index.html beside cpmemu.exe)\r\n");
+        return MON_CONTINUE;
+    }
+
+    while (*args == ' ' || *args == '\t') args++;
+    char tok[24];
+    int tn = 0;
+    while (args[tn] && args[tn] != ' ' && args[tn] != '\t' && tn + 1 < (int)sizeof tok) {
+        tok[tn] = (char)toupper((unsigned char)args[tn]);
+        tn++;
+    }
+    tok[tn] = 0;
+
+    const char *what;
+    if (tn == 0) {
+        snprintf(file, sizeof file, "%s\\index.html", dir);
+        what = "the document index";
+    } else {
+        const cmd_entry_t *c = tok[0] == '?' ? find_cmd("HELP") : find_cmd(tok);
+        if (c) {
+            snprintf(file, sizeof file, "%s\\MONITOR.html", dir);
+            monitor_anchor(file, c->name, anchor, sizeof anchor);
+            what = c->name;
+        } else {
+            /* A document: exact base name, else the only one it starts. */
+            char pat[MAX_PATH_DOCS + 8], hit[MAX_PATH_DOCS] = "", list[200] = "";
+            int hits = 0, exact = 0;
+            snprintf(pat, sizeof pat, "%s\\*.html", dir);
+            struct _finddata_t fd;
+            intptr_t h = _findfirst(pat, &fd);
+            if (h != -1) {
+                do {
+                    char base[MAX_PATH_DOCS];
+                    snprintf(base, sizeof base, "%s", fd.name);
+                    char *dot = strrchr(base, '.');
+                    if (dot) *dot = 0;
+                    if (_stricmp(base, "index") == 0) continue;
+                    if (_strnicmp(base, tok, (size_t)tn) != 0) continue;
+                    if (!exact && (int)strlen(base) == tn) { exact = 1; hits = 0; list[0] = 0; }
+                    else if (exact) continue;
+                    if (hits++ == 0) snprintf(hit, sizeof hit, "%s", fd.name);
+                    size_t L = strlen(list);
+                    snprintf(list + L, sizeof list - L, "%s%s", L ? " " : "", base);
+                } while (_findnext(h, &fd) == 0);
+                _findclose(h);
+            }
+            if (hits == 0) {
+                mon_printf("? no command or document called %s (DOCS alone lists them all)\r\n", tok);
+                return MON_CONTINUE;
+            }
+            if (hits > 1) {
+                mon_printf("? %s could be: %s\r\n", tok, list);
+                return MON_CONTINUE;
+            }
+            snprintf(file, sizeof file, "%s\\%s", dir, hit);
+            what = hit;
+        }
+    }
+    if (docs_open(file, anchor) != 0) {
+        mon_puts("? could not open a browser; the page is:\r\n  ");
+        mon_puts(file);
+        mon_puts("\r\n");
+        return MON_CONTINUE;
+    }
+    mon_printf("Opening %s in your browser:\r\n  ", what);
+    mon_puts(file);
+    if (anchor[0]) { mon_tx('#'); mon_puts(anchor); }
+    mon_puts("\r\n");
+    trace_printf("MON: DOCS %s -> %s#%s", tok, file, anchor);
+    return MON_CONTINUE;
+}
 
 /* Print the command summary, grouped by category. The usage and
  * description are pulled from the CMDS table so adding a command
@@ -2496,7 +2698,8 @@ static void cmd_help(void) {
     };
     mon_puts("Commands - type any unique prefix (>= 2 chars; HELP, ? and Q\r\n"
              "are 1-char). RE = ambiguous (use RES or REG); CA = ambiguous\r\n"
-             "(use CART or CARD). Hex addresses; counts after `+` are decimal.\r\n");
+             "(use CART or CARD). Hex addresses; counts after `+` are decimal.\r\n"
+             "The full manual: DOCS, or F1 (DOCS for the command typed so far).\r\n");
     for (int g = 0; g < 5; g++) {
         /* First pass: find the widest USAGE in this group. */
         int max_w = 0;
@@ -2717,18 +2920,7 @@ void monitor_enter(void) {
         /* Walk the CMDS table for a unique prefix match. min_chars
          * per entry guarantees no ambiguity once typed long enough;
          * if the user types fewer chars than min, no entry matches. */
-        const cmd_entry_t *match = NULL;
-        for (int i = 0; i < CMDS_N; i++) {
-            const cmd_entry_t *e = &CMDS[i];
-            if (e->avail && !e->avail()) continue;   /* hidden = not matchable */
-            if (tn < e->min_chars) continue;
-            int j = 0;
-            while (j < tn && e->name[j] && tok[j] == e->name[j]) j++;
-            if (j == tn) {                  /* tok is a prefix of name */
-                match = e;
-                break;
-            }
-        }
+        const cmd_entry_t *match = find_cmd(tok);
         if (!match) {
             mon_puts("?\r\n");
             continue;

@@ -22,11 +22,11 @@ and setting, trace-to-file.
    2. [Memory inspection — EXAMINE, DISASS](#62-memory-inspection)
    3. [Memory modification — DEPOSIT, FILL, COPY](#63-memory-modification)
    4. [Search, paper-tape I/O — SEARCH, LOAD, WRITE](#64-search-paper-tape-io)
-   5. [CPU state — REGISTER](#65-cpu-state)
-   6. [Breakpoints — BREAK](#66-breakpoints)
-   7. [I/O and front panel — INP, OUTP, KEY, PROTECT](#67-io-and-front-panel)
-   8. [Tracing and logs — TRACE, LOG](#68-tracing-and-logs)
-   9. [Admin — QUIT, HELP](#69-admin)
+   5. [CPU state — REGISTER, CLOCK](#65-cpu-state)
+   6. [Breakpoints — BREAK, BPIO](#66-breakpoints)
+   7. [I/O and front panel — INP, OUTP, PORTS, KEY, PROTECT](#67-io-and-front-panel)
+   8. [Tracing and logs — TRACE, LOGIO, LOG](#68-tracing-and-logs)
+   9. [Admin — QUIT, HELP, DOCS](#69-admin)
 7. [Walkthroughs](#7-walkthroughs)
 8. [Reference](#8-reference)
 
@@ -1174,6 +1174,32 @@ MON> REG FOO 12                ← not a register
 ?
 ```
 
+#### `CLOCK` — CPU clock speed
+
+```
+CL              show the clock
+CL n            run at n MHz (decimal, 1..1000)
+CL 0            unlimited: as fast as the PC can go
+```
+
+Sets how fast the emulated CPU runs. The number is **decimal** MHz,
+not hex. It starts from the profile's `CPU_SPEED` key; a change made
+here lasts until cpmemu exits and is not written back to the profile.
+
+```
+MON> CL
+CPU speed: unlimited
+MON> CL 4                     ← a 4 MHz Z80, as on a Cromemco ZPU
+CPU speed: 4 MHz
+MON> CL 0
+CPU speed: unlimited
+```
+
+Real speed matters to programs that time things with delay loops:
+games, music players, serial bit-banging, the Dazzler and SDI demos.
+Unlimited is best for assembling and compiling. The new speed takes
+effect from the next instruction; the speed meter starts afresh.
+
 ---
 
 ### 6.6 Breakpoints
@@ -1219,6 +1245,54 @@ Notes:
 - `STEP` and `NEXT` single-step bypass breakpoints entirely —
   stepping always makes progress.
 
+#### `BPIO` — I/O breakpoints
+
+```
+BPIO                    list every I/O breakpoint
+BPIO R | BPIO W         list the read (IN) or write (OUT) ones
+BPIO W pp               stop on any OUT to port pp
+BPIO R pp v1 [v2..]     stop on an IN from port pp that reads one of
+                        these values (up to 16)
+BPIO W pp v1 [v2..]     the same for OUT: only these values
+BPIO -pp                clear port pp, both directions
+BPIO R -pp | W -pp      clear one direction of port pp
+BPIO R - | BPIO W -     clear every read or every write breakpoint
+BPIO -                  clear all of them
+```
+
+`BREAK` stops at an address; `BPIO` stops when the program talks to a
+port. Each port has a read and a write breakpoint of its own. With no
+values it stops on any access; with values it stops only when the byte
+read or written is one of them, which is how to catch, say, the moment
+a program sends ESC (1B) or CR (0D) to the console.
+
+```
+MON> BPIO W 20                ← any OUT to port 20
+BPIO W 20 any
+MON> BPIO R 01 0D 1B          ← IN from 01 that reads 0D or 1B
+BPIO R 01 (2 values)
+MON> BPIO
+BPIO watches:
+  R 01  0D 1B
+  W 20  any
+MON> GO
+
+*** MONITOR ***
+BPIO W 20 = 41 (I/O at 0002)
+Z80 STOPPED at PC=0004
+0004  76           HALT
+```
+
+The banner gives the direction, port, value and the address of the
+`IN` / `OUT` instruction. The access itself has **already happened**
+(the byte was written, or read and consumed), so the CPU stops at the
+instruction after it. `GO` carries on; the breakpoint stays set until
+you clear it.
+
+Only the program's own I/O counts: `INP` / `OUTP` typed at `MON>`, and
+port access from the control port or MCP, never trip a BPIO. There is
+no cost while none are set.
+
 ---
 
 ### 6.7 I/O and front panel
@@ -1252,6 +1326,43 @@ the FIF disk controller).
 MON> OU FF 00                 ← light all 8 LEDs
 [LEDs ########][00]
 ```
+
+#### `PORTS` — which ports were used, and the last value
+
+```
+PORTS           both tables: reads, then writes
+PORTS R         the read (IN) table only
+PORTS W         the write (OUT) table only
+PORTS C         clear both tables
+```
+
+cpmemu remembers, for each of the 256 ports, the last value read and
+the last value written. `PORTS` shows that as a 16 × 16 table, one cell
+per port: the value, or `--` if the port hasn't been used since the
+last `PORTS C`. It answers "which ports does this program use?"
+without setting any breakpoints.
+
+```
+MON> PORTS C                  ← start from a clean slate
+port log cleared
+MON> GO                       ← let the program run, then stop it
+...
+MON> PORTS W
+=============================== Writes ===============================
+     00  01  02  03  04  05  06  07  -  08  09  0A  0B  0C  0D  0E  0F
+00:  --  --  --  --  --  --  --  --  -  --  --  --  --  --  --  --  --
+10:  --  --  --  --  --  --  --  --  -  --  --  --  --  --  --  --  --
+20:  41  --  --  --  --  --  --  --  -  --  --  --  --  --  --  --  --
+30:  --  --  --  --  --  --  --  --  -  --  --  --  --  --  --  --  --
+...
+F0:  --  --  --  --  --  --  --  --  -  --  --  --  --  --  --  --  --
+```
+
+Find a port by its row (high digit) and column (low digit): above,
+port 20 was last written 41. A read from a port no card answers shows
+`FF`, the floating bus. `INP` and `OUTP` typed at `MON>` are recorded
+too. The tables survive `RESET`; only `PORTS C` (or restarting cpmemu)
+clears them.
 
 #### `KEY` — CP-A DATA switches
 
@@ -1391,6 +1502,43 @@ MON: TR - stopping trace
 Starting a trace while one is already open replaces it (the previous
 file is closed).
 
+#### `LOGIO` — log a port's output to a file
+
+```
+LOGIO                   list the ports being logged
+LOGIO pp file           log every byte the program OUTs to port pp
+LOGIO CLOSE pp          stop logging port pp
+LOGIO CLOSE             stop logging every port
+```
+
+Writes each byte the program sends to port *pp* into *file*, one byte
+per line as two hex digits, as it happens. Handy for capturing what a
+program sends to a device: a printer, a sound chip, a display card, a
+serial line. Up to 4 ports at once, each to its own file. The file is
+started afresh (emptied) each time, and the name is taken as typed, to
+the end of the line, relative to the folder cpmemu was started from. `LOGIO` is at least
+`LOGI` (`LOG` is the `LOG` command).
+
+```
+MON> LOGIO 20 out20.txt
+LOGIO: port 20 -> out20.txt
+MON> LOGIO
+LOGIO: port 20 -> out20.txt
+MON> GO
+...
+MON> LOGIO CLOSE
+LOGIO closed
+```
+
+`out20.txt` then holds:
+
+```
+41
+```
+
+Only the program's own `OUT`s are logged, not `OUTP` typed at `MON>`.
+Logging a port again to a different file replaces the first.
+
 #### Background messages and `LOG`
 
 Some things happen at unpredictable times: a display window connects or
@@ -1483,6 +1631,41 @@ HELP
 Lists every command with a one-line description, grouped into the
 five categories shown in the reference. Good for a quick reminder
 when you've forgotten the verb.
+
+#### `DOCS` — open the manual in your browser
+
+```
+DOCS                         the index of all the documents
+DOCS BR                      this manual, at the BREAK section
+DOCS SDI                     a document by name: SDI_CARD
+F1                           DOCS for the command typed so far
+```
+
+Opens the HTML copy of the manuals in your web browser. Every `.md`
+document in `docs\` comes as `.html` too (in the development tree,
+`python packaging\md2html.py` writes them to `docs-html\`).
+
+- **`DOCS`** alone opens `docs\index.html`, the list of all of them.
+- **`DOCS <command>`** opens this manual at that command's section. The
+  command is matched as at the prompt, so `DOCS BR`, `DOCS br` and
+  `DOCS BREAK` all go to [`BREAK`](#break--breakpoints). A command
+  without a section of its own would open the
+  [command summary](#81-command-summary).
+- **`DOCS <name>`** opens a document whose file name starts with
+  *name*: `DOCS GUIDE`, `DOCS SDI` (SDI_CARD), `DOCS SEDIT`. If more
+  than one fits, DOCS lists them (`DOCS S` → `SDI_CARD SEDIT
+  SOUND_CARD`); an exact name always wins. A command name is tried
+  first, so `DOCS APU` is the `APU` command's section here; `DOCS
+  APU_CARD` is the card's own manual.
+- **F1** at the `MON>` prompt runs `DOCS` with the first word on the
+  line: type `BR` and press F1 for the breakpoints section, or press F1
+  on an empty line for the index. F1 means this only at the `MON>`
+  prompt; while CP/M runs it goes to the CP/M program as usual (`ESC O
+  P`).
+
+DOCS prints the file it opened. Over the control port or MCP it opens
+the browser on the PC that runs cpmemu. With no `docs\` folder it says
+so.
 
 ---
 
@@ -1680,6 +1863,8 @@ are ambiguous and need more (`RES` and `REG`; `CART` and `CARD`/
 | `INP` | `[IN]` | `IN pp` | Input from I/O port |
 | `OUTP` | `[OU]` | `OU pp vv` | Output to I/O port |
 | `KEY` | `[KE]` | `KE`, `KE vv` | CP-A DATA switches |
+| `PORTS` | `[PO]` | `PO`, `PO R`, `PO W`, `PO C` | Last value read / written on every port |
+| `BPIO` | `[BP]` | `BP`, `BP {R\|W} pp [v..]`, `BP -pp`, `BP -` | I/O breakpoints (stop on an IN / OUT) |
 | `LOGIO` | `[LOGI]` | `LOGIO`, `LOGIO pp file`, `LOGIO CLOSE [pp]` | Log every byte written to port pp to a file |
 
 #### System
@@ -1701,6 +1886,7 @@ are ambiguous and need more (`RES` and `REG`; `CART` and `CARD`/
 | `LOG` | `[LOG]` | `LOG`, `LOG n`, `LOG name [n]` | Show the background-message log, or a companion's |
 | `QUIT` | `[Q]` | `Q`, `QU`, `QUIT` | Quit emulator |
 | `HELP` | `[H]` | `H`, `?`, `HE`, `HELP` | Help (categorized listing) |
+| `DOCS` | `[DO]` | `DO`, `DO command`, `DO name` | Open the manual in your web browser (also F1) |
 
 ### 8.2 Keys
 
@@ -1711,6 +1897,7 @@ are ambiguous and need more (`RES` and `REG`; `CART` and `CARD`/
 | Ctrl-C | running CP/M | Passed through to CP/M |
 | Backspace / Delete | `MON>` prompt | Erase one char |
 | Enter | `MON>` prompt | Submit command |
+| F1 | `MON>` prompt | Open the manual: `DOCS` for the word typed so far |
 | SPACE | in `NEXT` | Step one instruction |
 | K | in `NEXT` | Inline prompt: set switches |
 | ESC | in `NEXT` | Return to `MON>` |
