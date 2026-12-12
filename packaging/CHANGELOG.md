@@ -6,6 +6,11 @@ Newest first.
 ## 1.5 - unreleased
 
 Monitor
+  - Welcome text: lines starting with #: in a profile are printed just
+    before the first MON> prompt (or before the machine starts, for an
+    AUTOSTART profile). Every shipped profile, and CPMEMU.CNF, now has
+    one giving its boot steps, Ctrl-\ for MON>, Ctrl-Break or QUIT to
+    exit, and HELP / F1. New MON> WELCOME command shows it again.
   - Quieter MON> prompt: "display connected" and other good-news
     messages that arrive after start-up now go only to logs\cpmemu.log
     instead of printing above MON>. Drops, failures and the front

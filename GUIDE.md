@@ -240,7 +240,8 @@ Notes:
   boot asks for `check -s` (which repairs it and restarts). Don't run `flush`
   by hand - it is the buffer-flush daemon that startup already runs in the
   background, so in the foreground it never returns (Ctrl-C stops it).
-- Each profile's `.cnf` header documents its own launch + boot steps.
+- Each profile's `.cnf` header documents its own launch + boot steps, and its
+  welcome text (shown before the first `MON>`) repeats the boot steps.
 
 ---
 
@@ -259,6 +260,13 @@ list of `KEY = value` lines:
 - `INCLUDE <path>` pulls in another config file (nestable up to 8 deep).
 - Relative paths (for `ROM`, disk directories, etc.) resolve against the config
   file's own directory, **not** the current working directory.
+- Lines starting with `#:` are the profile's **welcome text**, printed just
+  before the first `MON>` prompt (or before the machine starts, for a
+  profile with `AUTOSTART`). The text after `#: ` is printed exactly as
+  written; a bare `#:` is a blank line; `#:` lines in an `INCLUDE`d file
+  count too. `MON> WELCOME` shows it again. Older versions of cpmemu read
+  these lines as plain comments. Every shipped profile has one, with its
+  boot steps.
 
 ### The card-enable pattern
 

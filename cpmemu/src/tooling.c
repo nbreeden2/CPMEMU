@@ -352,6 +352,8 @@ int tooling_dump_default_cnf(void) {
 "# Booleans take on/off, yes/no, true/false or 1/0. Hex values may be\n"
 "# written 18 or 0x18. INCLUDE <file> pulls in another file; [NAME] starts a\n"
 "# section whose keys get the NAME_ prefix ([SIO2] CHA = cmd is SIO2_CHA).\n"
+"# Lines starting with #: are the welcome text, shown before the first\n"
+"# MON> prompt (MON> WELCOME shows it again).\n"
 "#\n"
 "# Serial backends (any channel, printer or relay):\n"
 "#   cmd                      the cpmemu window\n"
@@ -361,8 +363,22 @@ int tooling_dump_default_cnf(void) {
 "#   modem:[opts]             Hayes modem emulation\n"
 "#   file:PATH                write to a file\n"
 "#   midi:[index]             a host MIDI device\n"
-"#   off                      nothing\n",
-        CPMEMU_VERSION);
+"#   off                      nothing\n"
+"\n"
+"#: **************************************************************\n"
+"#: * default - IMSAI 8080 with the FIF disk controller\n"
+"#: *\n"
+"#: * To boot CP/M:\n"
+"#: *   At MON> type: GO F800\n"
+"#: *   At >    type: BO\n"
+"#: * To return to the MON> prompt press: <Ctrl>\\\n"
+"#: * To exit CPMEMU press <Ctrl><Break>, or type QUIT at MON>\n"
+"#: * Monitor help at the MON> prompt:\n"
+"#: *   Type HELP\n"
+"#: *   Press <F1> - it is context sensitive: CARDS<F1>\n"
+"#: * WELCOME at MON> shows this text again.\n"
+"#: **************************************************************\n"
+        , CPMEMU_VERSION);
 
     for (int c = 0; c < card_desc_count(); c++) {
         const card_desc_t *d = card_desc_at(c);

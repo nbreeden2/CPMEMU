@@ -496,6 +496,7 @@ int main(int argc, char **argv) {
     if (g_config.has_autostart) {
         cpu_reset(g_config.autostart);
         log_status("AUTOSTART at %04X\n", g_config.autostart);
+        monitor_welcome_once();
     } else {
         cpu_reset(0x0000);
         control_event_monitor_entered("power-on");

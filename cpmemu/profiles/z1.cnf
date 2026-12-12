@@ -6,6 +6,23 @@
 #     cpmemu --profile z1
 # Then: GO C000 boots CP/M 2.2 - or GO E000 for the ZM1 chassis monitor.
 
+#: **************************************************************
+#: * z1 - Cromemco Z-1, 16FDC floppy
+#: *
+#: * To boot CP/M:
+#: *   At MON> type: GO C000
+#: *   Then press <Return>: RDOS waits for it before printing.
+#: *   "Preparing to boot ... Standby" pauses a few seconds;
+#: *   that is normal.
+#: * For the ZM1 chassis monitor type GO E000 instead.
+#: * To return to the MON> prompt press: <Ctrl>\
+#: * To exit CPMEMU press <Ctrl><Break>, or type QUIT at MON>
+#: * Monitor help at the MON> prompt:
+#: *   Type HELP
+#: *   Press <F1> - it is context sensitive: CARDS<F1>
+#: * WELCOME at MON> shows this text again.
+#: **************************************************************
+
 ROM = ..\rom\z1-boot.hex
 
 # ----- S-100 cards (all default OFF; this profile enables what it needs) -----

@@ -493,7 +493,20 @@ int config_instance_base(const char *name) {
     return -1;
 }
 
+/* Append one "#:" line's text to g_config.welcome, with CRLF. */
+static void welcome_add(const char *text) {
+    size_t old = g_config.welcome ? strlen(g_config.welcome) : 0;
+    size_t add = strlen(text);
+    char *p = realloc(g_config.welcome, old + add + 3);
+    if (!p) return;
+    memcpy(p + old, text, add);
+    memcpy(p + old + add, "\r\n", 3);
+    g_config.welcome = p;
+}
+
 int config_load(const char *path) {
+    free(g_config.welcome);
+    g_config.welcome = NULL;
     g_config.control_port = 13760;  /* default; overridden by CNF */
     g_config.sound_port   = 0xB0;   /* default; overridden by CNF */
     g_config.ptr300_port  = 0xF6;   /* default; overridden by CNF */
@@ -622,6 +635,13 @@ static int parse_one(const char *path, int depth) {
     while (fgets(line, sizeof line, f)) {
         lineno++;
         char *s = trim(line);
+        /* "#:" lines are the profile's welcome text: kept verbatim (one
+         * space after the marker dropped), a bare "#:" is a blank line.
+         * To anything else, older cpmemu included, they are comments. */
+        if (s[0] == '#' && s[1] == ':') {
+            welcome_add(s[2] == ' ' ? s + 3 : s + 2);
+            continue;
+        }
         if (*s == 0 || *s == '#' || *s == ';') continue;
 
         /* INCLUDE <relative-or-absolute path>: pull in another CNF

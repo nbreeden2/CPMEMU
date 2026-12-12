@@ -200,6 +200,16 @@ int monitor_show_message(const char *msg) {
     return 1;
 }
 
+static int g_welcome_shown;
+
+void monitor_welcome_once(void) {
+    if (g_welcome_shown) return;
+    g_welcome_shown = 1;
+    if (!g_config.welcome) return;
+    con_puts("\r\n");
+    con_puts(g_config.welcome);
+}
+
 /* "N new log messages (LOG to view)" before a prompt, if any arrived while
  * the console belonged to something else. Local console only, as above. */
 static void show_unseen(void) {
@@ -2344,6 +2354,16 @@ static int cmd_reset(const char *p) {
 }
 
 /* QUIT — exit the emulator cleanly. */
+/* MON> WELCOME: the profile's welcome text again. A command reply, so it
+ * goes to control-protocol clients as well. */
+static int cmd_welcome(const char *p) {
+    (void)p;
+    g_welcome_shown = 1;
+    if (g_config.welcome) mon_puts(g_config.welcome);
+    else mon_puts("this profile has no welcome text (\"#:\" lines)\r\n");
+    return MON_CONTINUE;
+}
+
 static int cmd_quit(const char *p) {
     while (*p == ' ' || *p == '\t') p++;
     if (*p != 0) { mon_puts("?\r\n"); return MON_CONTINUE; }
@@ -2541,6 +2561,7 @@ static const cmd_entry_t CMDS[] = {
     { "TRACE",    2, wrap_trace,     "TRACE [file | -]",                       "show / start / stop tracing",                  G_SYS  },
     { "LOG",      3, wrap_log,       "LOG [name] [n]",                         "last n (20) lines of logs\\cpmemu.log; name: DAZZLER SDI D7A SOUND TEK PANEL DISKVIEW", G_SYS },
     { "DOCS",     2, cmd_docs,       "DOCS [command | document]",              "open the manual in your web browser (F1 = DOCS for the word typed)", G_SYS },
+    { "WELCOME",  2, cmd_welcome,    "WELCOME",                                "show the profile's welcome text again",        G_SYS  },
     { "QUIT",     1, cmd_quit,       "QUIT (Q)",                               "exit emulator",                                G_SYS  },
     { "HELP",     1, cmd_help_disp,  "HELP (H, ?)",                            "this help",                                    G_SYS  },
 };
@@ -2890,6 +2911,7 @@ void monitor_enter(void) {
      * next instruction in the running program. */
     disasm_line(cpu.pc);
     trace_printf("MON: entered at PC=%04X halted=%d", cpu.pc, cpu.halted);
+    monitor_welcome_once();
 
     for (;;) {
         show_unseen();

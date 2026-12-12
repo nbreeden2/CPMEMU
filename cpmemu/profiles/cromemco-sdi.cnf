@@ -8,6 +8,18 @@
 # Then drive the SDI from CP/M with your own software (or use the sdi-demo
 # profile for the built-in colour-bar demo).
 
+#: **************************************************************
+#: * cromemco-sdi - Cromemco CP/M 2.2 with the SDI colour card
+#: *
+#: * CP/M boots by itself; the SDI window starts with it.
+#: * To return to the MON> prompt press: <Ctrl>\
+#: * To exit CPMEMU press <Ctrl><Break>, or type QUIT at MON>
+#: * Monitor help at the MON> prompt:
+#: *   Type HELP
+#: *   Press <F1> - it is context sensitive: CARDS<F1>
+#: * WELCOME at MON> shows this text again.
+#: **************************************************************
+
 ROM       = ..\rom\rdos252.hex
 AUTOSTART = C000
 

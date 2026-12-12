@@ -6,6 +6,20 @@
 #     cpmemu --profile altair
 # Boot CP/M at the MON> prompt: GO F800 (ALTMON) then *BOOT.
 
+#: **************************************************************
+#: * altair - MITS Altair 8800 with the 88-DCDD floppy
+#: *
+#: * To boot CP/M:
+#: *   At MON> type: GO F800
+#: *   At *    type: BOOT
+#: * To return to the MON> prompt press: <Ctrl>\
+#: * To exit CPMEMU press <Ctrl><Break>, or type QUIT at MON>
+#: * Monitor help at the MON> prompt:
+#: *   Type HELP
+#: *   Press <F1> - it is context sensitive: CARDS<F1>
+#: * WELCOME at MON> shows this text again.
+#: **************************************************************
+
 ROM = ..\rom\FDCBOOT-F800.HEX
 
 # ----- S-100 cards (all default OFF; this profile enables what it needs) -----

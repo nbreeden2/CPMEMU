@@ -15,6 +15,8 @@
 # Booleans take on/off, yes/no, true/false or 1/0. Hex values may be
 # written 18 or 0x18. INCLUDE <file> pulls in another file; [NAME] starts a
 # section whose keys get the NAME_ prefix ([SIO2] CHA = cmd is SIO2_CHA).
+# Lines starting with #: are the welcome text, shown before the first
+# MON> prompt (MON> WELCOME shows it again).
 #
 # Serial backends (any channel, printer or relay):
 #   cmd                      the cpmemu window
@@ -25,6 +27,20 @@
 #   file:PATH                write to a file
 #   midi:[index]             a host MIDI device
 #   off                      nothing
+
+#: **************************************************************
+#: * default - IMSAI 8080 with the FIF disk controller
+#: *
+#: * To boot CP/M:
+#: *   At MON> type: GO F800
+#: *   At >    type: BO
+#: * To return to the MON> prompt press: <Ctrl>\
+#: * To exit CPMEMU press <Ctrl><Break>, or type QUIT at MON>
+#: * Monitor help at the MON> prompt:
+#: *   Type HELP
+#: *   Press <F1> - it is context sensitive: CARDS<F1>
+#: * WELCOME at MON> shows this text again.
+#: **************************************************************
 
 # ===== System (CPU, ROM, boot, control port) =====
 # Global keys; no bus ports.

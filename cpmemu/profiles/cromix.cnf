@@ -6,6 +6,21 @@
 # 2 (hard disk) / 0 (hd0), then the date/time, then Login: system.
 #     cpmemu --profile cromix
 
+#: **************************************************************
+#: * cromix - Cromemco Cromix 11.27, 16FDC floppy + WDI-II hard disk
+#: *
+#: * Cromix boots by itself. Answer its questions:
+#: *   Root device: 2 (hard disk), then 0 (hd0)
+#: *   The date and time
+#: *   Login: system (no password)
+#: * To return to the MON> prompt press: <Ctrl>\
+#: * To exit CPMEMU press <Ctrl><Break>, or type QUIT at MON>
+#: * Monitor help at the MON> prompt:
+#: *   Type HELP
+#: *   Press <F1> - it is context sensitive: CARDS<F1>
+#: * WELCOME at MON> shows this text again.
+#: **************************************************************
+
 VERBOSE   = 0
 ROM       = ..\rom\rdos0308.hex
 AUTOSTART = C000

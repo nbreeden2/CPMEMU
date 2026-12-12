@@ -6,6 +6,18 @@
 # prompt.
 #     cpmemu --profile cdos
 
+#: **************************************************************
+#: * cdos - Cromemco CDOS 2.58, 16FDC floppy
+#: *
+#: * CDOS boots by itself; its prompt is A. (a dot, not >).
+#: * To return to the MON> prompt press: <Ctrl>\
+#: * To exit CPMEMU press <Ctrl><Break>, or type QUIT at MON>
+#: * Monitor help at the MON> prompt:
+#: *   Type HELP
+#: *   Press <F1> - it is context sensitive: CARDS<F1>
+#: * WELCOME at MON> shows this text again.
+#: **************************************************************
+
 VERBOSE   = 0
 ROM       = ..\rom\rdos0308.hex
 AUTOSTART = C000

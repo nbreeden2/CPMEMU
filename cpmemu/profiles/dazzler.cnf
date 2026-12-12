@@ -5,6 +5,20 @@
 #     cpmemu --profile dazzler
 # Boot CP/M at the MON> prompt: GO F800 then BO.
 
+#: **************************************************************
+#: * dazzler - IMSAI 8080 with the Cromemco Dazzler
+#: *
+#: * To boot CP/M:
+#: *   At MON> type: GO F800
+#: *   At >    type: BO
+#: * To return to the MON> prompt press: <Ctrl>\
+#: * To exit CPMEMU press <Ctrl><Break>, or type QUIT at MON>
+#: * Monitor help at the MON> prompt:
+#: *   Type HELP
+#: *   Press <F1> - it is context sensitive: CARDS<F1>
+#: * WELCOME at MON> shows this text again.
+#: **************************************************************
+
 ROM       = ..\rom\memon80.hex
 CPU_SPEED = 4
 FIF_DISKMAP = ..\disks\FIF\diskmap.json

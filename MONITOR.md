@@ -193,8 +193,8 @@ The third line is a disassembly of the instruction at the current PC —
 the instruction that *would* execute next if you typed `GO`, or the
 `HALT` that just stopped you.
 
-**Ctrl-Break** (Ctrl-ScrollLock on most Windows keyboards) exits the
-emulator cleanly. **Ctrl-C** is passed through to CP/M, same as a
+**Ctrl-Break** exits the emulator cleanly, from CP/M or from `MON>`;
+at `MON>`, `QUIT` (or `Q`) does the same. **Ctrl-C** is passed through to CP/M, same as a
 physical terminal.
 
 ---
@@ -1636,6 +1636,20 @@ Exits the emulator cleanly (FIF disconnect, trace flushed, console
 restored). Ctrl-Break at any time does the same thing. `Q` alone is
 the documented one-char shortcut.
 
+#### `WELCOME` — show the profile's welcome text
+
+```
+WE
+WELCOME
+```
+
+Shows the profile's welcome text again: the `#:` lines of its `.cnf`,
+which cpmemu prints once, just before the first `MON>` prompt (or before
+the machine starts, for a profile with `AUTOSTART`). Every shipped
+profile's welcome text gives its boot steps, how to get back to `MON>`,
+and how to exit. A profile without `#:` lines says so. GUIDE.md section 4
+describes the `#:` lines.
+
 #### `HELP` — help
 
 ```
@@ -1901,6 +1915,7 @@ are ambiguous and need more (`RES` and `REG`; `CART` and `CARD`/
 | `RESTORE` | `[REST]` | `REST folder` | Restore CPU + RAM from folder |
 | `TRACE` | `[TR]` | `TR`, `TR file`, `TR -` | Trace on/off |
 | `LOG` | `[LOG]` | `LOG`, `LOG n`, `LOG name [n]` | Show the background-message log, or a companion's |
+| `WELCOME` | `[WE]` | `WE`, `WELCOME` | Show the profile's welcome text again |
 | `QUIT` | `[Q]` | `Q`, `QU`, `QUIT` | Quit emulator |
 | `HELP` | `[H]` | `H`, `?`, `HE`, `HELP` | Help (categorized listing) |
 | `DOCS` | `[DO]` | `DO`, `DO command`, `DO name` | Open the manual in your web browser (also F1) |

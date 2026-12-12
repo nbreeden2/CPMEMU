@@ -23,4 +23,9 @@ int  monitor_is_active(void);
  * clients don't see it. */
 int  monitor_show_message(const char *msg);
 
+/* The profile's welcome text ("#:" lines, g_config.welcome), the first
+ * time only: before the first MON> prompt, or by main.c before an
+ * AUTOSTART run. Local console only. MON> WELCOME shows it again. */
+void monitor_welcome_once(void);
+
 #endif

@@ -334,6 +334,11 @@ typedef struct {
     int       frontpanel_autostart;
     int       diskview_autostart;
     char     *sound_cart;
+    /* Welcome text: the profile's "#:" lines (INCLUDEd files too), joined
+     * with CRLF, each line ending in CRLF. NULL when there are none.
+     * Shown before the first MON> prompt (or before an AUTOSTART run)
+     * and by MON> WELCOME. */
+    char     *welcome;
 } cpmemu_config_t;
 
 extern cpmemu_config_t g_config;
