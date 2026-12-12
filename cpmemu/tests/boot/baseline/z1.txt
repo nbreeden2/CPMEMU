@@ -10,7 +10,7 @@ C2AB  B3           OR E
 MON> CARDS
   Cromemco TU-ART 0A  ports: 00-03 05-09
   Cromemco 16FDC      ports: 04 30-34
-  IMSAI CP-A          ports: FF
+  Programmed I/O      ports: FF
   Z80pack MMU         ports: 40 F3
 MON> 
 
@@ -21,7 +21,7 @@ MON>
 CARDS
   Cromemco TU-ART 0A  ports: 00-03 05-09
   Cromemco 16FDC      ports: 04 30-34
-  IMSAI CP-A          ports: FF
+  Programmed I/O      ports: FF
   Z80pack MMU         ports: 40 F3
 MON> 
 [note] killed (no clean exit)

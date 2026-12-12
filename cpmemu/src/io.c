@@ -192,8 +192,20 @@ static void cpa_deserialize(FILE *f) {
     g_switches = (uint8_t)sw;
 }
 
+/* What MON> CARDS calls the port FF card. On an Altair panel port FF is
+ * only the sense switches (nothing answers OUT FF); on the IMSAI and
+ * the Z-1 (which uses the IMSAI panel) it is the sense switches in and
+ * the PROGRAMMED OUTPUT lights out, so it takes the IMSAI's wording.
+ * The card's `name` stays "IMSAI CP-A": SAVE files key on it. */
+static const char *cpa_label(void) {
+    if (g_config.frontpanel_enabled && g_config.frontpanel_model == 1)
+        return "Sense switches";
+    return "Programmed I/O";
+}
+
 static s100_card_t cpa_card = {
     .name        = "IMSAI CP-A",
+    .label       = cpa_label,
     .port_in     = cpa_port_in,
     .port_out    = cpa_port_out,
     .serialize   = cpa_serialize,

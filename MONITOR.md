@@ -359,11 +359,26 @@ CARD       list every registered card and the I/O ports it claims
 
 Walks the `s100_register` list in registration order. Contiguous
 port ranges are collapsed (`02-05 08`) so cards with many ports
-stay readable. Cards that expose a `.status` callback (currently
-just SOUND, showing whether the audio player is connected) get
-their status string appended after the port list. Memory ranges
+stay readable. Cards that report a status (SOUND, the SDI, the
+front panel and others) show it after the port list. Memory ranges
 aren't shown today — no card claims one yet; the column will
 appear when one does.
+
+```
+MON> CARDS
+  Altair 88-2SIO      ports: 10-13
+  Sense switches      ports: FF
+  Altair 88-DCDD      ports: 08-0A
+  FRONTPANEL          altair panel, display 127.0.0.1:13785 connected, power on
+```
+
+The port FF card is named after the front panel in use. Under an
+Altair panel it is **Sense switches**: IN FF reads them and nothing
+answers OUT FF. Under the IMSAI or Z-1 panel, or with `CPA = on` and
+no graphical panel, it is **Programmed I/O**: the sense switches in
+and the PROGRAMMED OUTPUT lights out. Either way it is the one port
+the front panel uses. FRONTPANEL and DISKVIEW are links to companion
+programs, not boards, so they own no ports and show only their status.
 
 After the card list, one line per port that more than one card
 decodes. On a real S-100 bus every selected board sees an `OUT`, and an

@@ -54,6 +54,11 @@ typedef struct s100_card {
      * (with a warning) rather than failing the whole restore. */
     void    (*serialize)  (FILE *f);
     void    (*deserialize)(FILE *f);
+    /* Optional name for MON> CARDS when it should differ from `name`.
+     * `name` stays fixed because SAVE files and the startup checks key
+     * on it; label() can follow the configuration (the port FF card
+     * reads "Sense switches" under an Altair panel). NULL = use name. */
+    const char *(*label)(void);
 } s100_card_t;
 
 /* Prepare the registry. Called once at startup before any cards. */
@@ -97,6 +102,8 @@ void s100_tick_all    (void);
  * Order matches s100_register call order. */
 int                  s100_card_count(void);
 const s100_card_t   *s100_card_at(int idx);
+/* The name MON> CARDS shows: label() when the card has one, else name. */
+const char          *s100_card_label(const s100_card_t *c);
 /* Cards claiming `port`: how many, the card index (0..count-1) of the
  * k-th one (-1 if none), whether card `idx` is among them, and whether
  * the port is shared by design (all owners in one share group). */

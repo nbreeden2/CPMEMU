@@ -6,6 +6,10 @@ Newest first.
 ## 1.5 - unreleased
 
 Monitor
+  - MON> CARDS names the port FF card after the front panel: "Sense
+    switches" on an Altair, "Programmed I/O" on the IMSAI and Z-1 (it
+    read "IMSAI CP-A" on every machine). Cards with no ports, such as
+    FRONTPANEL and DISKVIEW, show their status without "ports: (none)".
   - Welcome text: lines starting with #: in a profile are printed just
     before the first MON> prompt (or before the machine starts, for an
     AUTOSTART profile). Every shipped profile, and CPMEMU.CNF, now has

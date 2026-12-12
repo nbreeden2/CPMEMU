@@ -197,6 +197,12 @@ int s100_card_count(void) {
     return all_count;
 }
 
+const char *s100_card_label(const s100_card_t *c) {
+    const char *s = (c && c->label) ? c->label() : NULL;
+    if (s && *s) return s;
+    return (c && c->name) ? c->name : "(unnamed)";
+}
+
 const s100_card_t *s100_card_at(int idx) {
     if (idx < 0 || idx >= all_count) return NULL;
     return all_cards[idx];

@@ -1769,7 +1769,20 @@ static void cmd_cards(const char *p) {
         const s100_card_t *c = s100_card_at(i);
         /* %-19s: widest current card name is "Cromemco TU-ART 0A" (18
          * chars). Bump if a longer one is added. */
-        mon_printf("  %-19s ports:", c->name ? c->name : "(unnamed)");
+        mon_printf("  %-19s", s100_card_label(c));
+
+        /* Cards with no ports (FRONTPANEL, DISKVIEW: links to companion
+         * programs) skip the "ports:" field; their status takes its place. */
+        int owns = 0;
+        for (int port = 0; port < 256 && !owns; port++)
+            if (s100_port_owned_by((uint8_t)port, i)) owns = 1;
+        if (!owns) {
+            const char *s = c->status ? c->status() : NULL;
+            if (s && *s) { mon_puts(" "); mon_puts(s); }
+            mon_puts("\r\n");
+            continue;
+        }
+        mon_puts(" ports:");
 
         int run_start = -1, last = -1, any = 0;
         for (int port = 0; port < 256; port++) {
@@ -1787,7 +1800,6 @@ static void cmd_cards(const char *p) {
             else                   mon_printf(" %02X-%02X", run_start, last);
             any = 1;
         }
-        if (!any) mon_puts(" (none)");
 
         /* Optional one-line status from the card (e.g. "[player connected]"
          * for the SOUND card). Skipped when the card doesn't expose one. */
@@ -1811,8 +1823,7 @@ static void cmd_cards(const char *p) {
         for (k = 0; k < cnt; k++) {
             const s100_card_t *c =
                 s100_card_at(s100_port_owner_at((uint8_t)port, k));
-            mon_printf("%s %s", k ? "," : "",
-                       (c && c->name) ? c->name : "(unnamed)");
+            mon_printf("%s %s", k ? "," : "", s100_card_label(c));
         }
         mon_puts(s100_port_shared_by_design((uint8_t)port)
                  ? "  [by design]\r\n" : "  [OVERLAP]\r\n");
