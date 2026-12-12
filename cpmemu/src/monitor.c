@@ -113,9 +113,15 @@ static void con_puts(const char *s);
  * Key escape sequences (arrows, F-keys: ESC O x, ESC [ ... final) are
  * swallowed whole rather than typed into the line. F1 at the main MON>
  * prompt turns the line into "DOCS <first word typed>" and enters it:
- * the manual, at that command's section. */
+ * the manual, at that command's section.
+ *
+ * A line longer than the buffer is refused, not cut short: the first
+ * character that doesn't fit rings the bell, the rest are dropped, and
+ * Enter prints "? line too long" and returns an empty line, so nothing
+ * half-typed runs. */
 static size_t mon_readline(char *buf, size_t bufsz) {
     size_t n = 0;
+    int over = 0;
     g_rl_buf = buf;
     g_rl_len = 0;
     for (;;) {
@@ -167,10 +173,16 @@ static size_t mon_readline(char *buf, size_t bufsz) {
         }
         if (c == '\r' || c == '\n') {
             mon_puts("\r\n");
+            if (over) {
+                mon_printf("? line too long (at most %u characters)\r\n",
+                           (unsigned)(bufsz - 1));
+                n = 0;
+            }
             buf[n] = 0;
             return n;
         }
         if (c == 0x08 || c == 0x7F) {           /* BS / DEL */
+            if (over) continue;                 /* the line is refused anyway */
             if (n > 0) { n--; mon_puts("\b \b"); }
             g_rl_len = n;
             continue;
@@ -179,6 +191,9 @@ static size_t mon_readline(char *buf, size_t bufsz) {
         if (n + 1 < bufsz) {
             buf[n++] = (char)c;
             mon_tx(c);
+        } else if (!over) {
+            over = 1;
+            mon_tx(0x07);                       /* bell: this one didn't fit */
         }
         g_rl_len = n;
     }
@@ -394,7 +409,7 @@ static void cmd_deposit(const char *p) {
     int first_digits = (int)(after - tok);
 
     uint16_t write_addr;
-    uint8_t  buf[64];
+    uint8_t  buf[128];
     int      count = 0;
 
     if (first_digits >= 3) {
@@ -989,7 +1004,7 @@ static void cmd_search(const char *p) {
     q = parse_hex_prefix(p, &end);   if (!q) { mon_puts("?\r\n"); return; }
     p = q;
 
-    uint8_t pat[64];
+    uint8_t pat[128];
     int pn = 0;
     for (;;) {
         while (*p == ' ' || *p == '\t') p++;
@@ -2877,7 +2892,7 @@ static int g_monitor_active = 0;
 int monitor_is_active(void) { return g_monitor_active; }
 
 void monitor_enter(void) {
-    char line[64];
+    char line[256];
 
     g_monitor_active = 1;
     mon_puts("\r\n*** MONITOR ***\r\n");

@@ -40,12 +40,17 @@ void tty_set_tx_tap(void (*cb)(uint8_t)) { tx_tap = cb; }
  * convention for "quit to debugger" and is not used by CP/M apps. */
 #define TTY_BREAK_KEY 0x1C
 
-/* Simple ring buffer for pushed-back input */
-#define RX_BUFSZ 256
+/* Simple ring buffer for pushed-back input. Big enough for a pasted MON>
+ * line (256) or a control-port console.input many times over; the pump
+ * below leaves input with Windows when the ring is full rather than
+ * dropping it. A control-port injection beyond the free space is still
+ * dropped (it can't be pushed back). */
+#define RX_BUFSZ 4096
 static uint8_t rx_buf[RX_BUFSZ];
 static int rx_head = 0, rx_tail = 0;
 
 static int rx_empty(void)    { return rx_head == rx_tail; }
+static int rx_free(void)     { return (rx_tail - rx_head - 1 + RX_BUFSZ) % RX_BUFSZ; }
 static void rx_put(uint8_t b) {
     int next = (rx_head + 1) % RX_BUFSZ;
     if (next == rx_tail) return;
@@ -97,7 +102,9 @@ static int push_vk_sequence(WORD vk) {
 static void pump_input_impl(void) {
     if (in_is_console) {
         DWORD n = 0;
-        while (GetNumberOfConsoleInputEvents(h_in, &n) && n > 0) {
+        /* 8 = room for the longest escape a key maps to; with less, the
+         * events wait in the console queue until the ring drains. */
+        while (rx_free() >= 8 && GetNumberOfConsoleInputEvents(h_in, &n) && n > 0) {
             INPUT_RECORD ir;
             DWORD r = 0;
             if (!ReadConsoleInputA(h_in, &ir, 1, &r) || r == 0) break;
@@ -116,9 +123,11 @@ static void pump_input_impl(void) {
         /* Pipe — PeekNamedPipe tells us how many bytes are ready. */
         DWORD avail = 0;
         if (!PeekNamedPipe(h_in, NULL, 0, NULL, &avail, NULL)) return;
-        while (avail > 0) {
+        while (avail > 0 && rx_free() > 0) {
             uint8_t buf[64];
+            DWORD room = (DWORD)rx_free();
             DWORD want = avail > sizeof buf ? sizeof buf : avail;
+            if (want > room) want = room;   /* the rest stays in the pipe */
             DWORD got = 0;
             if (!ReadFile(h_in, buf, want, &got, NULL) || got == 0) break;
             for (DWORD i = 0; i < got; i++) {

@@ -1853,6 +1853,10 @@ are ambiguous and need more (`RES` and `REG`; `CART` and `CARD`/
 `CARDS`; `LOA`, `LOG` and `LOGI` for `LOAD`, `LOG` and `LOGIO`). `Q`,
 `H`, and `?` are accepted as one-character forms.
 
+A command line holds up to 255 characters. Typing past that rings the
+bell; Enter then prints `? line too long` and runs nothing, so a cut-off
+command never runs.
+
 #### Execution
 
 | Command | Min | Forms | Purpose |

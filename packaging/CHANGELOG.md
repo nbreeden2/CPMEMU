@@ -11,6 +11,12 @@ Monitor
     AUTOSTART profile). Every shipped profile, and CPMEMU.CNF, now has
     one giving its boot steps, Ctrl-\ for MON>, Ctrl-Break or QUIT to
     exit, and HELP / F1. New MON> WELCOME command shows it again.
+  - MON> command lines can be up to 255 characters (was 63, and longer
+    lines were cut off without a word - a long DEPOSIT lost bytes, a long
+    SAVE path saved somewhere else). A longer line rings the bell and is
+    refused with "? line too long". DEPOSIT and SEARCH take up to 128
+    bytes. Fixed: typing or pasting faster than the emulator reads (or a
+    long control-port console.input) could drop characters past 255.
   - Quieter MON> prompt: "display connected" and other good-news
     messages that arrive after start-up now go only to logs\cpmemu.log
     instead of printing above MON>. Drops, failures and the front
