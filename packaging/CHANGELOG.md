@@ -6,6 +6,10 @@ Newest first.
 ## 1.5 - unreleased
 
 Monitor
+  - Quieter MON> prompt: "display connected" and other good-news
+    messages that arrive after start-up now go only to logs\cpmemu.log
+    instead of printing above MON>. Drops, failures and the front
+    panel's POWER switch still show.
   - New MON> DISK [n] command: for each disk controller (IMSAI FIF with
     FIF = internal, MITS 88-DCDD, Cromemco 16FDC, Cromemco WDI-II) it
     lists the drives with their geometry, image and head position, then

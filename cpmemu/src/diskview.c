@@ -288,7 +288,7 @@ static void on_connected(void) {
     V.sent_any = 0;
     V.seq = da_seq();                     /* no backlog from before the window */
     V.dropped = 0;
-    bglog("diskview: connected to %s:%u\n", V.host, V.port);
+    bglog_info("diskview: connected to %s:%u\n", V.host, V.port);
     trace_printf("DISKVIEW: connected to %s:%u", V.host, V.port);
 
     send_hello();

@@ -1560,7 +1560,9 @@ Some things happen at unpredictable times: a display window connects or
 drops, the modem rings, a serial link fails, the front panel's POWER
 switch is pressed. cpmemu writes each one, with the time, to
 `logs\cpmemu.log` next to `cpmemu.exe` (a new file every start). Whether
-you also see it depends on what owns the console:
+you also see it depends on what owns the console. Good news after
+start-up (a display connected, the modem answered) goes only to the log;
+the rules below are for problems and the POWER switch:
 
 - **During start-up** it prints as it always has.
 - **At the `MON>` prompt** it prints, and the prompt is redrawn below it

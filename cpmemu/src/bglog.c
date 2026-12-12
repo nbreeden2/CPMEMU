@@ -57,12 +57,9 @@ int bglog_take_unseen(void) {
     return n;
 }
 
-void bglog(const char *fmt, ...) {
+static void bglog_v(int info, const char *fmt, va_list ap) {
     char msg[512];
-    va_list ap;
-    va_start(ap, fmt);
     vsnprintf(msg, sizeof msg, fmt, ap);
-    va_end(ap);
     size_t n = strlen(msg);
     while (n && (msg[n - 1] == '\n' || msg[n - 1] == '\r')) msg[--n] = 0;
 
@@ -76,7 +73,21 @@ void bglog(const char *fmt, ...) {
 
     if (!g_live) {
         fprintf(stderr, "%s\n", msg);
-    } else if (!monitor_show_message(msg)) {
+    } else if (!info && !monitor_show_message(msg)) {
         g_unseen++;
     }
+}
+
+void bglog(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    bglog_v(0, fmt, ap);
+    va_end(ap);
+}
+
+void bglog_info(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    bglog_v(1, fmt, ap);
+    va_end(ap);
 }

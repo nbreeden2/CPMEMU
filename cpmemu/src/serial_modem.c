@@ -575,7 +575,7 @@ static void try_accept_inbound(mm_t *m) {
     m->last_ring_ms    = 0;       /* fire first RING immediately */
     m->rings_emitted   = 0;
 
-    bglog("serial_modem: inbound caller - ringing\n");
+    bglog_info("serial_modem: inbound caller - ringing\n");
 }
 
 /* Drive ringing state: emit RING\r\n at cadence, watch for caller
@@ -638,7 +638,7 @@ static void pump_ringing(mm_t *m) {
         m->rings_emitted = 0;
         m->last_ring_ms  = 0;
         emit_result(m, MR_CONNECT);
-        bglog("serial_modem: auto-answered after %u rings\n",
+        bglog_info("serial_modem: auto-answered after %u rings\n",
                 (unsigned)m->s_regs[0]);
     }
 }

@@ -649,7 +649,7 @@ static void sdi_tick(void) {
             sdi.last_disp_page = -1;
             sdi.last_frame_ms = 0;     /* ... on the next pass, immediately  */
             sdi.last_full_ms = now;
-            bglog("sdi: display connected at %s:%d\n",
+            bglog_info("sdi: display connected at %s:%d\n",
                     sdi.host, sdi.port_tcp);
         }
         return;

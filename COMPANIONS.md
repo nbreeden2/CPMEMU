@@ -351,6 +351,11 @@ started or skipped) go through one function, which:
 
 Startup messages printed before the first `MON>` stay as they are.
 
+Good news (a display or the disk view connected, the modem rang or
+answered, a companion's stolen focus given back) goes to the log only once
+`MON>` is up: not printed, not counted. Problems (a drop, an unreachable
+display, a failed serial link) and the POWER switch still show.
+
 ### 8.4 Reading the logs
 
 - `MON> LOG` shows the last 20 lines of `cpmemu.log`. `MON> LOG DAZZLER`
@@ -371,6 +376,9 @@ Startup messages printed before the first `MON>` stay as they are.
   fail or can't connect, the modem's inbound ring / answer / hang-up, and
   COM-port read / write failures. Start-up messages and the replies to
   MON> commands are unchanged.
+- `bglog_info()` is the same, for the good news above: after
+  `bglog_go_live()` it writes the log only. Used for display / disk-view
+  connected, modem ringing / auto-answered, focus given back.
 - The redraw (`monitor_show_message`) goes to the local console only.
   Control-protocol clients wait for `MON> ` in `monitor.output`, so a
   redrawn prompt must not reach them. The "N new log messages" line is

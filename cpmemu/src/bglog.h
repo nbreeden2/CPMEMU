@@ -27,6 +27,12 @@ void bglog_go_live(void);
  * optional. */
 void bglog(const char *fmt, ...);
 
+/* Like bglog, for good news nobody needs interrupting for (a display
+ * connected, the modem answered): once live it goes to logs\cpmemu.log
+ * only - not printed at MON>, not counted as unseen. Before
+ * bglog_go_live it prints to stderr like bglog. */
+void bglog_info(const char *fmt, ...);
+
 /* How many messages were logged without being shown since the last call;
  * resets the count. */
 int bglog_take_unseen(void);

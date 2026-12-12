@@ -260,7 +260,7 @@ static void on_connected(void) {
     g_panel_active = 1;
     P.rx_len = 0;
     clear_hist();
-    bglog("frontpanel: connected to %s:%u (%s panel)\n",
+    bglog_info("frontpanel: connected to %s:%u (%s panel)\n",
             P.host, P.port, g_model_names[P.model]);
     trace_printf("FRONTPANEL: connected to %s:%u", P.host, P.port);
 

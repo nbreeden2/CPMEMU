@@ -254,10 +254,11 @@ void autostart_companions(void) {
         }
         Sleep(100);
     }
-    if (moved)
-        bglog(back ? "autostart: a companion window took focus; gave it back"
-                   : "autostart: a companion window took focus and Windows "
-                     "would not give it back");
+    if (moved && back)
+        bglog_info("autostart: a companion window took focus; gave it back");
+    else if (moved)
+        bglog("autostart: a companion window took focus and Windows "
+              "would not give it back");
 }
 
 /* Connect to 127.0.0.1:port and hang up at once. */
