@@ -33,6 +33,7 @@
 #include <ws2tcpip.h>
 
 #include <SDL3/SDL.h>
+#include "winpos.h"   /* ../common: reopen where last left */
 
 #include <stdio.h>
 #include <stdint.h>
@@ -321,6 +322,13 @@ int main(int argc, char **argv) {
      * 2x scale (still readable); at lower resolutions it gets chunkier. */
     SDL_SetWindowMinimumSize(win, 256, 256);
 
+    /* Reopen at the size and place the window last had. */
+    static winpos_t wp;
+    char wpkey[8];
+    snprintf(wpkey, sizeof wpkey, "%u", (unsigned)port);
+    winpos_open(&wp, "dazzler-display", wpkey, 0);
+    winpos_apply(&wp, win);
+
     SDL_Renderer *ren = SDL_CreateRenderer(win, NULL);
     if (!ren) {
         fprintf(stderr, "SDL_CreateRenderer: %s\n", SDL_GetError());
@@ -354,10 +362,12 @@ int main(int argc, char **argv) {
         /* SDL event pump — essential for the window to stay responsive. */
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
+            winpos_event(&wp, &ev);
             if (ev.type == SDL_EVENT_QUIT) running = 0;
             else if (ev.type == SDL_EVENT_KEY_DOWN &&
                      ev.key.key == SDLK_ESCAPE) running = 0;
         }
+        winpos_tick(&wp);
 
         /* Accept one client at a time. */
         if (csock == INVALID_SOCKET) {
@@ -467,6 +477,7 @@ int main(int argc, char **argv) {
     closesocket(lsock);
     if (tex) SDL_DestroyTexture(tex);
     SDL_DestroyRenderer(ren);
+    winpos_close(&wp);
     SDL_DestroyWindow(win);
     SDL_Quit();
     WSACleanup();

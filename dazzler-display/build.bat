@@ -85,7 +85,7 @@ rem doesn't pop a separate console window. main.c attaches to the
 rem parent console (when one exists) so diagnostic output is still
 rem visible when launched directly from a shell.
 cl /nologo /W3 /O2 /D_CRT_SECURE_NO_WARNINGS ^
-   /I "%SDL2_DIR%\include" ^
+   /I "%SDL2_DIR%\include" /I ..\common ^
    /Fe:build\dazzler-display.exe /Fo:build\\ ^
    src\main.c ^
    /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup ^

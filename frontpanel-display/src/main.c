@@ -27,6 +27,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "winpos.h"   /* ../common: reopen where last left */
 #include "fp/frontpanel.h"
 #include "fp/lpanel.h"
 #include "compat/SDL_mixer.h"
@@ -364,6 +365,7 @@ static void usage(void) {
 static char g_base[1024];
 static int  g_width, g_want_3d, g_port;
 static int  g_loaded = 0;
+static winpos_t g_wp;                  /* window place memory */
 
 static void set_title(const char *state) {
     char title[160];
@@ -372,7 +374,7 @@ static void set_title(const char *state) {
 }
 
 static int load_panel(const model_t *m) {
-    if (g_loaded) { fp_quit(); g_loaded = 0; }
+    if (g_loaded) { winpos_close(&g_wp); fp_quit(); g_loaded = 0; }
     g_model = m;
     int use_3d = g_want_3d && m->has_3d;
     char root[1200];
@@ -394,6 +396,14 @@ static int load_panel(const model_t *m) {
     if (panel->window_ysize > 0) {
         float r = (float)panel->window_xsize / (float)panel->window_ysize;
         SDL_SetWindowAspectRatio(panel->window, r, r);
+    }
+    /* Reopen at the size and place this panel's window last had. Each
+     * model (and 2D/3D) has its own shape, so each keeps its own place. */
+    {
+        char wpkey[32];
+        SDL_snprintf(wpkey, sizeof wpkey, "%d-%s%s", g_port, m->name, use_3d ? "-3d" : "");
+        winpos_open(&g_wp, "frontpanel-display", wpkey, g_script != NULL);
+        winpos_apply(&g_wp, panel->window);
     }
     g_loaded = 1;
     printf("frontpanel-display: %s panel%s\n", m->title, use_3d ? " (3D)" : "");
@@ -598,7 +608,8 @@ int main(int argc, char **argv) {
     Uint64 next_tick = SDL_GetTicks() + 1000;
     while (!g_quit) {
         SDL_Event ev;
-        while (SDL_PollEvent(&ev)) fp_procEvent(&ev);
+        while (SDL_PollEvent(&ev)) { winpos_event(&g_wp, &ev); fp_procEvent(&ev); }
+        winpos_tick(&g_wp);
 
         script_step(SDL_GetTicks());
         if (g_demo) demo_frame();
@@ -637,7 +648,7 @@ int main(int argc, char **argv) {
 
     if (g_peer != INVALID_SOCKET)   closesocket(g_peer);
     if (g_listen != INVALID_SOCKET) closesocket(g_listen);
-    if (g_loaded) fp_quit();
+    if (g_loaded) { winpos_close(&g_wp); fp_quit(); }
     fpc_audio_close();
     SDL_Quit();
     return 0;

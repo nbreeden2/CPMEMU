@@ -25,6 +25,7 @@
 #include <ws2tcpip.h>
 
 #include <SDL3/SDL.h>
+#include "winpos.h"   /* ../common: reopen where last left */
 
 #include <stdio.h>
 #include <stdint.h>
@@ -708,6 +709,10 @@ static float slider_frac_from_value(uint8_t v) {
     return (float)((int)(int8_t)v + 128) / 255.0f;
 }
 
+/* Window place memory (../common/winpos.h), keyed by the TCP port. */
+static winpos_t g_wp;
+static int      g_wp_port;
+
 static int ui_init(void) {
     if (!cfg_show_widget) return 0;
 
@@ -739,6 +744,14 @@ static int ui_init(void) {
      * just shows latched bytes. Throttle render via our own 60 fps
      * cap in the main loop instead. */
     SDL_SetRenderVSync(g_renderer, 0);
+
+    /* Reopen at the size and place the window last had. */
+    {
+        char wpkey[8];
+        snprintf(wpkey, sizeof wpkey, "%d", g_wp_port);
+        winpos_open(&g_wp, "d7a-player", wpkey, 0);
+        winpos_apply(&g_wp, g_window);
+    }
     printf("ui: window %dx%d opened\n", WINDOW_W, WINDOW_H);
     fflush(stdout);
     return 0;
@@ -746,7 +759,7 @@ static int ui_init(void) {
 
 static void ui_shutdown(void) {
     if (g_renderer) { SDL_DestroyRenderer(g_renderer); g_renderer = NULL; }
-    if (g_window)   { SDL_DestroyWindow  (g_window);   g_window   = NULL; }
+    if (g_window)   { winpos_close(&g_wp); SDL_DestroyWindow(g_window); g_window = NULL; }
 }
 
 static void ui_render(void) {
@@ -895,7 +908,9 @@ static void slider_set(int ch, uint8_t v) {
 static int ui_pump(void) {
     if (!g_renderer) return 0;
     SDL_Event e;
+    winpos_tick(&g_wp);
     while (SDL_PollEvent(&e)) {
+        winpos_event(&g_wp, &e);
         switch (e.type) {
         case SDL_EVENT_QUIT:
             return 1;
@@ -1343,6 +1358,7 @@ int main(int argc, char **argv) {
 
     if (audio_init() != 0) return 1;
     if (g_beep_on_start) audio_play_startup_beep();
+    g_wp_port = port;
     if (ui_init() != 0) return 1;
 
     /* Open the live-input serial bridge if --serial was given. Fail hard

@@ -28,6 +28,7 @@
 #include <windows.h>
 
 #include <SDL3/SDL.h>
+#include "winpos.h"   /* ../common: reopen where last left */
 #include <SDL3/SDL_main.h>
 
 #include <math.h>
@@ -951,6 +952,14 @@ int main(int argc, char **argv) {
     SDL_SetRenderLogicalPresentation(g_ren, VIEW_W, VIEW_H, SDL_LOGICAL_PRESENTATION_LETTERBOX);
     SDL_SetRenderVSync(g_ren, 1);
 
+    /* Reopen at the size and place the window last had (never in a
+     * scripted test: those keep the default window and leave the file). */
+    static winpos_t wp;
+    char wpkey[8];
+    snprintf(wpkey, sizeof wpkey, "%d", g_port);
+    winpos_open(&wp, "disk-display", wpkey, g_script != NULL);
+    winpos_apply(&wp, g_win);
+
     model_reset();
     if (g_demo) demo_init();
     printf("disk-display: %s\n", g_demo ? "demo" : "listening");
@@ -958,7 +967,9 @@ int main(int argc, char **argv) {
 
     while (!g_quit) {
         SDL_Event ev;
+        winpos_tick(&wp);
         while (SDL_PollEvent(&ev)) {
+            winpos_event(&wp, &ev);
             if (ev.type == SDL_EVENT_QUIT) g_quit = 1;
             else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_LEFT) {
                 SDL_ConvertEventToRenderCoordinates(g_ren, &ev);
@@ -986,6 +997,7 @@ int main(int argc, char **argv) {
     if (g_listen != INVALID_SOCKET) closesocket(g_listen);
     model_reset();
     SDL_DestroyRenderer(g_ren);
+    winpos_close(&wp);
     SDL_DestroyWindow(g_win);
     SDL_Quit();
     return 0;

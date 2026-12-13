@@ -16,6 +16,7 @@ Status: agreed with Neil 2026-12-02. All six steps built (section 12).
 10. Retiring the splash screen and the generated GameNight.bat
 11. Open questions
 12. Implementation order
+13. Window places (every companion follows this)
 
 ## 1. Why
 
@@ -552,3 +553,48 @@ Each step builds, passes the existing tests, and is committed on its own.
      `build\` started all five companions, each logged its output, the
      foreground window stayed put, and all closed on `QUIT` with no `_MEI`
      folder left.
+
+## 13. Window places (every companion follows this)
+
+Every companion window reopens at the size and place it had when the
+program last ran, maximized if it was. Added 2026-12-13 for
+dazzler-display, sdi-display, tek-display, disk-display,
+frontpanel-display and d7a-player.
+
+**Any new companion program must do the same**, using the shared
+header `common/winpos.h` (add `/I ..\common` to its `build.bat`):
+
+```c
+#include "winpos.h"
+static winpos_t wp;
+winpos_open(&wp, "my-display", port_string, test_mode);
+win = SDL_CreateWindow(...);        /* at the default size */
+winpos_apply(&wp, win);
+/* event loop:   winpos_event(&wp, &ev);   once per pass: winpos_tick(&wp); */
+winpos_close(&wp);                  /* before SDL_DestroyWindow */
+```
+
+How it behaves:
+
+- **Where:** `<program>.window`, a small text file beside the exe, one
+  line per instance key: `key x y width height maximized`. Delete it to
+  go back to the defaults. A folder that can't be written to just means
+  the default window every time.
+- **Key:** the TCP port, so two copies on different ports keep separate
+  places. Tek adds `-square` for the 1024-line canvas and uses the COM
+  port name with `--serial`; the front panel adds the model
+  (`13785-altair`), because each panel has its own shape.
+- **One layout for every profile.** The Dazzler window sits in the same
+  place whichever profile started it.
+- **Saved as you go:** half a second after a move or resize settles, not
+  only at exit, because cpmemu may end a companion without a clean
+  close.
+- **Off-screen guard:** a saved place that is no longer on any display
+  (an undocked laptop) is ignored and the default is used.
+- **Tests never touch it:** pass `test_mode = 1` for `--test-script` or
+  any hidden window. The window keeps its default size, so test
+  screenshots don't change, and the file is neither read nor written.
+- **Packaging:** the `.window` files never ship. `make-dist.ps1` holds
+  any in the staging folder aside while it rebuilds and puts them back
+  after the zip, so testing from `dist\` keeps its layout. Git ignores
+  `*.window`.

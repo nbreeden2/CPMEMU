@@ -28,6 +28,7 @@
 #include <ws2tcpip.h>
 
 #include <SDL3/SDL.h>
+#include "winpos.h"   /* ../common: reopen where last left */
 
 #include <stdio.h>
 #include <stdint.h>
@@ -397,6 +398,13 @@ int main(int argc, char **argv) {
         (float)WIN_DEFAULT_W / WIN_DEFAULT_H);
     SDL_SetWindowMinimumSize(win, WIN_DEFAULT_W / 2, WIN_DEFAULT_H / 2);
 
+    /* Reopen at the size and place the window last had. */
+    static winpos_t wp;
+    char wpkey[8];
+    snprintf(wpkey, sizeof wpkey, "%u", (unsigned)port);
+    winpos_open(&wp, "sdi-display", wpkey, 0);
+    winpos_apply(&wp, win);
+
     SDL_Renderer *ren = SDL_CreateRenderer(win, NULL);
     if (!ren) {
         fprintf(stderr, "SDL_CreateRenderer: %s\n", SDL_GetError());
@@ -435,10 +443,12 @@ int main(int argc, char **argv) {
     while (running) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
+            winpos_event(&wp, &ev);
             if (ev.type == SDL_EVENT_QUIT) running = 0;
             else if (ev.type == SDL_EVENT_KEY_DOWN &&
                      ev.key.key == SDLK_ESCAPE) running = 0;
         }
+        winpos_tick(&wp);
 
         if (csock == INVALID_SOCKET) {
             csock = accept(lsock, NULL, NULL);
@@ -554,6 +564,7 @@ int main(int argc, char **argv) {
     closesocket(lsock);
     SDL_DestroyTexture(tex);
     SDL_DestroyRenderer(ren);
+    winpos_close(&wp);
     SDL_DestroyWindow(win);
     SDL_Quit();
     WSACleanup();

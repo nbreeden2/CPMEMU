@@ -81,7 +81,7 @@ rem pop a separate console window. main.c attaches to the parent
 rem console (when one exists) so diagnostic output is still visible
 rem when launched directly from a shell.
 cl /nologo /W3 /O2 /D_CRT_SECURE_NO_WARNINGS ^
-   /I "%SDL2_DIR%\include" ^
+   /I "%SDL2_DIR%\include" /I ..\common ^
    /Fe:build\tek-display.exe /Fo:build\\ ^
    src\main.c src\tube.c src\tek4010.c src\font_8x16.c ^
    /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup ^

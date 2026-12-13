@@ -73,7 +73,7 @@ rem Console subsystem (NOT /SUBSYSTEM:WINDOWS): we want stdout
 rem visible since C7.4-7.5 still log every frame to the console.
 rem A GUI front-end can come later.
 cl /nologo /W3 /O2 /D_CRT_SECURE_NO_WARNINGS ^
-   /I "%SDL2_DIR%\include" ^
+   /I "%SDL2_DIR%\include" /I ..\common ^
    /Fe:build\d7a-player.exe /Fo:build\\ ^
    src\main.c ^
    /link ^

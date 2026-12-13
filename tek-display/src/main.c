@@ -17,6 +17,7 @@
 #include <ws2tcpip.h>
 
 #include <SDL3/SDL.h>
+#include "winpos.h"   /* ../common: reopen where last left */
 
 #include <stdio.h>
 #include <stdarg.h>
@@ -936,6 +937,17 @@ int main(int argc, char *argv[]) {
     float win_aspect = (float)TEK_W / (float)WIN_LOGICAL_H;
     SDL_SetWindowAspectRatio(win, win_aspect, win_aspect);
 
+    /* Reopen at the size and place the window last had: one place per
+     * port (or serial line, or file playback), square canvas apart. */
+    static winpos_t wp;
+    char wpkey[32];
+    if (ser_mode)        snprintf(wpkey, sizeof wpkey, "%s", ser_name);
+    else if (input_path) snprintf(wpkey, sizeof wpkey, "file");
+    else                 snprintf(wpkey, sizeof wpkey, "%u", (unsigned)net_port);
+    if (g_tek_h == TEK_H_SQUARE) strncat(wpkey, "-square", sizeof wpkey - strlen(wpkey) - 1);
+    winpos_open(&wp, "tek-display", wpkey, 0);
+    winpos_apply(&wp, win);
+
     SDL_Renderer *ren = SDL_CreateRenderer(win, NULL);
     if (!ren) { fprintf(stderr, "SDL_CreateRenderer: %s\n", SDL_GetError()); SDL_DestroyWindow(win); SDL_Quit(); return 1; }
     SDL_SetRenderVSync(ren, 1);
@@ -988,7 +1000,9 @@ int main(int argc, char *argv[]) {
     while (running) {
         if ((++capframe % 10) == 0) poll_capture_request();
         SDL_Event ev;
+        winpos_tick(&wp);
         while (SDL_PollEvent(&ev)) {
+            winpos_event(&wp, &ev);
             if (ev.type == SDL_EVENT_QUIT) running = 0;
             else if (ev.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
                 swallow_until = SDL_GetTicks() + 250;
@@ -1123,6 +1137,7 @@ int main(int argc, char *argv[]) {
     SDL_DestroyTexture(tex_perm);
     SDL_DestroyTexture(tex_temp);
     SDL_DestroyRenderer(ren);
+    winpos_close(&wp);
     SDL_DestroyWindow(win);
     SDL_Quit();
     printf("tek-display: closed cleanly.\n");

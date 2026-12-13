@@ -633,6 +633,11 @@ before the OS has logged into the drive, or warm-boot after.
 Launch these alongside cpmemu when you enable the matching card. Each connects
 over loopback TCP.
 
+Each window reopens at the size and place you last left it, maximized if it
+was. The places are kept in a small `<program>.window` file beside each exe
+(for example `dazzler-display.window`); delete it to go back to the default
+window. A place that is no longer on any screen is ignored.
+
 ### Dazzler (graphics)
 
 The Cromemco **Dazzler** raster graphics card. Enable the card and point it at

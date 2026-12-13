@@ -77,7 +77,7 @@ rem (when one exists) so diagnostic output is still visible from a shell.
 rem WANT_SDL selects the FrontPanel library's SDL code paths; src\compat
 rem maps its SDL2-style includes (SDL.h, SDL_image.h, SDL_mixer.h) to SDL3.
 cl /nologo /W3 /O2 /D_CRT_SECURE_NO_WARNINGS /DWANT_SDL /wd4244 /wd4305 /wd4267 /wd4334 ^
-   /I "%SDL2_DIR%\include" /I src\compat /I src\fp ^
+   /I "%SDL2_DIR%\include" /I src\compat /I src\fp /I ..\common ^
    /Fe:build\frontpanel-display.exe /Fo:build\ ^
    src\main.c src\fp_compat.c ^
    src\fp\lpanel.c src\fp\lp_font.c src\fp\lp_gfx.c src\fp\lp_main.c ^

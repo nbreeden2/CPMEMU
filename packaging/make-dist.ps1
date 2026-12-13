@@ -173,6 +173,15 @@ if (Test-Path $spExe) {
 }
 
 # --- Clean + create staging ------------------------------------------------
+# Companion windows remember their place in <program>.window beside the
+# exe. Testing from the staging folder writes them here; hold them aside
+# so a rebuild keeps the layout, and put them back after the zip (they
+# never ship).
+$keptWindows = @{}
+if (Test-Path $Stage) {
+    Get-ChildItem -LiteralPath $Stage -Filter '*.window' -File -ErrorAction SilentlyContinue |
+        ForEach-Object { $keptWindows[$_.Name] = [IO.File]::ReadAllBytes($_.FullName) }
+}
 # Empty it rather than delete it: a window open in the folder (Explorer, a
 # console) locks the folder itself but not what is in it.
 if (Test-Path $Stage) { Get-ChildItem -LiteralPath $Stage -Force | Remove-Item -Recurse -Force }
@@ -417,6 +426,11 @@ if (-not $NoZip) {
     Compress-Archive -Path (Join-Path $Stage '*') -DestinationPath $zip -Force
     $zmb = [math]::Round((Get-Item $zip).Length / 1MB, 1)
     Write-Host "Wrote $zip ($zmb MB)" -ForegroundColor Green
+}
+
+# Window places held aside at the start come back now, after the zip.
+foreach ($k in $keptWindows.Keys) {
+    [IO.File]::WriteAllBytes((Join-Path $Stage $k), $keptWindows[$k])
 }
 
 Write-Host ""

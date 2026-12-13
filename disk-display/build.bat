@@ -75,7 +75,7 @@ rem /SUBSYSTEM:WINDOWS so `start disk-display.exe` from a .bat doesn't pop
 rem a separate console window. main.c attaches to the parent console
 rem (when one exists) so diagnostic output is still visible from a shell.
 cl /nologo /W3 /O2 /D_CRT_SECURE_NO_WARNINGS ^
-   /I "%SDL2_DIR%\include" ^
+   /I "%SDL2_DIR%\include" /I ..\common ^
    /Fe:build\disk-display.exe /Fo:build\\ ^
    src\main.c ^
    /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup ^

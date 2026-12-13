@@ -5,6 +5,13 @@ Newest first.
 
 ## 1.5 - unreleased
 
+Companion windows
+  - Every companion window (Dazzler, SDI, Tek, front panel, disk
+    activity, D+7A player) reopens at the size and place it was last
+    left, maximized if it was. One layout for all profiles, kept in
+    <program>.window beside each exe; delete the file to reset. A place
+    that is no longer on any screen is ignored.
+
 Monitor
   - MON> CARDS names the port FF card after the front panel: "Sense
     switches" on an Altair, "Programmed I/O" on the IMSAI and Z-1 (it
