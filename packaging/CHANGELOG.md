@@ -3,7 +3,7 @@ CPMEMU changelog
 
 Newest first.
 
-## 1.5 - unreleased
+## 1.5 - 2026-12-13
 
 Companion windows
   - Every companion window (Dazzler, SDI, Tek, front panel, disk
