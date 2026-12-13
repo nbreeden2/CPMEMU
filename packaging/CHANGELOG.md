@@ -3,6 +3,10 @@ CPMEMU changelog
 
 Newest first.
 
+## 1.6 - unreleased
+
+(no changes yet)
+
 ## 1.5 - 2026-12-13
 
 Companion windows
