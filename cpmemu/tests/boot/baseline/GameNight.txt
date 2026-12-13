@@ -11,21 +11,21 @@ A>
 Z80 STOPPED at PC=F443
 F443  CA 3F F4     JP Z,F43F
 MON> =00 (off, 12K, nybble)  83h=00  48KTP:2(idle)  display: 127.0.0.1
-  IMSAI FIF           ports: FD
-  Programmed I/O      ports: FF
-  Am9511 APU          ports: A2-A3
-  cpmemu SOUND        ports: B0  [no player]
-  Cromemco DAZZLER    ports: 0E-0F
+  IMSAI FIF              ports: FD
+  Programmed I/O         ports: FF
+  Am9511 APU             ports: A2-A3
+  cpmemu SOUND           ports: B0  [no player]
+  Cromemco DAZZLER       ports: 0E-0F
 MON> 
 
 [step] send='GO F800\r' expect='>' -> OK
 [step] send='BO\r' expect='A>' -> OK
 [cards]
 =00 (off, 12K, nybble)  83h=00  48KTP:2(idle)  display: 127.0.0.1
-  IMSAI FIF           ports: FD
-  Programmed I/O      ports: FF
-  Am9511 APU          ports: A2-A3
-  cpmemu SOUND        ports: B0  [no player]
-  Cromemco DAZZLER    ports: 0E-0F
+  IMSAI FIF              ports: FD
+  Programmed I/O         ports: FF
+  Am9511 APU             ports: A2-A3
+  cpmemu SOUND           ports: B0  [no player]
+  Cromemco DAZZLER       ports: 0E-0F
 MON> 
 [note] killed (no clean exit)

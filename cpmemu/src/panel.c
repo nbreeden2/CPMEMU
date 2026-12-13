@@ -574,7 +574,7 @@ static const char *panel_status(void) {
 }
 
 static s100_card_t panel_card = {
-    .name     = "FRONTPANEL",
+    .name     = "Front panel display",
     .tick     = panel_tick,
     .shutdown = panel_shutdown,
     .status   = panel_status,

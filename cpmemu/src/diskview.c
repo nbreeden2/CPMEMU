@@ -414,7 +414,7 @@ static const char *diskview_status(void) {
 }
 
 static s100_card_t diskview_card = {
-    .name     = "DISKVIEW",
+    .name     = "Disk activity display",
     .tick     = diskview_tick,
     .shutdown = diskview_shutdown,
     .status   = diskview_status,

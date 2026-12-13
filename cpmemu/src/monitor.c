@@ -1767,9 +1767,9 @@ static void cmd_cards(const char *p) {
 
     for (int i = 0; i < n; i++) {
         const s100_card_t *c = s100_card_at(i);
-        /* %-19s: widest current card name is "Cromemco TU-ART 0A" (18
+        /* %-22s: widest current card name is "cpmemu SOUND MIDI UART" (22
          * chars). Bump if a longer one is added. */
-        mon_printf("  %-19s", s100_card_label(c));
+        mon_printf("  %-22s", s100_card_label(c));
 
         /* Cards with no ports (FRONTPANEL, DISKVIEW: links to companion
          * programs) skip the "ports:" field; their status takes its place. */
