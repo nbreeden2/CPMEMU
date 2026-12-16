@@ -9,16 +9,48 @@ regression targets.
 
 ## Am9511 APU vs software floating point — XYBASIC Mandelbrot
 
-**Date measured:** 2026-05-22
+**Date measured:** 2026-05-22, with an earlier cpmemu build (May
+2026, before the first packaged release). The figures are a record of that
+build; re-measure before treating a difference as a regression.
 
-**Environment:**
-- cpmemu commits c805736, 3b8fd90, 79b9277 in place (Am9511 phases 1-3)
-- GameNight profile: FIF on, DCDD off, MMU off, RTC off, APU on
-- XYBASIC interpreter on `D:\CPMEMU\disks\xybasic.unpacked\0\`
-- Software-FP run: APU library disconnected; XYBASIC uses its built-in
-  binary FP routines
-- APU run: XYBASIC's APU-aware FP path, using the chip at ports A2h/A3h
-- Wall-clock measured by external timer (CP/M itself has no fine clock)
+**What was compared:** the two binary floating-point builds of XYBASIC
+on the `xybasic.unpacked` disk (see its `README.TXT`):
+
+- `XYCPMFP.COM` - software binary floating point.
+- `XYCPM95.COM` - the same arithmetic done by the Am9511 APU at ports
+  A2h/A3h.
+
+Both ran the 25-line Mandelbrot below (`MANDEL.XYB` on the same disk).
+Wall-clock time was taken with an external timer, as CP/M has no fine
+clock.
+
+**Configuration:** an IMSAI with the FIF disk controller, the APU and
+an SIO-2 console, and nothing else fitted. As a profile for today's
+cpmemu (save it in `profiles\`, e.g. as `xybench.cnf`):
+
+```
+ROM         = ..\rom\memon80.hex
+CPU_SPEED   = 2
+FIF         = internal
+FIF_DISKMAP = ..\disks\FIF\diskmap.json
+APU         = on
+SIO2        = on
+[SIO2]
+CHA      = cmd
+CHA_BAUD = 9600
+```
+
+The xybasic disk is in `disks\FIF\` but isn't mounted by default. At
+`MON>`, mount it on B: before booting:
+
+```
+MON> FIF MOUNT B xybasic.unpacked
+```
+
+`FIF MOUNT` saves the change to `diskmap.json`, so B: stays the xybasic
+disk until you mount the original back (`FIF MOUNT B
+SDI-Tetris.unpacked`). Change the clock between runs with
+`MON> CLOCK 4` (or `CPU_SPEED = 4`).
 
 **Numbers:**
 
@@ -41,7 +73,7 @@ regression targets.
 
 **Regression target:** 22% +/- 1% speedup at any host CPU speed, and
 pixel-identical output. If a future change to the Am9511 chip core
-(`cpmemu/src/am9511/`), the floatcnv layer, or the card wrapper
+(`cpmemu/src/am9511/` in the source tree), the floatcnv layer, or the card wrapper
 moves either of these, investigate before merging.
 
 **Test program** (XYBASIC, 25 lines):

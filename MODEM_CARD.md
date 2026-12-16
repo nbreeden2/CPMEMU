@@ -1,4 +1,4 @@
-# CPMEMU Modem — Design Specification
+# CPMEMU Modem
 
 *Status: shipped 2026-04-29 (Steps 1-6 complete). Verified end-to-end
 against QTERM v4.3e on the comms disk: dial-out, telnet IAC handling,
@@ -17,10 +17,137 @@ card. A real Smartmodem was external hardware on the RS-232 line, not
 a bus card; the CPMEMU equivalent is a backend on whatever serial
 port the user plugs it into.
 
+New to the modem? Start with the [Quick start](#quick-start). The
+numbered sections after it are the full reference and the design
+notes.
+
+---
+
+## Quick start
+
+### Dial out
+
+1. Start the `comms` profile. It puts a modem on the second SIO-2
+   card, channel A (ports 22/23), and listens for incoming calls on
+   TCP port 2323:
+
+   ```
+   cpmemu --profile comms
+   ```
+
+2. At `MON>`, put the comms disk on drive B:, boot CP/M, and start
+   the QT-IMSAI terminal program (QTERM 4.3e set up for those ports):
+
+   ```
+   MON> FIF MOUNT B comms.unpacked
+   MON> GO F800
+
+   Memon/80 2.6 by M.Eberhard
+   RAM: F78F
+   >BO
+   Booting
+   62K CP/M VERS 2.2 D01
+
+   A>B:
+   B>QT-IMSAI
+   QTERM  V4.3e
+   (C) Copyright  DPG  1991 - All rights reserved
+   Version for IMSAI 8080 - VT 100
+   Escape character is ^^
+   ```
+
+3. Type AT commands. They go straight to the modem:
+
+   ```
+   ATI
+   CPMEMU 1.0
+
+   OK
+   AT&V
+   E1 Q0 V1 X1   S0:000 S2:043 S12:050   rate=2400 listen=2323
+
+   OK
+   ```
+
+4. Dial. Any of these forms works (see [§5](#5-dial-string-syntax)):
+
+   | Type | Meaning |
+   |---|---|
+   | `ATDT bbs.fozztexx.com` | host name; port 23 (telnet) unless given |
+   | `ATDT heatwave.ddns.net:9640` | host and port (`telnet://host:port` also works) |
+   | `ATDT 5551212` | a "phone number" from the phonebook |
+   | `ATDT heatwave` | a name from the phonebook |
+
+   The modem answers `CONNECT 2400`, and from then on everything you
+   type goes to the far end. The shipped phonebook,
+   `modem-phonebook.txt` next to `cpmemu.exe`, lists seven telnet
+   BBSes: `fozztexx`, `heatwave`, `particles`, `apple2`, `blackflag`,
+   `dura` and `cave` (see [§6](#6-phonebook)).
+
+5. Hang up. Wait a second, type `+++`, and wait another second. The
+   modem says `OK` and is back in command mode with the call still
+   up. Then `ATH` hangs up (or `ATO` goes back online):
+
+   ```
+   +++
+   OK
+   ATH
+   OK
+   ```
+
+6. Leave QT-IMSAI with **Ctrl-^** (Ctrl+Shift+6 on a US keyboard),
+   then `q`. Its escape key is Ctrl-^, not QTERM's usual Ctrl-\,
+   because Ctrl-\ is cpmemu's break-to-`MON>` key.
+
+### Take a call
+
+Another program "calls" the modem by opening a telnet connection to
+its listen port, for example from a Windows prompt:
+
+```
+telnet 127.0.0.1 2323
+```
+
+The modem rings, and you answer with `ATA`:
+
+```
+RING
+ATA
+CONNECT 2400
+```
+
+To answer automatically, set the number of rings first: `ATS0=1`.
+When the caller hangs up, the modem says `NO CARRIER`. The listener
+only accepts connections from this PC (127.0.0.1).
+
+### Put a modem in your own profile
+
+A modem is a serial backend, so it goes on any SIO-2 or 88-2SIO
+channel. This is the comms profile's setting:
+
+```
+SIO2B = on
+[SIO2B]
+CHA      = modem:listen=2323
+CHA_BAUD = 9600
+```
+
+Options go after `modem:`, separated by commas
+(`modem:listen=2323,connect-rate=1200`):
+
+| Option | Meaning |
+|---|---|
+| `listen=PORT` | accept incoming calls on TCP `127.0.0.1:PORT`; omit for dial-out only |
+| `phonebook=PATH` | use this phonebook instead of `modem-phonebook.txt` |
+| `connect-rate=N` | the speed in `CONNECT N`: `300`, `1200`, `2400` (default) or `9600` |
+
+`MON> MODEM` shows each modem's state (see MONITOR.md).
+
 ---
 
 ## Contents
 
+0. [Quick start](#quick-start)
 1. [Goals](#1-goals)
 2. [Non-goals](#2-non-goals)
 3. [Architecture](#3-architecture)
@@ -63,18 +190,20 @@ port the user plugs it into.
   queue at the UART. Existing SIO-2 TxRDY throttle keeps CP/M from
   drowning. Result codes report a fictional connect speed
   (`CONNECT 2400`) for software that parses it.
-- **No S-registers, no `AT&` commands, no `AT%` extensions.** The
-  software corpus that targets early Smartmodems mostly uses the
-  basic AT verbs; S-register tweaks (S0=auto-answer, S7=dial
-  timeout, S11=DTMF duration) are no-ops on a virtual line.
-  Accepted-and-ignored, not erroring.
+- **Only the S-registers and `AT&` commands that matter.** S0
+  (auto-answer), S2 (escape character) and S12 (escape guard time)
+  work; other S-registers store and read back a value but do
+  nothing (S7 dial timeout, S11 DTMF duration and the like are
+  meaningless on a virtual line). `AT&F` and `AT&V` work; no other
+  `AT&` or `AT%` command does.
 - **No fax, no compression, no error correction.** MNP, V.42, V.42bis
   — none of it. Telnet is an 8-bit clean pipe.
 - **No dial pulse / DTMF distinction.** `ATDT` and `ATDP` do the
   same thing.
-- **No DCD / DSR / DTR / RTS / CTS modeling beyond what the SIO-2
-  already does.** Carrier detect is reflected in result codes,
-  not in modem-status pins.
+- **Carrier detect is the only modem-status line modelled.** It is
+  reported on the SIO-2's DSR status bit and the 88-2SIO's DCD bit
+  (see §3.4), and in the result codes. DTR, RTS and CTS are not
+  modelled: dropping DTR does not hang up.
 
 ---
 
@@ -110,21 +239,28 @@ inbound caller is on the listener but not yet answered.
 
 ### 3.1 Wiring in CNF
 
+A modem is set as a channel's backend, in that card's section:
+
 ```
 SIO2 = on
-SIO2_BACKEND_B = modem:
+[SIO2]
+CHB = modem:
 ```
 
-A `modem:` URL with no parameters uses defaults (no preconfigured
-phonebook path, no listen port, default escape settings). Optional
-parameters in URL-style form keep the CNF idiom consistent with
+A `modem:` URL with no parameters uses defaults (the default
+phonebook, no listen port, default escape settings). Optional
+parameters, comma-separated, keep the CNF idiom consistent with
 `tcp:host:port`:
 
 ```
-SIO2_BACKEND_B = modem:phonebook=modem-phonebook.txt
-SIO2_BACKEND_B = modem:phonebook=phonebook.txt,connect-rate=9600
-SIO2_BACKEND_B = modem:phonebook=phonebook.txt,listen=2323
+CHB = modem:phonebook=modem-phonebook.txt
+CHB = modem:phonebook=phonebook.txt,connect-rate=9600
+CHB = modem:phonebook=phonebook.txt,listen=2323
 ```
+
+The shipped `comms` profile uses the second SIO-2 card instead
+(`SIO2B = on`, `[SIO2B]`, `CHA = modem:listen=2323`): ports 22/23,
+which QT-IMSAI expects.
 
 `listen=PORT` enables inbound calling — the modem binds
 `127.0.0.1:PORT` and accepts incoming TCP connections as
@@ -317,9 +453,10 @@ A plain-text file mapping fake phone numbers and friendly names to
 host:port targets, so that both period dialer software (digits-only)
 and humans (names) can reach modern BBSes.
 
-Default location: alongside the CPMEMU executable as
-`modem-phonebook.txt`. Override per-backend with the
-`phonebook=PATH` URL option. Absent file is fine — the modem
+Default: `modem-phonebook.txt` in the folder cpmemu runs in, which
+is normally the one holding `cpmemu.exe` (the package ships one
+there). Override per-backend with the `phonebook=PATH` URL option;
+a relative `PATH` is also taken from that folder. Absent file is fine — the modem
 boots, but phonebook-form dial strings will get `NO ANSWER` until
 you populate it.
 
@@ -348,8 +485,7 @@ Column rules:
   whitespace-trimmed exact match. Single token per entry (no
   spaces inside a name); use a dash or underscore if you want
   a multi-word identifier.
-- Trailing `#` introduces a comment ignored by the parser but
-  shown by `AT&V` if `AT&V` is implemented later.
+- Trailing `#` introduces a comment, ignored by the parser.
 
 A sample phonebook ships in the repo (`modem-phonebook.txt`)
 seeded with the verified-working BBSes above so the day-one
@@ -391,7 +527,7 @@ itself, so the SIO-2 always sees a clean byte stream.
 
 | Situation | What happens |
 |---|---|
-| `ATDT` with no argument | `ERROR`. |
+| `ATDT` with no argument | `NO ANSWER`. |
 | `ATDT host` for an unresolvable hostname | After getaddrinfo fails, `NO ANSWER`. |
 | `ATDT host` where TCP connect is refused (`ECONNREFUSED`) | `BUSY`. |
 | `ATDT host` where TCP connect times out | `NO ANSWER` after the connect timeout (default 30 s, hard-coded for v1). |
@@ -406,7 +542,7 @@ itself, so the SIO-2 always sees a clean byte stream.
 | User asserts DTR drop (not modeled) | No-op for v1. |
 | `AT` command longer than the line buffer (e.g. 256 bytes) | Returns `ERROR` and resets the line buffer. |
 | `cpu.pause` from monitor / control protocol | Modem state is part of the emulator; pausing the CPU pauses the AT parser, but the TCP socket keeps draining (rx pump runs in `tick()`, not on CPU). On resume, queued bytes flow through. This is the right behavior — pausing should not drop a live connection. |
-| `MON> R` (S-100 RESET) | `serial_modem.reset()` hangs up if connected, restores defaults (same as `ATZ` + `AT&F`). The phonebook is reloaded fresh from disk (cheap, and lets the user edit it without restarting cpmemu). |
+| `MON> RESET` (S-100 RESET) | `serial_modem.reset()` hangs up if connected, restores defaults (same as `ATZ` + `AT&F`). The phonebook is reloaded fresh from disk (cheap, and lets the user edit it without restarting cpmemu). |
 | cpmemu is restarted | Connection drops. CP/M comm program will see NO CARRIER (or, more likely, the SIO-2 going silent — the comm program redials). |
 | Modem assigned to two SIO-2 channels (or one channel of each card) | Two independent modems, two independent TCP sockets, two independent AT states. They don't share phonebook caches — each parses on first dial. (Cheap; phonebook is small.) |
 
@@ -492,8 +628,7 @@ settled (2026-04-28). Recorded here for traceability:
   <https://www.telnetbbsguide.com/>
 - Project precedent: `serial_tcp.c` (non-blocking TCP backend
   pattern), `SOUND_CARD.md` (spec format).
-- Roadmap entry: `PLAN.md` § Phase 4.
-- Memory: `memory/roadmap.md`.
+- Roadmap entry: `PLAN.md` § Phase 4 (in the source tree).
 
 ---
 

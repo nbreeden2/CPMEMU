@@ -120,7 +120,8 @@
         Names = @(
             'GUIDE.md', 'MONITOR.md', 'BENCHMARKS.md',
             'SOUND_CARD.md', 'D7A_CARD.md', 'APU_CARD.md',
-            'TEK_DISPLAY.md', 'MODEM_CARD.md', 'ALTAIR_FDC.md', 'SDI_CARD.md'
+            'TEK_DISPLAY.md', 'MODEM_CARD.md', 'ALTAIR_FDC.md', 'SDI_CARD.md',
+            'FRONT_PANEL.md', 'DISK_DISPLAY.md', 'COMPANIONS.md'
         )
     }
 

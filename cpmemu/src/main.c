@@ -168,8 +168,8 @@ static void usage(const char *argv0) {
         "Runtime keys:\n"
         "  Ctrl-\\         break into front-panel monitor\n"
         "  Ctrl-Break     exit emulator\n"
-        "Monitor commands: G xxxx (run at hex addr), G (resume),\n"
-        "                  R (reset), L <file> (load HEX into RAM)\n",
+        "Monitor commands: GO xxxx (run at hex addr), GO (resume),\n"
+        "                  RESET, LOAD <file> (load HEX into RAM), HELP\n",
         argv0);
 }
 

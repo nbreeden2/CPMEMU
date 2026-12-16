@@ -1,12 +1,10 @@
 # Profile: cromemco-sdi
 #
 # Cromemco CP/M 2.2 (the cromemco profile) with the SDI colour-graphics
-# card enabled and pointed at the external sdi-display window. Auto-boots
-# to A>. Start the display first:
-#     sdi-display.exe
+# card enabled and pointed at the sdi-display window, which cpmemu starts
+# itself (SDI_AUTOSTART, below). Auto-boots to A>:
 #     cpmemu --profile cromemco-sdi
-# Then drive the SDI from CP/M with your own software (or use the sdi-demo
-# profile for the built-in colour-bar demo).
+# Then drive the SDI from CP/M with your own software.
 
 #: **************************************************************
 #: * cromemco-sdi - Cromemco CP/M 2.2 with the SDI colour card

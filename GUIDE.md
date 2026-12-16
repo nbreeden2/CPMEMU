@@ -56,7 +56,8 @@ standard `cpmemu.exe` contains a built-in disk core, so nothing extra is needed
 to boot CP/M (see
 [§6](#6-disks-fif-backend-diskmapjson-dsk-vs-unpacked)). **fdcServer**, the
 external disk server, is optional and only used if you switch the FIF backend to
-`fdcserver` (its live-`/reload` developer workflow). The graphics/audio
+`fdcserver` (its live-`/reload` developer workflow). fdcServer is **not part of
+the package**; get it separately if you want that backend. The graphics/audio
 companions are optional and per-task.
 
 ### TCP port map
@@ -74,6 +75,7 @@ Every link is loopback-only. Default ports:
 | 13760 | **control port** (JSON-RPC, used by the MCP bridge) | tools → cpmemu |
 | 13770 | **tek-display** (and other serial-over-TCP wires) | cpmemu ↔ display |
 | 13785 | **frontpanel-display** | cpmemu ↔ display |
+| 13790 | **profile-editor** web UI | browser → editor |
 | 13795 | **disk-display** | cpmemu ↔ display |
 
 All ports are configurable; these are the defaults the docs and example configs
@@ -83,53 +85,44 @@ assume.
 
 ## 2. Getting started
 
-### Build
+### What's in the package
 
-CPMEMU is built with the Microsoft Visual C++ toolchain on Windows. Each
-component has a `build.bat` that locates Visual Studio automatically:
+Unzip the package anywhere; there is nothing to install. Everything sits in
+one folder:
 
-```
-cd cpmemu
-build.bat
-```
+| Item | What it is |
+|------|------------|
+| `cpmemu.exe` | the emulator |
+| `start.bat` / `stop.bat` | start cpmemu with `CPMEMU.CNF` / close cpmemu and every companion window |
+| `CPMEMU.CNF` | the default configuration (§4) |
+| `GameNight.bat` | `cpmemu --profile GameNight` (the graphics + sound showcase) |
+| `profile-editor.exe` | the profile editor (§4) |
+| `dazzler-display.exe`, `sdi-display.exe`, `tek-display.exe`, `d7a-player.exe`, `sound-player.exe`, `frontpanel-display.exe`, `disk-display.exe` | the companion programs (§7) |
+| `profiles\` | the machine profiles (§3) |
+| `disks\` | the disk images: `FIF\`, `DCDD\`, `CFDC\` (§6) |
+| `rom\` | the boot ROMs |
+| `carts\` | sound-player cartridges |
+| `docs\` | this guide and the other manuals |
+| `logs\` | messages from cpmemu and the companions |
 
-This produces `cpmemu\build\cpmemu.exe`. The companion programs build the same
-way from their own folders (`dazzler-display\`, `tek-display\`, `sdi-display\`,
-`sound-player\`, `d7a-player\`). The graphics/audio companions use **SDL3**; their `build.bat`
-files find a bundled SDL3 dev package automatically.
+fdcServer and the turnkey build tool (cpmemutk) are **not** in the package.
 
 ### First boot
 
-The simplest way to start is the bundled launcher:
-
-```
-cd cpmemu
-start.bat
-```
-
-`start.bat` launches `build\cpmemu.exe`. It only starts `fdcServer` first if the
-config's `FIF` backend is set to `fdcserver`; with the `internal`
-backend the disks are served in-process, so no server is started. The machine
+Double-click `start.bat` (or run it from a command prompt in the package
+folder). It runs `cpmemu.exe` with `CPMEMU.CNF`, whose `FIF = internal`
+backend serves the disks in-process, so no server is needed. The machine
 powers up at the **`MON>` monitor prompt** (like a real S-100 box). Boot CP/M by
 running its boot ROM — MEMON/80, loaded at F800 by default:
 
     MON> GO F800     (run the MEMON/80 monitor)
     >BO              (boot CP/M — you land at A>)
 
-To stop: close the window or use the monitor's quit command. If you did switch
-to the `fdcserver` backend, that server keeps running in the background; stop it
-with `taskkill /F /IM fdcServer.exe` when you're done.
+To stop: type `QUIT` at `MON>` (Ctrl-\ gets you there from CP/M), press
+Ctrl-Break, or close the window. `stop.bat` closes cpmemu and all of its
+companion windows.
 
-### The two builds
-
-| Build | Output | Disks | Use |
-|-------|--------|-------|-----|
-| **cpmemu** (standard) | `build\cpmemu.exe` | **in-process** disk core (`FIF=internal`, what the shipped configs use); optional **fdcServer** over TCP (`FIF=fdcserver`) | normal interactive use |
-| **cpmemutk** (turnkey) | `build-tk\cpmemutk.exe` | **in-process** disk core, *no* fdcServer | headless scripted builds / CI |
-
-The turnkey variant is documented separately in
-[cpmemu/CPMEMUTK.md](cpmemu/CPMEMUTK.md); the rest of this guide is about the
-standard build.
+Building from source is in [Appendix C](#appendix-c-building-from-source).
 
 ---
 
@@ -202,11 +195,11 @@ boot code — at the `MON>` prompt, `GO <addr>` *is* the front-panel operation
 | `altair` | MITS Altair 8800 · **88-DCDD** | `disks\DCDD\` | `GO F800` (ALTMON) then `*BOOT` |
 | `altair63k` | Altair 8800, 63 K build · 88-DCDD | `disks\DCDD\` | `GO FF00` (CDBL direct) |
 | `altair8mb` | Altair 8800, 56 K CP/M for the FDC+ **8 MB drive** · 88-DCDD (8 MB on A:/B:, floppy on C:) | `disks\DCDD\` | `GO F800` (ALTMON) then `*BOOT`; prompt is `A0>` |
-| `cromemco` | Cromemco System Two/Three · **16FDC** | `disks\CFDC\` | `GO C000` (RDOS → CP/M 2.2) |
+| `cromemco` | Cromemco System Two/Three · **16FDC** | `disks\CFDC\` | `GO C000`, then press Return (RDOS → CP/M 2.2) |
 | `cdos` | Cromemco System Two/Three · 16FDC, **CDOS 2.58** | `disks\CFDC\` | auto-boots to the CDOS `A.` prompt |
 | `cromix` | Cromemco · 16FDC **+ WDI-II hard disk**, **Cromix 11.27** | `disks\CFDC\` | auto-boots; answer device `2`/`0`, date/time, then `Login: system` |
-| `z1` | **Cromemco Z-1** · 16FDC | `disks\CFDC\` | `GO C000` boots CP/M · `GO E000` = the ZM1 chassis monitor |
-| `cromemco-sdi` | Cromemco CP/M 2.2 · 16FDC **+ SDI** colour card | `disks\CFDC\` | auto-boots to `A>`; start `sdi-display.exe` first |
+| `z1` | **Cromemco Z-1** · 16FDC | `disks\CFDC\` | `GO C000`, then press Return, boots CP/M · `GO E000` = the ZM1 chassis monitor |
+| `cromemco-sdi` | Cromemco CP/M 2.2 · 16FDC **+ SDI** colour card | `disks\CFDC\` | auto-boots to `A>`; cpmemu starts `sdi-display.exe` itself |
 
 Notes:
 - The three disk controllers use **incompatible on-disk formats**, so their
@@ -216,7 +209,8 @@ Notes:
   reworked front panel running Cromemco cards. Its ROM image (`z1-boot.hex`)
   holds two entry points — RDOS at **C000** (`GO C000` → CP/M) and the z1mon
   chassis monitor at **E000** (`GO E000` → `CROMEMCO ZM1.4`, a debug `:` prompt).
-- RDOS-based boots (`cromemco`, `z1`) print *"Preparing to boot … Standby"* and
+- RDOS-based boots (`cromemco`, `z1`) wait for a Return after `GO C000`
+  before RDOS prints anything. They then print *"Preparing to boot … Standby"* and
   pause a few seconds on the 16FDC handshake before `A>` — that delay is normal.
 - **CDOS** (`cdos` profile) is Cromemco's CP/M-compatible OS. It boots from the
   larger **RDOS 3.08** ROM and bank-switches via port 40h, so its profile adds
@@ -359,7 +353,7 @@ file; nothing else to launch.
 |-----|--------|---------|-------|
 | `CPU` | `Z80`, `8080`, `8080-NOP`, `8080-TRAP` | `Z80` | `8080` turns the 12 Z80-only opcodes into NOPs; `8080-TRAP` halts to the monitor if one is executed. Changeable at runtime with the monitor's `MODE` command. |
 | `CPU_SPEED` | 0–1000 (MHz) | 0 | `0` = run as fast as the host allows. `2` ≈ a period IMSAI 8080; `4` ≈ a later Z80 system. Runtime-changeable with `CLOCK`. |
-| `CATCHUP_MS` | 0–60000 | per build | Caps post-stall catch-up so you don't see fast-forward bursts after an audio glitch or scheduler hiccup. |
+| `CATCHUP_MS` | 0–60000 | 100 | Caps post-stall catch-up so you don't see fast-forward bursts after an audio glitch or scheduler hiccup. |
 | `ROM` | HEX file | none | Loads at the HEX file's addresses; the rest is RAM. With no ROM you get 64K RAM. |
 | `AUTOSTART` | hex address | none | Release the CPU here at power-on instead of dropping to the monitor. |
 
@@ -411,7 +405,7 @@ SIO2C_CHA  = tcp-listen:2324
 
 | Backend | Syntax | What it does |
 |---------|--------|--------------|
-| Console | `cmd` | The cpmemu window's own keyboard/screen (the default). |
+| Console | `cmd` | The cpmemu window's own keyboard/screen. It is the default only for the legacy `SIO_BACKEND` console; a card channel with no backend set has nothing attached and stays idle. |
 | TCP listen | `tcp-listen:PORT` | cpmemu listens on `127.0.0.1:PORT`; attach a terminal (PuTTY raw, etc.) or a companion. |
 | TCP connect | `tcp:HOST:PORT` | cpmemu dials out to a listener (IPv4 only). |
 | Serial | `com:COMn[:baud[,DPS]]` | A real Windows COM port (USB-serial dongle or onboard). Default 9600,8N1; `DPS` like `8N1`, `7E1`. |
@@ -446,8 +440,8 @@ A CP/M program writes raw MIDI bytes (note-on/off, program change, SysEx) to the
 port and the synth plays them — the period-correct way an 8-bit machine drove an
 external sound module. The CPMEMU source tree has two demo profiles (not in
 the package): `cpmemu\profiles\midi.cnf` → `MIDIPLAY` (via an SIO-2 channel)
-and `midi2.cnf` → `MIDPLAY2` (via the on-board 6850). See
-[Demos/midi/README.md](Demos/midi/README.md).
+and `midi2.cnf` → `MIDPLAY2` (via the on-board 6850), described in
+`Demos\midi\README.md` in the source tree.
 
 ### Printer (IMSAI PTR-300)
 
@@ -478,7 +472,7 @@ then `BO` finds no disk to boot. The shipped configs use `internal`.
 | `FIF =` | Backend | Needs a server? |
 |---------|---------|-----------------|
 | `internal` | Built-in disk core, linked into `cpmemu.exe`; serves disks in-process. | **No** — boots out of the box. |
-| `fdcserver` | **fdcServer** (David McNaughton's disk server, part of "The High Nibble" tooling) over TCP port 13740, with a web UI at `http://localhost:8000`. | Yes — a separate program (`start.bat` launches it when this backend is selected). |
+| `fdcserver` | **fdcServer** (David McNaughton's disk server, part of "The High Nibble" tooling) over TCP port 13740, with a web UI at `http://localhost:8000`. | Yes — a separate program, **not part of the package**; you start it yourself. |
 | `off` | No disk controller at all. | — |
 
 `internal` and `fdcserver` read the same `diskmap.json` and the same disk-image
@@ -486,11 +480,11 @@ files, so you can switch freely. **`internal`** is the zero-dependency choice �
 nothing extra to run. **`fdcserver`** is the developer path: fdcServer watches
 the host files and offers a `/reload` so you can drop a file into a disk folder
 and have CP/M see it live (see [Putting your own file on a drive](#putting-your-own-file-on-a-drive) below). The turnkey
-build ([CPMEMUTK.md](cpmemu/CPMEMUTK.md)) always uses the in-process core.
+build (source tree only, `cpmemu\CPMEMUTK.md`) always uses the in-process core.
 
 > `internal`, `fdcserver`, and `off` are the only accepted values.
-> The internal backend's drive map is named by `FIF_DISKMAP` (typically
-> `disks\diskmap.json`); the fdcserver target is `FIF_HOST`/`FIF_PORT`.
+> The internal backend's drive map is named by `FIF_DISKMAP` (the shipped
+> configs use `disks\FIF\diskmap.json`); the fdcserver target is `FIF_HOST`/`FIF_PORT`.
 
 ### diskmap.json
 
@@ -500,14 +494,15 @@ paths:
 ```json
 {
   "A": "qpm22d01.unpacked",
-  "B": "dazzler_graphics.unpacked",
-  "C": "RTRTET.unpacked",
-  "D": "ALTAIR.unpacked",
-  "I": "hd-sutil.unpacked"
+  "B": "SDI-Tetris.unpacked",
+  "C": "music.unpacked",
+  "D": "SDI-Mandel.unpacked",
+  "I": "hd-tek-1.unpacked"
 }
 ```
 
-Keys are single drive letters (`A`–`P`; `I` is the conventional hard disk).
+Keys are the FIF's drive letters: `A`, `B`, `C`, `D` and `I` (the hard disk).
+Any other letter is ignored.
 Values are paths — either a **directory** (treated as `.unpacked`) or a **file**
 (`.dsk`/`.hdd`, a raw image) — resolved relative to the `diskmap.json`.
 
@@ -560,12 +555,12 @@ For an **.unpacked** drive (the usual development case):
 
 1. Copy your file into the right user-area folder — e.g.
    `qpm22d01.unpacked/0/MYPROG.COM` for `A>` (user 0).
-2. For **text** files, convert to CP/M conventions first (`CPMFMT.PY` handles
-   line endings and the EOF marker).
+2. For **text** files, convert to CP/M conventions first (`CPMFMT.PY`, in the
+   source tree, handles line endings and the EOF marker).
 3. Reload the drive so CP/M re-reads the directory. With `FIF=fdcserver`:
-   fdcServer `POST /reload` or its web UI (no restart). With `FIF=internal`
-   there's no live reload — restart cpmemu to pick up the change. In the
-   turnkey tool, `.RELOAD`.
+   fdcServer `POST /reload` or its web UI (no restart). With `FIF=internal`:
+   mount the folder again at `MON>` (`FIF MOUNT A qpm22d01.unpacked`), which
+   re-reads it (no restart). In the turnkey tool, `.RELOAD`.
 4. `DIR A:` — your file is there.
 
 > **Disk-change caution ([B1] halt):** reloading or changing a drive that CP/M
@@ -621,7 +616,7 @@ MON> CFDC UNMOUNT B              unmount
 ```
 
 Mounts **persist**: the profiles keep their drive list in a dedicated
-`CFDC.disks.cnf` (or `CFDC.disks-cdos.cnf`) that they `INCLUDE`, and each
+`CFDC.disks.cnf` (or `CFDC.disks-cdos.cnf`, `CFDC.disks-cromix.cnf`) that they `INCLUDE`, and each
 `MOUNT`/`UNMOUNT` rewrites it — so a swap survives a restart. Full command
 details in [MONITOR.md](MONITOR.md). Same disk-change caution as above: swap
 before the OS has logged into the drive, or warm-boot after.
@@ -649,7 +644,7 @@ DAZZLER_DISPLAY = 127.0.0.1:13750
 ```
 
 Launch the window with `dazzler-display.exe` (optional port argument; default
-13750). Deep dive: [dazzler-display/README.md](dazzler-display/README.md).
+13750).
 
 ### Tektronix 4010/4014 (storage-tube vector terminal)
 
@@ -670,7 +665,7 @@ tek-display.exe --connect 13770
 Notable flags: `--connect [HOST:]PORT` (TCP), `--serial COMx[:BAUD]` (drive a
 **real** IMSAI/Z80 over RS-232), `--input FILE` (replay a `.plt` capture),
 `--TEK1024`/`--square` (full 1024×1024 canvas), `--fast`. Deep dive:
-[TEK_DISPLAY.md](TEK_DISPLAY.md) and [tek-display/README.md](tek-display/README.md).
+[TEK_DISPLAY.md](TEK_DISPLAY.md).
 
 ### Cromemco SDI (colour graphics)
 
@@ -706,31 +701,33 @@ main memory, so 12K and pre-48KTP programs keep working with boards fitted.
 `MON> CARDS` shows the state on the SDI line as `48KTP:N(scanning|idle)`.
 The **GameNight** profile ships with `SDI_48KTP = 2`.
 
-Deep dive: [SDI_CARD.md](SDI_CARD.md) (§6a) and
-[sdi-display/README.md](sdi-display/README.md).
+Deep dive: [SDI_CARD.md §5](SDI_CARD.md#5-48ktp-dual-port-ram-board).
 
 ### Sound card
 
 ```ini
-SOUND          = on
-SOUND_PORT     = B0              ; S-100 bus port for the card
-SOUND_HOST     = 127.0.0.1
-SOUND_PORT_TCP = 13751
+SOUND           = on
+SOUND_BASE      = B0              ; S-100 bus port for the card
+SOUND_CART      = ..\carts\tetris  ; cartridge folder, relative to the .cnf
+SOUND_AUTOSTART = on              ; cpmemu starts sound-player.exe itself
 ```
 
-The player is a Python program driven by a "cartridge" folder of music slots
-(`.mid` slots render on the host MIDI synth via winmm; `.sid` via sidplayfp):
+The player, `sound-player.exe`, plays a "cartridge" folder of music slots
+(`.mid` slots render on the host MIDI synth via winmm; `.sid` via sidplayfp).
+The package ships one cartridge, `carts\tetris`. With `SOUND_AUTOSTART = on`
+(as in the GameNight profile) cpmemu starts the player with the profile's
+`SOUND_CART`; `SOUND_HOST` / `SOUND_PORT_TCP` (default `127.0.0.1` / `13751`)
+say where it listens. To start it yourself instead:
 
 ```
-python sound_player.py --cart <cart-dir> [--port 13751]
+sound-player.exe --cart carts\tetris --port 13751
 ```
 
 The card can also carry an optional **on-board MIDI UART** (`SOUND_MIDI = on`,
 ports B2/B3) — see [§ MIDI](#midi-the-machine-speaks-to-a-synth). That's a
 separate output path (a real MIDI synth) from the cartridge audio above.
 
-Deep dive: [SOUND_CARD.md](SOUND_CARD.md) and
-[sound-player/README.md](sound-player/README.md).
+Deep dive: [SOUND_CARD.md](SOUND_CARD.md).
 
 ### Cromemco D+7A I/O (analog + digital, audio, live input)
 
@@ -749,7 +746,7 @@ digital port as LEDs/buttons, and provides analog-input sliders. It has its own
 config file, `d7a-player.cnf` (audio mix channels, sample rate, filter, and the
 serial-input mapping). Flags: `--beep`, `--verbose`, `--tone`, `--serial
 COMx[:BAUD]`, and an optional listen port (default 13753). Deep dive:
-[D7A_CARD.md](D7A_CARD.md) and [d7a-player/README.md](d7a-player/README.md).
+[D7A_CARD.md](D7A_CARD.md).
 
 ### Front panel (IMSAI 8080, Altair 8800, Cromemco Z-1)
 
@@ -758,8 +755,9 @@ real machines. The lights follow the emulated bus: each glows in proportion to
 how often its line is high, so a tight loop shows a steady pattern rather than
 a flicker. The switches run the machine.
 
-Every shipped profile turns the panel on, and cpmemu starts the display itself
-(`FRONTPANEL_AUTOSTART = on`):
+Every profile in `profiles\` turns the panel on, and cpmemu starts the display
+itself (`FRONTPANEL_AUTOSTART = on`). The default `CPMEMU.CNF` (what `start.bat`
+runs) doesn't fit it. To see the Altair panel, for example:
 
 ```
 cpmemu.exe --profile altair
@@ -810,7 +808,7 @@ are in [Appendix A](#graphical-front-panel). Design and wire protocol:
 
 `disk-display.exe` shows what the disks are doing: a platter for the drive
 in use, with each sector lighting up as it is read (green) or written
-(orange) and fading over a few seconds; the head's track; 7-segment
+(orange) and fading out within a second; the head's track; 7-segment
 DRV / TRK / SID / SEC / DMA / RES readouts of the last access; and the
 drive list. Click a drive to keep it on the platter.
 
@@ -851,7 +849,7 @@ Two companions can bridge to **real** equipment:
   potentiometer or joystick drives an emulated CP/M program. The board reads
   0–3.3 V and is mapped to the D+7A's signed ±2.54 V range (a joystick swept end
   to end reads centered = 0 V). Bench tools to view the raw stream live are in
-  [cpmemu/test/](cpmemu/test/).
+  the source tree, in `cpmemu\test\`.
 
 - **Tek over real serial.** `tek-display --serial COMx` drives (and reads GIN
   from) a *physical* IMSAI/Z80 over an RS-232 port instead of cpmemu — the same
@@ -866,13 +864,15 @@ Two companions can bridge to **real** equipment:
   [MONITOR.md](MONITOR.md). At `MON>`, `DOCS` (or F1) opens these manuals in
   your web browser; `DOCS BR` or `BR` then F1 goes straight to that command.
 - **Save / restore.** Snapshot and restore full machine state (CPU, RAM, MMU
-  banks, cards). See [SNAPSHOT.md](SNAPSHOT.md).
-- **MCP bridge.** A Python bridge (`mcp-bridge/`) exposes cpmemu's control port
+  banks, cards) with `MON> SAVE` / `RESTORE`; see [MONITOR.md](MONITOR.md).
+- **MCP bridge.** A Python bridge (`mcp-bridge\` in the source tree, not in
+  the package) exposes cpmemu's control port
   (JSON-RPC on 13760, set with `CONTROL_PORT`) as tools for an AI assistant —
   CPU control, memory access, console scripting, build helpers, screenshots.
 - **Headless builds (CPMEMUTK).** The turnkey build runs a `.tks` script to
   assemble/compile/link CP/M programs and returns an exit code — for build
-  pipelines and CI. See [CPMEMUTK.md](cpmemu/CPMEMUTK.md).
+  pipelines and CI. It is not in the package; build it and read
+  `cpmemu\CPMEMUTK.md` in the source tree (Appendix C).
 
 ---
 
@@ -880,24 +880,24 @@ Two companions can bridge to **real** equipment:
 
 | Topic | Document |
 |-------|----------|
-| Profile editor (design, API) | [PROFILE_EDITOR.md](PROFILE_EDITOR.md) · [profile-editor/README.md](profile-editor/README.md) |
-| Adding a new emulated card | [ADDING_A_CARD.md](ADDING_A_CARD.md) |
 | Am9511 APU | [APU_CARD.md](APU_CARD.md) |
 | Altair 88-DCDD floppy controller | [ALTAIR_FDC.md](ALTAIR_FDC.md) |
-| Cromemco D+7A I/O | [D7A_CARD.md](D7A_CARD.md) · [d7a-player/README.md](d7a-player/README.md) |
-| Dazzler graphics | [dazzler-display/README.md](dazzler-display/README.md) |
-| Cromemco SDI colour graphics | [SDI_CARD.md](SDI_CARD.md) · [sdi-display/README.md](sdi-display/README.md) |
-| Tektronix 4010/4014 | [TEK_DISPLAY.md](TEK_DISPLAY.md) · [tek-display/README.md](tek-display/README.md) |
-| Sound card | [SOUND_CARD.md](SOUND_CARD.md) · [sound-player/README.md](sound-player/README.md) |
-| MIDI (serial `midi:` + on-board 6850 UART) | [Demos/midi/README.md](Demos/midi/README.md) |
+| Cromemco D+7A I/O | [D7A_CARD.md](D7A_CARD.md) |
+| Cromemco SDI colour graphics | [SDI_CARD.md](SDI_CARD.md) |
+| Tektronix 4010/4014 | [TEK_DISPLAY.md](TEK_DISPLAY.md) |
+| Sound card | [SOUND_CARD.md](SOUND_CARD.md) |
 | Modem card | [MODEM_CARD.md](MODEM_CARD.md) |
-| Graphical front panel | [FRONT_PANEL.md](FRONT_PANEL.md) · [frontpanel-display/README.md](frontpanel-display/README.md) |
-| Disk activity display, disk timing | [DISK_DISPLAY.md](DISK_DISPLAY.md) · [disk-display/README.md](disk-display/README.md) |
-| Machine monitor (MON>) | [MONITOR.md](MONITOR.md) |
-| Save / restore state | [SNAPSHOT.md](SNAPSHOT.md) |
-| Headless / turnkey builds | [cpmemu/CPMEMUTK.md](cpmemu/CPMEMUTK.md) |
-| Roadmap / design principles | [PLAN.md](PLAN.md) |
+| Graphical front panel | [FRONT_PANEL.md](FRONT_PANEL.md) |
+| Disk activity display, disk timing | [DISK_DISPLAY.md](DISK_DISPLAY.md) |
+| Companion programs started by cpmemu | [COMPANIONS.md](COMPANIONS.md) |
+| Machine monitor (MON>), save / restore | [MONITOR.md](MONITOR.md) |
 | Benchmarks | [BENCHMARKS.md](BENCHMARKS.md) |
+
+These are in the `docs\` folder. The source tree has more: the profile editor
+(`PROFILE_EDITOR.md`, `profile-editor\README.md`), adding a card
+(`ADDING_A_CARD.md`), save/restore internals (`SNAPSHOT.md`), the turnkey build
+(`cpmemu\CPMEMUTK.md`), the MIDI demos (`Demos\midi\README.md`), the roadmap
+(`PLAN.md`) and a `README.md` in each companion program's folder.
 
 ---
 
@@ -968,7 +968,7 @@ Unused ports in the block read FF.
 
 | Key | Values | Default | Meaning |
 |-----|--------|---------|---------|
-| `SIO2` / `SIO2B` / `SIO2C` / `SIO2D` | on / off | `off` | Install this SIO-2 (needs a channel backend that is not off). |
+| `SIO2` / `SIO2B` / `SIO2C` / `SIO2D` | on / off | `off` | Install this SIO-2. A channel with no backend is idle. |
 | `SIO2_BASE` / `SIO2B_BASE` / `SIO2C_BASE` / `SIO2D_BASE` | hex 00–F0 | 00 / 20 / none / none | Jumpered 16-port block (00, 10, ... F0). Default: SIO2 00, SIO2B 20; SIO2C/SIO2D must set it. |
 | `SIO2_CHA` / `SIO2B_CHA` / `SIO2C_CHA` / `SIO2D_CHA` | serial backend | none | Channel A backend. |
 | `SIO2_CHB` / `SIO2B_CHB` / `SIO2C_CHB` / `SIO2D_CHB` | serial backend | none | Channel B backend. |
@@ -985,7 +985,7 @@ MITS; ports SIO88 10-13, SIO88B 14-17; decodes a 4-port block.
 
 | Key | Values | Default | Meaning |
 |-----|--------|---------|---------|
-| `SIO88` / `SIO88B` / `SIO88C` / `SIO88D` | on / off | `off` | Install this 88-2SIO (needs a channel backend that is not off). |
+| `SIO88` / `SIO88B` / `SIO88C` / `SIO88D` | on / off | `off` | Install this 88-2SIO. A channel with no backend is idle. |
 | `SIO88_BASE` / `SIO88B_BASE` / `SIO88C_BASE` / `SIO88D_BASE` | hex 00–FC | 10 / 14 / none / none | Jumpered 4-port base (00, 04, ... FC). Default: SIO88 10, SIO88B 14; SIO88C/SIO88D must set it. |
 | `SIO88_CHA` / `SIO88B_CHA` / `SIO88C_CHA` / `SIO88D_CHA` | serial backend | none | Channel A backend. |
 | `SIO88_CHB` / `SIO88B_CHB` / `SIO88C_CHB` / `SIO88D_CHB` | serial backend | none | Channel B backend. |
@@ -1005,7 +1005,7 @@ Each instance is one TU-ART channel; 0A carries the timers.
 |-----|--------|---------|---------|
 | `TUART0A` / `TUART1A` / `TUART1B` | on / off | `off` | Fit this TU-ART. (The older form, a backend here such as TUART0A = cmd, also fits it and sets its channel backend.) |
 | `TUART0A_CHA` / `TUART1A_CHA` / `TUART1B_CHA` | serial backend | none | Channel backend. Not set = nothing attached (the channel is idle). |
-| `TUART0A_BAUD` / `TUART1A_BAUD` / `TUART1B_BAUD` | 0–1000000 | `0` | TX throttle in baud (0 = unthrottled). |
+| `TUART0A_BAUD` / `TUART1A_BAUD` / `TUART1B_BAUD` | 0–1000000 | `0` | Baud rate, for information only: TU-ART output is not throttled. |
 | `TUART0A_CHA_DEVICE` / `TUART1A_CHA_DEVICE` / `TUART1B_CHA_DEVICE` | `none` / `tek` / `terminal` / `plotter` / `printer` / `midi` / `serial` | `none` | What is plugged into the channel. Only describes the wiring; tek has a companion program (tek-display, needs a tcp-listen:PORT backend). |
 | `TUART0A_CHA_AUTOSTART` / `TUART1A_CHA_AUTOSTART` / `TUART1B_CHA_AUTOSTART` | on / off | `off` | Start the channel's companion program with cpmemu (tek: tek-display). |
 
@@ -1216,6 +1216,46 @@ Ports 41-42.
 | 13760 | cpmemu control port (JSON-RPC) |
 | 13770 | tek-display / serial-over-TCP wire |
 | 13785 | frontpanel-display |
+| 13790 | profile-editor web UI |
 | 13795 | disk-display |
 
 All loopback (`127.0.0.1`) by default and individually configurable.
+
+---
+
+## Appendix C: Building from source
+
+This section is for the source tree, not the package. CPMEMU is built with the
+Microsoft Visual C++ toolchain on Windows. Each component has a `build.bat`
+that locates Visual Studio automatically:
+
+```
+cd cpmemu
+build.bat
+```
+
+This produces `cpmemu\build\cpmemu.exe`. The companion programs build the same
+way from their own folders (`dazzler-display\`, `tek-display\`, `sdi-display\`,
+`d7a-player\`, `frontpanel-display\`, `disk-display\`, `profile-editor\`).
+The graphics/audio companions use **SDL3**; their `build.bat` files find a
+bundled SDL3 dev package automatically. `sound-player\` is Python: run its
+`install.bat`, then `build-exe.bat` to make `sound-player.exe`.
+
+In the source tree, `cpmemu\start.bat` runs `build\cpmemu.exe` with
+`build\CPMEMU.CNF`. If that config selects `FIF = fdcserver`, it first starts
+fdcServer (installed separately) in the background, serving `build\disks`;
+that server keeps running after cpmemu exits, so stop it with
+`taskkill /F /IM fdcServer.exe` when you're done.
+
+### The two builds
+
+| Build | Output | Disks | Use |
+|-------|--------|-------|-----|
+| **cpmemu** (standard) | `cpmemu\build\cpmemu.exe` | **in-process** disk core (`FIF=internal`, what the shipped configs use); optional **fdcServer** over TCP (`FIF=fdcserver`) | normal interactive use |
+| **cpmemutk** (turnkey) | `cpmemu\build-tk\cpmemutk.exe` (from `cpmemu\build-tk.bat`) | **in-process** disk core, *no* fdcServer | headless scripted builds / CI |
+
+The turnkey variant is documented in `cpmemu\CPMEMUTK.md`; the rest of this
+guide is about the standard build.
+
+The package itself is made by `packaging\make-dist.ps1`, which copies the
+already-built programs listed in `packaging\manifest.psd1`.

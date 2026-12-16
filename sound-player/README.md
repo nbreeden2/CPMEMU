@@ -182,7 +182,7 @@ not committed; populate it from the song corpus under
 
 ## Wire protocol
 
-Length-prefixed binary frames, big-endian. See SOUND_CARD.md §6.1
+Length-prefixed binary frames, big-endian. See SOUND_CARD.md §5
 for authoritative spec.
 
 | Direction | Code | Frame | Payload |

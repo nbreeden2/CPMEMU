@@ -3,7 +3,7 @@
 # MITS Altair 8800, 56K CP/M 2.2b for the FDC+ "8Mb Altair 8 inch" drive,
 # 88-DCDD controller + 88-2SIO console.
 #     cpmemu --profile altair8mb
-# Boot CP/M at the MON> prompt: GO F800 (ALTMON), then B at the * prompt.
+# Boot CP/M at the MON> prompt: GO F800 (ALTMON), then BOOT at the * prompt.
 #
 # 8Mb CP/M expects 8MB images (2048 tracks) on drives A and B and normal
 # 77-track Altair floppies on drives C and D. The prompt shows the user
@@ -31,10 +31,8 @@ ROM = ..\rom\FDCBOOT-F800.HEX
 DCDD    = on    # ports 08-0A     - Altair 88-DCDD (8MB drives A/B, floppies C/D)
 SIO88   = on    # ports 10-13     - Altair 88-2SIO serial (console, below)
 
-# Graphical Altair 8800 front panel (FRONT_PANEL.md): start
-# frontpanel-display.exe first, then uncomment these two lines.
-# FRONTPANEL       = on
-# FRONTPANEL_MODEL = altair
+# Graphical Altair 8800 front panel (FRONT_PANEL.md):
+# cpmemu opens its window itself (FRONTPANEL_AUTOSTART, below).
 
 # DCDD drive mounts (a dedicated include so MON> DCDD MOUNT can rewrite it).
 INCLUDE DCDD.disks-8mb.cnf

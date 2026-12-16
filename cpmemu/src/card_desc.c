@@ -26,6 +26,7 @@
 #define KALIAS(k, t, of, fl)           { k, t,        NULL, NULL, 0, 0, (fl) | KF_ALIAS, of, "Legacy spelling of " of "." }
 
 #define BAUD_HELP "TX throttle in baud (0 = unthrottled)."
+#define TUART_BAUD_HELP "Baud rate, for information only: TU-ART output is not throttled."
 
 /* What is plugged into a serial channel, and whether cpmemu starts its
  * companion program (COMPANIONS.md section 4). */
@@ -91,7 +92,7 @@ static const port_role_t sio2_ports[] = {
 };
 static const key_desc_t sio2_keys[] = {
     KBOOL("@", "off", KF_ENABLE,
-          "Install this SIO-2 (needs a channel backend that is not off)."),
+          "Install this SIO-2. A channel with no backend is idle."),
     KHEX8("@_BASE", NULL, 0x00, 0xF0,
           "Jumpered 16-port block (00, 10, ... F0). Default: SIO2 00, SIO2B 20; "
           "SIO2C/SIO2D must set it."),
@@ -120,7 +121,7 @@ static const port_role_t sio88_ports[] = {
 };
 static const key_desc_t sio88_keys[] = {
     KBOOL("@", "off", KF_ENABLE,
-          "Install this 88-2SIO (needs a channel backend that is not off)."),
+          "Install this 88-2SIO. A channel with no backend is idle."),
     KHEX8("@_BASE", NULL, 0x00, 0xFC,
           "Jumpered 4-port base (00, 04, ... FC). Default: SIO88 10, SIO88B 14; "
           "SIO88C/SIO88D must set it."),
@@ -154,7 +155,7 @@ static const key_desc_t tuart_keys[] = {
           "also fits it and sets its channel backend.)"),
     KSTR("@_CHA", KT_BACKEND, NULL, 0,
          "Channel backend. Not set = nothing attached (the channel is idle)."),
-    KINT("@_BAUD", "0", 0, 1000000, BAUD_HELP),
+    KINT("@_BAUD", "0", 0, 1000000, TUART_BAUD_HELP),
     KDEVICE("@_CHA_DEVICE"),
     KCHANAUTO("@_CHA_AUTOSTART"),
 };

@@ -5,7 +5,60 @@ Newest first.
 
 ## 1.6 - unreleased
 
-(no changes yet)
+Manuals
+  - Every manual in the package was checked against the program and
+    corrected. Many examples showed output the program never printed;
+    they now show real output, captured from cpmemu.
+  - The card and display manuals (SOUND_CARD, D7A_CARD, APU_CARD,
+    SDI_CARD, TEK_DISPLAY, ALTAIR_FDC, MODEM_CARD) were design notes
+    written before the code, some still saying "nothing is built". Each
+    now starts with a Quick start (the profile keys, which shipped
+    profile uses it, how its window starts, a demo to run), followed by
+    the reference. The design-era plans and decision logs are gone.
+  - FRONT_PANEL.md, DISK_DISPLAY.md and COMPANIONS.md are rewritten the
+    same way and are now in the package (docs\); the guide links to them.
+  - GUIDE.md describes the unzipped package (start.bat, the folders,
+    QUIT or Ctrl-Break to stop); building from source moved to a new
+    Appendix C. fdcServer is not in the package, and the guide now says
+    so. MON> FIF MOUNT re-reads a drive without restarting. The sound
+    card runs sound-player.exe (SOUND_CART, SOUND_AUTOSTART). A diskmap
+    can only use drives A B C D I. Links to files that are not in the
+    package are gone.
+  - MONITOR.md:
+    - Walkthrough 7.3 searched MEMON/80 for a CALL that isn't in it; it
+      now finds CALL FD59, and says how to load MEMON/80 on a bare
+      machine (cpmemu.exe --no-config --rom rom\memon80.hex).
+    - LOAD's shortest form is LOA (LO is taken by LOG and LOGIO); the
+      examples used LO, which is refused. MEMON's boot command is BO,
+      not B.
+    - The LED bar's hex value is the lit pattern, the complement of the
+      byte written, and the bar (and KEY) need a port FF card: CPA = on
+      or a front panel.
+    - Counts after + are decimal (EX 0100 +16 shows 16 bytes).
+    - New section 6.10 gathers CARDS, CART, MODEM, APU, DCDD, FIF,
+      CFDC, DISK, TIMING and SAVE/RESTORE. SAVE does not create
+      folders.
+  - Corrections the code had right all along: the SDI's resolutions are
+    188x121, 378x241, 376x242 and 756x482, and bit-mapped bytes are 4x2
+    pixel blocks; the APU is off unless APU = on; the D+7A's bytes are
+    two's complement; an Altair boots with GO F800 then BOOT at the *
+    prompt, and only one disk controller is active at a time.
+
+Small fixes
+  - cpmemu --help listed the monitor commands as G, R and L, which the
+    monitor refuses; it now gives GO, RESET, LOAD and HELP.
+  - MON> MODEM said "(bind failed)" for the first second after start,
+    before the modem had opened its listener; it now says "(not
+    listening)".
+  - Profile help text: an SIO-2 or 88-2SIO card does not need a channel
+    backend (a channel with none is idle), and TU-ART *_BAUD values are
+    for information only. default.cnf and the guide's Appendix A are
+    regenerated.
+  - Profile comments: the altair, altair63k, altair8mb and z1 profiles no
+    longer say to start frontpanel-display.exe by hand (cpmemu starts
+    it); cromemco-sdi no longer says to start sdi-display.exe first;
+    altair8mb's header gives BOOT, not B. d7a-player.cnf's notes match
+    its hi_lo default.
 
 ## 1.5 - 2026-12-13
 

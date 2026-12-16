@@ -1855,7 +1855,7 @@ static void cmd_modem(const char *p) {
                    i, s.backend_name ? s.backend_name : "(unnamed)", mode_name);
         if (s.listen_port > 0) {
             mon_printf("  listen=%d%s", s.listen_port,
-                       s.listening ? "" : "(bind failed)");
+                       s.listening ? "" : "(not listening)");
         }
         if (s.connected && s.dialed_host && *s.dialed_host) {
             mon_printf("  peer=%s:%d", s.dialed_host, s.dialed_port);

@@ -25,10 +25,8 @@ ROM = ..\rom\FDCBOOT-FF00.hex
 DCDD    = on    # ports 08-0A     - Altair 88-DCDD floppy (the disk here)
 SIO88   = on    # ports 10-13     - Altair 88-2SIO serial (console, below)
 
-# Graphical Altair 8800 front panel (FRONT_PANEL.md): start
-# frontpanel-display.exe first, then uncomment these two lines.
-# FRONTPANEL       = on
-# FRONTPANEL_MODEL = altair
+# Graphical Altair 8800 front panel (FRONT_PANEL.md):
+# cpmemu opens its window itself (FRONTPANEL_AUTOSTART, below).
 
 # DCDD drive mounts.
 INCLUDE DCDD.disks-63k.cnf

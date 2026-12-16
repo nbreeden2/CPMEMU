@@ -1,11 +1,12 @@
-# d7a-player config. See ../../D7A_CARD.md Section 12 for the full reference.
+# d7a-player config. See D7A_CARD.md section 6 ("d7a-player.cnf") for
+# the full reference.
 
-# Which DAC channels (1-7) feed each audio output. Comma-separated;
-# the channels are averaged (not summed) so the output stays in range
-# no matter how many DACs are in the mix. Defaults match PLAYZ80.COM
-# and SAY.COM: A1 + A3 averaged, same content on both ears (mono via
-# stereo). Set both to the same channels for mono, different for
-# stereo separation.
+# Which DAC channels (1-7) feed each audio output. Comma-separated.
+# How the channels combine is set by audio_format (below): with avg
+# they are averaged; with hi_lo (the default here) A1 and A3 form one
+# 16-bit sample. These defaults suit PLAYZ80.COM and SAY.COM: A1 + A3,
+# same content on both ears (mono via stereo). Set both to the same
+# channels for mono, different for stereo separation.
 audio_left  = 1, 3
 audio_right = 1, 3
 

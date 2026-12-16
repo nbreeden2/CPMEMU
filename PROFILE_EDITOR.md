@@ -652,7 +652,7 @@ Each phase is its own commit (or commits). Every core phase ends with the
   this design generates.
 - [ADDING_A_CARD.md](ADDING_A_CARD.md): the `s100_card_t` interface;
   gains a "write the descriptor" step.
-- [SDI_CARD.md](SDI_CARD.md) §6a: 48KTP and port 40h.
+- [SDI_CARD.md](SDI_CARD.md#5-48ktp-dual-port-ram-board) §5: 48KTP and port 40h.
 - [PLAN.md](PLAN.md): the cross-cutting design principles.
 - `cpmemu\src\s100.c`, `config.c`, `io.c`, `sio2.c`, `sio88.c`,
   `cromemco_sdi.c`: code this design changes.
