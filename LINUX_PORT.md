@@ -1,0 +1,435 @@
+# CPMEMU Linux Port - Plan
+
+Build and run the CPMEMU suite on Linux (x86-64, Ubuntu 24.04 first) from
+the same source tree as the Windows build. The Windows build and package
+stay exactly as they are.
+
+Status: decisions D1-D6 made 2026-12-18 (all as recommended in section
+9). Phase 0 in progress.
+
+## Contents
+
+1. Goals
+2. Non-goals
+3. Ground rules
+4. What the survey found
+5. The platform layer
+6. Design, area by area
+7. Build system
+8. Testing without a Linux PC
+9. Decisions
+10. Phases
+11. Risks
+
+---
+
+## 1. Goals
+
+- **cpmemu and cpmemutk build and run on Linux** with the same profiles,
+  ROMs, disks and MON> commands as on Windows.
+- **The display programs run on Linux**: tek-display, dazzler-display,
+  sdi-display, disk-display, d7a-player and frontpanel-display, started
+  by cpmemu's autostart as on Windows.
+- **Host serial ports and MIDI work on Linux**, so a real IMSAI can be
+  driven over a USB serial adapter.
+- **One source tree.** A fix made on one platform is a fix on both.
+- **A Linux package**: an unpack-and-run `.tar.gz`, like the Windows zip.
+- **A Linux build on every push** (GitHub Actions), so Linux doesn't
+  quietly break while work happens on Windows.
+
+## 2. Non-goals
+
+- macOS. Most of the POSIX work carries over, but it is not tested or
+  shipped.
+- Distribution packages (`.deb`, Flatpak, Snap) or installing into
+  `/usr/bin`. The Linux package unpacks into one folder and runs from
+  there, as the Windows zip does.
+- ARM Linux (Raspberry Pi). Probably works; not a target for this plan.
+- fdcServer (`FIF=fdcserver`). It is not in the package; the built-in
+  disk server (`FIF=internal`) is the Linux path.
+- Changing any behaviour on Windows, apart from the path-separator tidy-up
+  in the profile templates (section 6.3).
+
+## 3. Ground rules
+
+- **No fork, no `#ifdef` forest.** Windows-only code moves behind a small
+  platform layer (section 5). Where a whole file is platform-specific
+  (the console, serial ports, starting programs), there are two files:
+  `tty_win.c` and `tty_posix.c`, chosen by the build. A `#ifdef _WIN32`
+  inside an ordinary source file is the exception, kept to a line or two.
+- **Windows stays the reference.** Every phase ends with the Windows build
+  rebuilt and ZEXALL passing on Windows, as well as on Linux.
+- **The core stays SDL-free** (decision D2, section 9). cpmemu and
+  cpmemutk keep running headless with no graphics libraries.
+
+## 4. What the survey found
+
+A search of the source tree on 2026-12-18 (about 62,000 lines of C).
+
+| Part | Size | Windows use | Port difficulty |
+|---|---|---|---|
+| cpmemu core | ~32,000 lines, 31 files touch Win32 | Sockets, console, serial, starting programs, MIDI, timers | Medium |
+| fifc (built-in disk server) | ~4,000 lines | `_findfirst` in 2 files | Low: already uses `/` and `stat` |
+| Cromemco FDC, TU-ART, WDI (from z80pack) | - | None: Linux code with Windows stand-in headers | None |
+| 6 display programs (SDL3) | ~22,000 lines | Winsock startup, console check, COM ports in 2 | Low |
+| profile-editor | ~2,400 lines | `CreateProcess` with pipes, `FindFirstFile` | Low |
+| sound-player (Python) | - | winmm MIDI through ctypes | Low |
+| mcp-bridge (Python) | - | None | None |
+| Build and packaging | 11 `build.bat`, `make-dist.ps1` | MSVC, PowerShell | Medium |
+
+What makes the port easier than its size suggests:
+
+- **The core has no threads.** One loop polls everything, so there are no
+  thread or lock calls to port.
+- **Every display is a separate program talking TCP.** No shared memory,
+  pipes or window handles between programs.
+- **The socket code is standard BSD sockets** under Winsock names
+  (`closesocket`, `ioctlsocket`, `WSAGetLastError`, `INVALID_SOCKET`).
+  Those map one-for-one.
+- **The front panel already builds its SDL3 path** (`WANT_SDL`); the
+  z80pack X11 and Win32 paths are not compiled.
+- **Arrow and function keys already become ANSI escape sequences** on
+  Windows (`push_vk_sequence` in `tty.c`). A Linux terminal sends the same
+  sequences, so they pass straight through.
+- **Snapshots write RAM as plain bytes**, not C structs, so Linux's 64-bit
+  `long` doesn't change the file format.
+
+Counts behind the plan: 122 `INVALID_SOCKET`, 46 `closesocket`, 29
+`WSAGetLastError`, 23 `WSAStartup`, 58 `_stricmp`/`_strnicmp`, 21
+`QueryPerformanceCounter`/`Frequency`, 13 `Sleep`, 8 `_mkdir`, 9 files use
+`MAX_PATH`, 91 uses of `long` to audit (section 11).
+
+## 5. The platform layer
+
+One header, `common/plat.h`, shared by cpmemu, fifc and the display
+programs, plus `cpmemu/src/plat_win.c` and `plat_posix.c` for the parts
+that need code.
+
+Macros and inline functions (header only):
+
+| Name | Windows | Linux |
+|---|---|---|
+| `plat_socket_t`, `PLAT_BAD_SOCKET` | `SOCKET`, `INVALID_SOCKET` | `int`, `-1` |
+| `plat_closesocket(s)` | `closesocket` | `close` |
+| `plat_set_nonblock(s)` | `ioctlsocket(FIONBIO)` | `fcntl(O_NONBLOCK)` |
+| `plat_sock_err()`, `PLAT_EWOULDBLOCK` | `WSAGetLastError`, `WSAEWOULDBLOCK` | `errno`, `EWOULDBLOCK`/`EAGAIN` |
+| `plat_net_init()`, `plat_net_done()` | `WSAStartup`, `WSACleanup` | no-op |
+| `plat_stricmp`, `plat_strnicmp` | `_stricmp`, `_strnicmp` | `strcasecmp`, `strncasecmp` |
+| `plat_mkdir(p)` | `_mkdir(p)` | `mkdir(p, 0777)` |
+| `PLAT_PATH_MAX` | `MAX_PATH` | `PATH_MAX` |
+| `PLAT_EXE` | `".exe"` | `""` |
+| `PLAT_SEP` | `'\\'` | `'/'` |
+
+Functions (in `plat_*.c`):
+
+| Function | Windows | Linux |
+|---|---|---|
+| `uint64_t plat_now_us(void)` | `QueryPerformanceCounter` | `clock_gettime(CLOCK_MONOTONIC)` |
+| `uint64_t plat_ticks_ms(void)` | `GetTickCount64` | `clock_gettime(CLOCK_MONOTONIC)` |
+| `void plat_sleep_ms(unsigned)` | `Sleep` (+ `timeBeginPeriod(1)` at start) | `nanosleep` |
+| `int plat_exe_dir(char *, size_t)` | `GetModuleFileNameA` | `readlink("/proc/self/exe")` |
+| `int plat_file_exists(const char *)` | `GetFileAttributesA` | `access(F_OK)` |
+| `int plat_open_url(const char *)` | `ShellExecuteA` | `xdg-open` via `posix_spawnp` |
+| `void plat_fix_path(char *)` | no-op | `\` to `/` (section 6.3) |
+
+Sockets need one more change on Linux: every socket is created with
+`SOCK_CLOEXEC`, so the display programs cpmemu starts don't inherit its
+listening ports. Windows gets the same effect from the handle list in
+`autostart.c`.
+
+## 6. Design, area by area
+
+### 6.1 Sockets (about 25 core files, all display programs)
+
+Mechanical: replace the Winsock names with the `plat.h` names. Files with
+the most: `serial_modem.c`, `serial_tcp.c`, `control.c`, `cromemco_d7a_card.c`,
+`cromemco_sdi.c`, `dazzler.c`, `panel.c`, `diskview.c`, `fifc/fif_server.c`,
+`fifc/fif_http.c`. `serial_modem.c` also uses `GetTickCount` (32-bit) nine
+times: move to `plat_ticks_ms`.
+
+Linux sends `SIGPIPE` when writing to a closed socket and kills the
+process. cpmemu and every display program ignore `SIGPIPE` at start (or
+use `MSG_NOSIGNAL` on `send`).
+
+### 6.2 Console: `tty_posix.c`
+
+`tty.h` is already a clean interface. `tty.c` becomes `tty_win.c`
+unchanged, and `tty_posix.c` provides the same functions:
+
+- **Raw mode** with `termios`: `cfmakeraw`-style flags with `ISIG` off, so
+  Ctrl-C (0x03), Ctrl-Z (0x1A) and Ctrl-\ (0x1C) arrive as bytes. Ctrl-C
+  and Ctrl-Z go to CP/M, as on Windows; Ctrl-\ is the monitor key, as on
+  Windows. The saved mode is restored at exit and on a fatal signal.
+- **Input** with `poll()` on stdin, then `read()`. The same path serves a
+  terminal and a pipe (cpmemutk, test harnesses), so no separate pipe code
+  is needed. The 1 ms throttle on status polls stays.
+- **Keys** need no mapping: the terminal already sends `ESC [ A` and so
+  on.
+- **Output: code page 437.** On Windows, `tty_init` sets the console to
+  code page 437, so CP/M's high bytes (box drawing, the IBM graphics set)
+  show as intended. Linux terminals use UTF-8. When stdout is a terminal,
+  `tty_tx` translates bytes 0x80-0xFF through a CP437-to-UTF-8 table. When
+  stdout is a pipe or file, bytes go out unchanged so test captures match
+  Windows byte for byte. Decision D5.
+- **Exit**: see decision D1. Signals: `SIGTERM` and `SIGHUP` (terminal
+  window closed) set the stop flag, the same as Windows' close event.
+  `SIGINT` can't arrive from the keyboard with `ISIG` off; if one is sent
+  with `kill`, it also stops.
+
+### 6.3 Paths
+
+**Exe folder.** `exe_dir` in `autostart.c`, `bglog.c`, `companions.c` and
+`common/winpos.h` all find the program's folder; they move to
+`plat_exe_dir`.
+
+**Separators in profiles.** About 45 lines in the shipped profiles use
+`\`, for example `ROM = ..\rom\memon80.hex` and
+`PATH = ..\disks\DCDD\`. Two changes:
+
+1. The profile templates change to `/`. Windows accepts `/` in every path
+   cpmemu opens, so the same file works on both. `default.cnf` and GUIDE
+   Appendix A are regenerated by the build as now.
+2. On Linux, `plat_fix_path` turns `\` into `/` in every value read from a
+   path key (the descriptor table in `card_desc.c` knows which keys are
+   paths) and in `diskmap.json`. This keeps a user's old Windows profile
+   working when copied over.
+
+**Paths cpmemu builds itself**: `logs\%s.log` in `bglog.c`, the
+`..\..\<name>\build\` dev-tree search in `autostart.c`, and the backslash
+literals in `tooling.c` (6), `monitor.c` (4), `card_desc.c` (2),
+`control.c`, `serial_com.c`, `docs_open.c`. These use `PLAT_SEP` or `/`.
+
+**Filename case.** Linux filenames are case-sensitive. Checked: every ROM
+the profiles name matches its file's case. Still to check in phase 1:
+CNF keys that name files (carts, phonebook, CFDC disk images), the
+`.unpacked` folders, and fifc (section 6.9).
+
+### 6.4 Program names
+
+`companions.c` names each display program with `.exe` built in
+(`"tek-display.exe"` and six more), and `tooling.c` and `autostart.c`
+compare against `"sound-player.exe"`. These become a bare name plus
+`PLAT_EXE`. MON> CARDS and the autostart log show the name as the
+platform spells it.
+
+### 6.5 Starting the display programs: `autostart_posix.c`
+
+`autostart.c` becomes `autostart_win.c`. The Linux version keeps the same
+behaviour with different tools:
+
+| Job | Windows | Linux |
+|---|---|---|
+| Find the program | beside cpmemu, else the dev-tree build folder | same, with `PLAT_EXE` |
+| Skip it if already running | TCP table (`GetTcpTable`): something listens on its port | read `/proc/net/tcp` for a listening socket on that port |
+| Start it | `CreateProcess`, stdout and stderr to `logs/<name>.log`, stdin from `NUL` | `fork` + `execv`; child opens `/dev/null` and the log, `dup2`s them |
+| Close it when cpmemu exits, even on a crash | Job Object with kill-on-close | child calls `prctl(PR_SET_PDEATHSIG, SIGTERM)` before `execv`, and checks the parent is still alive |
+| Don't take keyboard focus | `SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0` + a guard that puts the terminal back in front | the same SDL hint; the guard is dropped (window managers mostly honour the hint, and there is no portable way to refocus a terminal) |
+| Let sound-player clean up | connect and hang up its port, wait up to 3 s | same; a Linux sound-player isn't a PyInstaller one-file exe, so this matters less |
+
+`fork` is used instead of `posix_spawn` because `PR_SET_PDEATHSIG` must be
+set in the child before it runs the program.
+
+### 6.6 Serial ports: `serial_com_posix.c`
+
+`serial_com.c` becomes `serial_com_win.c`. The Linux version opens the
+device with `O_RDWR | O_NOCTTY | O_NONBLOCK`, sets raw mode, speed and
+data/parity/stop with `termios`, and keeps the same ring buffer and
+`tick()` shape. The CNF syntax keeps its form with a Linux device name
+(decision D3):
+
+```
+SIO2_CHA = com:/dev/ttyUSB0:9600,8N1
+```
+
+tek-display and d7a-player each have their own copy of COM-port code
+(`--serial COMx[:BAUD]`). It moves into one shared `common/hostserial.h`
+used by both, with the Windows and Linux versions side by side.
+
+### 6.7 MIDI
+
+- **cpmemu** (`serial_midi.c`, winmm `midiOut*`): the Linux version uses
+  the ALSA sequencer (`libasound2`). `midi:<name>` picks an ALSA client by
+  name, as it picks a winmm device by name on Windows. `midi_parse.c`
+  (message framing, SysEx) is shared unchanged.
+- **sound-player** (`audio.py`, winmm through ctypes): already uses `mido`
+  to read files. On Linux it sends through `mido` with the
+  `python-rtmidi` backend. `sidplayfp` is a standard Linux package.
+- **Testing in WSL**: WSL has no MIDI hardware, but a software synth
+  (TiMidity++ or FluidSynth running as an ALSA client) plays through WSL's
+  sound. That is enough to test both programs end to end.
+
+### 6.8 Timing
+
+`main.c`'s speed control uses `QueryPerformanceCounter` and `Sleep`, and
+`timeBeginPeriod(1)` for 1 ms sleep accuracy. Linux `nanosleep` is
+already that accurate. All of it moves to `plat_now_us` and
+`plat_sleep_ms`. `speed_meter.c`, `disk_timing.c`, `panel.c`,
+`diskview.c` and `serial_modem.c` move to `plat_ticks_ms`.
+
+### 6.9 fifc (built-in disk server)
+
+- `_findfirst` in `fif_directory.c` and `fif_http.c` becomes `opendir`,
+  which the fifc test programs already use. `fif_os.h` gains the
+  `dirent.h` include on Linux.
+- **Case**: the directory builder already sorts host names ignoring case
+  and keeps each file's real host name for reads and writes, so a file
+  `game.com` shows to CP/M as `GAME.COM` and is opened by its real name.
+  New on Linux: two host files whose names differ only in case
+  (`GAME.COM` and `game.com`) would both appear as `GAME.COM`. The
+  directory builder keeps the first and logs a warning about the second.
+- New files CP/M creates are named in upper case, as now.
+
+### 6.10 Display programs
+
+Each display program's Windows code is small:
+
+- Winsock startup and the socket names: `plat.h`.
+- `GetStdHandle`/`GetFileType` to check whether stdout is a console
+  (dazzler, sdi, disk-display): `isatty` on Linux.
+- `GetModuleFileNameA` (tek-display, `common/winpos.h`): `plat_exe_dir`.
+- COM ports (tek-display, d7a-player): `common/hostserial.h` (section 6.6).
+
+`common/winpos.h` (window places) is otherwise plain SDL3. Window
+positions behave differently under Wayland, where programs can't place
+their own windows; the saved size still applies. Under X11 and WSL both
+work.
+
+### 6.11 profile-editor and docs_open
+
+- `api.c` runs `cpmemu --dump-schema` and `--dry-run` with
+  `CreateProcess` and pipes: on Linux, `posix_spawn` with a pipe for
+  stdout.
+- `FindFirstFile` (listing profiles and ROMs): `opendir`.
+- Opening the browser and opening a manual: `plat_open_url`
+  (`xdg-open`).
+
+### 6.12 Line endings of CP/M files
+
+The repo stores every text file with LF line endings; Windows git
+(`core.autocrlf=true`) adds CR on checkout. CP/M needs CRLF, so the
+`.MAC`, `.ASM`, `.SUB`, `.TXT` files in `Demos/` and in the `.unpacked`
+disk folders only work because of that Windows setting. A Linux clone
+checks them out with LF, and M80 and ED then fail on them.
+
+Fix in phase 1: a `.gitattributes` that marks the CP/M side as
+`text=auto eol=crlf` (the `.unpacked` folders and the CP/M source in
+`Demos/`), leaving binaries (`.COM`, `.REL`) alone. Windows checkouts
+don't change; Linux checkouts get CRLF for those files only. C sources and
+shell scripts stay LF on Linux.
+
+### 6.13 Python tools
+
+- `tests/config/*.py`, `packaging/gen-cnf-ref.py` and
+  `tests/boot/boot_smoke.py` name `cpmemu.exe`. They take the program
+  name from one helper that adds `.exe` on Windows only.
+- mcp-bridge needs nothing.
+
+## 7. Build system
+
+**CMake for Linux; `build.bat` stays for Windows** (decision D4). One
+top-level `CMakeLists.txt` builds every C program:
+
+- targets `cpmemu`, `cpmemutk`, `tek-display`, `dazzler-display`,
+  `sdi-display`, `disk-display`, `d7a-player`, `frontpanel-display`,
+  `profile-editor`;
+- GCC with `-O2 -Wall`; new warnings are fixed, not silenced
+  (MSVC builds with `/W3` today, so expect a batch on the first build);
+- `ctest` runs ZEXALL through cpmemutk and the four Python checks
+  `build.bat` runs today (`keys.py`, `default_cnf.py`,
+  `gen-cnf-ref.py --check`, `companions_check.py`);
+- **source lists can't drift**: a small check (in `ctest` and in
+  `build.bat`) compares the `.c` files each Windows `build.bat` compiles
+  with the CMake target's list, ignoring the `_win`/`_posix` pairs.
+
+**SDL3**: Ubuntu 24.04 is not expected to package SDL3; phase 0 checks
+with `apt show libsdl3-dev`. The build uses the system SDL3 if CMake finds one; otherwise it builds SDL3
+3.4.4, the version the Windows build uses, from source with
+`FetchContent`. Linux needs `libasound2-dev` (MIDI) and the usual X11,
+Wayland and PulseAudio/PipeWire development packages for SDL3's video
+and audio.
+
+**Package**: `packaging/make-dist.sh` builds
+`dist/cpmemu-<ver>-linux-x64.tar.gz` from the same
+`packaging/manifest.psd1` allow-list (read by a small Python helper), with
+`libSDL3.so` beside the programs and an `$ORIGIN` run path, so the package
+needs no installed SDL3. `start.bat`, `GameNight.bat` and the other
+launchers get `.sh` versions.
+
+## 8. Testing without a Linux PC
+
+**WSL 2 with Ubuntu 24.04** is the main test machine. It covers:
+
+| What | In WSL | How |
+|---|---|---|
+| GCC + CMake build | Yes | |
+| cpmemu, cpmemutk, ZEXALL, CP/M boot | Yes | Ubuntu terminal |
+| Display windows | Yes | WSLg shows Linux windows on the Windows desktop |
+| SDL audio (d7a-player) | Yes | WSLg's sound support |
+| TCP between programs | Yes | |
+| Real serial port to the IMSAI | Yes | `usbipd-win` attaches the USB serial adapter to WSL |
+| MIDI | Yes, software synth | TiMidity++ or FluidSynth as an ALSA client |
+| Filename case | Only from WSL's own disk | see below |
+
+**The repo is cloned into WSL's own disk** (`~/CPMEMU`), not used through
+`/mnt/d/VisualStudio/CPMEMU`. Windows drives seen from WSL ignore filename
+case, which would hide exactly the bugs this port needs to find, and they
+are also much slower to build on. Work moves between the two copies by
+`git push` and `git pull`.
+
+**GitHub Actions** runs on every push: Ubuntu 24.04, CMake build of every
+program, `ctest` (ZEXALL + Python checks). No display or hardware tests
+there.
+
+**A final check on real Linux** before shipping (a USB live stick is
+enough): window behaviour under a real window manager and Wayland, real
+MIDI hardware, and serial without `usbipd`.
+
+## 9. Decisions
+
+All six were made on 2026-12-18 as recommended below.
+
+| # | Decision | Options | Chosen |
+|---|---|---|---|
+| D1 | How to exit on Linux (Windows uses Ctrl-Break, which Linux terminals don't have) | (a) Ctrl-\ then `QUIT` at MON>, plus closing the terminal; (b) add a key, e.g. Ctrl-\ twice | (a): `QUIT` already exists, and every Ctrl key may be used by some CP/M program |
+| D2 | SDL3 in the core, for starting programs, timers and directory listing | yes / no | No: cpmemu and cpmemutk stay headless with no graphics libraries, and the code it would replace is small |
+| D3 | Serial port names in profiles | (a) `com:/dev/ttyUSB0`; (b) a new `tty:` backend name | (a): one backend name on both platforms, and the profile editor needs no new type |
+| D4 | Build system | (a) CMake on Linux, `build.bat` on Windows, plus a source-list check; (b) CMake on both | (a) now; (b) can follow once CMake has proven itself |
+| D5 | CP/M's high bytes on a Linux terminal | (a) translate CP437 to UTF-8 when stdout is a terminal; (b) pass through raw | (a): matches what Windows shows |
+| D6 | Profile path separators | (a) change the templates to `/` and convert `\` on Linux; (b) convert only | (a): clean templates, and old profiles still work |
+
+## 10. Phases
+
+Each phase ends with: the Windows build rebuilt and ZEXALL passing on
+Windows; Linux building with no new warnings.
+
+| Phase | Work | Done when | Estimate |
+|---|---|---|---|
+| 0. Set-up | Ubuntu 24.04 in WSL, repo cloned to `~/CPMEMU`, packages installed, GitHub Actions skeleton | `cmake --version` and `gcc` run; an empty workflow passes | 0.5-1 d |
+| 1. Headless core | `plat.h` + `plat_*.c`; sockets, timing, paths, `.exe` names; `tty_posix.c`; fifc `opendir` + case rule; profile templates to `/`; `.gitattributes` for CP/M line endings (6.12); CMake for cpmemu + cpmemutk; serial, MIDI and autostart report "not on Linux yet" | ZEXALL passes in WSL and in GitHub Actions; the default profile boots CP/M 2.2 from `~/CPMEMU` and DIR, a file copy and MBASIC work; `boot_smoke.py` passes | 5-7 d |
+| 2. Display programs | CMake for the six SDL3 programs + SDL3 FetchContent; `autostart_posix.c`; logs; window places | each profile with a display opens it in WSLg through autostart, and it closes when cpmemu exits or is killed | 4-6 d |
+| 3. Serial, MIDI, sound | `serial_com_posix.c`, `common/hostserial.h` for tek and d7a, ALSA MIDI, sound-player on `python-rtmidi` | MANDEL drives the real IMSAI from WSL over `usbipd`; the `midi` profile and the tetris cart play through a software synth | 3-5 d |
+| 4. Editor, package, docs | profile-editor, `plat_open_url`, `make-dist.sh` + `.sh` launchers, Linux sections in GUIDE and the card manuals | the tar.gz unpacked into an empty folder on a clean WSL user runs `start.sh` and boots CP/M | 4-6 d |
+| 5. Real Linux | test on a live USB stick or spare PC | everything in phase 2-4's "done when" also works there | 1 d |
+
+Total: 17.5-26 working days. Phase 1 alone gives a usable headless
+Linux cpmemu.
+
+## 11. Risks
+
+- **GCC finds real bugs.** MSVC at `/W3` lets through things GCC at
+  `-Wall` reports (format mismatches, uninitialised variables). Each is a
+  small fix, but the first build may take a day of them. They are
+  likely real bugs on Windows too.
+- **`long` is 64-bit on Linux.** 91 uses of `long` in cpmemu and fifc
+  need a look for anything that assumes 32 bits: bit masks, wrap-around,
+  and any `long` written to a file or the wire.
+- **Window behaviour differs by desktop.** Under Wayland, programs can't
+  place their own windows, so saved window places only partly apply, and
+  focus-stealing rules vary. WSLg doesn't show these differences, which
+  is why phase 5 exists.
+- **SDL3 not packaged on Ubuntu 24.04.** Covered by building it from
+  source; this adds a few minutes to a clean build and to GitHub Actions
+  (cached after the first run).
+- **The 1 ms console-poll throttle** was tuned for Windows' slow console
+  calls. On Linux `poll()` is cheap; the throttle stays for identical
+  behaviour, but CLOCK 0 speed should be measured on both.
