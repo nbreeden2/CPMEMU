@@ -335,7 +335,7 @@ static void poll_connect(void) {
     FD_ZERO(&wr); FD_ZERO(&ex);
     FD_SET(V.sock, &wr); FD_SET(V.sock, &ex);
     struct timeval tv = {0, 0};
-    if (select(0, NULL, &wr, &ex, &tv) <= 0) return;
+    if (select(PLAT_NFDS(V.sock), NULL, &wr, &ex, &tv) <= 0) return;
     int err = 0;
     socklen_t len = (socklen_t)sizeof err;
     if (FD_ISSET(V.sock, &wr) &&

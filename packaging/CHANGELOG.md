@@ -6,12 +6,16 @@ Newest first.
 ## 1.7 - unreleased
 
 Linux (in progress, see LINUX_PORT.md)
-  - cpmemu and cpmemutk build and run on Linux. Display programs,
-    serial ports and MIDI follow in later steps.
+  - cpmemu and cpmemutk build and run on Linux.
+  - The six display programs build on Linux, and cpmemu starts them as
+    on Windows (logs in logs/, window places kept). They close when
+    cpmemu exits or is killed. Serial ports and MIDI follow later.
   - The shipped profiles write paths with / (..\rom\x.hex is now
     ../rom/x.hex). Windows reads both; old profiles still work.
 
 Fixes
+  - emulator.shutdown on the control port now ends cpmemu while it
+    waits at MON>; before, it waited for the next GO or QUIT there.
   - Saving a snapshot to a path with many \ or " characters could
     overrun the control port's reply buffer. The reply is now sized
     after escaping.

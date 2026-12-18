@@ -332,7 +332,7 @@ static void poll_connect(void) {
     FD_SET(sdi.sock, &wr);
     FD_SET(sdi.sock, &ex);
     struct timeval tv = {0, 0};
-    int n = select(0, NULL, &wr, &ex, &tv);
+    int n = select(PLAT_NFDS(sdi.sock), NULL, &wr, &ex, &tv);
     if (n <= 0) return;
 
     if (FD_ISSET(sdi.sock, &ex)) {
@@ -373,7 +373,7 @@ static int wait_writable(SOCKET s) {
     FD_SET(s, &wr); FD_SET(s, &ex);
     struct timeval tv = { SDI_SEND_STALL_MS / 1000,
                           (SDI_SEND_STALL_MS % 1000) * 1000 };
-    int n = select(0, NULL, &wr, &ex, &tv);
+    int n = select(PLAT_NFDS(s), NULL, &wr, &ex, &tv);
     if (n <= 0) return n;                 /* 0 = timeout, <0 = error */
     if (FD_ISSET(s, &ex)) return -1;
     return FD_ISSET(s, &wr) ? 1 : 0;

@@ -22,6 +22,9 @@
 #ifdef _WIN32
 
 #define PLAT_EXE   ".exe"
+/* select()'s first argument: Winsock ignores it; POSIX needs the highest
+ * descriptor in the sets + 1. */
+#define PLAT_NFDS(s) 0
 #define PLAT_SEP   '\\'
 #define PLAT_SEP_S "\\"
 /* Paths in profiles may use / or \ ; Windows takes either. */
@@ -54,6 +57,7 @@ static __inline void plat_fix_path(char *p) { (void)p; }
 #include <netdb.h>
 
 #define PLAT_EXE   ""
+#define PLAT_NFDS(s) ((int)(s) + 1)
 #define PLAT_SEP   '/'
 #define PLAT_SEP_S "/"
 /* A profile written on Windows says ..\rom\x.hex ; Linux needs / . */
@@ -61,12 +65,13 @@ static inline void plat_fix_path(char *p) {
     for (; p && *p; p++) if (*p == '\\') *p = '/';
 }
 /* In a forked child, just before exec: close every descriptor above
- * stderr, so the started program doesn't hold cpmemu's listening ports
- * open after cpmemu exits (Windows gets this from the handle list). */
-static inline void plat_close_inherited_fds(void) {
+ * stderr except `keep` (-1 for none), so the started program doesn't hold
+ * cpmemu's listening ports open after cpmemu exits (Windows gets this from
+ * the handle list). */
+static inline void plat_close_inherited_fds(int keep) {
     long max = sysconf(_SC_OPEN_MAX);
     if (max < 0 || max > 65536) max = 65536;
-    for (int fd = 3; fd < (int)max; fd++) close(fd);
+    for (int fd = 3; fd < (int)max; fd++) if (fd != keep) close(fd);
 }
 
 /* ---- Win32 types ---- */
@@ -78,6 +83,8 @@ typedef unsigned int   UINT;
 typedef void          *HMODULE;
 typedef unsigned long long ULONGLONG;
 typedef long long          LONGLONG;
+typedef int                LONG;      /* Win32 LONG is 32-bit */
+#define InterlockedExchange(p, v) __atomic_exchange_n((p), (v), __ATOMIC_SEQ_CST)
 #ifndef TRUE
 #define TRUE  1
 #define FALSE 0
@@ -89,6 +96,8 @@ typedef int SOCKET;
 #define INVALID_SOCKET  (-1)
 #define SOCKET_ERROR    (-1)
 #define WSAEWOULDBLOCK  EWOULDBLOCK
+#define WSAEINTR        EINTR
+#define WSAECONNRESET   ECONNRESET
 #define WSAECONNREFUSED ECONNREFUSED
 #define MAKEWORD(a, b)  ((WORD)(((BYTE)(a)) | (((WORD)((BYTE)(b))) << 8)))
 typedef struct { int unused; } WSADATA;
@@ -199,6 +208,7 @@ static inline DWORD GetModuleFileNameA(HMODULE m, char *buf, DWORD n) {
     buf[len] = 0;
     return (DWORD)len;
 }
+static inline BOOL DeleteFileA(const char *p) { return unlink(p) == 0; }
 static inline DWORD GetFileAttributesA(const char *p) {
     struct stat st;
     if (stat(p, &st) != 0) return INVALID_FILE_ATTRIBUTES;

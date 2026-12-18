@@ -67,6 +67,7 @@ static void idle_hook(void) {
  * monitor returns normally and the outer loop tears down on next check. */
 void emulator_request_exit(void) {
     stop_flag = 1;
+    tty_request_stop();     /* also wakes a MON> prompt waiting for a key */
 }
 
 /* --- CPU speed throttling --------------------------------------------------

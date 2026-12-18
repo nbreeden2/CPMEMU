@@ -468,7 +468,7 @@ static modem_result_t wait_for_connect(mm_t *m) {
         FD_SET(m->sock, &wr);
         FD_SET(m->sock, &ex);
         struct timeval tv = {0, 0};
-        int n = select(0, NULL, &wr, &ex, &tv);
+        int n = select(PLAT_NFDS(m->sock), NULL, &wr, &ex, &tv);
 
         if (n > 0) {
             if (FD_ISSET(m->sock, &ex)) {

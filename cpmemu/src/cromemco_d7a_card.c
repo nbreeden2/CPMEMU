@@ -184,7 +184,7 @@ static int poll_pending(void) {
     FD_ZERO(&wr); FD_ZERO(&ex);
     FD_SET(pending, &wr); FD_SET(pending, &ex);
     struct timeval tv = {0, 0};
-    if (select(0, NULL, &wr, &ex, &tv) <= 0) return -1;     /* still going */
+    if (select(PLAT_NFDS(pending), NULL, &wr, &ex, &tv) <= 0) return -1;     /* still going */
     SOCKET s = pending;
     pending = INVALID_SOCKET;
     int err = 0;
@@ -296,7 +296,7 @@ static void recv_pump(void) {
     FD_ZERO(&rd);
     FD_SET(sock, &rd);
     struct timeval tv = {0, 0};
-    int n = select(0, &rd, NULL, NULL, &tv);
+    int n = select(PLAT_NFDS(sock), &rd, NULL, NULL, &tv);
     if (n <= 0) return;
 
     if (rx_len >= sizeof rx_buf) {

@@ -19,10 +19,13 @@
  * Startup beep behind --beep CLI flag.
  */
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#endif
+#include "plat.h"   /* ../common: POSIX stand-ins on Linux */
 
 #include <SDL3/SDL.h>
 #include "winpos.h"   /* ../common: reopen where last left */
@@ -112,7 +115,9 @@ static int cfg_audio_format = AUDIO_FORMAT_AVG;
  *                 JS-1 joystick model) or unipolar (one-sided 0..+2.54V).
  * ====================================================================== */
 static int    ser_mode          = 0;       /* 1 once --serial given */
+#ifdef _WIN32
 static HANDLE ser_handle        = INVALID_HANDLE_VALUE;
+#endif
 static char   ser_name[64]      = "";      /* "COM8" - for messages */
 static char   ser_path[80]      = "";      /* "\\.\COM8" - for CreateFile */
 static DWORD  ser_baud          = 115200;
@@ -140,7 +145,6 @@ static SDL_AudioStream *g_audio_stream = NULL;
  * burst-produces a whole buffer's worth of samples in microseconds
  * all reading approximately the same g_last_dac snapshot - that
  * yielded aliasing/noise instead of audio). */
-static SDL_Thread       *g_audio_thread = NULL;
 static volatile int      g_audio_thread_stop = 0;
 
 static volatile uint8_t g_last_dac[7] = {0x80,0x80,0x80,0x80,0x80,0x80,0x80};
@@ -197,6 +201,7 @@ static int g_analog_msg_count = 0;     /* periodic summary instead */
  * sampled and zeroed every ~2s by the main loop's summary path. */
 static volatile int g_audio_samples = 0;
 
+#ifdef _WIN32
 static BOOL WINAPI console_ctrl_handler(DWORD ctrl) {
     if (ctrl == CTRL_C_EVENT || ctrl == CTRL_BREAK_EVENT ||
         ctrl == CTRL_CLOSE_EVENT) {
@@ -206,6 +211,10 @@ static BOOL WINAPI console_ctrl_handler(DWORD ctrl) {
     }
     return FALSE;
 }
+#else
+/* Linux: Ctrl-C, SIGTERM (cpmemu closing it) and SIGHUP end the loop. */
+static void stop_signal(int sig) { (void)sig; g_shutdown = 1; }
+#endif
 
 /* ======================================================================
  * Config parser - simple line-based key = value. Comments start with
@@ -1049,6 +1058,7 @@ static int      g_serial_have   = 0;   /* 1 after first valid frame */
 static int      g_serial_frames = 0;   /* good frames, for 2s summary */
 static int      g_serial_bad    = 0;   /* checksum failures, for summary */
 
+#ifdef _WIN32
 static void ser_close(void) {
     if (ser_handle != INVALID_HANDLE_VALUE) {
         CloseHandle(ser_handle);
@@ -1102,14 +1112,25 @@ static int ser_open(void) {
     fflush(stdout);
     return 0;
 }
+#else
+/* Linux: host serial ports come in LINUX_PORT.md phase 3; --serial is
+ * refused at the command line until then. */
+static void ser_close(void) { }
+static int  ser_open(void)  { return -1; }
+#endif
 
 /* Read buffered bytes, extract A5 5A frames, and push each mapped
  * channel through slider_set() (which dedups, sends ANALOG_IN, and
  * moves the on-screen thumb). Non-blocking; closes the port on error. */
 static void ser_poll(void) {
+#ifndef _WIN32
+    return;
+#else
     if (ser_handle == INVALID_HANDLE_VALUE) return;
+#endif
 
     if (ser_len < sizeof ser_buf) {
+#ifdef _WIN32
         DWORD n = 0;
         if (!ReadFile(ser_handle, ser_buf + ser_len,
                       (DWORD)(sizeof ser_buf - ser_len), &n, NULL)) {
@@ -1119,6 +1140,7 @@ static void ser_poll(void) {
             return;
         }
         ser_len += n;
+#endif
     } else {
         /* Buffer full without a valid frame: drop the oldest half to
          * recover sync rather than wedge. */
@@ -1310,6 +1332,10 @@ int main(int argc, char **argv) {
         } else if (strcmp(a, "--tone") == 0) {
             g_tone_mode = 1;
         } else if (strcmp(a, "--serial") == 0 && i + 1 < argc) {
+#ifndef _WIN32
+            fprintf(stderr, "d7a-player: --serial is not on Linux yet\n");
+            return 1;
+#endif
             /* "COMx" or "COMx:BAUD". The serial stream drives the
              * analog inputs and takes over the sliders. */
             char tmp[80];
@@ -1349,9 +1375,9 @@ int main(int argc, char **argv) {
     {
         char self[MAX_PATH] = {0};
         GetModuleFileNameA(NULL, self, sizeof self);
-        char *slash = strrchr(self, '\\');
+        char *slash = strrchr(self, PLAT_SEP);
         if (slash) *slash = 0; else self[0] = 0;
-        snprintf(cnf_path, sizeof cnf_path, "%s\\d7a-player.cnf", self);
+        snprintf(cnf_path, sizeof cnf_path, "%s" PLAT_SEP_S "d7a-player.cnf", self);
     }
     load_config(cnf_path);
     print_config_summary();
@@ -1373,7 +1399,13 @@ int main(int argc, char **argv) {
      * first (Windows console-control handlers fire in reverse
      * registration order). Combined with SDL_HINT_NO_SIGNAL_HANDLERS
      * above, this guarantees Ctrl-C reaches g_shutdown reliably. */
+#ifdef _WIN32
     SetConsoleCtrlHandler(console_ctrl_handler, TRUE);
+#else
+    signal(SIGINT, stop_signal);
+    signal(SIGTERM, stop_signal);
+    signal(SIGHUP, stop_signal);
+#endif
 
     WSADATA wsa;
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
@@ -1453,7 +1485,7 @@ int main(int argc, char **argv) {
         /* Accept a new client if we don't have one. */
         if (c.sock == INVALID_SOCKET) {
             struct sockaddr_in caddr;
-            int caddr_len = (int)sizeof caddr;
+            socklen_t caddr_len = sizeof caddr;
             SOCKET client = accept(g_listener, (struct sockaddr *)&caddr,
                                    &caddr_len);
             if (client != INVALID_SOCKET) {

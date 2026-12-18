@@ -22,10 +22,13 @@
  * dazzler-display\SDL3-3.4.4 copy.
  */
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#endif
+#include "plat.h"   /* ../common: POSIX stand-ins on Linux */
 
 #include <SDL3/SDL.h>
 #include "winpos.h"   /* ../common: reopen where last left */
@@ -342,6 +345,7 @@ static int handle_msg(uint8_t cmd, const uint8_t *payload, uint16_t len) {
 /* ------------------------------------------------------------ main */
 
 static void try_attach_parent_console(void) {
+#ifdef _WIN32
     /* Output already going to a file or a pipe (cpmemu's autostart sends
      * it to logs\<program>.log; or `> file` by hand): keep it. Borrowing
      * the parent's console would put our messages under cpmemu's MON>. */
@@ -352,6 +356,7 @@ static void try_attach_parent_console(void) {
         freopen("CONOUT$", "w", stderr);
         freopen("CONIN$",  "r", stdin);
     }
+#endif
 }
 
 int main(int argc, char **argv) {

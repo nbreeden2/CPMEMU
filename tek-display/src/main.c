@@ -11,10 +11,13 @@
  * See ../TEK_DISPLAY.md for the full design.
  */
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#endif
+#include "plat.h"   /* ../common: POSIX stand-ins on Linux */
 
 #include <SDL3/SDL.h>
 #include "winpos.h"   /* ../common: reopen where last left */
@@ -179,12 +182,12 @@ static void net_poll_connect(void) {
     FD_SET(net_sock, &wr);
     FD_SET(net_sock, &ex);
     struct timeval tv = {0, 0};
-    int n = select(0, NULL, &wr, &ex, &tv);
+    int n = select(PLAT_NFDS(net_sock), NULL, &wr, &ex, &tv);
     if (n <= 0) return;
     if (FD_ISSET(net_sock, &ex)) { net_warn_unreach(); net_close(); return; }
     if (FD_ISSET(net_sock, &wr)) {
         int sockerr = 0;
-        int len = (int)sizeof sockerr;
+        socklen_t len = sizeof sockerr;
         if (getsockopt(net_sock, SOL_SOCKET, SO_ERROR,
                        (char *)&sockerr, &len) == 0 && sockerr == 0) {
             BOOL nodelay = TRUE;
@@ -207,10 +210,12 @@ static void net_poll_connect(void) {
  * stream in, keystrokes + GIN reports go back out. Reuses net_state
  * (CONNECTED = port open, DISCONNECTED = retry every 1 s). */
 static int    ser_mode   = 0;                  /* 1 once --serial given */
-static HANDLE ser_handle = INVALID_HANDLE_VALUE;
 static char   ser_name[64] = "";               /* "COM3" - for messages */
 static char   ser_path[80] = "";               /* "\\.\COM3" - CreateFile */
 static DWORD  ser_baud   = 9600;
+
+#ifdef _WIN32
+static HANDLE ser_handle = INVALID_HANDLE_VALUE;
 
 static void ser_close(void) {
     if (ser_handle != INVALID_HANDLE_VALUE) {
@@ -299,6 +304,14 @@ static void ser_drain(void) {
         if (n < sizeof buf) return;
     }
 }
+#else
+/* Linux: host serial ports come in LINUX_PORT.md phase 3 (hostserial.h);
+ * --serial is refused in parse_serial until then. */
+static void ser_close(void) { net_state = NET_DISCONNECTED; }
+static void ser_open(void)  { net_state = NET_DISCONNECTED; }
+static int  ser_send(const uint8_t *data, size_t n) { (void)data; (void)n; return -1; }
+static void ser_drain(void) { }
+#endif
 
 /* Send n bytes over the socket if we're connected. Best-effort:
  * non-blocking send, partial sends just drop the remainder. The
@@ -398,6 +411,10 @@ static int parse_host_port(const char *spec, char *host, size_t hostsz,
 
 /* Parse "COM3" or "COM3:19200" into ser_name/ser_path/ser_baud. */
 static int parse_serial(const char *spec) {
+#ifndef _WIN32
+    fprintf(stderr, "tek-display: --serial is not on Linux yet\n");
+    return -1;
+#endif
     const char *colon = strchr(spec, ':');
     size_t nl = colon ? (size_t)(colon - spec) : strlen(spec);
     if (nl == 0 || nl >= sizeof ser_name) return -1;
@@ -474,13 +491,13 @@ static void poll_capture_request(void) {
     char dir[MAX_PATH];
     if (!exe_dir(dir, sizeof dir)) return;
     char req[MAX_PATH + 32];
-    snprintf(req, sizeof req, "%s\\tek-shot.req", dir);
+    snprintf(req, sizeof req, "%s" PLAT_SEP_S "tek-shot.req", dir);
     if (GetFileAttributesA(req) == INVALID_FILE_ATTRIBUTES) return;
     DeleteFileA(req);                       /* consume the request */
     char okf[MAX_PATH + 32];
-    snprintf(okf, sizeof okf, "%s\\tek-shot.ok", dir);
+    snprintf(okf, sizeof okf, "%s" PLAT_SEP_S "tek-shot.ok", dir);
     DeleteFileA(okf);                       /* clear any stale marker */
-    snprintf(g_capture_path, sizeof g_capture_path, "%s\\tek-shot.bmp", dir);
+    snprintf(g_capture_path, sizeof g_capture_path, "%s" PLAT_SEP_S "tek-shot.bmp", dir);
     g_hardcopy_pending = 1;                 /* render loop does the save */
 }
 
@@ -706,19 +723,19 @@ static void hud_save_hardcopy(SDL_Renderer *ren,
         SYSTEMTIME st;
         GetLocalTime(&st);
         snprintf(path, sizeof path,
-            "%s\\tek-cap-%04d%02d%02d-%02d%02d%02d.bmp",
+            "%s" PLAT_SEP_S "tek-cap-%04d%02d%02d-%02d%02d%02d.bmp",
             dir, st.wYear, st.wMonth, st.wDay,
             st.wHour, st.wMinute, st.wSecond);
     }
 
     if (SDL_SaveBMP(surf, path)) {
-        const char *fname = strrchr(path, '\\');
+        const char *fname = strrchr(path, PLAT_SEP);
         hud_set_status("SAVED %s", fname ? fname + 1 : path);
         fprintf(stderr, "tek-display: hardcopy saved to %s\n", path);
         if (is_capture) {
             /* touch the done-marker so the requester reads a complete BMP */
             char okf[MAX_PATH + 32];
-            snprintf(okf, sizeof okf, "%s\\tek-shot.ok", dir);
+            snprintf(okf, sizeof okf, "%s" PLAT_SEP_S "tek-shot.ok", dir);
             FILE *f = fopen(okf, "wb");
             if (f) fclose(f);
         }
@@ -826,6 +843,7 @@ static void usage(const char *prog) {
  * detached - output is silently dropped, which is the right answer
  * for GUI-style launches. */
 static void try_attach_parent_console(void) {
+#ifdef _WIN32
     /* Output already going to a file or a pipe (cpmemu's autostart sends
      * it to logs\<program>.log; or `> file` by hand): keep it. Borrowing
      * the parent's console would put our messages under cpmemu's MON>. */
@@ -836,6 +854,7 @@ static void try_attach_parent_console(void) {
         freopen("CONOUT$", "w", stderr);
         freopen("CONIN$",  "r", stdin);
     }
+#endif
 }
 
 int main(int argc, char *argv[]) {
@@ -1131,7 +1150,7 @@ int main(int argc, char *argv[]) {
     }
 
     if (net_sock != INVALID_SOCKET) closesocket(net_sock);
-    if (ser_handle != INVALID_HANDLE_VALUE) CloseHandle(ser_handle);
+    if (ser_mode) ser_close();
     if (want_connect) WSACleanup();
 
     SDL_DestroyTexture(tex_perm);

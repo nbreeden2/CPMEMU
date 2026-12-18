@@ -3,6 +3,8 @@ must compile the same sources (LINUX_PORT.md section 7, decision D4).
 
 Compares, as sets, each CMakeLists.txt source list with the .c files its
 build.bat compiles. A Windows file named *_win.c matches a Linux *_posix.c.
+The display programs' display_target(<name> ...) lines are checked against
+<name>/build.bat the same way.
 
     python cpmemu/tests/build/sources_check.py [CMakeLists.txt]
 
@@ -42,22 +44,44 @@ def bat_sources(path: pathlib.Path) -> set:
     return {canon(t) for t in toks}
 
 
+def display_targets(text: str) -> dict:
+    out = {}
+    for m in re.finditer(r"display_target\(([\w-]+)\s+(.*?)\)", text, re.S):
+        out[m.group(1)] = {canon(t) for t in m.group(2).split()}
+    return out
+
+
+def compare(want: set, have: set, bat: str, what: str) -> int:
+    if want == have:
+        return 0
+    print(f"sources: {bat} and CMakeLists.txt {what} differ:")
+    for f in sorted(want - have):
+        print(f"  only in {bat}: {f}")
+    for f in sorted(have - want):
+        print(f"  only in CMakeLists.txt: {f}")
+    return 1
+
+
 def main() -> int:
     cm = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else REPO / "CMakeLists.txt"
-    lists = cmake_lists(cm.read_text(encoding="utf-8"))
+    text = cm.read_text(encoding="utf-8")
+    lists = cmake_lists(text)
     bad = 0
+    checked = []
     for names, bat in PAIRS:
-        want = bat_sources(REPO / bat)
         have = set().union(*(lists.get(n, set()) for n in names))
-        if want != have:
-            bad = 1
-            print(f"sources: {bat} and CMakeLists.txt {'+'.join(names)} differ:")
-            for f in sorted(want - have):
-                print(f"  only in {bat}: {f}")
-            for f in sorted(have - want):
-                print(f"  only in CMakeLists.txt: {f}")
+        bad |= compare(bat_sources(REPO / bat), have, bat, "+".join(names))
+        checked.append(bat)
+    displays = display_targets(text)
+    if not displays:
+        print("sources: no display_target() lines found in CMakeLists.txt")
+        bad = 1
+    for name, have in sorted(displays.items()):
+        bat = f"{name}/build.bat"
+        bad |= compare(bat_sources(REPO / bat), have, bat, f"display_target({name})")
+        checked.append(bat)
     if not bad:
-        print(f"sources: CMakeLists.txt matches {', '.join(b for _, b in PAIRS)}")
+        print(f"sources: CMakeLists.txt matches {', '.join(checked)}")
     return bad
 
 

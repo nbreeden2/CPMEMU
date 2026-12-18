@@ -72,7 +72,7 @@ int docs_open(const char *file, const char *fragment) {
         if (fork() == 0) {
             int null = open("/dev/null", O_RDWR);
             if (null >= 0) { dup2(null, 0); dup2(null, 1); dup2(null, 2); }
-            plat_close_inherited_fds();
+            plat_close_inherited_fds(-1);
             setsid();
             execlp("xdg-open", "xdg-open", url, (char *)NULL);
             _exit(127);

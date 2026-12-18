@@ -5,9 +5,9 @@ the same source tree as the Windows build. The Windows build and package
 stay exactly as they are.
 
 Status: decisions D1-D6 made 2026-12-18 (all as recommended in section
-9). Phase 0 done 2026-12-18. Phase 1 (headless core) done 2026-12-18 on
-the `linux-port` branch; section 5 records how the platform layer
-changed from the plan.
+9). Phase 0 done 2026-12-18. Phase 1 (headless core) done 2026-12-18.
+Phase 2 (display programs and autostart) done 2026-12-18. Section 5
+records how the platform layer changed from the plan.
 
 ## Contents
 
@@ -129,7 +129,8 @@ What `plat.h` supplies on Linux:
 | Time | `QueryPerformanceCounter` / `Frequency`, `GetTickCount`, `GetTickCount64`, `Sleep`, `GetLocalTime` | `clock_gettime(CLOCK_MONOTONIC)` in nanoseconds, `nanosleep`, `localtime_r` |
 | Files | `_access`, `_stat`, `_mkdir`, `GetFileAttributesA`, `CreateDirectoryA`, `GetFullPathNameA`, `GetModuleFileNameA`, `_findfirst` / `_findnext` / `_findclose` | `access`, `stat`, `mkdir(p, 0777)`, folding `.` and `..` by name (no disk access), `readlink("/proc/self/exe")`, `opendir` with a case-blind `*` / `?` match |
 | Other | `GetCurrentProcessId`, `GetLastError` | `getpid`, `errno` |
-| New | `PLAT_EXE`, `PLAT_SEP`, `PLAT_SEP_S`, `plat_fix_path`, `plat_close_inherited_fds` | `""`, `'/'`, `"/"`, `\` to `/` (section 6.3), close descriptors 3 and up before `exec` |
+| Other (phase 2) | `LONG`, `InterlockedExchange`, `DeleteFileA`, `WSAEINTR`, `WSAECONNRESET` | `int`, `__atomic_exchange_n`, `unlink`, `EINTR`, `ECONNRESET` |
+| New | `PLAT_EXE`, `PLAT_SEP`, `PLAT_SEP_S`, `PLAT_NFDS`, `plat_fix_path`, `plat_close_inherited_fds` | `""`, `'/'`, `"/"`, highest descriptor + 1, `\` to `/` (section 6.3), close descriptors 3 and up before `exec` |
 
 `timeBeginPeriod` and the console handler in `main.c` stay under
 `#ifdef _WIN32`; Linux has a signal handler instead (D1).
@@ -137,8 +138,17 @@ What `plat.h` supplies on Linux:
 Started programs must not inherit cpmemu's listening ports. Rather than
 creating every socket with `SOCK_CLOEXEC`, a forked child calls
 `plat_close_inherited_fds()` just before `exec` (`docs_open_posix.c`
-now, `autostart_posix.c` in phase 2). Windows gets the same effect from
-the handle list in `autostart_win.c`.
+and `autostart_posix.c`). Windows gets the same effect from the handle
+list in `autostart_win.c`.
+
+**One Winsock name means something else on Linux** (found in phase 2):
+`select()`'s first argument. Winsock ignores it and every call passed 0;
+POSIX reads it as the highest descriptor + 1, so with 0 nothing is ever
+ready. On Linux no card ever finished connecting to its display. Each
+call now passes `PLAT_NFDS(sock)`: 0 on Windows (the code is unchanged
+there), `sock + 1` on Linux. Linux also reports a refused connect as
+writable (not in the except set, as Winsock does); every call site
+already checks `SO_ERROR`, so that needed no change.
 
 The z80pack Cromemco sources (FDC, TU-ART, WDI) already target Linux.
 Their Windows stand-in headers (`unistd.h`, `sys/poll.h`, `sys/time.h`)
@@ -238,6 +248,14 @@ behaviour with different tools:
 `fork` is used instead of `posix_spawn` because `PR_SET_PDEATHSIG` must be
 set in the child before it runs the program.
 
+Built in phase 2. Details: the child resets `SIGPIPE` (cpmemu ignores it,
+and an ignored signal survives `exec`); a failed `exec` is reported back
+through a close-on-exec pipe, so the log says "could not start" rather
+than "started"; a companion's command line is split into arguments with
+`"` quoting. On a normal exit cpmemu sends `SIGTERM`, waits up to 2 s,
+then `SIGKILL`. In the dev tree the programs are found in
+`<name>/build/`, where CMake puts them.
+
 ### 6.6 Serial ports: `serial_com_posix.c`
 
 `serial_com.c` becomes `serial_com_win.c`. The Linux version opens the
@@ -312,6 +330,18 @@ Each display program's Windows code is small:
 positions behave differently under Wayland, where programs can't place
 their own windows; the saved size still applies. Under X11 and WSL both
 work.
+
+As built in phase 2: each program's Windows includes sit under
+`#ifdef _WIN32` with `plat.h` after them; the parent-console attach is
+Windows-only (on Linux the output already goes where it was sent).
+`winpos.h` needed no change (`SDL_GetBasePath` ends in the platform's
+separator). tek-display builds its hardcopy paths with `PLAT_SEP_S`.
+`--serial` in tek-display and d7a-player says "not on Linux yet" until
+phase 3. d7a-player stops on `SIGINT`/`SIGTERM`/`SIGHUP` as it does on
+Ctrl-C under Windows. The vendored Tek decoder's Ctrl-W "screen dump"
+runs `scrot` through `system()`; on Linux it does nothing, so a byte in
+the Tek stream can't start a host program. The front panel builds its
+z80pack SDL path (`WANT_SDL`) and links OpenGL.
 
 ### 6.11 profile-editor and docs_open
 
@@ -396,8 +426,16 @@ are also much slower to build on. Work moves between the two copies by
 `git push` and `git pull`.
 
 **GitHub Actions** runs on every push: Ubuntu 24.04, CMake build of every
-program, `ctest` (ZEXALL + Python checks). No display or hardware tests
-there.
+program, `ctest` (ZEXALL, the Python checks, and `autostart`). No
+hardware tests there.
+
+**Display tests run on Xvfb**, a hidden X server, in WSL and in GitHub
+Actions: `tests/companions/autostart_check.py` (in `ctest`) starts
+cpmemu with GameNight and with the disk display, checks each program
+starts and its link comes up (from the window titles, via `xwininfo`),
+and that all of them close when cpmemu gets `SIGTERM`, `SIGKILL` or QUIT.
+Nothing appears on the Windows desktop, so the tests can run while the
+PC is in use. WSLg is for looking at the windows by hand.
 
 **A final check on real Linux** before shipping (a USB live stick is
 enough): window behaviour under a real window manager and Wayland, real

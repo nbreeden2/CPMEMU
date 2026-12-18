@@ -228,7 +228,7 @@ static void poll_connect(tcp_backend_t *t) {
     FD_SET(t->sock, &wr);
     FD_SET(t->sock, &ex);
     struct timeval tv = {0, 0};
-    int n = select(0, NULL, &wr, &ex, &tv);
+    int n = select(PLAT_NFDS(t->sock), NULL, &wr, &ex, &tv);
     if (n <= 0) return;
 
     if (FD_ISSET(t->sock, &ex)) {

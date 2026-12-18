@@ -37,9 +37,21 @@
 /* Windows shim for the only POSIX-ism the decoder uses. usleep is
  * called twice in tek4010_bell / ginSend — sub-frame delays that
  * don't need microsecond accuracy. Round up to milliseconds. */
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 static __inline void usleep(unsigned us) { Sleep((us + 999) / 1000); }
+#else
+#include <unistd.h>
+#endif
+
+/* Upstream's Ctrl-W "screen dump" runs scrot. On Linux, a byte in the Tek
+ * stream doesn't get to start a host program, so it does nothing. */
+#ifdef _WIN32
+#define SCREEN_DUMP() system("scrot --focussed")
+#else
+#define SCREEN_DUMP() ((void)0)
+#endif
 
 #include "tube.h"
 
@@ -240,7 +252,7 @@ void tek4010_escapeCodeHandler(cairo_t *cr, cairo_t *cr2, int ch)
                         // printf("Setting APL mode to 0 from computer\n");
                         break;
 
-                case 23: system("scrot --focussed"); mode= 0; break;
+                case 23: SCREEN_DUMP(); mode= 0; break;
 
                 case 26: // sub
                         ginMode(cr, cr2);
@@ -683,7 +695,7 @@ void tek4010_draw(cairo_t *cr, cairo_t *cr2, int first)
                                             tek4010_checkLimits(cr, cr2);
                                             break;
                                 case 23:    // ctrl-w  screen dump
-                                            system("scrot --focussed");
+                                            SCREEN_DUMP();
                                             break;
 
                                 default:    if ((ch >= 32) && (ch <127)) { // printable character

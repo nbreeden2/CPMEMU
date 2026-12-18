@@ -220,7 +220,7 @@ static void poll_recv(void) {
         FD_ZERO(&rd);
         FD_SET(sock, &rd);
         struct timeval tv = { 0, 0 };       /* 0 = poll, no wait */
-        int r = select(0 /* ignored on Windows */, &rd, NULL, NULL, &tv);
+        int r = select(PLAT_NFDS(sock), &rd, NULL, NULL, &tv);
         if (r <= 0) break;                  /* nothing readable, or error */
 
         size_t room = sizeof rx_buf - rx_len;
@@ -403,7 +403,7 @@ int sound_query_cart(sound_cart_info_t *out) {
         struct timeval tv;
         tv.tv_sec  = (long)(remaining / 1000);
         tv.tv_usec = (long)((remaining % 1000) * 1000);
-        int r = select(0, &rd, NULL, NULL, &tv);
+        int r = select(PLAT_NFDS(sock), &rd, NULL, NULL, &tv);
         if (r <= 0) return -1;
 
         size_t room = sizeof rx_buf - rx_len;

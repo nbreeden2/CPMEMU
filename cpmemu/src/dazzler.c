@@ -240,7 +240,7 @@ static void poll_connect(void) {
     FD_SET(dz.sock, &wr);
     FD_SET(dz.sock, &ex);
     struct timeval tv = {0, 0};
-    int n = select(0, NULL, &wr, &ex, &tv);
+    int n = select(PLAT_NFDS(dz.sock), NULL, &wr, &ex, &tv);
     if (n <= 0) return;                /* still pending — or select error */
 
     if (FD_ISSET(dz.sock, &ex)) {

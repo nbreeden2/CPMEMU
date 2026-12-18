@@ -29,7 +29,8 @@ endif()
 set(CMAKE_C_FLAGS_RELEASE "-O2")
 # -Wall, less one family: GCC's "snprintf output may be truncated" notes flag
 # bounded copies where cutting a long name short is the intended, safe result.
-add_compile_options(-Wall -Wno-format-truncation)
+# Set per target (CPMEMU_WARN), so SDL3 built from source keeps its own.
+set(CPMEMU_WARN -Wall -Wno-format-truncation)
 
 set(CPMEMU_DIR ${CMAKE_SOURCE_DIR}/cpmemu)
 set(SRC ${CPMEMU_DIR}/src)
@@ -84,6 +85,7 @@ function(cpmemu_target name outdir)
     target_include_directories(${name} PRIVATE
         ${SRC}/cromemco_fdc ${SRC}/cromemco_tuart ${SRC}/cromemco_wdi
         ${FIFC} ${CMAKE_SOURCE_DIR}/common)
+    target_compile_options(${name} PRIVATE ${CPMEMU_WARN})
     target_link_libraries(${name} PRIVATE m)
     set_target_properties(${name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${outdir})
 endfunction()
@@ -112,6 +114,64 @@ add_custom_target(seed ALL
     VERBATIM)
 add_dependencies(seed cpmemu cpmemutk)
 
+# ---- display programs (SDL3) --------------------------------------------------
+# Each lands in <name>/build/, as on Windows, where cpmemu's autostart looks
+# for it in the dev tree. SDL3: the system's if CMake finds one, else 3.4.4
+# (the version the Windows build uses) built from source. Ubuntu 24.04 has
+# no SDL3 package (LINUX_PORT.md section 7).
+
+option(CPMEMU_DISPLAYS "Build the SDL3 display programs" ON)
+if(CPMEMU_DISPLAYS)
+    find_package(SDL3 CONFIG QUIET)
+    if(NOT SDL3_FOUND)
+        include(FetchContent)
+        set(SDL_SHARED ON CACHE BOOL "" FORCE)
+        set(SDL_STATIC OFF CACHE BOOL "" FORCE)
+        set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+        set(SDL_TESTS OFF CACHE BOOL "" FORCE)
+        set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
+        FetchContent_Declare(SDL3
+            URL https://github.com/libsdl-org/SDL/releases/download/release-3.4.4/SDL3-3.4.4.tar.gz
+            DOWNLOAD_EXTRACT_TIMESTAMP ON)
+        FetchContent_MakeAvailable(SDL3)
+    endif()
+    find_package(OpenGL REQUIRED)
+
+    set(COMMON ${CMAKE_SOURCE_DIR}/common)
+    function(display_target name)
+        set(dir ${CMAKE_SOURCE_DIR}/${name})
+        list(TRANSFORM ARGN PREPEND ${dir}/)
+        add_executable(${name} ${ARGN})
+        target_include_directories(${name} PRIVATE ${COMMON})
+        target_compile_options(${name} PRIVATE ${CPMEMU_WARN})
+        target_link_libraries(${name} PRIVATE SDL3::SDL3 m)
+        set_target_properties(${name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${dir}/build)
+    endfunction()
+
+    # The same lists as each program's build.bat.
+    display_target(tek-display src/main.c src/tube.c src/tek4010.c src/font_8x16.c)
+    display_target(dazzler-display src/main.c)
+    display_target(sdi-display src/main.c)
+    display_target(disk-display src/main.c)
+    display_target(d7a-player src/main.c)
+    display_target(frontpanel-display src/main.c src/fp_compat.c
+        src/fp/lpanel.c src/fp/lp_font.c src/fp/lp_gfx.c src/fp/lp_main.c
+        src/fp/lp_materials.c src/fp/lp_switch.c src/fp/lp_utils.c
+        src/fp/lp_window.c)
+
+    # Vendored rricharz/Tek4010 decoder, kept as upstream wrote it.
+    set_source_files_properties(${CMAKE_SOURCE_DIR}/tek-display/src/tek4010.c
+        PROPERTIES COMPILE_OPTIONS -Wno-unused-variable)
+
+    set(FP ${CMAKE_SOURCE_DIR}/frontpanel-display)
+    target_compile_definitions(frontpanel-display PRIVATE WANT_SDL)
+    target_include_directories(frontpanel-display PRIVATE ${FP}/src/compat ${FP}/src/fp)
+    target_link_libraries(frontpanel-display PRIVATE OpenGL::GL)
+    add_custom_command(TARGET frontpanel-display POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${FP}/panels ${FP}/build/panels
+        VERBATIM)
+endif()
+
 # ---- tests ------------------------------------------------------------------
 enable_testing()
 find_package(Python3 COMPONENTS Interpreter)
@@ -136,4 +196,14 @@ if(Python3_FOUND)
     add_test(NAME companions_check
         COMMAND ${Python3_EXECUTABLE} tests/config/companions_check.py
         WORKING_DIRECTORY ${CPMEMU_DIR})
+    # Display programs start, link and close with cpmemu (needs Xvfb, which
+    # keeps every window off the desktop).
+    find_program(XVFB Xvfb)
+    find_program(XWININFO xwininfo)
+    if(CPMEMU_DISPLAYS AND XVFB AND XWININFO)
+        add_test(NAME autostart
+            COMMAND ${Python3_EXECUTABLE} tests/companions/autostart_check.py
+            WORKING_DIRECTORY ${CPMEMU_DIR})
+        set_tests_properties(autostart PROPERTIES TIMEOUT 180 RUN_SERIAL ON)
+    endif()
 endif()

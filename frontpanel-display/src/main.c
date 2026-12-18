@@ -16,9 +16,12 @@
  * cpmemu-authored code is public domain. The FrontPanel library (src/fp)
  * keeps John Kichury's and Thomas Eberhardt's notice; see src/fp/COPYING.
  */
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <winsock2.h>
 #include <windows.h>
+#endif
+#include "plat.h"   /* ../common: POSIX stand-ins on Linux */
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -334,6 +337,7 @@ static void save_shot(const char *path) {
 /* ------------------------------------------------------------ main */
 
 static void try_attach_parent_console(void) {
+#ifdef _WIN32
     /* Keep an output handle we were given (redirected to a file or a
      * pipe); only borrow the parent's console when we have none. */
     HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -342,6 +346,7 @@ static void try_attach_parent_console(void) {
         freopen("CONOUT$", "w", stdout);
         freopen("CONOUT$", "w", stderr);
     }
+#endif
 }
 
 static void usage(void) {
@@ -449,8 +454,10 @@ static int net_listen(int port) {
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return 0;
     g_listen = socket(AF_INET, SOCK_STREAM, 0);
     if (g_listen == INVALID_SOCKET) return 0;
+#ifdef SO_EXCLUSIVEADDRUSE   /* Windows; Linux's bind() is exclusive without SO_REUSEADDR */
     BOOL excl = TRUE;
     setsockopt(g_listen, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char *)&excl, sizeof excl);
+#endif
     struct sockaddr_in a;
     memset(&a, 0, sizeof a);
     a.sin_family = AF_INET;
