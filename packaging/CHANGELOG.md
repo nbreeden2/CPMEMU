@@ -9,7 +9,11 @@ Linux (in progress, see LINUX_PORT.md)
   - cpmemu and cpmemutk build and run on Linux.
   - The six display programs build on Linux, and cpmemu starts them as
     on Windows (logs in logs/, window places kept). They close when
-    cpmemu exits or is killed. Serial ports and MIDI follow later.
+    cpmemu exits or is killed. MIDI follows later.
+  - Serial ports work on Linux: com:/dev/ttyUSB0:9600,8N1 in a profile,
+    and tek-display / d7a-player --serial /dev/ttyUSB0:9600. The user
+    needs to be in the dialout group. Unplugging the adapter closes the
+    port with a message, as on Windows.
   - The shipped profiles write paths with / (..\rom\x.hex is now
     ../rom/x.hex). Windows reads both; old profiles still work.
 

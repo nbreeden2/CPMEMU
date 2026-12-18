@@ -26,6 +26,12 @@
 #include <ws2tcpip.h>
 #endif
 #include "plat.h"   /* ../common: POSIX stand-ins on Linux */
+#include "hostserial.h"
+#ifdef _WIN32
+#define SER_PORT "COMx"
+#else
+#define SER_PORT "/dev/ttyACMx"
+#endif
 
 #include <SDL3/SDL.h>
 #include "winpos.h"   /* ../common: reopen where last left */
@@ -115,11 +121,9 @@ static int cfg_audio_format = AUDIO_FORMAT_AVG;
  *                 JS-1 joystick model) or unipolar (one-sided 0..+2.54V).
  * ====================================================================== */
 static int    ser_mode          = 0;       /* 1 once --serial given */
-#ifdef _WIN32
-static HANDLE ser_handle        = INVALID_HANDLE_VALUE;
-#endif
-static char   ser_name[64]      = "";      /* "COM8" - for messages */
-static char   ser_path[80]      = "";      /* "\\.\COM8" - for CreateFile */
+static hostser_t ser_port;                 /* ../common/hostserial.h */
+static int    ser_port_ready    = 0;
+static char   ser_name[256]     = "";      /* "COM8" or "/dev/ttyACM0" */
 static DWORD  ser_baud          = 115200;
 static int    cfg_serial_bipolar = 1;      /* 1 = two's complement (JS-1) */
 static int    cfg_serial_map[7]  = {0,1,2,3,4,5,6};  /* A1..A7 <- ADC ch */
@@ -1058,89 +1062,40 @@ static int      g_serial_have   = 0;   /* 1 after first valid frame */
 static int      g_serial_frames = 0;   /* good frames, for 2s summary */
 static int      g_serial_bad    = 0;   /* checksum failures, for summary */
 
-#ifdef _WIN32
 static void ser_close(void) {
-    if (ser_handle != INVALID_HANDLE_VALUE) {
-        CloseHandle(ser_handle);
-        ser_handle = INVALID_HANDLE_VALUE;
-    }
+    if (ser_port_ready) hostser_close(&ser_port);
 }
 
-/* Open the COM port 8N1 at ser_baud with non-blocking reads. Returns 0
+/* Open the port 8N1 at ser_baud with non-blocking reads. Returns 0
  * on success, -1 on failure (caller decides whether to exit/retry). */
 static int ser_open(void) {
-    ser_handle = CreateFileA(ser_path, GENERIC_READ | GENERIC_WRITE,
-                             0, NULL, OPEN_EXISTING, 0, NULL);
-    if (ser_handle == INVALID_HANDLE_VALUE) {
-        fprintf(stderr, "d7a-player: cannot open %s (GLE %lu)\n",
-                ser_name, (unsigned long)GetLastError());
+    ser_port_ready = 1;
+    if (hostser_open(&ser_port, ser_name, ser_baud, 8, 'N', 1) != 0) {
+        fprintf(stderr, "d7a-player: %s\n", ser_port.err);
         return -1;
     }
-    DCB dcb;
-    memset(&dcb, 0, sizeof dcb);
-    dcb.DCBlength = sizeof dcb;
-    GetCommState(ser_handle, &dcb);
-    dcb.BaudRate        = ser_baud;
-    dcb.ByteSize        = 8;
-    dcb.Parity          = NOPARITY;
-    dcb.StopBits        = ONESTOPBIT;
-    dcb.fBinary         = TRUE;
-    dcb.fParity         = FALSE;
-    dcb.fOutxCtsFlow    = FALSE;        /* no hardware/software handshake */
-    dcb.fOutxDsrFlow    = FALSE;
-    dcb.fDsrSensitivity = FALSE;
-    dcb.fDtrControl     = DTR_CONTROL_ENABLE;
-    dcb.fRtsControl     = RTS_CONTROL_ENABLE;
-    dcb.fInX            = FALSE;
-    dcb.fOutX           = FALSE;
-    if (!SetCommState(ser_handle, &dcb)) {
-        fprintf(stderr, "d7a-player: SetCommState(%s) failed %lu\n",
-                ser_name, (unsigned long)GetLastError());
-        ser_close();
-        return -1;
-    }
-    COMMTIMEOUTS to;
-    memset(&to, 0, sizeof to);
-    to.ReadIntervalTimeout        = MAXDWORD;   /* return at once with    */
-    to.ReadTotalTimeoutMultiplier = 0;          /* whatever is buffered   */
-    to.ReadTotalTimeoutConstant   = 0;
-    SetCommTimeouts(ser_handle, &to);
-    PurgeComm(ser_handle, PURGE_RXCLEAR | PURGE_TXCLEAR);
     printf("d7a-player: opened %s @ %lu baud 8N1 (live ADC -> ANALOG_IN, %s)\n",
            ser_name, (unsigned long)ser_baud,
            cfg_serial_bipolar ? "bipolar" : "unipolar");
     fflush(stdout);
     return 0;
 }
-#else
-/* Linux: host serial ports come in LINUX_PORT.md phase 3; --serial is
- * refused at the command line until then. */
-static void ser_close(void) { }
-static int  ser_open(void)  { return -1; }
-#endif
 
 /* Read buffered bytes, extract A5 5A frames, and push each mapped
  * channel through slider_set() (which dedups, sends ANALOG_IN, and
  * moves the on-screen thumb). Non-blocking; closes the port on error. */
 static void ser_poll(void) {
-#ifndef _WIN32
-    return;
-#else
-    if (ser_handle == INVALID_HANDLE_VALUE) return;
-#endif
+    if (!ser_port_ready || !hostser_is_open(&ser_port)) return;
 
     if (ser_len < sizeof ser_buf) {
-#ifdef _WIN32
-        DWORD n = 0;
-        if (!ReadFile(ser_handle, ser_buf + ser_len,
-                      (DWORD)(sizeof ser_buf - ser_len), &n, NULL)) {
-            fprintf(stderr, "d7a-player: serial read error %lu, closing %s\n",
-                    (unsigned long)GetLastError(), ser_name);
+        long n = hostser_read(&ser_port, ser_buf + ser_len, sizeof ser_buf - ser_len);
+        if (n < 0) {
+            fprintf(stderr, "d7a-player: serial %s, closing %s\n",
+                    ser_port.err, ser_name);
             ser_close();
             return;
         }
-        ser_len += n;
-#endif
+        ser_len += (size_t)n;
     } else {
         /* Buffer full without a valid frame: drop the oldest half to
          * recover sync rather than wedge. */
@@ -1332,13 +1287,9 @@ int main(int argc, char **argv) {
         } else if (strcmp(a, "--tone") == 0) {
             g_tone_mode = 1;
         } else if (strcmp(a, "--serial") == 0 && i + 1 < argc) {
-#ifndef _WIN32
-            fprintf(stderr, "d7a-player: --serial is not on Linux yet\n");
-            return 1;
-#endif
-            /* "COMx" or "COMx:BAUD". The serial stream drives the
-             * analog inputs and takes over the sliders. */
-            char tmp[80];
+            /* "COMx", "COMx:BAUD" or "/dev/ttyACM0:BAUD". The serial stream
+             * drives the analog inputs and takes over the sliders. */
+            char tmp[300];
             strncpy(tmp, argv[++i], sizeof tmp - 1);
             tmp[sizeof tmp - 1] = 0;
             char *colon = strchr(tmp, ':');
@@ -1349,13 +1300,12 @@ int main(int argc, char **argv) {
             }
             strncpy(ser_name, tmp, sizeof ser_name - 1);
             ser_name[sizeof ser_name - 1] = 0;
-            snprintf(ser_path, sizeof ser_path, "\\\\.\\%s", ser_name);
             ser_mode = 1;
         } else if (a[0] != '-') {
             int p = atoi(a);
             if (p <= 0 || p > 65535) {
                 fprintf(stderr, "usage: %s [--beep] [--verbose] [--tone] "
-                        "[--serial COMx[:BAUD]] [port]   (default %d)\n",
+                        "[--serial " SER_PORT "[:BAUD]] [port]   (default %d)\n",
                         argv[0], DEFAULT_PORT);
                 return 1;
             }
@@ -1363,7 +1313,7 @@ int main(int argc, char **argv) {
         } else {
             fprintf(stderr, "unknown option '%s'\n", a);
             fprintf(stderr, "usage: %s [--beep] [--verbose] [--tone] "
-                    "[--serial COMx[:BAUD]] [port]   (default %d)\n",
+                    "[--serial " SER_PORT "[:BAUD]] [port]   (default %d)\n",
                     argv[0], DEFAULT_PORT);
             return 1;
         }

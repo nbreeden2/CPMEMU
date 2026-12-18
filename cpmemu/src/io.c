@@ -539,7 +539,7 @@ serial_backend_t *io_pick_backend(const char *spec) {
          * Defaults: 9600 baud, 8N1. */
         const char *rest = spec + 4;
         const char *colon = strchr(rest, ':');
-        char port[16];
+        char port[256];                 /* COM12, or /dev/serial/by-id/... */
         int  baud = 9600;
         int  data_bits = 8;
         char parity = 'N';

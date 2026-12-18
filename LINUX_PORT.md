@@ -6,7 +6,9 @@ stay exactly as they are.
 
 Status: decisions D1-D6 made 2026-12-18 (all as recommended in section
 9). Phase 0 done 2026-12-18. Phase 1 (headless core) done 2026-12-18.
-Phase 2 (display programs and autostart) done 2026-12-18. Section 5
+Phase 2 (display programs and autostart) done 2026-12-18. Phase 3
+(serial ports) done 2026-12-18 (6.6); MIDI and the real-IMSAI serial test
+moved to phase 5 (decided 2026-12-18, see 6.7). Section 5
 records how the platform layer changed from the plan.
 
 ## Contents
@@ -272,6 +274,28 @@ tek-display and d7a-player each have their own copy of COM-port code
 (`--serial COMx[:BAUD]`). It moves into one shared `common/hostserial.h`
 used by both, with the Windows and Linux versions side by side.
 
+As built: `common/hostserial.h` is header-only and is used by all three
+programs (`serial_com_posix.c` is a ring buffer on top of it, the same
+shape as `serial_com_win.c`). On Linux:
+
+- The port opens non-blocking, raw, `CLOCAL | CREAD | HUPCL`, no XON/XOFF,
+  `VMIN = VTIME = 0`, and raises DTR and RTS as the Windows code does.
+  Only standard speeds are accepted. A permission error says to join the
+  `dialout` group.
+- A `read()` that returns 0 does **not** mean "unplugged": with
+  `VMIN = VTIME = 0` it is the normal "nothing waiting" answer. A hang-up
+  is found with `poll()` (`POLLHUP` / `POLLERR` with no data), and the
+  port is closed with "device closed (hang-up)".
+- A full output buffer (`EAGAIN`) drops the byte, as a real UART with no
+  handshake would.
+- Device names can be long (`/dev/serial/by-id/...`), so the name buffers
+  grew to 256 characters.
+
+Tested in WSL on `socat` pseudo-terminal pairs: Memon/80 and CP/M 2.2
+over `com:` (banner, boot, DIR), tek-display drawing from the line and
+sending keys back, d7a-player counting ADC frames with no bad checksums.
+Real hardware over `usbipd` is still to do.
+
 ### 6.7 MIDI
 
 - **cpmemu** (`serial_midi.c`, winmm `midiOut*`): the Linux version uses
@@ -281,9 +305,13 @@ used by both, with the Windows and Linux versions side by side.
 - **sound-player** (`audio.py`, winmm through ctypes): already uses `mido`
   to read files. On Linux it sends through `mido` with the
   `python-rtmidi` backend. `sidplayfp` is a standard Linux package.
-- **Testing in WSL**: WSL has no MIDI hardware, but a software synth
-  (TiMidity++ or FluidSynth running as an ALSA client) plays through WSL's
-  sound. That is enough to test both programs end to end.
+- **Testing in WSL**: not possible as planned. Found 2026-12-18: the WSL
+  kernel is built without the ALSA sequencer (`# CONFIG_SND_SEQUENCER is
+  not set`; `/dev/snd` holds only `timer`), so no ALSA client, software
+  synth or `python-rtmidi` port can exist there. Decided 2026-12-18: MIDI
+  (cpmemu and sound-player) moves to phase 5 and is built and tested on
+  real Linux. Until then `midi:` on Linux reports "MIDI output is not supported on
+  Linux yet" and the channel stays idle.
 
 ### 6.8 Timing
 
@@ -416,7 +444,7 @@ launchers get `.sh` versions.
 | SDL audio (d7a-player) | Yes | WSLg's sound support |
 | TCP between programs | Yes | |
 | Real serial port to the IMSAI | Yes | `usbipd-win` attaches the USB serial adapter to WSL |
-| MIDI | Yes, software synth | TiMidity++ or FluidSynth as an ALSA client |
+| MIDI | No | WSL's kernel has no ALSA sequencer (see 6.7) |
 | Filename case | Only from WSL's own disk | see below |
 
 **The repo is cloned into WSL's own disk** (`~/CPMEMU`), not used through
@@ -464,11 +492,12 @@ Windows; Linux building with no new warnings.
 | 0. Set-up | Ubuntu 24.04 in WSL, repo cloned to `~/CPMEMU`, packages installed, GitHub Actions skeleton | `cmake --version` and `gcc` run; an empty workflow passes | 0.5-1 d |
 | 1. Headless core | `plat.h` + `plat_*.c`; sockets, timing, paths, `.exe` names; `tty_posix.c`; fifc `opendir` + case rule; profile templates to `/`; `.gitattributes` for CP/M line endings (6.12); CMake for cpmemu + cpmemutk; serial, MIDI and autostart report "not on Linux yet" | ZEXALL passes in WSL and in GitHub Actions; the default profile boots CP/M 2.2 from `~/CPMEMU` and DIR, a file copy and MBASIC work; `boot_smoke.py` passes | 5-7 d |
 | 2. Display programs | CMake for the six SDL3 programs + SDL3 FetchContent; `autostart_posix.c`; logs; window places | each profile with a display opens it in WSLg through autostart, and it closes when cpmemu exits or is killed | 4-6 d |
-| 3. Serial, MIDI, sound | `serial_com_posix.c`, `common/hostserial.h` for tek and d7a, ALSA MIDI, sound-player on `python-rtmidi` | MANDEL drives the real IMSAI from WSL over `usbipd`; the `midi` profile and the tetris cart play through a software synth | 3-5 d |
+| 3. Serial | `serial_com_posix.c`, `common/hostserial.h` for cpmemu, tek and d7a (MIDI moved to phase 5, see 6.7) | Memon/80 and CP/M over `com:`, tek-display and d7a-player `--serial` work on pseudo-terminal pairs in WSL (done) | 1-2 d |
 | 4. Editor, package, docs | profile-editor, `plat_open_url`, `make-dist.sh` + `.sh` launchers, Linux sections in GUIDE and the card manuals | the tar.gz unpacked into an empty folder on a clean WSL user runs `start.sh` and boots CP/M | 4-6 d |
-| 5. Real Linux | test on a live USB stick or spare PC | everything in phase 2-4's "done when" also works there | 1 d |
+| 5. Real Linux, MIDI | test on a live USB stick or spare PC; ALSA MIDI in cpmemu, sound-player on `python-rtmidi` | everything in phase 2-4's "done when" also works there; MANDEL drives a real IMSAI over a USB serial adapter; the `midi` profile and the tetris cart play through a software synth | 3-4 d |
 
-Total: 17.5-26 working days. Phase 1 alone gives a usable headless
+Total: 17.5-26 working days (phase 3 shrank and phase 5 grew by the MIDI
+work). Phase 1 alone gives a usable headless
 Linux cpmemu.
 
 ## 11. Risks

@@ -18,6 +18,7 @@
 #include <ws2tcpip.h>
 #endif
 #include "plat.h"   /* ../common: POSIX stand-ins on Linux */
+#include "hostserial.h"
 
 #include <SDL3/SDL.h>
 #include "winpos.h"   /* ../common: reopen where last left */
@@ -209,67 +210,30 @@ static void net_poll_connect(void) {
  * Z80 over RS-232: the machine's serial port streams the Tek escape
  * stream in, keystrokes + GIN reports go back out. Reuses net_state
  * (CONNECTED = port open, DISCONNECTED = retry every 1 s). */
-static int    ser_mode   = 0;                  /* 1 once --serial given */
-static char   ser_name[64] = "";               /* "COM3" - for messages */
-static char   ser_path[80] = "";               /* "\\.\COM3" - CreateFile */
-static DWORD  ser_baud   = 9600;
-
-#ifdef _WIN32
-static HANDLE ser_handle = INVALID_HANDLE_VALUE;
+static int       ser_mode   = 0;               /* 1 once --serial given */
+static char      ser_name[256] = "";           /* "COM3" or "/dev/ttyUSB0" */
+static DWORD     ser_baud   = 9600;
+static hostser_t ser_port;                     /* ../common/hostserial.h */
+static int       ser_port_ready = 0;
 
 static void ser_close(void) {
-    if (ser_handle != INVALID_HANDLE_VALUE) {
-        CloseHandle(ser_handle);
-        ser_handle = INVALID_HANDLE_VALUE;
-    }
+    if (ser_port_ready) hostser_close(&ser_port);
     net_state = NET_DISCONNECTED;
 }
 
-/* Open the COM port 8N1 at ser_baud with non-blocking reads. On failure,
+/* Open the port 8N1 at ser_baud with non-blocking reads. On failure,
  * warn once and stay DISCONNECTED so net_tick retries - tek-display and
  * the machine can be started in either order. */
 static void ser_open(void) {
-    ser_handle = CreateFileA(ser_path, GENERIC_READ | GENERIC_WRITE,
-                             0, NULL, OPEN_EXISTING, 0, NULL);
-    if (ser_handle == INVALID_HANDLE_VALUE) {
+    ser_port_ready = 1;
+    if (hostser_open(&ser_port, ser_name, ser_baud, 8, 'N', 1) != 0) {
         if (!net_warned_unreach) {
-            fprintf(stderr, "tek-display: cannot open %s (will retry)\n",
-                    ser_name);
+            fprintf(stderr, "tek-display: %s (will retry)\n", ser_port.err);
             net_warned_unreach = 1;
         }
         net_state = NET_DISCONNECTED;
         return;
     }
-    DCB dcb;
-    memset(&dcb, 0, sizeof dcb);
-    dcb.DCBlength = sizeof dcb;
-    GetCommState(ser_handle, &dcb);
-    dcb.BaudRate        = ser_baud;
-    dcb.ByteSize        = 8;
-    dcb.Parity          = NOPARITY;
-    dcb.StopBits        = ONESTOPBIT;
-    dcb.fBinary         = TRUE;
-    dcb.fParity         = FALSE;
-    dcb.fOutxCtsFlow    = FALSE;        /* no hardware/software handshake */
-    dcb.fOutxDsrFlow    = FALSE;
-    dcb.fDsrSensitivity = FALSE;
-    dcb.fDtrControl     = DTR_CONTROL_ENABLE;   /* assert DTR/RTS - some  */
-    dcb.fRtsControl     = RTS_CONTROL_ENABLE;   /* adapters need it       */
-    dcb.fInX            = FALSE;
-    dcb.fOutX           = FALSE;
-    if (!SetCommState(ser_handle, &dcb)) {
-        fprintf(stderr, "tek-display: SetCommState(%s) failed %lu\n",
-                ser_name, (unsigned long)GetLastError());
-        ser_close();
-        return;
-    }
-    COMMTIMEOUTS to;
-    memset(&to, 0, sizeof to);
-    to.ReadIntervalTimeout        = MAXDWORD;   /* return at once with    */
-    to.ReadTotalTimeoutMultiplier = 0;          /* whatever is buffered   */
-    to.ReadTotalTimeoutConstant   = 0;
-    SetCommTimeouts(ser_handle, &to);
-    PurgeComm(ser_handle, PURGE_RXCLEAR | PURGE_TXCLEAR);
     net_state = NET_CONNECTED;
     net_warned_unreach = 0;
     fprintf(stderr, "tek-display: opened %s @ %lu baud 8N1\n",
@@ -277,11 +241,9 @@ static void ser_open(void) {
 }
 
 static int ser_send(const uint8_t *data, size_t n) {
-    if (ser_handle == INVALID_HANDLE_VALUE) return -1;
-    DWORD wrote = 0;
-    if (!WriteFile(ser_handle, data, (DWORD)n, &wrote, NULL)) {
-        fprintf(stderr, "tek-display: serial write error %lu, closing\n",
-                (unsigned long)GetLastError());
+    if (!hostser_is_open(&ser_port)) return -1;
+    if (hostser_write(&ser_port, data, n) != 0) {
+        fprintf(stderr, "tek-display: serial %s, closing\n", ser_port.err);
         ser_close();
         return -1;
     }
@@ -291,27 +253,18 @@ static int ser_send(const uint8_t *data, size_t n) {
 /* Drain available bytes from the port into the decoder (non-blocking). */
 static void ser_drain(void) {
     uint8_t buf[4096];
-    DWORD n;
     for (;;) {
-        if (!ReadFile(ser_handle, buf, (DWORD)sizeof buf, &n, NULL)) {
-            fprintf(stderr, "tek-display: serial read error %lu, closing\n",
-                    (unsigned long)GetLastError());
+        long n = hostser_read(&ser_port, buf, sizeof buf);
+        if (n < 0) {
+            fprintf(stderr, "tek-display: serial %s, closing\n", ser_port.err);
             ser_close();
             return;
         }
         if (n == 0) return;
         tube_push_input(buf, (size_t)n);
-        if (n < sizeof buf) return;
+        if ((size_t)n < sizeof buf) return;
     }
 }
-#else
-/* Linux: host serial ports come in LINUX_PORT.md phase 3 (hostserial.h);
- * --serial is refused in parse_serial until then. */
-static void ser_close(void) { net_state = NET_DISCONNECTED; }
-static void ser_open(void)  { net_state = NET_DISCONNECTED; }
-static int  ser_send(const uint8_t *data, size_t n) { (void)data; (void)n; return -1; }
-static void ser_drain(void) { }
-#endif
 
 /* Send n bytes over the socket if we're connected. Best-effort:
  * non-blocking send, partial sends just drop the remainder. The
@@ -409,12 +362,8 @@ static int parse_host_port(const char *spec, char *host, size_t hostsz,
     return 0;
 }
 
-/* Parse "COM3" or "COM3:19200" into ser_name/ser_path/ser_baud. */
+/* Parse "COM3", "COM3:19200" or "/dev/ttyUSB0:19200" into ser_name/ser_baud. */
 static int parse_serial(const char *spec) {
-#ifndef _WIN32
-    fprintf(stderr, "tek-display: --serial is not on Linux yet\n");
-    return -1;
-#endif
     const char *colon = strchr(spec, ':');
     size_t nl = colon ? (size_t)(colon - spec) : strlen(spec);
     if (nl == 0 || nl >= sizeof ser_name) return -1;
@@ -426,8 +375,6 @@ static int parse_serial(const char *spec) {
         if (*end != 0 || b <= 0 || b > 4000000) return -1;
         ser_baud = (DWORD)b;
     }
-    /* The \\.\COMx form is required for COM10+ (plain "COMx" caps at 9). */
-    snprintf(ser_path, sizeof ser_path, "\\\\.\\%s", ser_name);
     return 0;
 }
 
@@ -791,15 +738,21 @@ static int hud_handle_click(SDL_Renderer *ren, float wx, float wy) {
 
 /* ---- Usage / argv parsing ------------------------------------ */
 
+#ifdef _WIN32
+#define SER_PORT "COMx"
+#else
+#define SER_PORT "/dev/ttyUSBx"
+#endif
+
 static void usage(const char *prog) {
     fprintf(stderr,
-        "Usage: %s [--connect [HOST:]PORT | --serial COMx[:BAUD] | --input FILE] [options]\n"
+        "Usage: %s [--connect [HOST:]PORT | --serial " SER_PORT "[:BAUD] | --input FILE] [options]\n"
         "  --connect TARGET   Connect to cpmemu's tcp-listen serial\n"
         "                     backend. TARGET is HOST:PORT or just\n"
         "                     PORT (HOST defaults to 127.0.0.1).\n"
         "                     Default if --connect given without an\n"
         "                     argument: 127.0.0.1:%d.\n"
-        "  --serial COMx[:BAUD]  Talk to a physical machine over a host\n"
+        "  --serial " SER_PORT "[:BAUD]  Talk to a physical machine over a host\n"
         "                     serial port (e.g. a real IMSAI/Z80). 8N1,\n"
         "                     no flow control; BAUD default 9600. The\n"
         "                     port is (re)opened until present, so order\n"
@@ -879,7 +832,7 @@ int main(int argc, char *argv[]) {
         } else if (strcmp(argv[i], "--serial") == 0 && i + 1 < argc) {
             if (parse_serial(argv[++i]) != 0) {
                 fprintf(stderr, "bad --serial port: %s "
-                        "(expected COMx or COMx:BAUD)\n", argv[i]);
+                        "(expected " SER_PORT " or " SER_PORT ":BAUD)\n", argv[i]);
                 return 2;
             }
             ser_mode = 1;
@@ -1150,7 +1103,7 @@ int main(int argc, char *argv[]) {
     }
 
     if (net_sock != INVALID_SOCKET) closesocket(net_sock);
-    if (ser_mode) ser_close();
+    if (ser_mode && ser_port_ready) hostser_close(&ser_port);
     if (want_connect) WSACleanup();
 
     SDL_DestroyTexture(tex_perm);
