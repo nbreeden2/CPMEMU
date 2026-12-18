@@ -10,6 +10,10 @@ cpmemu/build/:
   GameNight            killed by SIGKILL    the same; they must close anyway
   default + DISKVIEW   QUIT (control port)  front panel, disk-display
 
+Both profiles are copied with FIF_DISKMAP pointed at the ZEXALL test's map
+(tests/cpu/diskmap.json, disks tracked in git), so the check needs no
+dist/Disks and runs on a fresh clone (GitHub Actions).
+
     python3 cpmemu/tests/companions/autostart_check.py
 
 Needs Xvfb and xwininfo (packages xvfb, x11-utils) and the display
@@ -17,11 +21,13 @@ programs built (cmake --build). Exit 0 = pass. Dev-only tool, not shipped.
 """
 import json
 import os
+import re
 import shutil
 import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -78,9 +84,10 @@ def quit_by_control_port():
 
 def run(profile, want, stop):
     print(f"[autostart] {profile}, stopped by {stop}")
+    out = tempfile.TemporaryFile()
     p = subprocess.Popen(["./cpmemu", "--profile", profile], cwd=BUILD, env=ENV,
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL)
+                         stdin=subprocess.DEVNULL, stdout=out,
+                         stderr=subprocess.STDOUT)
     ok = True
     kids = {}
     try:
@@ -127,6 +134,11 @@ def run(profile, want, stop):
         if alive(k):
             os.kill(k, signal.SIGKILL)
     print(f"  cpmemu exit {p.returncode}; still running after 5 s: {left or 'none'}")
+    if not ok or left:
+        out.seek(0)
+        text = out.read().decode("latin-1", "replace").replace("\r", "")
+        print("  cpmemu output (end):\n    " + "\n    ".join(text.splitlines()[-25:]))
+    out.close()
     return ok and not left
 
 
@@ -144,20 +156,34 @@ def main():
     xvfb = subprocess.Popen(["Xvfb", XDISP, "-screen", "0", "1920x1080x24",
                              "-nolisten", "tcp"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    disk = os.path.join(PROFILES, "_ac_disk.cnf")
+    made = []
+
+    def profile(name, src, extra=""):
+        with open(os.path.join(PROFILES, src + ".cnf"), newline="") as f:
+            body = f.read()
+        # Replace the profile's own FIF_DISKMAP; extra lines go after "[]",
+        # which leaves any [section] the file ends in.
+        body = re.sub(r"(?mi)^\s*FIF_DISKMAP\s*=.*$",
+                      "FIF_DISKMAP = ../../tests/cpu/diskmap.json", body)
+        path = os.path.join(PROFILES, name + ".cnf")
+        with open(path, "w", newline="") as f:
+            f.write(body + "\r\n[]\r\n" + extra)
+        made.append(path)
+        return name
+
     try:
         time.sleep(1.5)
-        with open(os.path.join(PROFILES, "default.cnf"), newline="") as f:
-            body = f.read()
-        with open(disk, "w", newline="") as f:
-            f.write(body + "\r\nDISKVIEW = on\r\nDISKVIEW_AUTOSTART = on\r\n")
-        results = [run("GameNight", GAMENIGHT, "SIGTERM"),
-                   run("GameNight", GAMENIGHT, "SIGKILL"),
-                   run("_ac_disk", DISKVIEW, "QUIT")]
+        gn = profile("_ac_gn", "GameNight")
+        disk = profile("_ac_disk", "default",
+                       "DISKVIEW = on\r\nDISKVIEW_AUTOSTART = on\r\n")
+        results = [run(gn, GAMENIGHT, "SIGTERM"),
+                   run(gn, GAMENIGHT, "SIGKILL"),
+                   run(disk, DISKVIEW, "QUIT")]
     finally:
         xvfb.terminate()
-        if os.path.exists(disk):
-            os.remove(disk)
+        for path in made:
+            if os.path.exists(path):
+                os.remove(path)
     ok = all(results)
     print(f"[autostart] {'PASS' if ok else 'FAIL'}")
     return 0 if ok else 1
