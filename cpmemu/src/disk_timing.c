@@ -6,8 +6,11 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#endif
+#include "plat.h"
 
 /* The model of DISK_DISPLAY.md section 8. Times are microseconds of model
  * time (dt_now). */

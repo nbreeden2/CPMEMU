@@ -22,6 +22,13 @@ int fif_drive_letter_unit(char letter);
  * mounted, or -1 if the file can't be read. */
 int fif_drivemap_load_diskmap(fif_drivemap_t *dm, const char *path);
 
+/* stat() a drive path. On Linux, if that fails, look for the last name in
+ * its folder ignoring case (a diskmap written on Windows may say
+ * hd-mbasic.unpacked for hd-MBASIC.unpacked) and, if found, correct `path`
+ * in place (it must hold at least pathsz bytes). Returns stat()'s result. */
+struct stat;
+int fif_stat_ci(char *path, size_t pathsz, struct stat *st);
+
 /* Reload: unmount everything, then re-read the diskmap and re-mount — for
  * DIR drives this re-runs build_directory so host-side file edits become
  * visible to CP/M (the /reload dev-loop primitive). Returns mounted count

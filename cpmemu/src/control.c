@@ -22,10 +22,13 @@
 #include <stdarg.h>
 #include <ctype.h>
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#endif
+#include "plat.h"
 
 /* MSVC aliases for POSIX names that emit deprecation warnings otherwise. */
 #define strdup _strdup
@@ -1117,10 +1120,9 @@ static char *m_emulator_save(const char *p, int pl, char *e, size_t es) {
         snprintf(e, es, "snapshot_save failed (see stderr)");
         return NULL;
     }
-    char *out = (char *)malloc(strlen(path) + 32);
-    if (!out) { snprintf(e, es, "oom"); return NULL; }
     /* Path is going into a JSON string; backslash-escape literal
-     * backslashes so Windows paths survive the round-trip. */
+     * backslashes so Windows paths survive the round-trip. The escaped
+     * text can be nearly twice the path, so the reply is sized from it. */
     char esc[1024];
     size_t j = 0;
     for (size_t i = 0; path[i] && j < sizeof esc - 2; i++) {
@@ -1128,7 +1130,10 @@ static char *m_emulator_save(const char *p, int pl, char *e, size_t es) {
         esc[j++] = path[i];
     }
     esc[j] = 0;
-    sprintf(out, "{\"path\":\"%s\"}", esc);
+    size_t outsz = j + 16;
+    char *out = (char *)malloc(outsz);
+    if (!out) { snprintf(e, es, "oom"); return NULL; }
+    snprintf(out, outsz, "{\"path\":\"%s\"}", esc);
     return out;
 }
 
@@ -1293,7 +1298,7 @@ static void process_line(char *line, int len) {
 
 static void accept_new_client(void) {
     struct sockaddr_in addr;
-    int alen = sizeof addr;
+    socklen_t alen = sizeof addr;
     SOCKET s = accept(g_listener, (struct sockaddr *)&addr, &alen);
     if (s == INVALID_SOCKET) return;
     if (g_client_active) {

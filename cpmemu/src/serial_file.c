@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "plat.h"
 
 /* File-output serial backend — see serial_file.h.
  *

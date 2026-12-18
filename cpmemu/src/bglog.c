@@ -10,8 +10,11 @@
 #include <string.h>
 #include <time.h>
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#endif
+#include "plat.h"
 
 static FILE *g_log;
 static int   g_live;
@@ -25,7 +28,7 @@ int bglog_path(const char *name, char *buf, unsigned n) {
     for (char *p = exe; *p; p++) if (*p == '\\' || *p == '/') sep = p;
     if (!sep) return 1;
     sep[1] = 0;
-    int w = snprintf(buf, n, "%slogs\\%s.log", exe, name);
+    int w = snprintf(buf, n, "%slogs" PLAT_SEP_S "%s.log", exe, name);
     return (w < 0 || (unsigned)w >= n) ? 1 : 0;
 }
 
@@ -34,7 +37,7 @@ void bglog_open(const char *config_path) {
     if (bglog_path("cpmemu", path, sizeof path) != 0) return;
     char dir[MAX_PATH];
     snprintf(dir, sizeof dir, "%s", path);
-    char *sep = strrchr(dir, '\\');
+    char *sep = strrchr(dir, PLAT_SEP);
     if (sep) { *sep = 0; CreateDirectoryA(dir, NULL); }
     g_log = fopen(path, "w");
     if (!g_log) return;

@@ -20,7 +20,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, ".."))
-EXE = os.path.join(REPO, "cpmemu", "build", "cpmemu.exe")
+EXE = os.path.join(REPO, "cpmemu", "build", "cpmemu" + (".exe" if os.name == "nt" else ""))
 GUIDE = os.path.join(REPO, "GUIDE.md")
 BEGIN = ("<!-- BEGIN GENERATED: cnf-keys (packaging\\gen-cnf-ref.py from "
          "cpmemu --dump-schema; edit card_desc.c, not this) -->")

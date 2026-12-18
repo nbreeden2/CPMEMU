@@ -9,8 +9,11 @@
 
 #include "speed_meter.h"
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#endif
+#include "plat.h"
 
 #define SNAP_MAX   16            /* 4 s of 250 ms snapshots */
 #define SNAP_TICKS 4             /* per second (250 ms) */

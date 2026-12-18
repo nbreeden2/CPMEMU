@@ -25,7 +25,8 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))       # cpmemu\
 REPO = os.path.normpath(os.path.join(ROOT, ".."))
-BUILD_EXE = os.path.join(ROOT, "build", "cpmemu.exe")
+EXE_NAME = "cpmemu" + (".exe" if os.name == "nt" else "")
+BUILD_EXE = os.path.join(ROOT, "build", EXE_NAME)
 # The shipped profiles use the packaged layout (disks\FIF, disks\DCDD,
 # disks\CFDC), which the dev build\ folder doesn't have. So the test runs
 # from its own runtime folder, laid out like the distribution:
@@ -34,7 +35,7 @@ BUILD_EXE = os.path.join(ROOT, "build", "cpmemu.exe")
 #   rt\rom\         fresh copy of cpmemu\build\rom
 #   rt\disks\       copied ONCE from dist\Disks (delete rt\disks to refresh)
 RT = os.path.join(HERE, "rt")
-EXE = os.path.join(RT, "cpmemu.exe")
+EXE = os.path.join(RT, EXE_NAME)
 OUT = os.path.join(HERE, "out")
 PORT = 13760
 
@@ -259,9 +260,16 @@ def run_case(name, steps):
     # (GameNight) would open real windows on the user's desktop.
     # Own console (cpmemu needs one), opened minimized WITHOUT focus so the
     # user's typing elsewhere never lands in the emulator mid-test.
-    si = subprocess.STARTUPINFO()
-    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-    si.wShowWindow = 7                      # SW_SHOWMINNOACTIVE
+    # Linux: no console window; stdin from /dev/null (cpmemu stops reading
+    # it at end of file) and every key goes over the control port.
+    if os.name == "nt":
+        si = subprocess.STARTUPINFO()
+        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        si.wShowWindow = 7                  # SW_SHOWMINNOACTIVE
+        how = dict(creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=si)
+    else:
+        how = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL)
     # Startup messages ("bus:", "desc:") first, from a short separate run.
     # The boot run below can't capture them: redirecting any one std handle
     # makes Popen hand the child ALL of ours, so cpmemu's console would
@@ -271,9 +279,8 @@ def run_case(name, steps):
     with open(os.path.join(OUT, name + ".startup.txt"), "w",
               newline="\n") as ef:
         ef.write(startup)
-    proc = subprocess.Popen([EXE, "--profile", launch, "--no-autostart"], cwd=os.path.dirname(EXE),
-                            creationflags=subprocess.CREATE_NEW_CONSOLE,
-                            startupinfo=si)
+    proc = subprocess.Popen([EXE, "--profile", launch, "--no-autostart"],
+                            cwd=os.path.dirname(EXE), **how)
     c = Ctl()
     try:
         if not c.connect(time.time() + 15):

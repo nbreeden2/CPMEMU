@@ -5,7 +5,7 @@
 # filenames.
 
 [DCDD]
-PATH    = ..\disks\DCDD\
+PATH    = ../disks/DCDD/
 DRIVE_A = CPM22-8MB-56K.DSK
 DRIVE_B = BLANK-8MB.DSK
 DRIVE_C = blank2.dsk

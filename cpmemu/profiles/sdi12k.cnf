@@ -8,7 +8,7 @@
 # Then:     sdi-display\build\sdi-display.exe
 #           cpmemu --profile sdi12k
 
-ROM = ..\rom\sdi12k.hex
+ROM = ../rom/sdi12k.hex
 AUTOSTART = 0100
 SDI          = on
 SDI_HOST     = 127.0.0.1

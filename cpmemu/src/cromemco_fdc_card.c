@@ -15,7 +15,10 @@
                        * truncates the 64-bit pointer return to 32 bits
                        * with sign-extension (implicit-int rule). */
 #include <string.h>
+#ifdef _WIN32
 #include <io.h>       /* _access - existence check for CFDC MOUNT */
+#endif
+#include "plat.h"
 #include <sys/types.h>
 #include <sys/stat.h> /* _stat - image size for the disk activity view */
 

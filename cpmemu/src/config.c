@@ -7,8 +7,11 @@
 #include <ctype.h>
 #include <stdarg.h>
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#endif
+#include "plat.h"
 
 cpmemu_config_t g_config;
 
@@ -133,6 +136,22 @@ static int is_abs_path(const char *p) {
 /* Return a newly-allocated absolute path. If `val` is already absolute we
  * just dup it; otherwise it's resolved against the directory portion of
  * `cnf_path` so relative ROM= paths work regardless of CWD. */
+#ifndef _WIN32
+/* Linux (LINUX_PORT.md section 6.3): a profile written on Windows may say
+ * ..\rom\x.hex. Every key the descriptor table marks as a path gets its
+ * backslashes turned into slashes. Other values (which may hold escapes
+ * such as \r) are left alone. */
+static int is_path_key(const char *key) {
+    for (int i = 0; i < card_desc_count(); i++) {
+        const card_desc_t *d = card_desc_at(i);
+        for (int k = 0; k < d->n_keys; k++)
+            if (d->keys[k].type == KT_PATH && strcasecmp(key, d->keys[k].key) == 0)
+                return 1;
+    }
+    return 0;
+}
+#endif
+
 static char *resolve_path(const char *cnf_path, const char *val) {
     if (is_abs_path(val)) return dup_str(val);
 
@@ -200,7 +219,7 @@ int config_path_for_profile(const char *name, char *buf, unsigned bufsz) {
     size_t need = dirlen + 9 + name_len + 4 + 1;
     if (need > bufsz) return 1;
     char *p = buf + dirlen;
-    memcpy(p, "profiles\\", 9); p += 9;
+    memcpy(p, "profiles" PLAT_SEP_S, 9); p += 9;
     memcpy(p, name, name_len);  p += name_len;
     memcpy(p, ".cnf", 4);       p += 4;
     *p = 0;
@@ -742,6 +761,9 @@ static int parse_one(const char *path, int depth) {
         }
 
         if (g_key_obs) g_key_obs(key, val, path, lineno, section_prefix);
+#ifndef _WIN32
+        if (is_path_key(key)) plat_fix_path(val);
+#endif
 
         /* Bucket the key for "is this file DCDD-only?" safety. The
          * persist function refuses to rewrite a file that mixes
@@ -1151,7 +1173,7 @@ static int parse_one(const char *path, int depth) {
                     char *with_sep = (char *)malloc(n + 2);
                     if (with_sep) {
                         memcpy(with_sep, resolved, n);
-                        with_sep[n] = '\\';
+                        with_sep[n] = PLAT_SEP;
                         with_sep[n+1] = 0;
                         free(resolved);
                         resolved = with_sep;

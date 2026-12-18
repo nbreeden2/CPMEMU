@@ -22,7 +22,7 @@
 #: **************************************************************
 
 VERBOSE   = 0
-ROM       = ..\rom\rdos0308.hex
+ROM       = ../rom/rdos0308.hex
 AUTOSTART = C000
 SWITCHES  = 10
 

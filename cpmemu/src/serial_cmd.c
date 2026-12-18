@@ -1,6 +1,7 @@
 #include "serial.h"
 #include "tty.h"
 #include "control.h"
+#include <stddef.h>
 
 /* CMD backend — wraps the host-console tty module.
  *

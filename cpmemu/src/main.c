@@ -28,9 +28,12 @@
 #include <string.h>
 #include <signal.h>
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <mmsystem.h>   /* timeBeginPeriod for ms-precision Sleep */
+#endif
+#include "plat.h"
 #include <stdarg.h>
 
 static const char *rom_path_cli   = NULL;   /* --rom overrides CNF ROM= */
@@ -124,6 +127,7 @@ static void speed_throttle(void) {
     Sleep(behind_ms);
 }
 
+#ifdef _WIN32
 static BOOL WINAPI console_ctrl(DWORD ctrl) {
     /* Ctrl-Break/close: exit the emulator. Ctrl-C is disabled at console
      * level while in raw mode and is passed through to CP/M. Monitor
@@ -136,6 +140,17 @@ static BOOL WINAPI console_ctrl(DWORD ctrl) {
     }
     return FALSE;
 }
+#else
+/* Linux (LINUX_PORT.md decision D1): there is no Ctrl-Break. The terminal
+ * is in raw mode, so Ctrl-C reaches CP/M; QUIT at MON> exits. SIGTERM and
+ * SIGHUP (the terminal window closed) stop the emulator cleanly, as the
+ * Windows close event does. */
+static void console_signal(int sig) {
+    (void)sig;
+    stop_flag = 1;
+    tty_request_stop();
+}
+#endif
 
 static void usage(const char *argv0) {
     fprintf(stderr,
@@ -371,13 +386,21 @@ int main(int argc, char **argv) {
     }
 
     if (tty_init() != 0) return 3;
+#ifdef _WIN32
     SetConsoleCtrlHandler(console_ctrl, TRUE);
+#else
+    signal(SIGTERM, console_signal);
+    signal(SIGHUP,  console_signal);
+    signal(SIGINT,  console_signal);
+#endif
 
     /* Bring Sleep up to 1 ms resolution so CPU_SPEED throttling is
      * accurate. Without this, Sleep(1) can take ~15 ms on Windows,
      * which limits the achievable emulated MHz badly. Matched with
      * timeEndPeriod on the way out. Harmless when throttling is off. */
+#ifdef _WIN32
     timeBeginPeriod(1);
+#endif
 
     /* S-100 card registry: set up the dispatch tables, then register
      * the emulator's built-in cards (SIO, FIF, CP-A). Card-specific
@@ -619,7 +642,9 @@ int main(int argc, char **argv) {
     fif_shutdown();
     trace_close();
     config_free();
+#ifdef _WIN32
     timeEndPeriod(1);
+#endif
     /* tty_shutdown runs via atexit */
     return 0;
 }

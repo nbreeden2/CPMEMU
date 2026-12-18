@@ -1,7 +1,10 @@
 #include "memory.h"
 #include <string.h>
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#endif
+#include "plat.h"
 
 uint8_t g_mem[MEM_SIZE];
 uint8_t g_rom_bits [MEM_SIZE / 8];

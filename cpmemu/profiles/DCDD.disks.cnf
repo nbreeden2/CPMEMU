@@ -4,5 +4,5 @@
 # PATH= folder below; DRIVE_X values are bare filenames.
 
 [DCDD]
-PATH    = ..\disks\DCDD\
+PATH    = ../disks/DCDD/
 DRIVE_A = cpm48k.dsk

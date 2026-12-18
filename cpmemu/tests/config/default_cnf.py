@@ -15,7 +15,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))        # cpmemu\
-EXE = os.path.join(ROOT, "build", "cpmemu.exe")
+EXE = os.path.join(ROOT, "build", "cpmemu" + (".exe" if os.name == "nt" else ""))
 CNF = os.path.join(ROOT, "profiles", "default.cnf")
 
 

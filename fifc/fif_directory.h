@@ -58,6 +58,11 @@ fif_build_result_t fif_build_directory(const char *root, const fif_geom_t *geom,
                                        uint8_t *dirdata_out, int *dirbytes_out,
                                        int *boot_out);
 
+/* Where fif_build_directory reports a host file it had to leave out (two
+ * host names that map to one CP/M name). NULL (the default) prints to
+ * stderr; cpmemu points it at its background log. */
+extern void (*fif_warn_hook)(const char *msg);
+
 /* 8.3 name mangling (shorten). Computes the CP/M 8.3 short name for a host
  * filename: uppercases, blanks illegal chars, and adds a "~N" tail on
  * overlong names, avoiding collisions with the other entries in `names`

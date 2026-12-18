@@ -1,0 +1,31 @@
+# CP/M files need CRLF line endings (LINUX_PORT.md section 6.12).
+#
+# The repo stores text with LF. Windows checkouts (core.autocrlf=true)
+# already add the CR on checkout; these rules make a Linux checkout do the
+# same for the CP/M side only. text=auto is git's own text-or-binary test,
+# the same one autocrlf uses on Windows, so binaries (.COM, .REL, ...) are
+# left exactly as they are. Host files (.c, .py, .sh, ...) stay LF on Linux.
+
+# Every file in a CP/M disk folder.
+**/*.unpacked/** text=auto eol=crlf
+
+# CP/M sources and documents in Demos/ (upper-case extensions: the host-side
+# .c, .py, .md files there are lower case and are not matched).
+Demos/**/*.MAC text=auto eol=crlf
+Demos/**/*.ASM text=auto eol=crlf
+Demos/**/*.Z80 text=auto eol=crlf
+Demos/**/*.INC text=auto eol=crlf
+Demos/**/*.SUB text=auto eol=crlf
+Demos/**/*.DOC text=auto eol=crlf
+Demos/**/*.TXT text=auto eol=crlf
+Demos/**/*.PRN text=auto eol=crlf
+Demos/**/*.C   text=auto eol=crlf
+Demos/**/*.H   text=auto eol=crlf
+Demos/**/*.FOR text=auto eol=crlf
+Demos/**/*.BAS text=auto eol=crlf
+Demos/**/*.ASC text=auto eol=crlf
+Demos/**/*.PAT text=auto eol=crlf
+Demos/**/*.DAT text=auto eol=crlf
+Demos/**/*.BAK text=auto eol=crlf
+Demos/**/*.PLT text=auto eol=crlf
+Demos/**/*.plt text=auto eol=crlf

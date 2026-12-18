@@ -15,7 +15,7 @@
 # Phases: 1 STATIC, 2 SPARSE, 3 FULL-CHURN, 5 PALETTE-ONLY. Roughly 20 s
 # total, then the guest spins - stop the relay once it goes quiet.
 
-ROM       = ..\rom\sdibench.hex
+ROM       = ../rom/sdibench.hex
 AUTOSTART = 0100
 
 # A period Cromemco Z80. Not 0 (unthrottled): the whole point is to measure

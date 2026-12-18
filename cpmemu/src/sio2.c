@@ -4,8 +4,11 @@
 
 #include <stdio.h>
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#endif
+#include "plat.h"
 
 /* SIO-2 card: two 8251 USART channels per instance, up to four
  * instances per system (SIO2..SIO2D). Each sits in its jumpered

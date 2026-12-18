@@ -10,10 +10,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#endif
+#include "plat.h"
 
 /* ---------------------------------------------------------- wire protocol */
 
@@ -247,7 +250,7 @@ static void poll_connect(void) {
     }
     if (FD_ISSET(dz.sock, &wr)) {
         int sockerr = 0;
-        int len = (int)sizeof sockerr;
+        socklen_t len = (socklen_t)sizeof sockerr;
         if (getsockopt(dz.sock, SOL_SOCKET, SO_ERROR,
                        (char *)&sockerr, &len) == 0 && sockerr == 0) {
             dz.connected      = 1;

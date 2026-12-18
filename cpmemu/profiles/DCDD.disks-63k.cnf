@@ -5,5 +5,5 @@
 # filenames.
 
 [DCDD]
-PATH    = ..\disks\DCDD\
+PATH    = ../disks/DCDD/
 DRIVE_A = cpm63k.dsk

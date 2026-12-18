@@ -4,8 +4,11 @@
 
 #include <stdio.h>
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#endif
+#include "plat.h"
 
 /* 88-2SIO card: two 6850 ACIA channels per instance, up to four
  * instances per system (SIO88..SIO88D), each at a jumpered 4-port base. Same lazy-RX model as sio2.c — see comments

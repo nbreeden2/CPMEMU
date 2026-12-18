@@ -1,6 +1,6 @@
 # Linux build check (LINUX_PORT.md section 8).
-# Phase 0: set up the build machine and show the tool versions.
-# Phase 1 adds the CMake build and ctest (ZEXALL + the config checks).
+# Builds cpmemu and cpmemutk with CMake (no new warnings allowed) and runs
+# ctest: ZEXALL plus the config, profile and source-list checks.
 
 name: linux
 
@@ -34,3 +34,17 @@ jobs:
           cmake --version | head -1
           ninja --version
           python3 --version
+
+      - name: Build
+        run: |
+          cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-linux 2>&1 | tee build.log
+          test "${PIPESTATUS[0]}" = 0
+          if grep -q 'warning:' build.log; then
+            echo "::error::the build has compiler warnings"
+            grep 'warning:' build.log
+            exit 1
+          fi
+
+      - name: Test (ZEXALL + checks)
+        run: ctest --test-dir build-linux --output-on-failure

@@ -4,8 +4,11 @@
 
 #include <stdio.h>
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#endif
+#include "plat.h"
 
 /* IMSAI PTR-300 line printer card — see ptr300.h.
  *

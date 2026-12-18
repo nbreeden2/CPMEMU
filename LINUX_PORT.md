@@ -5,7 +5,9 @@ the same source tree as the Windows build. The Windows build and package
 stay exactly as they are.
 
 Status: decisions D1-D6 made 2026-12-18 (all as recommended in section
-9). Phase 0 in progress.
+9). Phase 0 done 2026-12-18. Phase 1 (headless core) done 2026-12-18 on
+the `linux-port` branch; section 5 records how the platform layer
+changed from the plan.
 
 ## Contents
 
@@ -101,41 +103,48 @@ Counts behind the plan: 122 `INVALID_SOCKET`, 46 `closesocket`, 29
 
 ## 5. The platform layer
 
-One header, `common/plat.h`, shared by cpmemu, fifc and the display
-programs, plus `cpmemu/src/plat_win.c` and `plat_posix.c` for the parts
-that need code.
+One header, `common/plat.h`, shared by cpmemu, cpmemutk and fifc (the
+display programs join in phase 3). It is header-only: there are no
+`plat_win.c` / `plat_posix.c` files.
 
-Macros and inline functions (header only):
+**Changed during phase 1.** The plan was a set of new `plat_*` names
+(`plat_closesocket`, `plat_now_us`, ...) replacing the Win32 calls
+throughout. Instead, on Linux `plat.h` supplies the Win32 and Winsock
+names the code already uses, with POSIX bodies. The Windows build then
+compiles exactly the code it compiled before: no call site changed, so
+nothing on Windows can have moved. On Windows `plat.h` adds only
+`PLAT_EXE`, `PLAT_SEP`, `PLAT_SEP_S` and a no-op `plat_fix_path`.
 
-| Name | Windows | Linux |
+Each source file keeps its Windows includes inside `#ifdef _WIN32` and
+then includes `plat.h`. (Including `windows.h` everywhere instead would
+bring its `IN` / `OUT` macros into files that use those words.)
+
+What `plat.h` supplies on Linux:
+
+| Area | Names | Linux body |
 |---|---|---|
-| `plat_socket_t`, `PLAT_BAD_SOCKET` | `SOCKET`, `INVALID_SOCKET` | `int`, `-1` |
-| `plat_closesocket(s)` | `closesocket` | `close` |
-| `plat_set_nonblock(s)` | `ioctlsocket(FIONBIO)` | `fcntl(O_NONBLOCK)` |
-| `plat_sock_err()`, `PLAT_EWOULDBLOCK` | `WSAGetLastError`, `WSAEWOULDBLOCK` | `errno`, `EWOULDBLOCK`/`EAGAIN` |
-| `plat_net_init()`, `plat_net_done()` | `WSAStartup`, `WSACleanup` | no-op |
-| `plat_stricmp`, `plat_strnicmp` | `_stricmp`, `_strnicmp` | `strcasecmp`, `strncasecmp` |
-| `plat_mkdir(p)` | `_mkdir(p)` | `mkdir(p, 0777)` |
-| `PLAT_PATH_MAX` | `MAX_PATH` | `PATH_MAX` |
-| `PLAT_EXE` | `".exe"` | `""` |
-| `PLAT_SEP` | `'\\'` | `'/'` |
+| Types | `DWORD`, `WORD`, `BYTE`, `BOOL`, `UINT`, `ULONGLONG`, `LONGLONG`, `LARGE_INTEGER`, `SYSTEMTIME`, `MAX_PATH` | `<stdint.h>` types, `PATH_MAX` |
+| Sockets | `SOCKET`, `INVALID_SOCKET`, `SOCKET_ERROR`, `closesocket`, `ioctlsocket` (`FIONBIO`, `FIONREAD`), `WSAStartup`, `WSAGetLastError`, `WSAEWOULDBLOCK`, `WSAECONNREFUSED` | `int`, `-1`, `close`, `fcntl` / `ioctl`, ignore `SIGPIPE`, `errno` (with `EINPROGRESS` reported as would-block) |
+| Strings | `_stricmp`, `_strnicmp`, `_strdup`, `strtok_s`, `localtime_s` | `strcasecmp`, `strncasecmp`, `strdup`, `strtok_r`, `localtime_r` |
+| Time | `QueryPerformanceCounter` / `Frequency`, `GetTickCount`, `GetTickCount64`, `Sleep`, `GetLocalTime` | `clock_gettime(CLOCK_MONOTONIC)` in nanoseconds, `nanosleep`, `localtime_r` |
+| Files | `_access`, `_stat`, `_mkdir`, `GetFileAttributesA`, `CreateDirectoryA`, `GetFullPathNameA`, `GetModuleFileNameA`, `_findfirst` / `_findnext` / `_findclose` | `access`, `stat`, `mkdir(p, 0777)`, folding `.` and `..` by name (no disk access), `readlink("/proc/self/exe")`, `opendir` with a case-blind `*` / `?` match |
+| Other | `GetCurrentProcessId`, `GetLastError` | `getpid`, `errno` |
+| New | `PLAT_EXE`, `PLAT_SEP`, `PLAT_SEP_S`, `plat_fix_path`, `plat_close_inherited_fds` | `""`, `'/'`, `"/"`, `\` to `/` (section 6.3), close descriptors 3 and up before `exec` |
 
-Functions (in `plat_*.c`):
+`timeBeginPeriod` and the console handler in `main.c` stay under
+`#ifdef _WIN32`; Linux has a signal handler instead (D1).
 
-| Function | Windows | Linux |
-|---|---|---|
-| `uint64_t plat_now_us(void)` | `QueryPerformanceCounter` | `clock_gettime(CLOCK_MONOTONIC)` |
-| `uint64_t plat_ticks_ms(void)` | `GetTickCount64` | `clock_gettime(CLOCK_MONOTONIC)` |
-| `void plat_sleep_ms(unsigned)` | `Sleep` (+ `timeBeginPeriod(1)` at start) | `nanosleep` |
-| `int plat_exe_dir(char *, size_t)` | `GetModuleFileNameA` | `readlink("/proc/self/exe")` |
-| `int plat_file_exists(const char *)` | `GetFileAttributesA` | `access(F_OK)` |
-| `int plat_open_url(const char *)` | `ShellExecuteA` | `xdg-open` via `posix_spawnp` |
-| `void plat_fix_path(char *)` | no-op | `\` to `/` (section 6.3) |
+Started programs must not inherit cpmemu's listening ports. Rather than
+creating every socket with `SOCK_CLOEXEC`, a forked child calls
+`plat_close_inherited_fds()` just before `exec` (`docs_open_posix.c`
+now, `autostart_posix.c` in phase 2). Windows gets the same effect from
+the handle list in `autostart_win.c`.
 
-Sockets need one more change on Linux: every socket is created with
-`SOCK_CLOEXEC`, so the display programs cpmemu starts don't inherit its
-listening ports. Windows gets the same effect from the handle list in
-`autostart.c`.
+The z80pack Cromemco sources (FDC, TU-ART, WDI) already target Linux.
+Their Windows stand-in headers (`unistd.h`, `sys/poll.h`, `sys/time.h`)
+now pass through to the real ones on Linux with `#include_next`.
+`cromemco_tuart_card.c` can't include `plat.h` (z80pack's `sim.h` has its
+own `BYTE` / `WORD`), so it has a local `GetTickCount` on Linux.
 
 ## 6. Design, area by area
 
@@ -276,7 +285,17 @@ already that accurate. All of it moves to `plat_now_us` and
   `game.com` shows to CP/M as `GAME.COM` and is opened by its real name.
   New on Linux: two host files whose names differ only in case
   (`GAME.COM` and `game.com`) would both appear as `GAME.COM`. The
-  directory builder keeps the first and logs a warning about the second.
+  directory builder keeps the first (upper case sorts first) and logs a
+  warning about the second. Done in phase 1, and it matters more than it
+  looks: the builder renames each host file to its 8.3 upper-case name,
+  and on Linux `rename()` silently replaces an existing file, so without
+  this check `game.com` would overwrite `GAME.COM`. The warning goes to
+  `logs/cpmemu.log` through `fif_warn_hook`.
+- **Case in diskmap paths** (found in phase 1): the shipped
+  `diskmap.json` says `hd-mbasic.unpacked` for the folder
+  `hd-MBASIC.unpacked`. On Linux a drive path that doesn't exist as
+  spelled is looked up again ignoring case (`fif_stat_ci`), for the
+  diskmap and for MON> MOUNT.
 - New files CP/M creates are named in upper case, as now.
 
 ### 6.10 Display programs

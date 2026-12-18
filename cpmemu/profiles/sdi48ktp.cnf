@@ -20,7 +20,7 @@
 # You should see a solid red page-0 frame; meanwhile main memory holds
 # 0x99. SDI_48KTP = 2 so both bank 5 (page 0) and bank 6 (page 1) exist.
 
-ROM       = ..\rom\sdi48ktp.hex
+ROM       = ../rom/sdi48ktp.hex
 AUTOSTART = 0100
 
 # ----- SDI colour-graphics card with two 48KTP boards ----------------

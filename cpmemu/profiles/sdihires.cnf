@@ -10,7 +10,7 @@
 # Then:     sdi-display\build\sdi-display.exe
 #           cpmemu --profile sdihires
 
-ROM = ..\rom\sdihires.hex
+ROM = ../rom/sdihires.hex
 AUTOSTART = 0100
 SDI          = on
 SDI_HOST     = 127.0.0.1

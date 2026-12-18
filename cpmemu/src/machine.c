@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "plat.h"
 
 static char *g_rom_path = NULL;
 

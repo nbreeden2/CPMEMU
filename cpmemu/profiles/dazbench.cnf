@@ -16,7 +16,7 @@
 #
 # Phases: 1 STATIC, 2 SPARSE, 3 FULL-CHURN. Roughly 15 s, then it spins.
 
-ROM       = ..\rom\dazbench.hex
+ROM       = ../rom/dazbench.hex
 AUTOSTART = 0100
 
 CPU_SPEED = 4

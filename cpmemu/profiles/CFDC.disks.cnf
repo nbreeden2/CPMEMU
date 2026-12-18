@@ -3,5 +3,5 @@
 # next MOUNT/UNMOUNT. DRIVE_* values are bare filenames inside the
 # CFDC_DISKS_DIR folder. INCLUDEd from cromemco.cnf and z1.cnf so a
 # MON> CFDC MOUNT/UNMOUNT survives a restart (same model as DCDD/FIF).
-CFDC_DISKS_DIR = ..\disks\CFDC
+CFDC_DISKS_DIR = ../disks/CFDC
 CFDC_DRIVE_A   = cpm22.dsk

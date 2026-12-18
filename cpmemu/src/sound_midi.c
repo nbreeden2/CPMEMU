@@ -4,8 +4,11 @@
 
 #include <stdio.h>
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#endif
+#include "plat.h"
 
 /* On-board MIDI port of the sound card: a single Motorola 6850 ACIA -
  * the same UART period MIDI interfaces used (e.g. the Atari ST's 68B50).

@@ -9,10 +9,13 @@
 #include <string.h>
 #include <ctype.h>
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#endif
+#include "plat.h"
 
 /* serial_modem.c — Hayes Smartmodem-compatible serial backend.
  *
@@ -474,7 +477,7 @@ static modem_result_t wait_for_connect(mm_t *m) {
             }
             if (FD_ISSET(m->sock, &wr)) {
                 int sockerr = 0;
-                int len = (int)sizeof sockerr;
+                socklen_t len = (socklen_t)sizeof sockerr;
                 if (getsockopt(m->sock, SOL_SOCKET, SO_ERROR,
                                (char *)&sockerr, &len) == 0 && sockerr == 0) {
                     m->connected = 1;

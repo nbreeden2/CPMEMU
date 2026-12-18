@@ -48,10 +48,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#endif
+#include "plat.h"
 
 #define DV_DEFAULT_PORT  13795
 #define DV_RETRY_MS      2000
@@ -333,7 +336,8 @@ static void poll_connect(void) {
     FD_SET(V.sock, &wr); FD_SET(V.sock, &ex);
     struct timeval tv = {0, 0};
     if (select(0, NULL, &wr, &ex, &tv) <= 0) return;
-    int err = 0, len = (int)sizeof err;
+    int err = 0;
+    socklen_t len = (socklen_t)sizeof err;
     if (FD_ISSET(V.sock, &wr) &&
         getsockopt(V.sock, SOL_SOCKET, SO_ERROR, (char *)&err, &len) == 0 && err == 0) {
         on_connected();

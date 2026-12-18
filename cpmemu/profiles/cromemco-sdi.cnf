@@ -18,7 +18,7 @@
 #: * WELCOME at MON> shows this text again.
 #: **************************************************************
 
-ROM       = ..\rom\rdos252.hex
+ROM       = ../rom/rdos252.hex
 AUTOSTART = C000
 
 # ----- S-100 cards (all default OFF; this profile enables what it needs) -----

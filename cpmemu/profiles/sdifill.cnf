@@ -17,7 +17,7 @@
 # background, then red, yellow, green, cyan, and a white centre. With
 # auto-fill off you'd see only the thin vertical edge lines.
 
-ROM = ..\rom\sdifill.hex
+ROM = ../rom/sdifill.hex
 AUTOSTART = 0100
 
 # ----- SDI colour-graphics card (ports 80-83h) -----------------------

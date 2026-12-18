@@ -7,9 +7,12 @@
 #include <string.h>
 
 /* winsock2.h must come before windows.h to avoid winsock.h collision */
+#ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>     /* GetTickCount for sound_query_cart's deadline */
+#endif
+#include "plat.h"
 
 /* ====================================================================== */
 /* Wire-protocol constants — must match SOUND_CARD.md §6.1 and the

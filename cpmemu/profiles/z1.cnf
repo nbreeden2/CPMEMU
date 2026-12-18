@@ -23,7 +23,7 @@
 #: * WELCOME at MON> shows this text again.
 #: **************************************************************
 
-ROM = ..\rom\z1-boot.hex
+ROM = ../rom/z1-boot.hex
 
 # ----- S-100 cards (all default OFF; this profile enables what it needs) -----
 # Disk controllers FIF / DCDD / CFDC are mutually exclusive - only one active.

@@ -147,7 +147,7 @@ int fif_local_mount(char letter, const char *path, int write_protected) {
     char resolved[600];
     resolve_path(path, resolved, sizeof resolved);
     struct stat st;
-    if (stat(resolved, &st) != 0) return -2;
+    if (fif_stat_ci(resolved, sizeof resolved, &st) != 0) return -2;
     fif_result_t r;
     if      (S_ISDIR(st.st_mode)) r = fif_mount_dir(g_dm, unit, resolved, write_protected);
     else if (S_ISREG(st.st_mode)) r = fif_mount_image(g_dm, unit, resolved, write_protected);

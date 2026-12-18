@@ -12,6 +12,12 @@
 #ifndef CPMEMU_CROMEMCO_FDC_UNISTD_H
 #define CPMEMU_CROMEMCO_FDC_UNISTD_H
 
+#ifndef _WIN32
+/* Linux: the real header. These stand-ins only translate for MSVC (and
+ * pass through here, one to the next, down to the system header). */
+#include_next <unistd.h>
+#else
+
 #include <io.h>
 #include <fcntl.h>
 
@@ -30,4 +36,5 @@
  * too. */
 #define fsync _commit
 
+#endif /* _WIN32 */
 #endif

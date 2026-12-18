@@ -17,7 +17,7 @@
 # (black, red, orange, yellow, lime, green, sea-green, cyan, sky-blue,
 # blue, violet, magenta, rose, grey, light-grey, white).
 
-ROM = ..\rom\sdibars.hex
+ROM = ../rom/sdibars.hex
 AUTOSTART = 0100
 
 # ----- SDI colour-graphics card (ports 80-83h) -----------------------

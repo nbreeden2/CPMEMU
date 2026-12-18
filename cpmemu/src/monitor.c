@@ -40,7 +40,10 @@ extern void speed_session_reset(void);
 #include <ctype.h>
 #include "machine.h"
 #include "panel.h"
+#ifdef _WIN32
 #include <io.h>       /* _findfirst / _findnext for FIF DIR / DCDD DIR */
+#endif
+#include "plat.h"
 
 /* Parse a decimal count (1..65535) starting at *p. Skips leading
  * whitespace internally. *after points past the digits on success.
@@ -1538,7 +1541,7 @@ static void cmd_bpio(const char *p) {
     if (!parse_byte(p, &port, &q)) { mon_puts("?\r\n"); return; }
     while (*q == ' ' || *q == '\t') q++;
 
-    uint8_t values[BPIO_MAX_VALUES];
+    uint8_t values[BPIO_MAX_VALUES] = { 0 };
     int nvalues = 0;
     while (*q != 0) {
         if (nvalues >= BPIO_MAX_VALUES) {
@@ -1784,7 +1787,7 @@ static void cmd_cards(const char *p) {
         }
         mon_puts(" ports:");
 
-        int run_start = -1, last = -1, any = 0;
+        int run_start = -1, last = -1;
         for (int port = 0; port < 256; port++) {
             if (s100_port_owned_by((uint8_t)port, i)) {
                 if (run_start < 0) { run_start = port; }
@@ -1792,13 +1795,12 @@ static void cmd_cards(const char *p) {
             } else if (run_start >= 0) {
                 if (run_start == last) mon_printf(" %02X",        run_start);
                 else                   mon_printf(" %02X-%02X",   run_start, last);
-                run_start = -1; last = -1; any = 1;
+                run_start = -1; last = -1;
             }
         }
         if (run_start >= 0) {
             if (run_start == last) mon_printf(" %02X",      run_start);
             else                   mon_printf(" %02X-%02X", run_start, last);
-            any = 1;
         }
 
         /* Optional one-line status from the card (e.g. "[player connected]"
@@ -1905,7 +1907,7 @@ static void list_disk_images(const char *dir, const char *label) {
     const char *d = (dir && *dir) ? dir : ".";
     mon_printf("%s disk images in %s:\r\n", label, d);
     char pattern[600];
-    snprintf(pattern, sizeof pattern, "%s\\*", d);
+    snprintf(pattern, sizeof pattern, "%s" PLAT_SEP_S "*", d);
     struct _finddata_t fd;
     intptr_t h = _findfirst(pattern, &fd);
     if (h == -1) { mon_puts("  (cannot read directory)\r\n"); return; }
@@ -1918,7 +1920,7 @@ static void list_disk_images(const char *dir, const char *label) {
         if (is_dir) { if (ext && _stricmp(ext, ".unpacked") == 0) show = 1; }
         else if (ext && (_stricmp(ext, ".dsk") == 0 ||
                          _stricmp(ext, ".hdd") == 0)) show = 1;
-        if (show) { mon_printf("  %s%s\r\n", fd.name, is_dir ? "\\" : ""); count++; }
+        if (show) { mon_printf("  %s%s\r\n", fd.name, is_dir ? PLAT_SEP_S : ""); count++; }
     } while (_findnext(h, &fd) == 0);
     _findclose(h);
     if (count == 0) mon_puts("  (none found)\r\n");
@@ -2688,19 +2690,19 @@ static int cmd_docs(const char *args) {
 
     const char *what;
     if (tn == 0) {
-        snprintf(file, sizeof file, "%s\\index.html", dir);
+        snprintf(file, sizeof file, "%s" PLAT_SEP_S "index.html", dir);
         what = "the document index";
     } else {
         const cmd_entry_t *c = tok[0] == '?' ? find_cmd("HELP") : find_cmd(tok);
         if (c) {
-            snprintf(file, sizeof file, "%s\\MONITOR.html", dir);
+            snprintf(file, sizeof file, "%s" PLAT_SEP_S "MONITOR.html", dir);
             monitor_anchor(file, c->name, anchor, sizeof anchor);
             what = c->name;
         } else {
             /* A document: exact base name, else the only one it starts. */
             char pat[MAX_PATH_DOCS + 8], hit[MAX_PATH_DOCS] = "", list[200] = "";
             int hits = 0, exact = 0;
-            snprintf(pat, sizeof pat, "%s\\*.html", dir);
+            snprintf(pat, sizeof pat, "%s" PLAT_SEP_S "*.html", dir);
             struct _finddata_t fd;
             intptr_t h = _findfirst(pat, &fd);
             if (h != -1) {
@@ -2727,7 +2729,7 @@ static int cmd_docs(const char *args) {
                 mon_printf("? %s could be: %s\r\n", tok, list);
                 return MON_CONTINUE;
             }
-            snprintf(file, sizeof file, "%s\\%s", dir, hit);
+            snprintf(file, sizeof file, "%s" PLAT_SEP_S "%s", dir, hit);
             what = hit;
         }
     }

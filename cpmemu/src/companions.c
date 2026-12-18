@@ -19,8 +19,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#endif
+#include "plat.h"
 
 static int host_is_local(const char *h) {
     return !h || !*h || _stricmp(h, "127.0.0.1") == 0 ||
@@ -91,7 +94,7 @@ static void add_channel(companion_t *out, int *n, int max, const char *inst,
 
     companion_t *c;
     if (att->device == CFG_DEV_TEK) {
-        c = add(out, n, max, "TEK", "tek-display.exe", key);
+        c = add(out, n, max, "TEK", "tek-display" PLAT_EXE, key);
     } else if (att->device == CFG_DEV_PLOTTER) {
         c = add(out, n, max, "PLOTTER", NULL, key);
         if (c) snprintf(c->reason, sizeof c->reason, "no plotter program yet");
@@ -126,7 +129,7 @@ int companions_resolve(companion_t *out, int max) {
     companion_t *c;
 
     if (g_config.dazzler_enabled &&
-        (c = add(out, &n, max, "DAZZLER", "dazzler-display.exe", "DAZZLER_AUTOSTART"))) {
+        (c = add(out, &n, max, "DAZZLER", "dazzler-display" PLAT_EXE, "DAZZLER_AUTOSTART"))) {
         c->autostart_key = g_config.dazzler_autostart;
         if (!g_config.dazzler_host) {
             not_startable(c, "DAZZLER_DISPLAY is not set, so the card has no display");
@@ -138,7 +141,7 @@ int companions_resolve(companion_t *out, int max) {
     }
 
     if (g_config.sdi_enabled &&
-        (c = add(out, &n, max, "SDI", "sdi-display.exe", "SDI_AUTOSTART"))) {
+        (c = add(out, &n, max, "SDI", "sdi-display" PLAT_EXE, "SDI_AUTOSTART"))) {
         c->autostart_key = g_config.sdi_autostart;
         if (!g_config.sdi_host) {
             not_startable(c, "SDI_HOST is not set, so the card has no display");
@@ -150,7 +153,7 @@ int companions_resolve(companion_t *out, int max) {
     }
 
     if (g_config.d7a_enabled &&
-        (c = add(out, &n, max, "D7A", "d7a-player.exe", "D7A_AUTOSTART"))) {
+        (c = add(out, &n, max, "D7A", "d7a-player" PLAT_EXE, "D7A_AUTOSTART"))) {
         c->autostart_key = g_config.d7a_autostart;
         c->port = g_config.d7a_port_tcp ? g_config.d7a_port_tcp : 13753;
         snprintf(c->args, sizeof c->args, "%d", c->port);
@@ -158,7 +161,7 @@ int companions_resolve(companion_t *out, int max) {
     }
 
     if (g_config.sound_enabled &&
-        (c = add(out, &n, max, "SOUND", "sound-player.exe", "SOUND_AUTOSTART"))) {
+        (c = add(out, &n, max, "SOUND", "sound-player" PLAT_EXE, "SOUND_AUTOSTART"))) {
         c->autostart_key = g_config.sound_autostart;
         c->port = g_config.sound_port_tcp ? g_config.sound_port_tcp : 13751;
         if (!g_config.sound_cart) {
@@ -176,7 +179,7 @@ int companions_resolve(companion_t *out, int max) {
     }
 
     if (g_config.frontpanel_enabled &&
-        (c = add(out, &n, max, "FRONTPANEL", "frontpanel-display.exe",
+        (c = add(out, &n, max, "FRONTPANEL", "frontpanel-display" PLAT_EXE,
                  "FRONTPANEL_AUTOSTART"))) {
         c->autostart_key = g_config.frontpanel_autostart;
         c->port = g_config.frontpanel_port ? g_config.frontpanel_port : 13785;
@@ -185,7 +188,7 @@ int companions_resolve(companion_t *out, int max) {
     }
 
     if (g_config.diskview_enabled &&
-        (c = add(out, &n, max, "DISKVIEW", "disk-display.exe", "DISKVIEW_AUTOSTART"))) {
+        (c = add(out, &n, max, "DISKVIEW", "disk-display" PLAT_EXE, "DISKVIEW_AUTOSTART"))) {
         c->autostart_key = g_config.diskview_autostart;
         c->port = g_config.diskview_port ? g_config.diskview_port : 13795;
         snprintf(c->args, sizeof c->args, "--port %d", c->port);

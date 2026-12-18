@@ -8,9 +8,12 @@
 #include <string.h>
 
 /* winsock2.h must come before windows.h. */
+#ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>     /* GetTickCount for reconnect backoff */
+#endif
+#include "plat.h"
 
 /* ======================================================================
  * Cromemco D+7A I/O card.
@@ -184,7 +187,8 @@ static int poll_pending(void) {
     if (select(0, NULL, &wr, &ex, &tv) <= 0) return -1;     /* still going */
     SOCKET s = pending;
     pending = INVALID_SOCKET;
-    int err = 0, len = (int)sizeof err;
+    int err = 0;
+    socklen_t len = (socklen_t)sizeof err;
     if (FD_ISSET(s, &wr) &&
         getsockopt(s, SOL_SOCKET, SO_ERROR, (char *)&err, &len) == 0 && err == 0) {
         connected(s);

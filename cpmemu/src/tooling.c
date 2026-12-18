@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "plat.h"
 
 /* ====================================================================== */
 /* Small helpers                                                           */
@@ -257,10 +258,10 @@ int tooling_dump_schema(void) {
  * the "#>" start-command line the profile editor writes under the key
  * (COMPANIONS.md section 9), so --dry-run finds it up to date. */
 static const struct { const char *key, *val, *cmd; } k_machine[] = {
-    { "ROM",                  "..\\rom\\memon80.hex",           NULL },
+    { "ROM",                  "../rom/memon80.hex",             NULL },
     { "CPU_SPEED",            "4",                              NULL },
     { "FIF",                  "internal",                       NULL },
-    { "FIF_DISKMAP",          "..\\disks\\FIF\\diskmap.json",   NULL },
+    { "FIF_DISKMAP",          "../disks/FIF/diskmap.json",      NULL },
     { "SIO2",                 "on",                             NULL },
     { "SIO2_CHA",             "cmd",                            NULL },
     { "SIO2_CHA_BAUD",        "9600",                           NULL },
@@ -606,6 +607,20 @@ static void autostart_warnings(const companion_t *c, int n) {
  * on/off line (COMPANIONS.md section 9): warn about one that no longer
  * matches, and - once a profile has any - about a companion without one.
  * Reads the top file and every file a key came from. */
+/* A start command as compared with a "#>" line: the program name without
+ * ".exe" and every \ read as /. Profiles are shared by Windows and Linux
+ * and keep the Windows spelling (LINUX_PORT.md section 6.4); this makes
+ * the check agree on both. */
+static void cmd_canon(const char *in, char *out, size_t n) {
+    size_t o = 0;
+    for (size_t i = 0; in[i] && o + 1 < n; i++) {
+        if ((in[i] == '.' && _strnicmp(in + i, ".exe", 4) == 0) &&
+            (in[i + 4] == ' ' || in[i + 4] == 0)) { i += 3; continue; }
+        out[o++] = in[i] == '\\' ? '/' : in[i];
+    }
+    out[o] = 0;
+}
+
 static void command_comment_warnings(const companion_t *c, int n, const char *top) {
     const char *files[32];
     int nf = 0;
@@ -644,10 +659,14 @@ static void command_comment_warnings(const companion_t *c, int n, const char *to
             any = 1;
             int match = -1, same_prog = -1;
             for (int w = 0; w < nwant; w++) {
-                if (strcmp(t, want[w]) == 0) { match = w; break; }
-                size_t pl = strlen(c[idx[w]].program);
-                if (same_prog < 0 && _strnicmp(t, c[idx[w]].program, pl) == 0 &&
-                    (t[pl] == ' ' || !t[pl]) && !found[w]) same_prog = w;
+                char ct[1024], cw[800], cp[96];
+                cmd_canon(t, ct, sizeof ct);
+                cmd_canon(want[w], cw, sizeof cw);
+                cmd_canon(c[idx[w]].program, cp, sizeof cp);
+                if (strcmp(ct, cw) == 0) { match = w; break; }
+                size_t pl = strlen(cp);
+                if (same_prog < 0 && _strnicmp(ct, cp, pl) == 0 &&
+                    (ct[pl] == ' ' || !ct[pl]) && !found[w]) same_prog = w;
             }
             char m[1200];
             if (match >= 0) { found[match] = 1; continue; }

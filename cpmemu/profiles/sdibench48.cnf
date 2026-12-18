@@ -17,7 +17,7 @@
 # Phases: 1 STATIC, 2 SPARSE, 3 FULL-CHURN, 4 FLIP-SIMILAR,
 #         6 FLIP-DIFFERENT, 5 PALETTE-ONLY. Roughly 30 s, then it spins.
 
-ROM       = ..\rom\sdibench48.hex
+ROM       = ../rom/sdibench48.hex
 AUTOSTART = 0100
 
 CPU_SPEED = 4

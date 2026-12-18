@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
+#include "plat.h"
 
 /* Altair 88-DCDD / FDC+ floppy disk controller.
  *

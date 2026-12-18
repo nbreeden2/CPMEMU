@@ -16,7 +16,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
 #include <io.h>          /* _findfirst/_findnext (MSVC + MinGW) */
+#else
+#include "plat.h"        /* _findfirst/_findnext over opendir (common/) */
+#endif
 
 /* ---- small string helpers -------------------------------------------- */
 
@@ -249,9 +253,18 @@ int fif_shorten(const char *name, char names[][FIF_HOST_NAME],
 
 /* ---- build_directory ------------------------------------------------- */
 
-/* qsort comparator: case-insensitive by filename. */
+void (*fif_warn_hook)(const char *msg) = NULL;
+
+static void fif_warn(const char *msg) {
+    if (fif_warn_hook) fif_warn_hook(msg);
+    else fprintf(stderr, "fif: %s\n", msg);
+}
+
+/* qsort comparator: case-insensitive by filename; names equal but for case
+ * sort by exact bytes, so which one is "first" doesn't depend on qsort. */
 static int cmp_names(const void *a, const void *b) {
-    return ci_strcmp((const char *)a, (const char *)b);
+    int c = ci_strcmp((const char *)a, (const char *)b);
+    return c ? c : strcmp((const char *)a, (const char *)b);
 }
 
 /* List regular files in `dir` into names[][] (sorted ci). Returns count, or
@@ -335,7 +348,25 @@ fif_build_result_t fif_build_directory(const char *root, const fif_geom_t *geom,
             char oldp[FIF_HOST_NAME * 2], newp[FIF_HOST_NAME * 2];
             snprintf(oldp, sizeof oldp, "%s/%s", udir, hostname);
             snprintf(newp, sizeof newp, "%s/%s", udir, shortn);
-            if (strcmp(shortn, hostname) != 0) rename(oldp, newp);
+            if (strcmp(shortn, hostname) != 0) {
+#ifndef _WIN32
+                /* A case-sensitive disk can hold GAME.COM and game.com side
+                 * by side; both are GAME.COM to CP/M. rename() would replace
+                 * the first with the second, so keep the first and leave the
+                 * second out (LINUX_PORT.md section 6.9). Windows refuses
+                 * such a rename on its own. */
+                struct stat cst;
+                if (stat(newp, &cst) == 0) {
+                    char msg[FIF_HOST_NAME * 4 + 64];
+                    snprintf(msg, sizeof msg,
+                             "%s: left out %s - CP/M already has %s",
+                             udir, hostname, shortn);
+                    fif_warn(msg);
+                    continue;
+                }
+#endif
+                rename(oldp, newp);
+            }
 
             long size = file_size(newp);
             if (size < 0) continue;

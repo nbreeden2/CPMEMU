@@ -54,3 +54,8 @@ _tek_upstream/
 /_tek_work/
 /cpmemu/build-tk/
 __pycache__/
+
+# Linux build (CMakeLists.txt): the CMake build folder, and the cpmemutk
+# copy run-zex.sh puts beside the test's CPMEMU.CNF.
+/build-linux/
+/cpmemu/tests/cpu/cpmemutk

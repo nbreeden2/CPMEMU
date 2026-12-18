@@ -22,9 +22,9 @@
 #: * WELCOME at MON> shows this text again.
 #: **************************************************************
 
-ROM       = ..\rom\memon80.hex
+ROM       = ../rom/memon80.hex
 CPU_SPEED = 4
-FIF_DISKMAP = ..\disks\FIF\diskmap.json
+FIF_DISKMAP = ../disks/FIF/diskmap.json
 
 # ----- S-100 cards (all default OFF; this profile enables what it needs) -----
 # Disk controllers FIF / DCDD / CFDC are mutually exclusive - only one active.
@@ -52,7 +52,7 @@ SDI_AUTOSTART     = on
 D7A_HOST          = 127.0.0.1
 D7A_PORT_TCP      = 13753
 D7A_AUTOSTART     = on
-SOUND_CART        = ..\carts\tetris
+SOUND_CART        = ../carts/tetris
 SOUND_AUTOSTART   = on
 
 # Cromemco 48KTP dual-port RAM: two boards (bank 5 = page 0, bank 6 =

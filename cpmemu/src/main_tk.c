@@ -48,8 +48,11 @@
  * LOCAL USE ONLY: the turnkey build links the local-use-only fifc disk core.
  */
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#endif
+#include "plat.h"
 
 #include <stdio.h>
 #include <stdlib.h>

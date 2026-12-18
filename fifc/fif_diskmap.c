@@ -10,6 +10,43 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <dirent.h>
+#include <strings.h>
+#endif
+
+int fif_stat_ci(char *path, size_t pathsz, struct stat *st) {
+    if (stat(path, st) == 0) return 0;
+#ifndef _WIN32
+    char dir[600];
+    snprintf(dir, sizeof dir, "%s", path);
+    size_t n = strlen(dir);
+    while (n > 1 && dir[n - 1] == '/') dir[--n] = '\0';    /* trailing / */
+    char *slash = strrchr(dir, '/');
+    const char *name = slash ? slash + 1 : dir;
+    const char *parent = slash ? (slash == dir ? "/" : dir) : ".";
+    if (slash) *slash = '\0';
+    DIR *d = opendir(parent);
+    if (!d) return -1;
+    struct dirent *e;
+    char found[600] = "";
+    while ((e = readdir(d)) != NULL) {
+        if (strcasecmp(e->d_name, name) == 0) {
+            if (slash) snprintf(found, sizeof found, "%s/%s",
+                                slash == dir ? "" : dir, e->d_name);
+            else       snprintf(found, sizeof found, "%s", e->d_name);
+            break;
+        }
+    }
+    closedir(d);
+    if (!found[0] || strlen(found) >= pathsz || stat(found, st) != 0) return -1;
+    memcpy(path, found, strlen(found) + 1);
+    return 0;
+#else
+    (void)pathsz;
+    return -1;
+#endif
+}
 
 int fif_drive_letter_unit(char letter) {
     switch (letter) {
@@ -96,12 +133,16 @@ int fif_drivemap_load_diskmap(fif_drivemap_t *dm, const char *path) {
 
         /* resolve the drive path against the diskmap's directory */
         char resolved[600];
+#ifndef _WIN32
+        /* Linux: a diskmap written on Windows may use \ separators. */
+        for (char *q = val; *q; q++) if (*q == '\\') *q = '/';
+#endif
         int absolute = (val[0] && val[1] == ':') || val[0] == '\\' || val[0] == '/';
         if (absolute) snprintf(resolved, sizeof resolved, "%s", val);
         else          snprintf(resolved, sizeof resolved, "%s/%s", base, val);
 
         struct stat st;
-        if (stat(resolved, &st) != 0) continue; /* missing path -> LOCAL */
+        if (fif_stat_ci(resolved, sizeof resolved, &st) != 0) continue; /* missing -> LOCAL */
 
         int wprot = 0;  /* (read-only detection could use access(); skip) */
         fif_result_t r;

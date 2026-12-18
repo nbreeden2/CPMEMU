@@ -7,7 +7,7 @@
 #     cpmemu --profile sdi-demo
 # To run real SDI software instead, use the cromemco-sdi profile.
 
-ROM       = ..\rom\sdibars.hex
+ROM       = ../rom/sdibars.hex
 AUTOSTART = 0100
 
 # ----- S-100 cards (all default OFF; this demo enables only the SDI) --------

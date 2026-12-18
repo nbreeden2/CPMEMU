@@ -14,6 +14,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include "plat.h"
 
 #define N(a) ((int)(sizeof(a) / sizeof((a)[0])))
 #define CARD_ARRAYS(i, p, k) i, N(i), p, N(p), k, N(k)

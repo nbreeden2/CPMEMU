@@ -14,12 +14,13 @@ Exit 0 = matches (or written); 1 = differs. Dev-only tool, not shipped.
 import difflib
 import glob
 import os
+import re
 import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))        # cpmemu\
-EXE = os.path.join(ROOT, "build", "cpmemu.exe")
+EXE = os.path.join(ROOT, "build", "cpmemu" + (".exe" if os.name == "nt" else ""))
 PROFILES = os.path.join(ROOT, "profiles")
 BASELINE = os.path.join(HERE, "companions_expected.txt")
 
@@ -39,6 +40,16 @@ def current():
     return "".join(out)
 
 
+def canon(text):
+    """The baseline is written on Windows. Elsewhere, compare without the
+    .exe suffix, the column padding it shifts, or the path separator."""
+    if os.name == "nt":
+        return text
+    text = text.replace("\\", "/")
+    text = re.sub(r"(\S)\.exe\b", r"\1", text)
+    return re.sub(r"[ \t]+", " ", text)
+
+
 def main():
     have = current()
     if "--write" in sys.argv[1:]:
@@ -52,12 +63,12 @@ def main():
     except FileNotFoundError:
         print("companions: no baseline; run with --write")
         return 1
-    if have == want:
+    if canon(have) == canon(want):
         print("companions: every profile matches the baseline")
         return 0
     print("companions: --show-companions output changed:")
     sys.stdout.writelines(difflib.unified_diff(
-        want.splitlines(True), have.splitlines(True),
+        canon(want).splitlines(True), canon(have).splitlines(True),
         "companions_expected.txt", "now"))
     print("If the change is intended: python tests\\config\\companions_check.py --write")
     return 1

@@ -70,7 +70,18 @@ extern int uart0a_tbe, uart0a_rda;
 /* Host wall clock in milliseconds. GetTickCount forward-declared to avoid
  * <windows.h>, whose BYTE/WORD typedefs collide with the vendored sim.h.
  * kernel32 (already linked) resolves it. */
+#ifdef _WIN32
 unsigned long __stdcall GetTickCount(void);
+#else
+#include <time.h>
+/* Linux: the same millisecond clock (plat.h can't be used here for the
+ * same BYTE/WORD reason). */
+static unsigned long GetTickCount(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (unsigned long)ts.tv_sec * 1000ul + (unsigned long)(ts.tv_nsec / 1000000);
+}
+#endif
 
 static uint64_t      g_tuart_timer_cycles;   /* cpu.cycles at the last timer step   */
 static unsigned long g_tuart_rtc_ms;         /* GetTickCount at the last RTC tick    */

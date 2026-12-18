@@ -19,9 +19,9 @@
 #: * WELCOME at MON> shows this text again.
 #: **************************************************************
 
-ROM       = ..\rom\memon80.hex
+ROM       = ../rom/memon80.hex
 CPU_SPEED = 4
-FIF_DISKMAP = ..\disks\FIF\diskmap.json
+FIF_DISKMAP = ../disks/FIF/diskmap.json
 DAZZLER_DISPLAY = 127.0.0.1:13750
 DAZZLER_AUTOSTART = on
 

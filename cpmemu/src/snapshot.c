@@ -12,7 +12,10 @@
 #include <string.h>
 #include <time.h>
 #include <errno.h>
+#ifdef _WIN32
 #include <direct.h>      /* _mkdir */
+#endif
+#include "plat.h"
 #include <sys/stat.h>    /* _stat */
 
 /* Snapshot manifest format version. Bumps when the manifest layout
