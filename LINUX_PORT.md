@@ -529,6 +529,24 @@ Total: 17.5-26 working days (phase 3 shrank and phase 5 grew by the MIDI
 work). Phase 1 alone gives a usable headless
 Linux cpmemu.
 
+### Phase 5 checklist
+
+Things to check on real Linux, beyond the "done when" above:
+
+- [ ] **Front panel switch clicks on time.** In WSL (Neil, 2026-12-18) the
+  CP-A clicks came more than a second late. Probably WSLg's audio path (Linux
+  sound reaches Windows over a remote-desktop audio link). If they are
+  still late on real Linux, look at the audio buffer size frontpanel-display
+  asks SDL for.
+- [ ] MANDEL on a real IMSAI over a USB serial adapter (moved from phase 3).
+- [ ] MIDI: `midi:` in cpmemu and sound-player on Linux (moved from phase 3,
+  see 6.7).
+
+Already checked by hand in WSL by Neil on 2026-12-18, from the package:
+SDI Tetris and SDIMAND, the Tek 4010, Dazzler Tetris, FIF mount and
+unmount at `MON>`, and the profile editor (browser opened by hand, as WSL
+has no `xdg-open`).
+
 ## 11. Risks
 
 - **GCC finds real bugs.** MSVC at `/W3` lets through things GCC at
