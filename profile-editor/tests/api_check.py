@@ -31,8 +31,9 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 PE = os.path.normpath(os.path.join(HERE, ".."))
 REPO = os.path.normpath(os.path.join(PE, ".."))
-EDITOR = os.path.join(PE, "build", "profile-editor.exe")
-CPMEMU = os.path.join(REPO, "cpmemu", "build", "cpmemu.exe")
+EXE = ".exe" if os.name == "nt" else ""     # program names in #> lines
+EDITOR = os.path.join(PE, "build", "profile-editor" + EXE)
+CPMEMU = os.path.join(REPO, "cpmemu", "build", "cpmemu" + EXE)
 RT = os.path.join(HERE, "rt")
 PROF = os.path.join(RT, "profiles")
 PORT = 13791
@@ -56,7 +57,7 @@ def stage():
             shutil.rmtree(path)
         else:
             os.remove(path)
-    shutil.copy2(CPMEMU, os.path.join(RT, "cpmemu.exe"))
+    shutil.copy2(CPMEMU, os.path.join(RT, "cpmemu" + EXE))
     shutil.copytree(os.path.join(REPO, "cpmemu", "profiles"), PROF)
     shutil.copytree(os.path.join(REPO, "cpmemu", "build", "rom"), os.path.join(RT, "rom"))
     d = os.path.join(RT, "disks")
@@ -108,7 +109,7 @@ def main():
             print(f"[api] missing {exe} - build it first")
             return 2
     stage()
-    p = subprocess.Popen([EDITOR, "--cpmemu", os.path.join(RT, "cpmemu.exe"),
+    p = subprocess.Popen([EDITOR, "--cpmemu", os.path.join(RT, "cpmemu" + EXE),
                           "--port", str(PORT), "--no-browser"],
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     try:
@@ -161,7 +162,7 @@ def run():
     s, d = req("POST", "/api/validate", {"name": "quiet", "edits": [
         {"op": "set", "key": "SIO2B_BASE", "value": "21"}]})
     err = d["dryrun"]["errors"][0] if d["dryrun"]["errors"] else {}
-    check(d["exit_code"] == 2 and err.get("file", "").endswith("\\quiet.cnf") and
+    check(d["exit_code"] == 2 and err.get("file", "").endswith(os.sep + "quiet.cnf") and
           ".~pe" not in json.dumps(d), "bad base: exit 2, error names quiet.cnf (no temp name)")
     s, d = req("POST", "/api/validate", {"name": "quiet", "edits": [
         {"op": "set", "key": "ROM", "value": "x # y"}]})
@@ -202,7 +203,7 @@ def run():
     cpu = [l for l in L if l.startswith("CPU ")]
     check(cpu and L.index(cpu[0]) < L.index("# Console: SIO-2 card 1, channel A on the cpmemu window."),
           "new CPU key goes in the flat part, above the [SIO2] block's comment")
-    check(L[L.index(d7a[0]) + 1].startswith("#> d7a-player.exe "),
+    check(L[L.index(d7a[0]) + 1].startswith(f"#> d7a-player{EXE} "),
           f"#> command line written under D7A = on ({L[L.index(d7a[0]) + 1]})")
     check(len(L) == len(q) + 3, "one line removed, three added, plus the #> line")
     raw = read("pe_test.cnf")
@@ -241,20 +242,20 @@ def run():
         {"op": "set", "key": "DAZZLER", "value": "on"},
         {"op": "set", "key": "DAZZLER_DISPLAY", "value": "127.0.0.1:13750"},
         {"op": "set", "key": "SOUND", "value": "on"},
-        {"op": "set", "key": "SOUND_CART", "value": "..\\carts\\testcart"},
+        {"op": "set", "key": "SOUND_CART", "value": "../carts/testcart"},
         {"op": "set", "key": "SIO2_CHB", "value": "tcp-listen:13770"},
         {"op": "set", "key": "SIO2_CHB_DEVICE", "value": "tek"}]})
     L = lines("pe_comp.cnf")
     check(s == 200, f"save with companions ({s})")
     di = next((i for i, l in enumerate(L) if l.startswith("DAZZLER ")), -1)
-    check(di >= 0 and L[di + 1] == "#> dazzler-display.exe 13750",
+    check(di >= 0 and L[di + 1] == f"#> dazzler-display{EXE} 13750",
           f"#> dazzler-display line under DAZZLER = on ({L[di + 1] if di >= 0 else None})")
     so = next((i for i, l in enumerate(L) if l.startswith("SOUND ")), -1)
-    check(so >= 0 and L[so + 1].startswith("#> sound-player.exe --cart ") and
+    check(so >= 0 and L[so + 1].startswith(f"#> sound-player{EXE} --cart ") and
           L[so + 1].endswith("--port 13751 --exit-on-disconnect"),
           f"#> sound-player line under SOUND = on ({L[so + 1] if so >= 0 else None})")
     si = next((i for i, l in enumerate(L) if l.startswith("SIO2 ")), -1)
-    check(si >= 0 and L[si + 1] == "#> tek-display.exe --connect 13770",
+    check(si >= 0 and L[si + 1] == f"#> tek-display{EXE} --connect 13770",
           "#> tek-display line under SIO2 = on (CHB_DEVICE = tek)")
     check(sum(l.startswith("#>") for l in L) == 3, "exactly three #> lines")
     check([l for l in L if l.startswith("#") and not l.startswith("#>")] ==
@@ -263,35 +264,35 @@ def run():
     check(not any("#>" in w["message"] for w in d["dryrun"]["warnings"]),
           "the saved #> lines match: no warning")
     comp = {c["id"]: c for c in d["dryrun"]["companions"]}
-    check(comp.get("DAZZLER", {}).get("command") == "dazzler-display.exe 13750",
+    check(comp.get("DAZZLER", {}).get("command") == f"dazzler-display{EXE} 13750",
           "dry-run lists the dazzler-display command")
 
     s, d = req("POST", "/api/save", {"name": "pe_comp", "mtimes": mtimes("pe_comp"), "edits": [
         {"op": "set", "key": "DAZZLER_DISPLAY", "value": "127.0.0.1:13760"}]})
     L = lines("pe_comp.cnf")
-    check(s == 200 and "#> dazzler-display.exe 13760" in L and
-          "#> dazzler-display.exe 13750" not in L, "a changed port rewrites its #> line")
+    check(s == 200 and f"#> dazzler-display{EXE} 13760" in L and
+          f"#> dazzler-display{EXE} 13750" not in L, "a changed port rewrites its #> line")
     s, d = req("POST", "/api/save", {"name": "pe_comp", "mtimes": mtimes("pe_comp"), "edits": [
         {"op": "remove", "key": "DAZZLER"}]})
     L = lines("pe_comp.cnf")
     check(s == 200 and not any(l.startswith("#> dazzler") for l in L),
           "removing the card removes its #> line")
 
-    raw = read("pe_comp.cnf").replace(b"#> tek-display.exe --connect 13770",
-                                      b"#> tek-display.exe --connect 9999")
+    raw = read("pe_comp.cnf").replace((f"#> tek-display{EXE} --connect 13770").encode(),
+                                      (f"#> tek-display{EXE} --connect 9999").encode())
     with open(os.path.join(PROF, "pe_comp.cnf"), "wb") as f:
         f.write(raw)
     s, d = req("POST", "/api/validate", {"name": "pe_comp"})
     stale = [w for w in d["dryrun"]["warnings"] if "out of date" in w["message"]]
-    tl = lines("pe_comp.cnf").index("#> tek-display.exe --connect 9999") + 1
+    tl = lines("pe_comp.cnf").index(f"#> tek-display{EXE} --connect 9999") + 1
     check(len(stale) == 1 and stale[0]["line"] == tl and "--connect 13770" in stale[0]["message"],
           f"--dry-run warns about a hand-edited #> line, at its line ({stale})")
     s, d = req("POST", "/api/save", {"name": "pe_comp", "mtimes": mtimes("pe_comp"), "edits": [
         {"op": "set", "key": "SIO2_CHB_BAUD", "value": "1200"}]})
-    check(s == 200 and "#> tek-display.exe --connect 13770" in lines("pe_comp.cnf"),
+    check(s == 200 and f"#> tek-display{EXE} --connect 13770" in lines("pe_comp.cnf"),
           "the next save fixes it")
     s, d = req("GET", "/api/files?kind=cart")
-    check([f["path"] for f in d["files"]] == ["..\\carts\\testcart"], "cartridge picker lists carts\\")
+    check([f["path"] for f in d["files"]] == [os.path.join("..", "carts", "testcart")], "cartridge picker lists carts\\")
 
     print("[api] files, host, static")
     s, d = req("GET", "/api/files?kind=rom")
@@ -299,12 +300,12 @@ def run():
     check(memon and memon[0]["first"] == "F800", "ROM picker: memon80.hex loads at F800")
     s, d = req("GET", "/api/files?kind=disk")
     paths = [f["path"] for f in d["files"]]
-    check("..\\disks\\CFDC\\test.dsk" in paths and not any("unpacked" in x for x in paths),
+    check(os.path.join("..", "disks", "CFDC", "test.dsk") in paths and not any("unpacked" in x for x in paths),
           "disk picker finds images, skips .unpacked trees")
     check([f["format"] for f in d["files"] if f["path"].endswith("test.dsk")] ==
           ["8in single density (77 x 26 x 128)"], "disk format from its size")
     s, d = req("GET", "/api/files?kind=diskmap")
-    check([f["path"] for f in d["files"]] == ["..\\disks\\FIF\\diskmap.json"], "diskmap picker")
+    check([f["path"] for f in d["files"]] == [os.path.join("..", "disks", "FIF", "diskmap.json")], "diskmap picker")
     s, d = req("GET", "/api/host")
     check(s == 200 and "com_ports" in d and "midi_out" in d, "host lists COM ports and MIDI outs")
     s, d = req("GET", "/")

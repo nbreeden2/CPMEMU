@@ -124,6 +124,31 @@ companion windows.
 
 Building from source is in [Appendix C](#appendix-c-building-from-source).
 
+### On Linux
+
+There is a Linux package too, `cpmemu-<version>-linux-x64.tar.gz`, for
+64-bit x86 Linux (Ubuntu 24.04 or newer). Unpack it anywhere and run it from
+a terminal in that folder; there is nothing to install. It works like the
+Windows package, with these differences:
+
+| On Windows | On Linux |
+|------------|----------|
+| `cpmemu.exe`, `tek-display.exe`, ... | `./cpmemu`, `./tek-display`, ... (no `.exe`) |
+| `start.bat`, `stop.bat`, `GameNight.bat` | `./start.sh`, `./stop.sh`, `./GameNight.sh` |
+| `SDL3.dll` | `libSDL3.so.0`, beside the programs |
+| Exit: Ctrl-Break, or `QUIT` at `MON>` | Exit: Ctrl-\ for `MON>`, then `QUIT`. Closing the terminal also stops cpmemu and its windows. |
+| Serial port: `com:COM3:9600` | `com:/dev/ttyUSB0:9600` (USB adapters are `/dev/ttyUSBn` or `/dev/ttyACMn`). You need to be in the `dialout` group: `sudo usermod -aG dialout $USER`, then log in again. |
+| `profiles\x.cnf`, `..\rom\x.hex` | Profiles may use `/` or `\`; Linux reads both. |
+
+The display windows need a desktop (X11 or Wayland), and the front panel
+also needs OpenGL (`libopengl0`, part of any desktop install). cpmemu itself
+runs in any terminal, also over SSH.
+
+**Not on Linux yet:** the sound card's player (`sound-player`) and MIDI
+output (the `midi:` backend). A profile that uses them still runs, without
+that sound. Some profiles' welcome text still names Ctrl-Break; on Linux use
+Ctrl-\ and `QUIT`.
+
 ---
 
 ## 3. Running cpmemu: command-line arguments
@@ -408,10 +433,10 @@ SIO2C_CHA  = tcp-listen:2324
 | Console | `cmd` | The cpmemu window's own keyboard/screen. It is the default only for the legacy `SIO_BACKEND` console; a card channel with no backend set has nothing attached and stays idle. |
 | TCP listen | `tcp-listen:PORT` | cpmemu listens on `127.0.0.1:PORT`; attach a terminal (PuTTY raw, etc.) or a companion. |
 | TCP connect | `tcp:HOST:PORT` | cpmemu dials out to a listener (IPv4 only). |
-| Serial | `com:COMn[:baud[,DPS]]` | A real Windows COM port (USB-serial dongle or onboard). Default 9600,8N1; `DPS` like `8N1`, `7E1`. |
+| Serial | `com:COMn[:baud[,DPS]]` | A real Windows COM port (USB-serial dongle or onboard). Default 9600,8N1; `DPS` like `8N1`, `7E1`. On Linux, a device: `com:/dev/ttyUSB0:9600,8N1`. |
 | Modem | `modem:[opt=val,...]` | Hayes-compatible modem with telnet "phone line": `phonebook=`, `listen=PORT`, `connect-rate=`. |
 | File | `file:PATH` | Append all transmitted bytes to a host file (capture a spool). Receive side is empty. |
-| MIDI | `midi:[index]` | Treat the channel as a **MIDI port**: its byte stream is forwarded to a host MIDI synth (the Windows default GM synth, or `midi:<index>` for a specific device / real gear). MIDI is just a 31250-baud UART, so any channel can drive a synth — license-free. See [§ MIDI](#midi-the-machine-speaks-to-a-synth). |
+| MIDI | `midi:[index]` | Treat the channel as a **MIDI port**: its byte stream is forwarded to a host MIDI synth (the Windows default GM synth, or `midi:<index>` for a specific device / real gear). MIDI is just a 31250-baud UART, so any channel can drive a synth — license-free. See [§ MIDI](#midi-the-machine-speaks-to-a-synth). Windows only for now. |
 | Off | `off` | Disable the channel. |
 
 There is also a special relay:
@@ -442,6 +467,9 @@ external sound module. The CPMEMU source tree has two demo profiles (not in
 the package): `cpmemu\profiles\midi.cnf` → `MIDIPLAY` (via an SIO-2 channel)
 and `midi2.cnf` → `MIDPLAY2` (via the on-board 6850), described in
 `Demos\midi\README.md` in the source tree.
+
+MIDI output is Windows-only for now: on Linux a `midi:` channel says so at
+start-up and stays idle.
 
 ### Printer (IMSAI PTR-300)
 
@@ -927,7 +955,7 @@ starting it, run `cpmemu --dry-run --profile NAME`.
 > floppy controller: `cromix` uses `CFDC` + `WDI` together.)
 
 Serial backends (any channel, the printer, `CON_AUX`): `cmd` ·
-`tcp-listen:PORT` · `tcp:HOST:PORT` · `com:COMn[:baud[,DPS]]` ·
+`tcp-listen:PORT` · `tcp:HOST:PORT` · `com:COMn[:baud[,DPS]]` (Linux: `com:/dev/ttyUSBn[:baud[,DPS]]`) ·
 `modem:[opts]` · `file:PATH` · `midi:[index]` · `off`.
 
 <!-- BEGIN GENERATED: cnf-keys (packaging\gen-cnf-ref.py from cpmemu --dump-schema; edit card_desc.c, not this) -->
@@ -1259,3 +1287,23 @@ guide is about the standard build.
 
 The package itself is made by `packaging\make-dist.ps1`, which copies the
 already-built programs listed in `packaging\manifest.psd1`.
+
+### On Linux
+
+Linux builds with CMake and GCC. The Ubuntu 24.04 packages it needs are the
+`apt-get install` list in `.github/workflows/linux.yml` (the compiler, CMake,
+Ninja, Python, and the X11, Wayland, OpenGL and audio development packages
+SDL3 uses). SDL3 itself is downloaded and built the first time. From the top
+of the source tree:
+
+```
+cmake -S . -B build-linux -G Ninja
+cmake --build build-linux
+ctest --test-dir build-linux
+```
+
+Each program lands in its usual `build/` folder (`cpmemu/build/cpmemu`,
+`tek-display/build/tek-display`, ...), and `cpmemu/build/` gets the same
+runtime files `build.bat` seeds. `packaging/make-dist.sh` makes the Linux
+package from the same `manifest.psd1`. `LINUX_PORT.md` in the source tree
+has the details.

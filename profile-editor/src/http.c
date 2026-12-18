@@ -1,8 +1,11 @@
 /* http.c - minimal loopback HTTP/1.1 server (see http.h). */
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#endif
+#include "plat.h"
 
 #include "http.h"
 #include "json.h"
@@ -28,7 +31,13 @@ int http_listen(int port) {
     /* Exclusive: a second editor (or anything else) on the port is an error,
      * not a silent share. */
     BOOL one = TRUE;
+#ifdef SO_EXCLUSIVEADDRUSE
     setsockopt(g_listen, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char *)&one, sizeof one);
+#else
+    /* Linux: lets a restarted editor listen while the last run's
+     * connections sit in TIME_WAIT; a second live listener still fails. */
+    setsockopt(g_listen, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof one);
+#endif
     struct sockaddr_in a;
     memset(&a, 0, sizeof a);
     a.sin_family = AF_INET;

@@ -8,7 +8,8 @@ Status: decisions D1-D6 made 2026-12-18 (all as recommended in section
 9). Phase 0 done 2026-12-18. Phase 1 (headless core) done 2026-12-18.
 Phase 2 (display programs and autostart) done 2026-12-18. Phase 3
 (serial ports) done 2026-12-18 (6.6); MIDI and the real-IMSAI serial test
-moved to phase 5 (decided 2026-12-18, see 6.7). Section 5
+moved to phase 5 (decided 2026-12-18, see 6.7). Phase 4 (profile
+editor, package, docs) done 2026-12-18 (6.11, 7). Section 5
 records how the platform layer changed from the plan.
 
 ## Contents
@@ -380,6 +381,24 @@ z80pack SDL path (`WANT_SDL`) and links OpenGL.
 - Opening the browser and opening a manual: `plat_open_url`
   (`xdg-open`).
 
+As built: the editor's Win32 calls stayed; `plat.h` gained the few it was
+missing on Linux (`FindFirstFileA` family on top of `_findfirst`,
+`CopyFileA`, `MoveFileExA` as `rename`, `SD_SEND`, `_strtoui64`) and
+`plat_open_url` (shared with `docs_open_posix.c`). Only `run_cpmemu`
+(fork/exec with a pipe) and `GET /api/host` have separate Linux code.
+Lessons:
+
+- The listening socket needs `SO_REUSEADDR` on Linux, or a restarted
+  editor can't listen while the last run's connections sit in TIME_WAIT.
+  (Windows uses `SO_EXCLUSIVEADDRUSE`.)
+- A profile written on Windows has `#> tek-display.exe ...` lines. The
+  editor compares them as cpmemu does (ignoring `.exe` and `\` vs `/`),
+  so opening it on Linux doesn't rewrite them.
+- `cnf.c`'s own `dup()` clashed with POSIX `dup()`; renamed `str_dup`.
+
+Tests: `--roundtrip` and `api_check.py` run in `ctest` on Linux.
+`ui_check.py` (headless Chrome) stays Windows-only.
+
 ### 6.12 Line endings of CP/M files
 
 The repo stores every text file with LF line endings; Windows git
@@ -431,6 +450,16 @@ and audio.
 `libSDL3.so` beside the programs and an `$ORIGIN` run path, so the package
 needs no installed SDL3. `start.bat`, `GameNight.bat` and the other
 launchers get `.sh` versions.
+
+As built: `make-dist.sh` runs `make_dist_linux.py`, which reads
+`manifest.psd1` itself (no PowerShell). It leaves out `sound-player` (phase
+5) and the VC++ DLLs, and copies `libSDL3.so.0` from SDL3's build folder.
+The display programs have RUNPATH `$ORIGIN:$ORIGIN/../../build-linux/...`
+(CMake's `BUILD_RPATH_USE_ORIGIN`), so the same binaries run in the dev tree
+and in the package. Tested: the tar.gz unpacked by a new Linux user into an
+empty folder boots CP/M from `start.sh`, `GameNight.sh` opens all its
+windows (under Xvfb) and they close with cpmemu, and `profile-editor` lists
+the profiles.
 
 ## 8. Testing without a Linux PC
 

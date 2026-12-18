@@ -204,7 +204,7 @@ d7a-player.exe [--beep] [--verbose|-v] [--tone] [--serial COMx[:BAUD]] [port]
 | `--verbose`, `-v` | Also log every `ANALOG_OUT` (the other messages are always logged), and every 2 seconds print the message rate and the audio sample rate. |
 | `--beep` | Play a short beep at startup (an audio check). |
 | `--tone` | Play a steady 440 Hz test tone instead of the card's output. |
-| `--serial COMx[:BAUD]` | Drive the seven analog inputs from a live ADC board on a serial port (default 115200 baud). The stream takes over the sliders. |
+| `--serial COMx[:BAUD]` | Drive the seven analog inputs from a live ADC board on a serial port (default 115200 baud). The stream takes over the sliders. On Linux name the device, for example `--serial /dev/ttyACM0` (you need to be in the `dialout` group). |
 
 The player's window has three parts:
 

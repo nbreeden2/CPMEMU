@@ -51,6 +51,7 @@ static __inline void plat_fix_path(char *p) { (void)p; }
 #include <sys/socket.h>
 #include <sys/ioctl.h>
 #include <sys/select.h>
+#include <sys/wait.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
@@ -137,6 +138,7 @@ static inline int ioctlsocket(SOCKET s, long cmd, u_long *arg) {
 #define _strnicmp strncasecmp
 #define _access   access
 #define _strdup   strdup
+#define _strtoui64 strtoull
 #define strtok_s  strtok_r
 #define _stat     stat          /* also "struct _stat" */
 #define _S_IFMT   S_IFMT
@@ -335,6 +337,98 @@ static inline int _findclose(intptr_t h) {
     plat_find_t_ *f = (plat_find_t_ *)h;
     if (f) { closedir(f->d); free(f); }
     return 0;
+}
+
+/* ---- FindFirstFileA family, on top of _findfirst (profile-editor) ---- */
+typedef void *HANDLE;
+#define INVALID_HANDLE_VALUE ((HANDLE)(intptr_t)-1)
+typedef struct {
+    DWORD dwFileAttributes;
+    DWORD nFileSizeHigh, nFileSizeLow;
+    char  cFileName[260];
+} WIN32_FIND_DATAA;
+static inline void plat_fd_copy_(WIN32_FIND_DATAA *w, const struct _finddata_t *fd) {
+    w->dwFileAttributes = (fd->attrib & _A_SUBDIR) ? FILE_ATTRIBUTE_DIRECTORY
+                                                   : FILE_ATTRIBUTE_NORMAL;
+    w->nFileSizeHigh = (DWORD)(((unsigned long long)fd->size >> 32) & 0xFFFFFFFFu);
+    w->nFileSizeLow  = (DWORD)((unsigned long long)fd->size & 0xFFFFFFFFu);
+    snprintf(w->cFileName, sizeof w->cFileName, "%s", fd->name);
+}
+static inline HANDLE FindFirstFileA(const char *pattern, WIN32_FIND_DATAA *w) {
+    struct _finddata_t fd;
+    intptr_t h = _findfirst(pattern, &fd);
+    if (h == -1) return INVALID_HANDLE_VALUE;
+    plat_fd_copy_(w, &fd);
+    return (HANDLE)h;
+}
+static inline BOOL FindNextFileA(HANDLE h, WIN32_FIND_DATAA *w) {
+    struct _finddata_t fd;
+    if (_findnext((intptr_t)h, &fd) != 0) return FALSE;
+    plat_fd_copy_(w, &fd);
+    return TRUE;
+}
+static inline BOOL FindClose(HANDLE h) { _findclose((intptr_t)h); return TRUE; }
+
+/* CopyFileA: with fail_if_exists, an existing dst is an error. */
+static inline BOOL CopyFileA(const char *src, const char *dst, BOOL fail_if_exists) {
+    int in = open(src, O_RDONLY | O_CLOEXEC);
+    if (in < 0) return FALSE;
+    int out = open(dst, O_WRONLY | O_CREAT | O_CLOEXEC |
+                        (fail_if_exists ? O_EXCL : O_TRUNC), 0666);
+    if (out < 0) { close(in); return FALSE; }
+    char buf[8192];
+    ssize_t n;
+    BOOL ok = TRUE;
+    while ((n = read(in, buf, sizeof buf)) > 0)
+        if (write(out, buf, (size_t)n) != n) { ok = FALSE; break; }
+    if (n < 0) ok = FALSE;
+    close(in);
+    if (close(out) != 0) ok = FALSE;
+    return ok;
+}
+#define MOVEFILE_REPLACE_EXISTING 0x1
+#define MOVEFILE_WRITE_THROUGH    0x8
+/* rename() replaces an existing file in one step, as MoveFileEx does. */
+static inline BOOL MoveFileExA(const char *from, const char *to, DWORD flags) {
+    (void)flags;
+    return rename(from, to) == 0;
+}
+#define SD_SEND SHUT_WR
+
+/* Open a URL (http:// or file://) in the desktop's browser with xdg-open.
+ * Detached: the child forks again and exits, so the browser is nobody's
+ * child and leaves no zombie; its output goes to /dev/null. Returns 0 if
+ * xdg-open was started (not whether a browser appeared), -1 if not.
+ * CPMEMU_DOCS_NOOPEN set = do nothing and return 0 (tests). */
+static inline int plat_open_url(const char *url) {
+    if (getenv("CPMEMU_DOCS_NOOPEN")) return 0;
+    int pfd[2];
+    if (pipe(pfd) != 0) return -1;
+    fcntl(pfd[0], F_SETFD, FD_CLOEXEC);
+    fcntl(pfd[1], F_SETFD, FD_CLOEXEC);
+    pid_t pid = fork();
+    if (pid < 0) { close(pfd[0]); close(pfd[1]); return -1; }
+    if (pid == 0) {
+        close(pfd[0]);
+        if (fork() == 0) {
+            int null = open("/dev/null", O_RDWR);
+            if (null >= 0) { dup2(null, 0); dup2(null, 1); dup2(null, 2); }
+            plat_close_inherited_fds(pfd[1]);
+            setsid();
+            execlp("xdg-open", "xdg-open", url, (char *)NULL);
+            char bad = 1;                   /* exec failed: tell the parent */
+            if (write(pfd[1], &bad, 1) < 0) { /* nothing to do */ }
+            _exit(127);
+        }
+        _exit(0);
+    }
+    close(pfd[1]);
+    int st;
+    waitpid(pid, &st, 0);
+    char c;
+    ssize_t n = read(pfd[0], &c, 1);    /* 0 = EOF: exec succeeded */
+    close(pfd[0]);
+    return n == 0 ? 0 : -1;
 }
 
 #endif /* POSIX */

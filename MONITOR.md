@@ -224,7 +224,8 @@ the instruction that *would* execute next if you typed `GO`, or the
 `HALT` that just stopped you.
 
 **Ctrl-Break** exits the emulator cleanly, from CP/M or from `MON>`;
-at `MON>`, `QUIT` (or `Q`) does the same. **Ctrl-C** is passed through to CP/M, same as a
+at `MON>`, `QUIT` (or `Q`) does the same. Linux terminals have no
+Ctrl-Break: there, press Ctrl-\ and type `QUIT`. **Ctrl-C** is passed through to CP/M, same as a
 physical terminal.
 
 ---
@@ -1391,7 +1392,7 @@ QUIT
 ```
 
 Exits the emulator cleanly (FIF disconnect, trace flushed, console
-restored). Ctrl-Break at any time does the same thing. `Q` alone is
+restored). Ctrl-Break at any time does the same thing (Windows only). `Q` alone is
 the documented one-char shortcut.
 
 #### `WELCOME` — show the profile's welcome text
@@ -2140,7 +2141,7 @@ command never runs.
 | Key | Where | Effect |
 |---|---|---|
 | Ctrl-\\ | any time | Enter monitor (break CP/M) |
-| Ctrl-Break | any time | Exit emulator |
+| Ctrl-Break | any time | Exit emulator (Windows; on Linux use `QUIT`) |
 | Ctrl-C | running CP/M | Passed through to CP/M |
 | Backspace / Delete | `MON>` prompt | Erase one char |
 | Enter | `MON>` prompt | Submit command |

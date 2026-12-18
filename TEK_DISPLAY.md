@@ -147,7 +147,7 @@ Pick one source:
 | Option | Meaning |
 |---|---|
 | `--connect [HOST:]PORT` | Connect to cpmemu's `tcp-listen` channel. Host defaults to 127.0.0.1; `--connect` with no target means 127.0.0.1:13770. Retries every second until cpmemu is listening, and reconnects if the link drops. |
-| `--serial COMx[:BAUD]` | Use a host serial port instead, to be the Tek terminal of a real machine (for example a physical IMSAI). 8N1, no flow control, 9600 baud unless given. Reopens the port until it is present. Above about 19200 baud add `--baud 0`. |
+| `--serial COMx[:BAUD]` | Use a host serial port instead, to be the Tek terminal of a real machine (for example a physical IMSAI). 8N1, no flow control, 9600 baud unless given. Reopens the port until it is present. Above about 19200 baud add `--baud 0`. On Linux name the device: `--serial /dev/ttyUSB0:9600` (you need to be in the `dialout` group). |
 | `--input FILE` | Offline: draw a `.plt` file (or any raw Tek stream) from disk. |
 
 Other options:

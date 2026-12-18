@@ -296,7 +296,7 @@ def run(p):
                "const r=document.querySelector('.mem-seg.rom').getBoundingClientRect();"
                "return r.top - b.top < 25;})()"),
           "memory map: FFFF at the top (the F800 ROM band sits at the top of the bar)")
-    check((p.js("document.querySelector('.mem-seg.rom').title") or "").lower().endswith("\\rom\\memon80.hex"),
+    check((p.js("document.querySelector('.mem-seg.rom').title") or "").lower().replace("\\", "/").endswith("/rom/memon80.hex"),
           "ROM band tooltip is the ROM image's path")
     check(p.js("document.querySelector('#card').textContent.includes('null')") is False,
           "no stray 'null' text in the card panel")

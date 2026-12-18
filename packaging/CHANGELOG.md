@@ -14,10 +14,20 @@ Linux (in progress, see LINUX_PORT.md)
     and tek-display / d7a-player --serial /dev/ttyUSB0:9600. The user
     needs to be in the dialout group. Unplugging the adapter closes the
     port with a message, as on Windows.
+  - The profile editor runs on Linux and lists /dev/ttyUSB* and
+    /dev/ttyACM* as serial ports.
+  - Linux package: packaging/make-dist.sh makes
+    cpmemu-<version>-linux-x64.tar.gz with start.sh, stop.sh and
+    GameNight.sh. Not in it yet: sound-player and MIDI output.
+  - GUIDE.md has an "On Linux" section; the monitor, Tek, D+7A and sound
+    card manuals say what differs on Linux.
   - The shipped profiles write paths with / (..\rom\x.hex is now
     ../rom/x.hex). Windows reads both; old profiles still work.
 
 Fixes
+  - The profile editor's disk picker for the Cromemco 16FDC compared the
+    folder with \ only, so a profile writing CFDC_DISKS_DIR with / (as
+    the shipped ones now do) listed no disks.
   - emulator.shutdown on the control port now ends cpmemu while it
     waits at MON>; before, it waited for the next GO or QUIT there.
   - Saving a snapshot to a path with many \ or " characters could

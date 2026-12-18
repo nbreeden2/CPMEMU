@@ -8,6 +8,9 @@ and it reads the same port to see what is playing. The card never
 reads CP/M memory and needs no driver. To the 8080 it looks like a
 printer port that plays music.
 
+(Windows only for now: the Linux package has no `sound-player` yet, so
+on Linux the card makes no sound.)
+
 In cpmemu the card is `sound.c`. The music itself is made by a
 separate program, `sound-player.exe`, which holds the cartridge and
 drives the PC's audio. The two talk over TCP.

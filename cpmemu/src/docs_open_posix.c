@@ -61,25 +61,7 @@ int docs_open(const char *file, const char *fragment) {
     if (!is_file(file)) return -1;
     char url[PATH_MAX * 3 + 128];
     file_url(file, fragment, url, sizeof url);
-    if (getenv("CPMEMU_DOCS_NOOPEN")) return 0;          /* tests: no browser */
-
-    /* Detached: the child forks again and exits, so the browser is not
-     * cpmemu's child and leaves no zombie. Its output goes to /dev/null so
-     * browser chatter doesn't land on the CP/M console. */
-    pid_t pid = fork();
-    if (pid < 0) return -1;
-    if (pid == 0) {
-        if (fork() == 0) {
-            int null = open("/dev/null", O_RDWR);
-            if (null >= 0) { dup2(null, 0); dup2(null, 1); dup2(null, 2); }
-            plat_close_inherited_fds(-1);
-            setsid();
-            execlp("xdg-open", "xdg-open", url, (char *)NULL);
-            _exit(127);
-        }
-        _exit(0);
-    }
-    int st;
-    waitpid(pid, &st, 0);
-    return 0;
+    /* Detached, output to /dev/null, so browser chatter doesn't land on
+     * the CP/M console (plat_open_url). */
+    return plat_open_url(url);
 }

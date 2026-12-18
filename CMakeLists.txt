@@ -145,7 +145,10 @@ if(CPMEMU_DISPLAYS)
         target_include_directories(${name} PRIVATE ${COMMON})
         target_compile_options(${name} PRIVATE ${CPMEMU_WARN})
         target_link_libraries(${name} PRIVATE SDL3::SDL3 m)
-        set_target_properties(${name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${dir}/build)
+        # Finds libSDL3.so.0 beside itself (the package) or, in the dev
+        # tree, in SDL3's build folder by a relative path.
+        set_target_properties(${name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${dir}/build
+            BUILD_RPATH_USE_ORIGIN ON BUILD_RPATH "\$ORIGIN")
     endfunction()
 
     # The same lists as each program's build.bat.
@@ -172,6 +175,25 @@ if(CPMEMU_DISPLAYS)
         VERBATIM)
 endif()
 
+# ---- profile-editor (no SDL: a loopback web server + the browser) ---------
+set(PE ${CMAKE_SOURCE_DIR}/profile-editor)
+add_executable(pe-embed ${PE}/tools/embed.c)
+target_compile_options(pe-embed PRIVATE ${CPMEMU_WARN})
+add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/ui_files.c
+    COMMAND pe-embed ${CMAKE_CURRENT_BINARY_DIR}/ui_files.c
+            ${PE}/ui/index.html ${PE}/ui/app.css ${PE}/ui/app.js
+    DEPENDS pe-embed ${PE}/ui/index.html ${PE}/ui/app.css ${PE}/ui/app.js
+    VERBATIM)
+# The same list as profile-editor/build.bat (ui_files.c is generated).
+set(PROFILE_EDITOR_SOURCES src/main.c src/http.c src/api.c src/cnf.c src/json.c
+    ../cpmemu/src/docs_open_posix.c)
+list(TRANSFORM PROFILE_EDITOR_SOURCES PREPEND ${PE}/)
+add_executable(profile-editor ${PROFILE_EDITOR_SOURCES}
+    ${CMAKE_CURRENT_BINARY_DIR}/ui_files.c)
+target_include_directories(profile-editor PRIVATE ${PE}/src ${CMAKE_SOURCE_DIR}/common)
+target_compile_options(profile-editor PRIVATE ${CPMEMU_WARN})
+set_target_properties(profile-editor PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PE}/build)
+
 # ---- tests ------------------------------------------------------------------
 enable_testing()
 find_package(Python3 COMPONENTS Interpreter)
@@ -179,6 +201,11 @@ find_package(Python3 COMPONENTS Interpreter)
 add_test(NAME zexall
     COMMAND ${CMAKE_COMMAND} -E env sh ${CPMEMU_DIR}/tests/cpu/run-zex.sh)
 set_tests_properties(zexall PROPERTIES TIMEOUT 1800)
+
+# profile-editor's line model: every shipped profile loads and saves back
+# byte-identical.
+add_test(NAME profile_roundtrip
+    COMMAND profile-editor --roundtrip ${CPMEMU_DIR}/profiles)
 
 if(Python3_FOUND)
     add_test(NAME sources_check
@@ -196,6 +223,11 @@ if(Python3_FOUND)
     add_test(NAME companions_check
         COMMAND ${Python3_EXECUTABLE} tests/config/companions_check.py
         WORKING_DIRECTORY ${CPMEMU_DIR})
+    # Every profile-editor endpoint, against a throw-away copy of the
+    # profiles (port 13791).
+    add_test(NAME profile_editor_api
+        COMMAND ${Python3_EXECUTABLE} ${PE}/tests/api_check.py)
+    set_tests_properties(profile_editor_api PROPERTIES TIMEOUT 300 RUN_SERIAL ON)
     # Display programs start, link and close with cpmemu (needs Xvfb, which
     # keeps every window off the desktop).
     find_program(XVFB Xvfb)

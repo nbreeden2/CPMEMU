@@ -2,8 +2,11 @@
 
 #include "cnf.h"
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#endif
+#include "plat.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -19,7 +22,7 @@ static char *dupn(const char *s, size_t n) {
     p[n] = 0;
     return p;
 }
-static char *dup(const char *s) { return dupn(s, strlen(s)); }
+static char *str_dup(const char *s) { return dupn(s, strlen(s)); }
 
 static int is_ws(char c) { return c == ' ' || c == '\t'; }
 
@@ -122,7 +125,7 @@ static void insert_line(cnf_file_t *f, int at, const char *text) {
     }
     memmove(&f->lines[at + 1], &f->lines[at], (size_t)(f->n - at) * sizeof *f->lines);
     memset(&f->lines[at], 0, sizeof f->lines[at]);
-    f->lines[at].text = dup(text);
+    f->lines[at].text = str_dup(text);
     /* A new line takes the file's own line ending (no mixed endings);
      * CRLF for a file that has none yet. Loading overwrites this. */
     const char *eol = "\r\n";
@@ -141,16 +144,22 @@ static void delete_line(cnf_file_t *f, int at) {
 }
 
 static uint64_t file_mtime(const char *path) {
+#ifdef _WIN32
     WIN32_FILE_ATTRIBUTE_DATA a;
     if (!GetFileAttributesExA(path, GetFileExInfoStandard, &a)) return 0;
     return ((uint64_t)a.ftLastWriteTime.dwHighDateTime << 32) | a.ftLastWriteTime.dwLowDateTime;
+#else
+    struct stat st;
+    if (stat(path, &st) != 0) return 0;
+    return (uint64_t)st.st_mtim.tv_sec * 1000000000u + (uint64_t)st.st_mtim.tv_nsec;
+#endif
 }
 
 static char *full_path(const char *p) {
     char buf[MAX_PATH];
     DWORD n = GetFullPathNameA(p, sizeof buf, buf, NULL);
-    if (n == 0 || n >= sizeof buf) return dup(p);
-    return dup(buf);
+    if (n == 0 || n >= sizeof buf) return str_dup(p);
+    return str_dup(buf);
 }
 
 /* Path of `p` relative to dir, if inside it ("x.cnf", "sub\x.cnf"). */
@@ -175,7 +184,7 @@ cnf_file_t *cnf_load_file(const char *path, const char *profiles_dir) {
     char *dir = full_path(profiles_dir);
     const char *rel = inside(f->path, dir);
     f->writable = rel != NULL;
-    f->rel = dup(rel ? rel : f->path);
+    f->rel = str_dup(rel ? rel : f->path);
     free(dir);
     f->mtime = file_mtime(f->path);
 
@@ -267,7 +276,7 @@ static int load_tree(cnf_profile_t *p, cnf_file_t *f, int depth, char *err, size
 
 cnf_profile_t *cnf_load_profile(const char *dir, const char *name, char *err, size_t errlen) {
     char path[MAX_PATH];
-    snprintf(path, sizeof path, "%s\\%s.cnf", dir, name);
+    snprintf(path, sizeof path, "%s" PLAT_SEP_S "%s.cnf", dir, name);
     cnf_file_t *top = cnf_load_file(path, dir);
     if (!top) { snprintf(err, errlen, "profile not found: %s.cnf", name); return NULL; }
     cnf_profile_t *p = (cnf_profile_t *)calloc(1, sizeof *p);
@@ -353,6 +362,21 @@ static int planned(const cnf_profile_t *p, const cnf_file_t *f, const char *cons
     return m;
 }
 
+/* Two lines the same, except that "#>" command lines may differ in a
+ * program's ".exe" and in \ vs / (cpmemu's cmd_canon does the same): a
+ * profile written on Windows isn't rewritten just for opening on Linux. */
+static int same_line(const char *a, const char *b) {
+    if (!is_cmd_comment(a) || !is_cmd_comment(b)) return strcmp(a, b) == 0;
+    for (;;) {
+        if (*a == '.' && _strnicmp(a, ".exe", 4) == 0 && (a[4] == ' ' || !a[4])) a += 4;
+        if (*b == '.' && _strnicmp(b, ".exe", 4) == 0 && (b[4] == ' ' || !b[4])) b += 4;
+        char ca = *a == '\\' ? '/' : *a, cb = *b == '\\' ? '/' : *b;
+        if (ca != cb) return 0;
+        if (!ca) return 1;
+        a++; b++;
+    }
+}
+
 int cnf_set_commands(cnf_profile_t *p, const char *const *keys, const char *const *cmds,
                      int n) {
     char **made = (char **)calloc((size_t)(n ? n : 1), sizeof *made);
@@ -371,7 +395,7 @@ int cnf_set_commands(cnf_profile_t *p, const char *const *keys, const char *cons
         if (!want) exit(3);
         int m = planned(p, f, keys, cmds, n, want, made);
         int same = m == f->n;
-        for (int j = 0; same && j < m; j++) same = strcmp(want[j], f->lines[j].text) == 0;
+        for (int j = 0; same && j < m; j++) same = same_line(want[j], f->lines[j].text);
         free(want);
         if (same) continue;
 

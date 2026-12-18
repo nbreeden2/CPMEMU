@@ -494,7 +494,7 @@ Endpoints:
 | `POST /api/save` | write changed files (mtime-checked, §10.5) |
 | `POST /api/new` | new profile from `default.cnf` or any existing profile |
 | `GET /api/files?kind=rom\|disk\|diskmap` | file pickers: ROMs (with HEX load ranges), disk images (size-detected format), diskmap files |
-| `GET /api/host` | COM ports and MIDI devices, from Windows enumeration |
+| `GET /api/host` | COM ports and MIDI devices, from Windows enumeration. On Linux: `/dev/ttyUSB*` and `/dev/ttyACM*`, no MIDI devices yet, and `"platform": "linux"` (the page then says "Serial port") |
 | `POST /api/docs` | the top bar's Docs button: the editor opens the HTML manuals' index in the browser (a page from http:// can't link to file:// itself) |
 | `GET /api/ping` | "still running?" The page asks every 2 s; when the editor stops (Ctrl-C, console closed) the tab closes itself, or shows a "stopped" notice if the browser refuses or there are unsaved edits |
 

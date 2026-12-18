@@ -4,9 +4,12 @@
  * and every check from "cpmemu --dry-run", run on the cpmemu.exe the
  * editor was pointed at. This file does the file I/O. */
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <mmsystem.h>
+#endif
+#include "plat.h"
 
 #include "api.h"
 #include "cnf.h"
@@ -32,9 +35,10 @@ static int       g_nkeys;
 
 /* ---- cpmemu --------------------------------------------------------------- */
 
-/* Run cpmemu with `args`; stdout into out. Returns its exit code, -1 if it
- * couldn't be started. */
-static int run_cpmemu(const char *args, sb_t *out) {
+/* Run cpmemu with one or two arguments (arg2 may be NULL); stdout into
+ * out. Returns its exit code, -1 if it couldn't be started. */
+#ifdef _WIN32
+static int run_cpmemu(const char *arg1, const char *arg2, sb_t *out) {
     SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
     HANDLE rd, wr;
     if (!CreatePipe(&rd, &wr, &sa, 0)) return -1;
@@ -50,7 +54,8 @@ static int run_cpmemu(const char *args, sb_t *out) {
     si.hStdError = nul;
     PROCESS_INFORMATION pi;
     char cmd[2 * MAX_PATH + 64];
-    snprintf(cmd, sizeof cmd, "\"%s\" %s", g_exe, args);
+    if (arg2) snprintf(cmd, sizeof cmd, "\"%s\" %s \"%s\"", g_exe, arg1, arg2);
+    else      snprintf(cmd, sizeof cmd, "\"%s\" %s", g_exe, arg1);
     BOOL ok = CreateProcessA(NULL, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW,
                              NULL, NULL, &si, &pi);
     CloseHandle(wr);
@@ -67,6 +72,34 @@ static int run_cpmemu(const char *args, sb_t *out) {
     CloseHandle(pi.hThread);
     return (int)code;
 }
+#else
+static int run_cpmemu(const char *arg1, const char *arg2, sb_t *out) {
+    int pfd[2];
+    if (pipe(pfd) != 0) return -1;
+    pid_t pid = fork();
+    if (pid < 0) { close(pfd[0]); close(pfd[1]); return -1; }
+    if (pid == 0) {
+        int null = open("/dev/null", O_RDWR);
+        if (null >= 0) { dup2(null, 0); dup2(null, 2); }
+        dup2(pfd[1], 1);
+        plat_close_inherited_fds(-1);
+        execl(g_exe, g_exe, arg1, arg2, (char *)NULL);
+        _exit(127);
+    }
+    close(pfd[1]);
+    char buf[8192];
+    for (;;) {
+        ssize_t got = read(pfd[0], buf, sizeof buf);
+        if (got > 0) { sb_putn(out, buf, (size_t)got); continue; }
+        if (got < 0 && errno == EINTR) continue;
+        break;
+    }
+    close(pfd[0]);
+    int st;
+    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) { }
+    return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+#endif
 
 static const char *group_of(const char *key, void *ctx) {
     (void)ctx;
@@ -110,7 +143,7 @@ int api_init(const char *exe, const char *dir, int port) {
     snprintf(g_dir, sizeof g_dir, "%s", dir);
     g_port = port;
     sb_t out; sb_init(&out);
-    int rc = run_cpmemu("--dump-schema", &out);
+    int rc = run_cpmemu("--dump-schema", NULL, &out);
     jv_t *schema = (rc == 0 && out.p) ? jv_parse(out.p, out.n) : NULL;
     if (!schema || !jv_get(schema, "cards")) {
         fprintf(stderr, "profile-editor: \"%s --dump-schema\" failed (exit %d). "
@@ -247,9 +280,7 @@ static int dry_run(const cnf_profile_t *p, sb_t *out) {
         }
         sb_free(&b);
     }
-    char args[MAX_PATH + 32];
-    snprintf(args, sizeof args, "--dry-run \"%s\"", tmp[0]);
-    code = run_cpmemu(args, out);
+    code = run_cpmemu("--dry-run", tmp[0], out);
     if (out->p) { strip_all(out->p, marker); out->n = strlen(out->p); }
 
 done:
@@ -331,7 +362,7 @@ static int conflicts(const cnf_profile_t *p, const jv_t *mt, http_resp_t *r) {
 
 static void get_profiles(http_resp_t *r) {
     char pat[MAX_PATH];
-    snprintf(pat, sizeof pat, "%s\\*.cnf", g_dir);
+    snprintf(pat, sizeof pat, "%s" PLAT_SEP_S "*.cnf", g_dir);
     WIN32_FIND_DATAA fd;
     HANDLE h = FindFirstFileA(pat, &fd);
     typedef struct { char name[MAX_PATH]; cnf_file_t *f; } ent_t;
@@ -345,7 +376,7 @@ static void get_profiles(http_resp_t *r) {
             if (!e) exit(3);
             snprintf(e[n].name, sizeof e[n].name, "%s", fd.cFileName);
             char path[2 * MAX_PATH];
-            snprintf(path, sizeof path, "%s\\%s", g_dir, fd.cFileName);
+            snprintf(path, sizeof path, "%s" PLAT_SEP_S "%s", g_dir, fd.cFileName);
             e[n].f = cnf_load_file(path, g_dir);
             n++;
         } while (FindNextFileA(h, &fd));
@@ -542,8 +573,8 @@ static void post_new(const http_req_t *q, http_resp_t *r) {
         http_error(r, 400, "name and from must be profile names (letters, digits, _ and -)");
     } else {
         char src[MAX_PATH], dst[MAX_PATH];
-        snprintf(src, sizeof src, "%s\\%s.cnf", g_dir, from);
-        snprintf(dst, sizeof dst, "%s\\%s.cnf", g_dir, name);
+        snprintf(src, sizeof src, "%s" PLAT_SEP_S "%s.cnf", g_dir, from);
+        snprintf(dst, sizeof dst, "%s" PLAT_SEP_S "%s.cnf", g_dir, name);
         if (GetFileAttributesA(src) == INVALID_FILE_ATTRIBUTES) {
             http_error(r, 404, "the profile to copy does not exist");
         } else if (!CopyFileA(src, dst, TRUE)) {
@@ -593,7 +624,7 @@ static void walk_files(const char *root, const char *rel, int diskmaps, int dept
                        sb_t *b, int *count) {
     if (depth > 4 || *count >= 500) return;
     char pat[MAX_PATH];
-    snprintf(pat, sizeof pat, "%s\\*", root);
+    snprintf(pat, sizeof pat, "%s" PLAT_SEP_S "*", root);
     WIN32_FIND_DATAA fd;
     HANDLE h = FindFirstFileA(pat, &fd);
     if (h == INVALID_HANDLE_VALUE) return;
@@ -601,8 +632,8 @@ static void walk_files(const char *root, const char *rel, int diskmaps, int dept
         const char *nm = fd.cFileName;
         if (nm[0] == '.') continue;
         char sub[MAX_PATH], srel[MAX_PATH];
-        snprintf(sub, sizeof sub, "%s\\%s", root, nm);
-        snprintf(srel, sizeof srel, "%s\\%s", rel, nm);
+        snprintf(sub, sizeof sub, "%s" PLAT_SEP_S "%s", root, nm);
+        snprintf(srel, sizeof srel, "%s" PLAT_SEP_S "%s", rel, nm);
         size_t n = strlen(nm);
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
             if (n > 9 && _stricmp(nm + n - 9, ".unpacked") == 0) continue;
@@ -635,14 +666,14 @@ static void get_files(const http_req_t *q, http_resp_t *r) {
     char root[MAX_PATH];
     if (strcmp(kind, "rom") == 0) {
         char pat[MAX_PATH];
-        snprintf(pat, sizeof pat, "%s\\..\\rom\\*.hex", g_dir);
+        snprintf(pat, sizeof pat, "%s" PLAT_SEP_S ".." PLAT_SEP_S "rom" PLAT_SEP_S "*.hex", g_dir);
         WIN32_FIND_DATAA fd;
         HANDLE h = FindFirstFileA(pat, &fd);
         if (h != INVALID_HANDLE_VALUE) {
             do {
                 char path[MAX_PATH], rel[MAX_PATH];
-                snprintf(path, sizeof path, "%s\\..\\rom\\%s", g_dir, fd.cFileName);
-                snprintf(rel, sizeof rel, "..\\rom\\%s", fd.cFileName);
+                snprintf(path, sizeof path, "%s" PLAT_SEP_S ".." PLAT_SEP_S "rom" PLAT_SEP_S "%s", g_dir, fd.cFileName);
+                snprintf(rel, sizeof rel, ".." PLAT_SEP_S "rom" PLAT_SEP_S "%s", fd.cFileName);
                 unsigned lo, hi, bytes;
                 sb_puts(&b, count++ ? ",\n  {" : "\n  {");
                 sb_puts(&b, "\"path\": "); sb_jstr(&b, rel);
@@ -657,7 +688,7 @@ static void get_files(const http_req_t *q, http_resp_t *r) {
         /* Sound cartridges: each folder in carts\ next to the profiles
          * folder (SOUND_CART is relative to the profile). */
         char pat[MAX_PATH];
-        snprintf(pat, sizeof pat, "%s\\..\\carts\\*", g_dir);
+        snprintf(pat, sizeof pat, "%s" PLAT_SEP_S ".." PLAT_SEP_S "carts" PLAT_SEP_S "*", g_dir);
         WIN32_FIND_DATAA fd;
         HANDLE h = FindFirstFileA(pat, &fd);
         if (h != INVALID_HANDLE_VALUE) {
@@ -665,7 +696,7 @@ static void get_files(const http_req_t *q, http_resp_t *r) {
                 if (fd.cFileName[0] == '.' || !(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
                     continue;
                 char rel[MAX_PATH];
-                snprintf(rel, sizeof rel, "..\\carts\\%s", fd.cFileName);
+                snprintf(rel, sizeof rel, ".." PLAT_SEP_S "carts" PLAT_SEP_S "%s", fd.cFileName);
                 sb_puts(&b, count++ ? ",\n  {" : "\n  {");
                 sb_puts(&b, "\"path\": "); sb_jstr(&b, rel);
                 sb_puts(&b, "}");
@@ -673,8 +704,8 @@ static void get_files(const http_req_t *q, http_resp_t *r) {
             FindClose(h);
         }
     } else if (strcmp(kind, "disk") == 0 || strcmp(kind, "diskmap") == 0) {
-        snprintf(root, sizeof root, "%s\\..\\disks", g_dir);
-        walk_files(root, "..\\disks", strcmp(kind, "diskmap") == 0, 0, &b, &count);
+        snprintf(root, sizeof root, "%s" PLAT_SEP_S ".." PLAT_SEP_S "disks", g_dir);
+        walk_files(root, ".." PLAT_SEP_S "disks", strcmp(kind, "diskmap") == 0, 0, &b, &count);
     } else {
         sb_free(&b);
         http_error(r, 400, "kind= must be rom, disk, diskmap or cart");
@@ -684,9 +715,10 @@ static void get_files(const http_req_t *q, http_resp_t *r) {
     http_json(r, 200, sb_take(&b));
 }
 
+#ifdef _WIN32
 static void get_host(http_resp_t *r) {
     sb_t b; sb_init(&b);
-    sb_puts(&b, "{\"com_ports\": [");
+    sb_puts(&b, "{\"platform\": \"windows\", \"com_ports\": [");
     HKEY k;
     int n = 0;
     if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "HARDWARE\\DEVICEMAP\\SERIALCOMM", 0,
@@ -715,6 +747,40 @@ static void get_host(http_resp_t *r) {
     sb_puts(&b, "]}");
     http_json(r, 200, sb_take(&b));
 }
+#else
+/* Serial ports: the USB adapters (/dev/ttyUSBn, FTDI/CP210x/CH341/PL2303)
+ * and USB CDC devices (/dev/ttyACMn). /dev/ttySn is left out: Linux makes
+ * 4 to 32 of them whether or not the PC has the hardware. MIDI outputs:
+ * none until the Linux MIDI backend exists (LINUX_PORT.md 6.7). */
+static int str_cmp(const void *a, const void *b) {
+    return strcmp(*(char *const *)a, *(char *const *)b);
+}
+static void get_host(http_resp_t *r) {
+    char *names[256];
+    int n = 0;
+    DIR *d = opendir("/dev");
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL && n < 256)
+            if (!strncmp(e->d_name, "ttyUSB", 6) || !strncmp(e->d_name, "ttyACM", 6)) {
+                char full[300];
+                snprintf(full, sizeof full, "/dev/%s", e->d_name);
+                names[n++] = _strdup(full);
+            }
+        closedir(d);
+    }
+    qsort(names, (size_t)n, sizeof names[0], str_cmp);
+    sb_t b; sb_init(&b);
+    sb_puts(&b, "{\"platform\": \"linux\", \"com_ports\": [");
+    for (int i = 0; i < n; i++) {
+        if (i) sb_puts(&b, ", ");
+        sb_jstr(&b, names[i]);
+        free(names[i]);
+    }
+    sb_puts(&b, "], \"midi_out\": []}");
+    http_json(r, 200, sb_take(&b));
+}
+#endif
 
 /* POST /api/docs: open the HTML manuals' index in the browser. They sit in
  * docs\ beside cpmemu.exe (the package) or docs-html\ above it (the dev
@@ -723,13 +789,13 @@ static void get_host(http_resp_t *r) {
 static void post_docs(http_resp_t *r) {
     char dir[MAX_PATH], file[MAX_PATH + 16];
     snprintf(dir, sizeof dir, "%s", g_exe);
-    char *s = strrchr(dir, '\\');
+    char *s = strrchr(dir, PLAT_SEP);
     if (s) *s = 0;
     if (!docs_find(dir, dir, sizeof dir)) {
-        http_error(r, 404, "no HTML docs found (docs\\index.html beside cpmemu.exe)");
+        http_error(r, 404, "no HTML docs found (docs" PLAT_SEP_S "index.html beside cpmemu" PLAT_EXE ")");
         return;
     }
-    snprintf(file, sizeof file, "%s\\index.html", dir);
+    snprintf(file, sizeof file, "%s" PLAT_SEP_S "index.html", dir);
     if (docs_open(file, NULL) != 0) {
         http_error(r, 500, "could not open a web browser");
         return;
@@ -810,14 +876,14 @@ void api_handle(const http_req_t *q, http_resp_t *r) {
 
 int api_roundtrip(const char *dir) {
     char pat[MAX_PATH];
-    snprintf(pat, sizeof pat, "%s\\*.cnf", dir);
+    snprintf(pat, sizeof pat, "%s" PLAT_SEP_S "*.cnf", dir);
     WIN32_FIND_DATAA fd;
     HANDLE h = FindFirstFileA(pat, &fd);
     if (h == INVALID_HANDLE_VALUE) { fprintf(stderr, "no .cnf files in %s\n", dir); return 1; }
     int files = 0, bad = 0;
     do {
         char path[2 * MAX_PATH];
-        snprintf(path, sizeof path, "%s\\%s", dir, fd.cFileName);
+        snprintf(path, sizeof path, "%s" PLAT_SEP_S "%s", dir, fd.cFileName);
         FILE *f = fopen(path, "rb");
         if (!f) continue;
         sb_t raw; sb_init(&raw);

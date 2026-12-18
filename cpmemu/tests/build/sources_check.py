@@ -21,13 +21,15 @@ REPO = HERE.parent.parent.parent
 PAIRS = [
     (("CPMEMU_SOURCES", "FIFC_SOURCES"),   "cpmemu/build.bat"),
     (("CPMEMUTK_SOURCES", "FIFC_SOURCES"), "cpmemu/build-tk.bat"),
+    (("PROFILE_EDITOR_SOURCES",),          "profile-editor/build.bat"),
 ]
 
 
 def canon(name: str) -> str:
-    """src/tty_posix.c and src\\tty_win.c both become tty.c."""
+    """src/tty_posix.c and src\\tty_win.c both become tty.c; so do
+    ../cpmemu/src/tty_posix.c and ../fifc/tty.c."""
     name = name.replace("\\", "/")
-    name = re.sub(r"^(\.\./)?(src/|fifc/)", "", name)
+    name = re.sub(r"^(?:\.\./)*(?:[\w-]+/)?(src/|fifc/)", "", name)
     return re.sub(r"_(win|posix)\.c$", ".c", name)
 
 

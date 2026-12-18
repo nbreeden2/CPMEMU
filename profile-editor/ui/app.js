@@ -582,11 +582,12 @@ function pickerFor(key, commit) {
    * at once, and Chrome doesn't redraw an open list when options arrive
    * later, so a focus-time fetch showed an empty "Pick...". */
   filesOf(kind).then((files) => {
-    const dir = (value("CFDC_DISKS_DIR") || "").replace(/[\\/]+$/, "").toLowerCase();
+    const dir = (value("CFDC_DISKS_DIR") || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
     for (const f of files) {
       let label = f.path, val = f.path;
       if (cfdc) {
-        const d = f.path.slice(0, f.path.lastIndexOf("\\")).toLowerCase();
+        const fp = f.path.replace(/\\/g, "/");
+        const d = fp.slice(0, fp.lastIndexOf("/")).toLowerCase();
         if (dir && d !== dir) continue;
         val = baseName(f.path);
         label = val;
@@ -620,8 +621,8 @@ function parseBackend(s) {
   let m;
   if ((m = /^tcp-listen:(\d+)$/i.exec(s))) return { kind: "tcp-listen", port: m[1] };
   if ((m = /^tcp:(.+):(\d+)$/i.exec(s))) return { kind: "tcp", host: m[1], port: m[2] };
-  if ((m = /^com:(COM\d+)(?::(\d+)(?:,([5-8][NEOMS][12]))?)?$/i.exec(s)))
-    return { kind: "com", com: m[1].toUpperCase(), baud: m[2] || "", dps: m[3] || "" };
+  if ((m = /^com:(COM\d+|\/dev\/[^:,]+)(?::(\d+)(?:,([5-8][NEOMS][12]))?)?$/i.exec(s)))
+    return { kind: "com", com: m[1].startsWith("/") ? m[1] : m[1].toUpperCase(), baud: m[2] || "", dps: m[3] || "" };
   if ((m = /^modem:(.*)$/i.exec(s))) return { kind: "modem", opts: m[1] };
   if ((m = /^file:(.+)$/i.exec(s))) return { kind: "file", path: m[1] };
   if ((m = /^midi:(\d*)$/i.exec(s))) return { kind: "midi", index: m[1] };
@@ -674,7 +675,8 @@ function backendControl(key, v, dflt, commit) {
     if (b.kind === "tcp") fields.append(field("host", { placeholder: "host", "aria-label": "host" }), ":",
       field("port", { type: "number", class: "short", min: 1, max: 65535, placeholder: "port", "aria-label": "TCP port" }));
     if (b.kind === "com") {
-      const com = h("select", { "aria-label": "COM port" }, h("option", { value: "" }, "COM port..."),
+      const portWord = S.host?.platform === "linux" ? "Serial port" : "COM port";
+      const com = h("select", { "aria-label": portWord }, h("option", { value: "" }, `${portWord}...`),
         (S.host?.com_ports || []).map((c) => h("option", { value: c }, c)));
       if (b.com && !(S.host?.com_ports || []).includes(b.com)) com.append(h("option", { value: b.com }, `${b.com} (not present)`));
       com.value = b.com || "";
@@ -816,7 +818,7 @@ function renderProblems(d) {
 /* A problem's file/line -> the key's row in its card panel, else the source. */
 function jumpTo(file, line) {
   const model = S.preview?.profile || S.saved;
-  const f = model.files.find((x) => file.toLowerCase().endsWith(`\\${x.file.toLowerCase()}`) ||
+  const f = model.files.find((x) => file.toLowerCase().replace(/\\/g, "/").endsWith(`/${x.file.toLowerCase().replace(/\\/g, "/")}`) ||
                                     file.toLowerCase() === x.file.toLowerCase());
   const l = f?.lines[line - 1];
   const ki = l?.key ? S.keyIndex.get(l.key) : null;

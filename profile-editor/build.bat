@@ -56,7 +56,7 @@ if errorlevel 1 goto :fail
 build\embed.exe build\ui_files.c ui\index.html ui\app.css ui\app.js
 if errorlevel 1 goto :fail
 
-cl /nologo /W3 /O2 /D_CRT_SECURE_NO_WARNINGS /I src ^
+cl /nologo /W3 /O2 /D_CRT_SECURE_NO_WARNINGS /I src /I ..\common ^
    /Fe:build\profile-editor.exe /Fo:build\\ ^
    src\main.c src\http.c src\api.c src\cnf.c src\json.c build\ui_files.c ^
    ..\cpmemu\src\docs_open_win.c ^
