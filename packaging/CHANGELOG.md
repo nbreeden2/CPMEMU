@@ -3,7 +3,7 @@ CPMEMU changelog
 
 Newest first.
 
-## 1.6 - unreleased
+## 1.6 - 2026-12-18
 
 Manuals
   - Every manual in the package was checked against the program and
