@@ -146,8 +146,7 @@ runs in any terminal, also over SSH.
 
 **Not on Linux yet:** the sound card's player (`sound-player`) and MIDI
 output (the `midi:` backend). A profile that uses them still runs, without
-that sound. Some profiles' welcome text still names Ctrl-Break; on Linux use
-Ctrl-\ and `QUIT`.
+that sound.
 
 ---
 

@@ -12,7 +12,8 @@
 #: *   At MON> type: GO F800
 #: *   At >    type: BO
 #: * To return to the MON> prompt press: <Ctrl>\
-#: * To exit CPMEMU press <Ctrl><Break>, or type QUIT at MON>
+#: * To exit CPMEMU type QUIT at MON>
+#: *   (on Windows <Ctrl><Break> also works)
 #: * Monitor help at the MON> prompt:
 #: *   Type HELP
 #: *   Press <F1> - it is context sensitive: CARDS<F1>

@@ -19,6 +19,8 @@ Linux (in progress, see LINUX_PORT.md)
   - Linux package: packaging/make-dist.sh makes
     cpmemu-<version>-linux-x64.tar.gz with start.sh, stop.sh and
     GameNight.sh. Not in it yet: sound-player and MIDI output.
+  - The profiles' welcome text now says to exit with QUIT at MON>, and
+    that Ctrl-Break also works on Windows.
   - GUIDE.md has an "On Linux" section; the monitor, Tek, D+7A and sound
     card manuals say what differs on Linux.
   - The shipped profiles write paths with / (..\rom\x.hex is now
