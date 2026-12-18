@@ -45,3 +45,12 @@ _tek_upstream/
 
 # Companion window places (common/winpos.h), written beside each exe
 *.window
+
+# Local work folders kept out of the repo
+/Cromemco/
+/Demos/SDI-MICRO80/
+/Demos/SDI-Mandel/tk/src.unpacked/
+/Jessinie/
+/_tek_work/
+/cpmemu/build-tk/
+__pycache__/
