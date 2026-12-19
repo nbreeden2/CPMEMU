@@ -18,7 +18,7 @@ rem running this script. Get SDL3 from https://libsdl.org/ if neither
 rem exists.
 rem ----------------------------------------------------------------------
 
-if not defined SDL2_DIR set SDL2_DIR=D:\VisualStudio\CPMEMU\dazzler-display\SDL3-3.4.4
+if not defined SDL2_DIR set "SDL2_DIR=%~dp0..\dazzler-display\SDL3-3.4.4"
 
 if not exist "%SDL2_DIR%\include\SDL3\SDL.h" (
     echo ERROR: SDL.h not found at "%SDL2_DIR%\include\SDL3\SDL.h".

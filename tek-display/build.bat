@@ -1,7 +1,7 @@
 @echo off
 setlocal enableextensions
 
-set SDL2_DIR=D:\VisualStudio\CPMEMU\dazzler-display\SDL3-3.4.4
+if not defined SDL2_DIR set "SDL2_DIR=%~dp0..\dazzler-display\SDL3-3.4.4"
 
 rem ----------------------------------------------------------------------
 rem Build tek-display.exe using SDL3.
