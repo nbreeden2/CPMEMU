@@ -9,7 +9,9 @@ Status: decisions D1-D6 made 2026-12-18 (all as recommended in section
 Phase 2 (display programs and autostart) done 2026-12-18. Phase 3
 (serial ports) done 2026-12-18 (6.6); MIDI and the real-IMSAI serial test
 moved to phase 5 (decided 2026-12-18, see 6.7). Phase 4 (profile
-editor, package, docs) done 2026-12-18 (6.11, 7). Section 5
+editor, package, docs) done 2026-12-18 (6.11, 7). Released as the
+1.7 Linux preview on 2026-12-19, tested under WSL only; phase 5 is
+next. Section 5
 records how the platform layer changed from the plan.
 
 ## Contents

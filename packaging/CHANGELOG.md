@@ -3,9 +3,14 @@ CPMEMU changelog
 
 Newest first.
 
-## 1.7 - unreleased
+## 1.7 - 2026-12-19
 
-Linux (in progress, see LINUX_PORT.md)
+Linux (preview: tested under WSL only)
+  - First Linux package, cpmemu-1.7-linux-x64.tar.gz, for 64-bit x86
+    Ubuntu 24.04 or newer. It has been tested under WSL on Windows 11,
+    not yet on a real Linux PC. Known so far: under WSL the display
+    windows can't be resized and the front panel's switch clicks come
+    late (both may be WSL only); no sound-player or MIDI output yet.
   - cpmemu and cpmemutk build and run on Linux.
   - The six display programs build on Linux, and cpmemu starts them as
     on Windows (logs in logs/, window places kept). They close when

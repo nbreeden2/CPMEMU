@@ -122,10 +122,19 @@ cd "$(dirname "$0")" || exit 1
 exec ./cpmemu --profile GameNight "$@"
 """
 
-README = """CPMEMU {ver} ({arch})
+README = """CPMEMU {ver} ({arch}) - LINUX PREVIEW
 ==========================================
 
 An IMSAI 8080 / S-100 / CP/M emulator. Unpack and run - nothing to install.
+
+THIS IS A PREVIEW
+  This first Linux version has only been tested under WSL (Ubuntu 24.04
+  on Windows 11), not yet on a real Linux PC. Please report what works
+  and what doesn't. Known so far:
+    - Under WSL the display windows can't be resized (corners can't be
+      grabbed, or dragging freezes them), and the front panel's switch
+      clicks come late. Both may be WSL only.
+    - No sound-player or MIDI output yet (see below).
 
 QUICK START
   1. In a terminal, in this folder:   ./start.sh
