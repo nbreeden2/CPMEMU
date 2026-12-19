@@ -523,7 +523,7 @@ Windows; Linux building with no new warnings.
 | 2. Display programs | CMake for the six SDL3 programs + SDL3 FetchContent; `autostart_posix.c`; logs; window places | each profile with a display opens it in WSLg through autostart, and it closes when cpmemu exits or is killed | 4-6 d |
 | 3. Serial | `serial_com_posix.c`, `common/hostserial.h` for cpmemu, tek and d7a (MIDI moved to phase 5, see 6.7) | Memon/80 and CP/M over `com:`, tek-display and d7a-player `--serial` work on pseudo-terminal pairs in WSL (done) | 1-2 d |
 | 4. Editor, package, docs | profile-editor, `plat_open_url`, `make-dist.sh` + `.sh` launchers, Linux sections in GUIDE and the card manuals | the tar.gz unpacked into an empty folder on a clean WSL user runs `start.sh` and boots CP/M | 4-6 d |
-| 5. Real Linux, MIDI | test on a live USB stick or spare PC; ALSA MIDI in cpmemu, sound-player on `python-rtmidi` | everything in phase 2-4's "done when" also works there; MANDEL drives a real IMSAI over a USB serial adapter; the `midi` profile and the tetris cart play through a software synth | 3-4 d |
+| 5. Real Linux, MIDI | test on a live USB stick or spare PC; ALSA MIDI in cpmemu, sound-player on `python-rtmidi` | everything in phase 2-4's "done when" also works there; tek-display `--serial /dev/ttyUSB0` shows MANDEL.COM running on a real IMSAI, with click-to-zoom; the `midi` profile and the tetris cart play through a software synth | 3-4 d |
 
 Total: 17.5-26 working days (phase 3 shrank and phase 5 grew by the MIDI
 work). Phase 1 alone gives a usable headless
@@ -538,7 +538,22 @@ Things to check on real Linux, beyond the "done when" above:
   sound reaches Windows over a remote-desktop audio link). If they are
   still late on real Linux, look at the audio buffer size frontpanel-display
   asks SDL for.
-- [ ] MANDEL on a real IMSAI over a USB serial adapter (moved from phase 3).
+- [ ] **Companion windows resize.** In WSL (Neil, 2026-12-19) they would
+  not. Under WSLg's default (Wayland, with SDL drawing its own borders) the
+  corners could not be grabbed. With `SDL_VIDEO_DRIVER=x11` the resize
+  cursor appeared, but dragging hung every companion window. All six
+  windows are created resizable. If it still fails on real Linux, look first
+  at `SDL_SetWindowAspectRatio` under X11, and then at whether the draw loop
+  stops during a resize.
+- [ ] **Tek over a real serial link** (moved from phase 3). A real IMSAI
+  runs MANDEL.COM (`Demos/mandel/`, the Am9511 + Tek 4010 demo; not
+  SDIMANDEL, which draws on the SDI board and uses no serial port). Its Tek
+  output comes into the Linux PC through a USB serial adapter, and
+  `tek-display --serial /dev/ttyUSB0:BAUD` (BAUD set to match the IMSAI's
+  serial port) shows it. Clicking to zoom must
+  work too, since the click reports go back to the IMSAI the same way. Done
+  on Windows in June 2026 (`--serial COMx`, d98ddff); so far the Linux side
+  has only run on simulated serial ports (pseudo-terminal pairs) in WSL.
 - [ ] MIDI: `midi:` in cpmemu and sound-player on Linux (moved from phase 3,
   see 6.7).
 
