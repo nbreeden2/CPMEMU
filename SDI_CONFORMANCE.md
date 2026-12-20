@@ -228,7 +228,7 @@ Done 2026-12-20:
   match the rebuilt .MAC files.
 - The CDOS SDI disks ship (decision A): `dist/Disks/CFDC/`
   `sdi_demo_cdos258_8.dsk` (CDOS 2.58 + WEATHER, MATH, HIROTL,
-  DIGISIGN, PIXLOAD, Cromemco's SDI.CMD, and our DEMO.CMD for
+  DIGISIGN, PIXLOAD, and our DEMO.CMD for
   `BATCH DEMO`) and `sdi_graphics_cdos_8.dsk` (255SDIGR's SDI BASIC
   and tools, PIXLOAD 1.21 from 272CSDI, four .PXS pictures, and our
   SDIDEMO.ASC). Masters in `Cromemco/disks/`. Profile `cdos-sdi` +
@@ -249,8 +249,8 @@ Done 2026-12-20:
 - Found on the way, not emulator faults:
   - Cromemco's SDI.CMD says `@ sdi`: an older CDOS called BATCH `@`.
     Under CDOS 2.58 it is `BATCH SDI`, and the file has junk after
-    the text (no Ctrl-Z), which BATCH then runs. Left as it was;
-    DEMO.CMD is the clean one.
+    the text (no Ctrl-Z), which BATCH then runs. Neil: take it off
+    drive A (it is in the IMD extracts); DEMO.CMD does its job.
   - Cromemco's COLOUR.ASC draws nothing: it calls USR function 4,
     which this SDIBAS (0.06) doesn't have (SDILIB skips 4 and 5), and
     never calls Scron (63), so the screen stays off (port 82h E = 0).
