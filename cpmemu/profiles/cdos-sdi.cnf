@@ -1,0 +1,56 @@
+# Profile: cdos-sdi
+#
+# Cromemco CDOS 2.58 with the SDI colour-graphics card, two 48KTP
+# boards, and Cromemco's own 1980 SDI demonstration programs. Drive A
+# is the CDOS boot disk with the demos; drive B holds the SDI Graphics
+# Software (SDIBAS, PIXLOAD) and four pictures. The sdi-display window
+# starts with cpmemu. Auto-boots to the CDOS "A." prompt.
+#     cpmemu --profile cdos-sdi
+
+#: **************************************************************
+#: * cdos-sdi - Cromemco CDOS 2.58 with the SDI colour card
+#: *
+#: * CDOS boots by itself; its prompt is A. (a dot, not >).
+#: * The SDI window starts with it. Cromemco's 1980 demos:
+#: *   A. WEATHER    A. MATH    A. HIROTL
+#: *   A. BATCH DEMO          (runs all three)
+#: *   A. B:            (log in to drive B, then:)
+#: *   B. PIXLOAD NORMAN.PXS  (also GULFBOWL LANDSCAP ZOM11)
+#: *   B. SDIBAS  then  ENTER "SDIDEMO.ASC"  then  RUN
+#: * To return to the MON> prompt press: <Ctrl>\
+#: * To exit CPMEMU type QUIT at MON>
+#: *   (on Windows <Ctrl><Break> also works)
+#: * Monitor help at the MON> prompt:
+#: *   Type HELP
+#: *   Press <F1> - it is context sensitive: CARDS<F1>
+#: * WELCOME at MON> shows this text again.
+#: **************************************************************
+
+VERBOSE   = 0
+ROM       = ../rom/rdos0308.hex
+AUTOSTART = C000
+SWITCHES  = 10
+
+# ----- S-100 cards (all default OFF; this profile enables what it needs) -----
+# Disk controllers FIF / DCDD / CFDC are mutually exclusive - only one active.
+CROMEMCO_BANK = on   # port 40     - Cromemco RDOS-3/CDOS one-hot banking
+CFDC    = on    # ports 04, 30-34 - Cromemco 16FDC floppy (the disks here)
+SDI     = on    # ports 80-83     - Cromemco SDI colour graphics
+#> sdi-display.exe 13752
+
+# SDI external display target. The demos use the 48K modes, so two
+# 48KTP boards (banks 5 and 6 at 4000-FFFF).
+SDI_HOST      = 127.0.0.1
+SDI_PORT_TCP  = 13752
+SDI_AUTOSTART = on
+SDI_48KTP     = 2
+
+# Console: Cromemco master TU-ART on the cpmemu window.
+TUART0A = cmd
+
+# CFDC drive mounts.
+INCLUDE CFDC.disks-cdos-sdi.cnf
+FRONTPANEL = on
+#> frontpanel-display.exe --port 13785
+FRONTPANEL_MODEL = cromemco
+FRONTPANEL_AUTOSTART = on

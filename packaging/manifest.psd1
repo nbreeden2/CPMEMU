@@ -88,8 +88,8 @@
             'default.cnf', 'GameNight.cnf', 'dazzler.cnf',
             'altair.cnf', 'altair63k.cnf', 'altair8mb.cnf',
             'DCDD.disks.cnf', 'DCDD.disks-63k.cnf', 'DCDD.disks-8mb.cnf',
-            'cromemco.cnf', 'cdos.cnf', 'cromix.cnf', 'cromemco-sdi.cnf', 'z1.cnf',
-            'CFDC.disks.cnf', 'CFDC.disks-cdos.cnf', 'CFDC.disks-cromix.cnf'
+            'cromemco.cnf', 'cdos.cnf', 'cdos-sdi.cnf', 'cromix.cnf', 'cromemco-sdi.cnf', 'z1.cnf',
+            'CFDC.disks.cnf', 'CFDC.disks-cdos.cnf', 'CFDC.disks-cdos-sdi.cnf', 'CFDC.disks-cromix.cnf'
         )
     }
 

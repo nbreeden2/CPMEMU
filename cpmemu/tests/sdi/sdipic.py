@@ -15,9 +15,9 @@ look at).
 This tests the whole chain - the program, cpmemu's SDI card and memory,
 the stream, and sdi-display's decoder - against Cromemco's manual.
 
-Cases that need a disk not in the repo (the 1980 Cromemco SDI demo disk
-lives in the local-only Cromemco\\disks folder) are skipped when it's
-missing. Uses tests\\boot's runtime folder (rt\\) and control-port client.
+Cases that need a disk not in the repo (the Cromemco SDI disks live in
+the local-only dist\\Disks\\CFDC folder) are skipped when it's missing.
+Uses tests\\boot's runtime folder (rt\\) and control-port client.
 """
 import hashlib
 import json
@@ -50,22 +50,51 @@ TUART0A   = cmd
 CFDC_DISKS_DIR = ../disks/CFDC
 """
 
+# The shipped CDOS SDI disks (dist\\Disks\\CFDC, the cdos-sdi profile):
+# A: CDOS 2.58 + Cromemco's 1980 SDI demos, B: SDI Graphics Software
+# (SDIBAS, PIXLOAD 1.21) + pictures. Built from Cromemco's own disks.
+CDOS_DISKS = os.path.join(REPO, "dist", "Disks", "CFDC")
+CDOS_A = "sdi_demo_cdos258_8.dsk"
+CDOS_B = "sdi_graphics_cdos_8.dsk"
+
+
+def cdos_case(steps, settle=2):
+    """A CDOS 2.58 case with both SDI disks and two 48KTP boards."""
+    return {
+        "profile": CDOS_BASE + "CFDC_DRIVE_A = " + CDOS_A + "\n"
+                               "CFDC_DRIVE_B = " + CDOS_B + "\n"
+                               "SDI_48KTP = 2\n",
+        "disk": {os.path.join(CDOS_DISKS, d): os.path.join("CFDC", d)
+                 for d in (CDOS_A, CDOS_B)},
+        "steps": [("GO C000\r", r"A\.", 60)] + steps,
+        "settle": settle,
+    }
+
+
 # name: profile text (SDI lines added), disk to stage {src: dst under
 # rt\disks}, steps (send, expect-regex, timeout) as in boot_smoke, then
 # seconds to let the picture settle before shutdown.
 CASES = {
-    # Cromemco's own WEATHER demo (1980, SDI demo disk 256SDEMO), on CDOS
-    # 2.58 with two 48KTP boards. It draws "CROMEMCO" in 16 colours and
-    # returns to the A. prompt with the picture left on screen.
-    "WEATHER": {
-        "profile": CDOS_BASE + "CFDC_DRIVE_A = sdi_demo_cdos258_8.dsk\n"
-                               "SDI_48KTP = 2\n",
-        "disk": {os.path.join(REPO, "Cromemco", "disks",
-                              "sdi_demo_cdos258_8.dsk"):
-                 os.path.join("CFDC", "sdi_demo_cdos258_8.dsk")},
-        "steps": [("GO C000\r", r"A\.", 60), ("WEATHER\r", r"A\.", 120)],
-        "settle": 2,
-    },
+    # Cromemco's own 1980 demos (SDI demo disk 256SDEMO). Each draws in a
+    # 48K mode and returns to A. with the picture left on screen. WEATHER
+    # draws "CROMEMCO" in 16 colours; HIROTL is 756x482 bit mode.
+    "WEATHER": cdos_case([("WEATHER\r", r"A\.", 120)]),
+    "MATH":    cdos_case([("MATH\r", r"A\.", 120)]),
+    "HIROTL":  cdos_case([("HIROTL\r", r"A\.", 120)]),
+    # PIXLOAD 1.21 (272CSDI) showing two of its pictures from B:
+    # NORMAN is a 378x241 photo, LANDSCAP a 756x482 picture.
+    "NORMAN":   cdos_case([("B:\r", r"B\.", 10),
+                           ("PIXLOAD NORMAN.PXS\r", r"B\.", 120)]),
+    "LANDSCAP": cdos_case([("B:\r", r"B\.", 10),
+                           ("PIXLOAD LANDSCAP.PXS\r", r"B\.", 120)]),
+    # SDI BASIC (255SDIGR) running SDIDEMO.ASC, our short example that
+    # uses Cromemco's library calls (Cromemco's own COLOUR.ASC calls a
+    # USR function this SDIBAS version doesn't have, and never turns the
+    # screen on, so it draws nothing - on real hardware too).
+    "SDIBAS":  cdos_case([("B:\r", r"B\.", 10),
+                          ("SDIBAS\r", r">>", 60),
+                          ('ENTER "SDIDEMO.ASC"\r', r">>", 30),
+                          ("RUN\r", r"\n>>", 120)], settle=3),
 }
 
 IMSAI_BASE = """ROM       = ../rom/memon80.hex

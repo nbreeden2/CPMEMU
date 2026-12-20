@@ -4,6 +4,9 @@ frontpanel-display.exe --port 13785                  autostart
 frontpanel-display.exe --port 13785                  autostart
 == altair8mb.cnf (exit 0)
 frontpanel-display.exe --port 13785                  autostart
+== cdos-sdi.cnf (exit 0)
+sdi-display.exe 13752                                autostart
+frontpanel-display.exe --port 13785                  autostart
 == cdos.cnf (exit 0)
 frontpanel-display.exe --port 13785                  autostart
 == comms.cnf (exit 0)

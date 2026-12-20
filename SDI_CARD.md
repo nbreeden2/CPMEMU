@@ -3,7 +3,7 @@
 The Cromemco **SDI (Standard Display Interface)** is a two-board S-100
 colour-graphics card. It reads a frame buffer out of memory by DMA and
 makes an RGB picture from it. It is a big step up from the Dazzler:
-up to 754x482, a 16-colour palette chosen from 4096 colours, two-page
+up to 756x482, a 16-colour palette chosen from 4096 colours, two-page
 windowing, mixed-resolution screens, and a hardware "auto-fill" mode.
 The optional **48KTP** dual-port RAM board gives the SDI its own
 memory for the picture, so a 48K picture can share the machine with
@@ -12,7 +12,10 @@ CP/M.
 In cpmemu the card is `cromemco_sdi.c`. The picture is drawn by a
 separate window program, `sdi-display.exe`, and the card streams the
 frame buffer to it over TCP. The card was built from the *Cromemco SDI
-Graphics Interface Manual* (1981).
+Graphics Interface Manual* (1981). Version 1.8 corrected five places
+where cpmemu did not match the manual (pixel order, status bits, the
+12K picture size, the 48KTP's low 16K, and the dual-resolution strips).
+See [`SDI_CONFORMANCE.md`](SDI_CONFORMANCE.md).
 
 New to the card? Start with the [Quick start](#quick-start). The
 numbered sections after it are the reference.
@@ -32,12 +35,14 @@ numbered sections after it are the reference.
    SDI_48KTP     = 2           ; two 48KTP boards (0, 1 or 2)
    ```
 
-   Two shipped profiles have these lines:
+   Three shipped profiles have these lines:
 
    - **GameNight**: IMSAI 8080 with CP/M 2.2 on the FIF disks, plus
      the SDI, two 48KTP boards and the APU.
    - **cromemco-sdi**: Cromemco CP/M 2.2 on the 16FDC, with the SDI
      and two 48KTP boards.
+   - **cdos-sdi**: Cromemco CDOS 2.58 on the 16FDC, with the SDI, two
+     48KTP boards, and disks made from Cromemco's own SDI floppies.
 
 2. **The display.** With `SDI_AUTOSTART = on`, cpmemu starts
    `sdi-display.exe 13752`. To start it by hand instead, run it before
@@ -56,6 +61,21 @@ numbered sections after it are the reference.
    - **`D:SDIMAND`**: a 16-colour Mandelbrot at 378x241, computed on
      the Am9511 APU. It needs the APU and a 48KTP board. `SDIMAND.DOC`
      on drive D: lists the options and the zoom keys.
+
+   **Cromemco's own programs.** The cdos-sdi profile boots to the CDOS
+   `A.` prompt. Drive A has the 1980 demonstration programs; drive B
+   has the SDI Graphics Software and four pictures:
+
+   ```
+   A.WEATHER                 (also MATH and HIROTL; BATCH DEMO runs all three)
+   A.B:
+   B.PIXLOAD NORMAN.PXS      (also GULFBOWL, LANDSCAP, ZOM11)
+   B.SDIBAS                  (SDI BASIC; then ENTER "SDIDEMO.ASC" and RUN)
+   ```
+
+   `SDIDEMO.ASC` is a short example we added, using the call numbers in
+   Cromemco's `SDILIB` library on the same disk. Cromemco's `COLOUR.ASC`
+   was written for another version of SDI BASIC and draws nothing.
 
    **Colour bars without CP/M.** At `MON>`, before you boot:
 
@@ -120,10 +140,15 @@ Two bits of port 82h pick the mode: **S** (12K or 48K buffer) and
 
 | Mode        | Buffer | Picture (W x H) | Colours |
 |-------------|--------|-----------------|---------|
-| Nybble 12K  | 12 KB  | 188 x 121       | 16 (4 bits a pixel) |
+| Nybble 12K  | 12 KB  | 184 x 121       | 16 (4 bits a pixel) |
 | Nybble 48K  | 48 KB  | 378 x 241       | 16 (4 bits a pixel) |
-| Bit 12K     | 12 KB  | 376 x 242       | 2 (1 bit a pixel) |
+| Bit 12K     | 12 KB  | 368 x 242       | 2 (1 bit a pixel) |
 | Bit 48K     | 48 KB  | 756 x 482       | 2 (1 bit a pixel) |
+
+The table on page 15 of the manual gives 189 columns for 12K as well,
+but its own memory maps (pages 16-17) give 92 picture columns, which is
+what cpmemu draws. Cromemco's HIROTL demo labels the bit-48K screen
+"482 (vertical) x 754 (horizontal)"; the buffer holds 189 x 4 = 756.
 
 Where the buffer starts:
 
@@ -146,7 +171,7 @@ the main memory (see [§5](#5-48ktp-dual-port-ram-board)).
 | 80h  | OUT       | Colour Map byte 1: red + slot number |
 | 81h  | OUT       | Colour Map byte 2: blue + green |
 | 82h  | OUT       | Control register (E S D R C F B A) |
-| 82h  | IN        | Status: scan timing (ODD HG VS VG) |
+| 82h  | IN        | Status: scan timing (VG VS HG ODD) |
 | 83h  | OUT       | Second control register (AF IN PI TP) |
 | 40h  | OUT       | 48KTP bank select (only with `SDI_48KTP` 1 or 2) |
 
@@ -177,9 +202,12 @@ Reads of 80h, 81h and 83h return `FF`.
 ### Port 82h IN: status register
 
 ```
- D7 D6 D5 D4 D3 D2 D1 D0
-  0  0  0  0 ODD HG VS VG
+ D7 D6 D5 D4  D3 D2 D1 D0
+ VG VS HG ODD  0  0  0  0
 ```
+
+(Manual page 21. Before 1.8 cpmemu had these four bits in the reverse
+order, in the low nybble.)
 
 - **`VG`**: `1` during the visible part of each field (59.94 Hz).
 - **`VS`**: a short `1` pulse at the start of vertical blanking. Wait
@@ -226,30 +254,33 @@ address = base + col * stride + row
 where `stride` is 128 bytes (12K) or 256 bytes (48K). Only the first
 121 (12K) or 241 (48K) rows of each column are shown.
 
-- **Control area**: the first columns of the buffer. That is 2
-  columns (256 bytes) in 12K and 3 columns (768 bytes) in 48K. They
-  are not drawn. Instead they control dual resolution and window
-  mode.
-- **Image area**: the rest. 12K has 94 image columns and 48K has 189.
+- **Control area**: the first 3 columns of the buffer, in both
+  sizes (384 bytes in 12K, 768 bytes in 48K). They are not drawn.
+  Instead they control dual resolution and window mode.
+- **Image area**: columns 3 onward. 12K has 92 image columns and 48K
+  has 189.
 
 How a byte turns into pixels:
 
-- **Nybble-mapped**: one byte = 2 pixels side by side. The high
-  nybble is the left pixel. Each nybble is a Colour Map slot.
+- **Nybble-mapped**: one byte = 2 pixels side by side. The **low**
+  nybble (D3-D0) is the left pixel and the high nybble (D7-D4) the
+  right one (manual page 32). Each nybble is a Colour Map slot.
 - **Bit-mapped**: one byte = a block 4 pixels wide and 2 pixels high.
   The top row is bits D0 D1 D4 D5, and the bottom row is D2 D3 D6 D7.
   A 1 bit uses slot 15, and a 0 bit uses slot 0 (or slot 1 when C is
   set).
 
-**Control area bits.** The image columns are grouped into strips of
-8 columns. Strip `k` is controlled by bit `k AND 7` of control column
-`k / 8`, in the same row. In bit-mapped mode (`F = 1`), a strip is
+**Control area bits.** The buffer's columns are grouped into strips
+of 8, counted from the start of the buffer: strip `k` is columns
+`8k` to `8k+7`. So the first strip holds only the 5 image columns 3-7
+(the control columns take the rest), and 48K has 24 strips
+(5 + 23 x 8 = 189 columns). Strip `k` is controlled by bit `k AND 7`
+of control column `k / 8`, in the same row; bit 0 of column 0 is the
+first strip (manual page 33). In bit-mapped mode (`F = 1`), a strip is
 drawn hi-res only when its bit is 1; otherwise it is drawn as nybble
 pixels at double size. **A full-screen hi-res picture therefore needs
 all its control bits set.** In window mode the same bits (page 0's
-control area) pick page 0 (`0`) or page 1 (`1`) for each strip. The
-order of the bits inside a control byte is a best guess, because the
-test programs set whole control columns.
+control area) pick page 0 (`0`) or page 1 (`1`) for each strip.
 
 ---
 
@@ -274,9 +305,11 @@ bank 5 and page 1 is bank 6.
 | `40h`   | 6    | 48KTP page 1 |
 | anything else (e.g. `01h`) | 0 | main memory |
 
-The low 16K (`0000-3FFF`) is **always main memory**. Put the code that
-switches banks there, because it has to stay mapped while
-`4000-FFFF` changes. Picking a page that isn't fitted gives main
+The low 16K (`0000-3FFF`) is **always main memory** while a 48KTP page
+is banked in, also with Cromemco banking (`CROMEMCO_BANK`) on: the
+48KTP answers only at `4000-FFFF`, and bank 0's memory stays visible
+below it (manual pages 34 and 57-58). Put the code that switches banks
+there, because it has to stay mapped while `4000-FFFF` changes. Picking a page that isn't fitted gives main
 memory. A reset puts bank 0 (main memory) back.
 
 **TP picks what the SDI shows.** `TP = 1` (port 83h D0) shows a 48KTP
@@ -297,6 +330,13 @@ through page 0's control area (window mode).
 shown with what the display already has, and sends only the bytes
 that differ. A still screen costs nothing, and a page flip costs only
 the bytes that differ between the two pages.
+
+**CDOS and Cromix.** The CDOS programs (WEATHER, PIXLOAD, SDI BASIC)
+use the 48KTP this way. Cromix sets its machine up differently: its
+SDI driver puts the 48KTP at `0000-BFFF`, and its programs use the SDI
+at ports D4-D7. cpmemu's card is fixed at ports 80-83 and its 48KTP at
+`4000-FFFF`, so Cromix graphics programs are not expected to work
+(untested).
 
 **Sharing port 40h.** Port 40h is also the bank port of Cromemco
 banking (`CROMEMCO_BANK`, used by CDOS and Cromix) and of the Z80pack
@@ -351,7 +391,7 @@ memory is in the normal RAM snapshot.
 ## 8. The sdi-display program
 
 ```
-sdi-display.exe [-v|--verbose] [-k|--keep] [port]
+sdi-display.exe [-v|--verbose] [-k|--keep] [--dump FILE] [port]
 ```
 
 | Option | Meaning |
@@ -359,6 +399,7 @@ sdi-display.exe [-v|--verbose] [-k|--keep] [port]
 | `port` | TCP port to listen on (default 13752). |
 | `-v`, `--verbose` | Log the RESET and MODE messages. |
 | `-k`, `--keep` | Keep the window open when cpmemu disconnects (by default it closes). |
+| `--dump FILE` | When it exits, write the picture it was showing to FILE as a 24-bit BMP. For tests: `cpmemu/tests/sdi/sdipic.py` uses it. |
 
 The window scales the picture to fit, with sharp (unsmoothed)
 pixels, and keeps the shape of the current mode. It prints a line such

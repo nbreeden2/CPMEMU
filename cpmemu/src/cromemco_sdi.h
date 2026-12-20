@@ -6,7 +6,7 @@
 /* Cromemco SDI (Standard Display Interface) S-100 graphics card.
  *
  * A two-board DMA colour-graphics card: 16-colour palette, up to
- * 754x482, nybble/bit-mapped modes, windowing, auto-fill. See
+ * 756x482, nybble/bit-mapped modes, windowing, auto-fill. See
  * SDI_CARD.md for the full design.
  *
  * S1 scope (this file): the bus-visible port surface only —
@@ -14,7 +14,7 @@
  *   81h OUT : Colour Map data byte 2 (BBBB GGGG = blue + green);
  *             the 81h write commits the pending slot.
  *   82h OUT : control register  (E S D R C F B A)
- *   82h IN  : status register   (.. .. .. .. ODD HG VS VG)
+ *   82h IN  : status register   (VG VS HG ODD .. .. .. ..)
  *   83h OUT : secondary control (.. .. .. .. AF IN PI TP)
  *
  * The status bits are synthesized from a wall-clock timer

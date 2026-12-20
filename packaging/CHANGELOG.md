@@ -5,8 +5,48 @@ Newest first.
 
 ## 1.8 - not released yet
 
-Cromemco SDI (see SDI_CONFORMANCE.md)
-  - Work in progress: the SDI is being made to match Cromemco's manual.
+Cromemco SDI: now matches Cromemco's manual (see SDI_CONFORMANCE.md)
+  An outside tester found that our SDI and our SDI programs agreed with
+  each other but not with the SDI Graphics Interface Manual. Cromemco's
+  own 1980 demo WEATHER, from their SDI disks, confirmed it. Five things
+  were wrong in the emulator and in sdi-display:
+  - Pixel order: in nybble mode the low nybble (D3-D0) is the left
+    pixel and the high nybble the right one (manual p. 32). It was the
+    other way round.
+  - Status port 82h: VG, VS, HG, ODD are bits 7, 6, 5, 4 (VG = 80h,
+    VS = 40h). They were in the low four bits, in the reverse order.
+  - 12K modes: 3 control columns, as in 48K, and 92 picture columns, so
+    12K nybble is 184x121 and 12K bit-mapped is 368x242 (manual
+    pp. 16-17). It was 2 control columns and 94 picture columns.
+  - 48KTP: while a 48KTP page is banked in, 0000-3FFF is bank 0's
+    memory, also with Cromemco banking on (manual pp. 34, 57-58).
+  - Dual resolution: the 8-column strips are counted from the start of
+    the buffer, so the first strip has only picture columns 3-7
+    (manual p. 33). They were counted from the first picture column.
+  Our own SDI programs were written against the old behaviour and are
+  fixed and rebuilt: SDI Tetris (12K and 48KTP; the 12K one now uses
+  the whole 184x121 screen), SDIMAND, KSCOPE, SDILIB and the SDI ports
+  in SDI-PROGRAMS (DOODLE, LIFE, 4DTICTAC, DAZCHESS, SPACEWAR and the
+  rest), and the test programs in cpmemu/tests/sdi.
+  - A snapshot saved with 1.7 or earlier that holds an SDI program
+    will look scrambled in 1.8: the old program is in the snapshot.
+    Run the program again from its disk.
+  - New profile cdos-sdi: Cromemco CDOS 2.58 with the SDI and two 48KTP
+    boards, and two disks made from Cromemco's own SDI floppies. Drive
+    A has the 1980 demos WEATHER, MATH and HIROTL (BATCH DEMO runs all
+    three); drive B has PIXLOAD with four pictures and SDI BASIC, with
+    a short example of ours, SDIDEMO.ASC. The welcome text lists the
+    commands.
+  - sdi-display --dump FILE writes the picture it was showing to a BMP
+    when it exits.
+  - New picture tests, cpmemu/tests/sdi/sdipic.py: Cromemco's programs,
+    ours, and the test programs are run, and what sdi-display shows is
+    compared with a stored picture.
+  - SDI_CARD.md is corrected to match.
+  - The 1.6 entry below said "Corrections the code had right all
+    along: the SDI's resolutions are 188x121, 378x241, 376x242 and
+    756x482". That was wrong for 12K: the right figures are 184x121
+    and 368x242.
 
 ## 1.7 - 2026-12-19
 

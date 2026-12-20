@@ -13,7 +13,7 @@ column 2 (segments 16-23 = cols 128..191) is 0xFF = hi-res. Segment k
 is the byte columns with col/8 == k, so segment 0 is only the 5 picture
 columns 3-7 (manual p. 33: 8 bytes each "except 1st").
 
-Bit-48K mode (OUT 82h=C4h), 754x482 raster. No CP/M: Intel HEX at
+Bit-48K mode (OUT 82h=C4h), 756x482 raster. No CP/M: Intel HEX at
 ORG 0100h via ROM= + AUTOSTART. 48K layout: base 0x4000, image
 0x4300-0xFFFF, column-major (addr = 0x4000 + col*0x100 + row).
 """

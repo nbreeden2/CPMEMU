@@ -7,8 +7,9 @@ exercise every SDI feature in step with the S1-S8 implementation phases.
 
 Period software does exist after all: Cromemco's 1980 SDI disks (IMD
 images, kept in the local-only `Cromemco\disks\IMD`) hold WEATHER,
-MATH, HIROTL and others. WEATHER is the reference test for the pixel
-order (see [`SDI_CONFORMANCE.md`](../../../SDI_CONFORMANCE.md)).
+MATH, HIROTL and others. From 1.8 they ship on two CDOS disks with the
+`cdos-sdi` profile. WEATHER is the reference test for the pixel order
+(see [`SDI_CONFORMANCE.md`](../../../SDI_CONFORMANCE.md)).
 
 The programs are based on the worked Examples 1-6 in Chapter 2 of the
 *Cromemco SDI Graphics Interface Manual*
@@ -58,7 +59,10 @@ check their `/BX` calibration box instead (all four sides drawn).
 
 | Case | What |
 |------|------|
-| `WEATHER`   | Cromemco's own demo (1980) on CDOS + two 48KTP boards. Needs `Cromemco\disks\sdi_demo_cdos258_8.dsk` (local); skipped without it. |
+| `WEATHER`   | Cromemco's own demo (1980) on CDOS + two 48KTP boards. Uses the shipped `dist\Disks\CFDC\sdi_demo_cdos258_8.dsk` (local); every CDOS case is skipped without the disks. |
+| `MATH`, `HIROTL` | Cromemco's other two 1980 demos from the same disk: a graph in bit mode, 756x482 line art. |
+| `NORMAN`, `LANDSCAP` | `PIXLOAD` 1.21 on drive B (`sdi_graphics_cdos_8.dsk`) showing a 378x241 photo and a 756x482 picture. |
+| `SDIBAS`    | SDI BASIC on drive B running `SDIDEMO.ASC` (our example, Cromemco's library calls): 15 filled circles. |
 | `TETRIS12K` | Our 12K Tetris (`B:TETRIS /BX`): box on all four edges of 184x121. |
 | `TETRIS48`  | The 48KTP Tetris from the sister repo, as `B:TET48`: grey box to X 374. Skipped if that repo isn't beside this one. |
 | `SDIMAND`   | `D:SDIMAND`, the full Mandelbrot set (APU, 48KTP), unthrottled. |
@@ -130,7 +134,7 @@ memory holds `0x99`. For the real-software proof, run an SDI program in a
 ## SDISTAT (S1)
 
 Reads port 82h 256 times and prints each status byte as hex, 16 per
-line. Status low nybble = `ODD HG VS VG`. A changing stream proves the
+line. Status high nybble = `VG VS HG ODD`. A changing stream proves the
 card's wall-clock scan-timing generator runs even under a zero-cost
 poll loop.
 

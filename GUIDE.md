@@ -224,6 +224,7 @@ boot code — at the `MON>` prompt, `GO <addr>` *is* the front-panel operation
 | `cromix` | Cromemco · 16FDC **+ WDI-II hard disk**, **Cromix 11.27** | `disks\CFDC\` | auto-boots; answer device `2`/`0`, date/time, then `Login: system` |
 | `z1` | **Cromemco Z-1** · 16FDC | `disks\CFDC\` | `GO C000`, then press Return, boots CP/M · `GO E000` = the ZM1 chassis monitor |
 | `cromemco-sdi` | Cromemco CP/M 2.2 · 16FDC **+ SDI** colour card | `disks\CFDC\` | auto-boots to `A>`; cpmemu starts `sdi-display.exe` itself |
+| `cdos-sdi` | Cromemco · 16FDC, **CDOS 2.58 + SDI** + two 48KTP boards, with Cromemco's 1980 SDI demos | `disks\CFDC\` | auto-boots to the CDOS `A.` prompt; cpmemu starts `sdi-display.exe` itself |
 
 Notes:
 - The three disk controllers use **incompatible on-disk formats**, so their
@@ -697,7 +698,7 @@ Notable flags: `--connect [HOST:]PORT` (TCP), `--serial COMx[:BAUD]` (drive a
 ### Cromemco SDI (colour graphics)
 
 The Cromemco **SDI** (Standard Display Interface) — the colour-graphics tier
-above the Dazzler: a 16-colour palette, up to 754×482, nybble/bit-mapped modes,
+above the Dazzler: a 16-colour palette, up to 756×482, nybble/bit-mapped modes,
 auto-fill, dual-resolution, and two-page windowing. Enable the card and point it
 at the display:
 
@@ -711,6 +712,25 @@ Launch the window with `sdi-display.exe` (optional port argument; default
 13752), then start cpmemu. The ready profile is `--profile cromemco-sdi`:
 Cromemco CP/M 2.2 + the SDI card with two 48KTP boards, for running your own
 SDI software. It starts `sdi-display.exe` itself.
+
+To see what the card can do, use `--profile cdos-sdi`: CDOS 2.58 with the SDI,
+two 48KTP boards and two disks built from Cromemco's own SDI floppies.
+Drive A holds the 1980 demonstration programs; drive B holds the SDI Graphics
+Software (SDI BASIC and PIXLOAD) and four pictures. At the CDOS `A.` prompt:
+
+| Type | What you see |
+|---|---|
+| `WEATHER` | the screen filled with "CROMEMCO" in rows of colour |
+| `MATH` | a graph: a curve, its tangent line and labels (bit mode) |
+| `HIROTL` | line art at 756×482, with Cromemco's own caption |
+| `BATCH DEMO` | all three, one after the other |
+| `B:` then `PIXLOAD NORMAN.PXS` | a photo (also `GULFBOWL`, `LANDSCAP`, `ZOM11`) |
+| `B:` then `SDIBAS`, `ENTER "SDIDEMO.ASC"`, `RUN` | SDI BASIC drawing 15 filled circles |
+
+`SDIDEMO.ASC` is a short example we added; it uses the call numbers from
+Cromemco's `SDILIB` procedure library on the same disk. (Cromemco's own
+`COLOUR.ASC` there was written for another SDI BASIC version and draws
+nothing.) The welcome text (`WELCOME` at `MON>`) lists these too.
 
 **48KTP dual-port RAM (48K modes under CP/M).** A 48K SDI picture normally
 *is* the memory at `0x4000–0xFFFF`, leaving no room for CP/M + a program.

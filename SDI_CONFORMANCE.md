@@ -218,6 +218,32 @@ sides showing) goes in as a test.
 - Programs' README / TECH notes that describe the pixel order.
 - Reply to the tester (Neil sends it): what we changed, and thanks.
 
+Done 2026-12-20:
+
+- `SDI_CARD.md`, `GUIDE.md`, the `cromemco-sdi` skill (SKILL.md and
+  both references), `cromemco_sdi.h`, `tests/sdi/README.md` and the
+  1.8 changelog entry (with the line correcting the 1.6 note).
+- `Demos/SDI-PROGRAMS/gen_shim.py`, which generates the 4DTICTAC and
+  DAZCHESS shims, had the old pixel order in its template; fixed to
+  match the rebuilt .MAC files.
+- The CDOS SDI disks ship (decision A): `dist/Disks/CFDC/`
+  `sdi_demo_cdos258_8.dsk` (CDOS 2.58 + WEATHER, MATH, HIROTL,
+  DIGISIGN, PIXLOAD, Cromemco's SDI.CMD, and our DEMO.CMD for
+  `BATCH DEMO`) and `sdi_graphics_cdos_8.dsk` (255SDIGR's SDI BASIC
+  and tools, PIXLOAD 1.21 from 272CSDI, four .PXS pictures, and our
+  SDIDEMO.ASC). Masters in `Cromemco/disks/`. Profile `cdos-sdi` +
+  `CFDC.disks-cdos-sdi.cnf`, in the manifest; boot_smoke case
+  `cdos-sdi`; sdipic cases MATH, HIROTL, NORMAN, LANDSCAP, SDIBAS.
+- Found on the way, not emulator faults:
+  - Cromemco's SDI.CMD says `@ sdi`: an older CDOS called BATCH `@`.
+    Under CDOS 2.58 it is `BATCH SDI`, and the file has junk after
+    the text (no Ctrl-Z), which BATCH then runs. Left as it was;
+    DEMO.CMD is the clean one.
+  - Cromemco's COLOUR.ASC draws nothing: it calls USR function 4,
+    which this SDIBAS (0.06) doesn't have (SDILIB skips 4 and 5), and
+    never calls Scron (63), so the screen stays off (port 82h E = 0).
+    Real hardware would be the same.
+
 ## Step 5 - release 1.8
 
 Done 2026-12-20: `config.h` now says 1.8, and `CHANGELOG.md` has a
@@ -237,8 +263,8 @@ Only when Neil says go.
   `Cromemco/disks/IMD/`; the extracted files are in `extracted/` and
   the readers (imd.py, cromix.py) in `tools/` beside them, and the CDOS
   test disk is `Cromemco/disks/sdi_demo_cdos258_8.dsk`. `Cromemco/` is
-  local-only (git-ignored). Still open: should a CDOS disk carrying
-  WEATHER and the other demos ship in 1.8?
+  local-only (git-ignored). Neil: yes, ship them in 1.8 - done, see
+  step 4.
 - **B.** Done: committed as built, then fixed on top.
 - **C.** Agreed: a changelog note is enough.
 - **D.** Agreed: one commit for steps 2 + 3 in each repo, then docs.
