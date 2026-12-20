@@ -52,20 +52,23 @@ CFDC_DISKS_DIR = ../disks/CFDC
 
 # The shipped CDOS SDI disks (dist\\Disks\\CFDC, the cdos-sdi profile):
 # A: CDOS 2.58 + Cromemco's 1980 SDI demos, B: SDI Graphics Software
-# (SDIBAS, PIXLOAD 1.21) + pictures. Built from Cromemco's own disks.
+# (SDIBAS, PIXLOAD 1.21) + pictures, C: more SDI tools (MCAL, PRESENT,
+# FONT, ...). Built from Cromemco's own disks.
 CDOS_DISKS = os.path.join(REPO, "dist", "Disks", "CFDC")
 CDOS_A = "sdi_demo_cdos258_8.dsk"
 CDOS_B = "sdi_graphics_cdos_8.dsk"
+CDOS_C = "sdi_tools_cdos_8.dsk"
 
 
 def cdos_case(steps, settle=2):
-    """A CDOS 2.58 case with both SDI disks and two 48KTP boards."""
+    """A CDOS 2.58 case with the three SDI disks and two 48KTP boards."""
     return {
         "profile": CDOS_BASE + "CFDC_DRIVE_A = " + CDOS_A + "\n"
                                "CFDC_DRIVE_B = " + CDOS_B + "\n"
+                               "CFDC_DRIVE_C = " + CDOS_C + "\n"
                                "SDI_48KTP = 2\n",
         "disk": {os.path.join(CDOS_DISKS, d): os.path.join("CFDC", d)
-                 for d in (CDOS_A, CDOS_B)},
+                 for d in (CDOS_A, CDOS_B, CDOS_C)},
         "steps": [("GO C000\r", r"A\.", 60)] + steps,
         "settle": settle,
     }
@@ -87,6 +90,15 @@ CASES = {
                            ("PIXLOAD NORMAN.PXS\r", r"B\.", 120)]),
     "LANDSCAP": cdos_case([("B:\r", r"B\.", 10),
                            ("PIXLOAD LANDSCAP.PXS\r", r"B\.", 120)]),
+    # MCAL 01.08 (272CSDI), Cromemco's monitor calibration program, on
+    # drive C: mode 1 colour bars and mode 2 convergence grid.
+    "MCAL":     cdos_case([("C:MCAL\r", r"\?", 60), ("1", r"\?", 60)], settle=3),
+    "MCALGRID": cdos_case([("C:MCAL\r", r"\?", 60), ("2", r"\?", 60)], settle=3),
+    # PRESENT 1.02 (272CSDI) running our SHOW.LST slide list on drive B;
+    # it chains A:PIXLOAD for each slide. Captured on the first, NORMAN.
+    "PRESENT":  cdos_case([("B:\r", r"B\.", 10),
+                           ("C:PRESENT SHOW.LST\r", r"GULFBOWL\.PXS", 120)],
+                          settle=3),
     # SDI BASIC (255SDIGR) running SDIDEMO.ASC, our short example that
     # uses Cromemco's library calls (Cromemco's own COLOUR.ASC calls a
     # USR function this SDIBAS version doesn't have, and never turns the

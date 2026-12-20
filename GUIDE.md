@@ -714,9 +714,10 @@ Cromemco CP/M 2.2 + the SDI card with two 48KTP boards, for running your own
 SDI software. It starts `sdi-display.exe` itself.
 
 To see what the card can do, use `--profile cdos-sdi`: CDOS 2.58 with the SDI,
-two 48KTP boards and two disks built from Cromemco's own SDI floppies.
+two 48KTP boards and three disks built from Cromemco's own SDI floppies.
 Drive A holds the 1980 demonstration programs; drive B holds the SDI Graphics
-Software (SDI BASIC and PIXLOAD) and four pictures. At the CDOS `A.` prompt:
+Software (SDI BASIC and PIXLOAD) and four pictures; drive C holds MCAL,
+PRESENT and the graphics libraries for C and FORTRAN. At the CDOS `A.` prompt:
 
 | Type | What you see |
 |---|---|
@@ -726,9 +727,13 @@ Software (SDI BASIC and PIXLOAD) and four pictures. At the CDOS `A.` prompt:
 | `BATCH DEMO` | all three, one after the other |
 | `B:` then `PIXLOAD NORMAN.PXS` | a photo (also `GULFBOWL`, `LANDSCAP`, `ZOM11`) |
 | `B:` then `SDIBAS`, `ENTER "SDIDEMO.ASC"`, `RUN` | SDI BASIC drawing 15 filled circles |
+| `B:` then `C:PRESENT SHOW.LST` | a slide show of the four pictures (Space = next slide) |
+| `C:MCAL` | Cromemco's monitor calibration patterns: colour bars, grids, dots (Ctrl-C exits) |
 
-`SDIDEMO.ASC` is a short example we added; it uses the call numbers from
-Cromemco's `SDILIB` procedure library on the same disk. (Cromemco's own
+`SDIDEMO.ASC` and the slide list `SHOW.LST` are short files we added;
+`SDIDEMO.ASC` uses the call numbers from Cromemco's `SDILIB` procedure library
+on the same disk. `DOCUMENT.DOC` on drive C is Cromemco's list of the SDI
+Graphics Software files. (Cromemco's own
 `COLOUR.ASC` there was written for another SDI BASIC version and draws
 nothing.) The welcome text (`WELCOME` at `MON>`) lists these too.
 

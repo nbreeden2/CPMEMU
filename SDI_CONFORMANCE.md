@@ -234,6 +234,18 @@ Done 2026-12-20:
   SDIDEMO.ASC). Masters in `Cromemco/disks/`. Profile `cdos-sdi` +
   `CFDC.disks-cdos-sdi.cnf`, in the manifest; boot_smoke case
   `cdos-sdi`; sdipic cases MATH, HIROTL, NORMAN, LANDSCAP, SDIBAS.
+- Neil then asked for the rest of the CDOS-usable files from 272CSDI
+  (option 1 of the IMD discussion): a third disk, drive C,
+  `sdi_tools_cdos_8.dsk`, with MCAL 01.08, PRESENT 1.02, CNVFNT, CGRAF1/
+  FGRAF1/GRAF2.REL and DOCUMENT.DOC (Ctrl-Z added). FONT left out: it
+  calls RST 08 (Cromix), and CDOS stops it with "Invalid jump to
+  location 0008H". SHOW.LST (our slide list) added to drive B.
+  sdipic cases MCAL, MCALGRID, PRESENT.
+- The five IMDs are Cromix-filesystem disks in Cromemco's uniform
+  format (MFM 512-byte sectors on every track, no boot loader), so
+  CDOS can't read them and the 16FDC can't mount them; reading .IMD
+  directly in the 16FDC is possible later (the format is public
+  domain; Dunfield's source may not be reused or redistributed).
 - Found on the way, not emulator faults:
   - Cromemco's SDI.CMD says `@ sdi`: an older CDOS called BATCH `@`.
     Under CDOS 2.58 it is `BATCH SDI`, and the file has junk after

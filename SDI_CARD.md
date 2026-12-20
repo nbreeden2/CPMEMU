@@ -42,7 +42,8 @@ numbered sections after it are the reference.
    - **cromemco-sdi**: Cromemco CP/M 2.2 on the 16FDC, with the SDI
      and two 48KTP boards.
    - **cdos-sdi**: Cromemco CDOS 2.58 on the 16FDC, with the SDI, two
-     48KTP boards, and disks made from Cromemco's own SDI floppies.
+     48KTP boards, and three disks made from Cromemco's own SDI
+     floppies.
 
 2. **The display.** With `SDI_AUTOSTART = on`, cpmemu starts
    `sdi-display.exe 13752`. To start it by hand instead, run it before
@@ -64,17 +65,20 @@ numbered sections after it are the reference.
 
    **Cromemco's own programs.** The cdos-sdi profile boots to the CDOS
    `A.` prompt. Drive A has the 1980 demonstration programs; drive B
-   has the SDI Graphics Software and four pictures:
+   has the SDI Graphics Software and four pictures; drive C has MCAL,
+   PRESENT and the C and FORTRAN graphics libraries:
 
    ```
    A.WEATHER                 (also MATH and HIROTL; BATCH DEMO runs all three)
    A.B:
    B.PIXLOAD NORMAN.PXS      (also GULFBOWL, LANDSCAP, ZOM11)
    B.SDIBAS                  (SDI BASIC; then ENTER "SDIDEMO.ASC" and RUN)
+   B.C:PRESENT SHOW.LST      (slide show of the pictures; Space = next)
+   B.C:MCAL                  (monitor calibration patterns; Ctrl-C exits)
    ```
 
-   `SDIDEMO.ASC` is a short example we added, using the call numbers in
-   Cromemco's `SDILIB` library on the same disk. Cromemco's `COLOUR.ASC`
+   `SDIDEMO.ASC` and `SHOW.LST` are short files we added; `SDIDEMO.ASC`
+   uses the call numbers in Cromemco's `SDILIB` library on the same disk. Cromemco's `COLOUR.ASC`
    was written for another version of SDI BASIC and draws nothing.
 
    **Colour bars without CP/M.** At `MON>`, before you boot:

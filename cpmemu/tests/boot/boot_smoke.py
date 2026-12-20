@@ -85,7 +85,7 @@ CASES = {
     "cdos":         [("GO C000\r", r"A\.", 60), ("DIR\r", r"A\.", 20)],
     # The same CDOS with the SDI demo disk on A: and SDI Graphics on B:.
     "cdos-sdi":     [("GO C000\r", r"A\.", 60), ("DIR\r", r"WEATHER", 20),
-                     ("DIR B:\r", r"SDIBAS", 20)],
+                     ("DIR B:\r", r"SDIBAS", 20), ("DIR C:\r", r"MCAL", 20)],
     # Cromix: root device 2 (hard disk), unit 0, date, time, login.
     # Answers are sent only when the matching question appears.
     "cromix":       [("GO C000\r", r"major root device number:", 90),

@@ -4,3 +4,4 @@
 CFDC_DISKS_DIR = ../disks/CFDC
 CFDC_DRIVE_A   = sdi_demo_cdos258_8.dsk
 CFDC_DRIVE_B   = sdi_graphics_cdos_8.dsk
+CFDC_DRIVE_C   = sdi_tools_cdos_8.dsk

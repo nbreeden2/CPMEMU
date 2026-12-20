@@ -63,6 +63,8 @@ check their `/BX` calibration box instead (all four sides drawn).
 | `MATH`, `HIROTL` | Cromemco's other two 1980 demos from the same disk: a graph in bit mode, 756x482 line art. |
 | `NORMAN`, `LANDSCAP` | `PIXLOAD` 1.21 on drive B (`sdi_graphics_cdos_8.dsk`) showing a 378x241 photo and a 756x482 picture. |
 | `SDIBAS`    | SDI BASIC on drive B running `SDIDEMO.ASC` (our example, Cromemco's library calls): 15 filled circles. |
+| `MCAL`, `MCALGRID` | Cromemco's monitor calibration program on drive C (`sdi_tools_cdos_8.dsk`): colour bars, convergence grid. |
+| `PRESENT`   | Cromemco's slide-show program running our `SHOW.LST`; it chains `A:PIXLOAD`, so its first slide must match `NORMAN`. |
 | `TETRIS12K` | Our 12K Tetris (`B:TETRIS /BX`): box on all four edges of 184x121. |
 | `TETRIS48`  | The 48KTP Tetris from the sister repo, as `B:TET48`: grey box to X 374. Skipped if that repo isn't beside this one. |
 | `SDIMAND`   | `D:SDIMAND`, the full Mandelbrot set (APU, 48KTP), unthrottled. |

@@ -1,22 +1,25 @@
 # Profile: cdos-sdi
 #
 # Cromemco CDOS 2.58 with the SDI colour-graphics card, two 48KTP
-# boards, and Cromemco's own 1980 SDI demonstration programs. Drive A
-# is the CDOS boot disk with the demos; drive B holds the SDI Graphics
-# Software (SDIBAS, PIXLOAD) and four pictures. The sdi-display window
-# starts with cpmemu. Auto-boots to the CDOS "A." prompt.
+# boards, and Cromemco's own SDI software. Drive A is the CDOS boot disk
+# with the 1980 demos; drive B holds the SDI Graphics Software (SDIBAS,
+# PIXLOAD) and four pictures; drive C holds MCAL, PRESENT and the C and
+# FORTRAN graphics libraries. The sdi-display window starts with cpmemu.
+# Auto-boots to the CDOS "A." prompt.
 #     cpmemu --profile cdos-sdi
 
 #: **************************************************************
 #: * cdos-sdi - Cromemco CDOS 2.58 with the SDI colour card
 #: *
 #: * CDOS boots by itself; its prompt is A. (a dot, not >).
-#: * The SDI window starts with it. Cromemco's 1980 demos:
+#: * The SDI window starts with it. Cromemco's SDI programs:
 #: *   A. WEATHER    A. MATH    A. HIROTL
 #: *   A. BATCH DEMO          (runs all three)
 #: *   A. B:            (log in to drive B, then:)
 #: *   B. PIXLOAD NORMAN.PXS  (also GULFBOWL LANDSCAP ZOM11)
 #: *   B. SDIBAS  then  ENTER "SDIDEMO.ASC"  then  RUN
+#: *   B. C:PRESENT SHOW.LST  (slide show; SPACE = next)
+#: *   A. C:MCAL              (test patterns; Ctrl-C exits)
 #: * To return to the MON> prompt press: <Ctrl>\
 #: * To exit CPMEMU type QUIT at MON>
 #: *   (on Windows <Ctrl><Break> also works)

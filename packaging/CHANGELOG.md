@@ -32,11 +32,14 @@ Cromemco SDI: now matches Cromemco's manual (see SDI_CONFORMANCE.md)
     will look scrambled in 1.8: the old program is in the snapshot.
     Run the program again from its disk.
   - New profile cdos-sdi: Cromemco CDOS 2.58 with the SDI and two 48KTP
-    boards, and two disks made from Cromemco's own SDI floppies. Drive
+    boards, and three disks made from Cromemco's own SDI floppies. Drive
     A has the 1980 demos WEATHER, MATH and HIROTL (BATCH DEMO runs all
     three); drive B has PIXLOAD with four pictures and SDI BASIC, with
-    a short example of ours, SDIDEMO.ASC. The welcome text lists the
-    commands.
+    two short files of ours, SDIDEMO.ASC and the slide list SHOW.LST;
+    drive C has MCAL (monitor calibration patterns), PRESENT (slide
+    shows), CNVFNT, the C and FORTRAN graphics libraries and Cromemco's
+    DOCUMENT.DOC. The welcome text lists the commands. Cromemco's FONT
+    editor is a Cromix program, so it is not included.
   - sdi-display --dump FILE writes the picture it was showing to a BMP
     when it exits.
   - New picture tests, cpmemu/tests/sdi/sdipic.py: Cromemco's programs,
