@@ -229,12 +229,12 @@ SCALE:  PUSH    BC
 ;---------------------------------------------------------------------
 ; PLOTPX - set one nybble.  HL = px (0..377), A = py (0..240),
 ;          colour in (COL).  page 0 banked in.  Clobbers A,B,C,HL.
-;   addr = 0x4300 + (px>>1)*0x100 + py ; hi nybble = left (even px).
+;   addr = 0x4300 + (px>>1)*0x100 + py ; lo nybble = left (even px).
 ;---------------------------------------------------------------------
 PLOTPX: LD      B,A             ; B = py
         LD      A,L
         AND     1
-        LD      C,A             ; C = parity (0 = left/hi, 1 = right/lo)
+        LD      C,A             ; C = parity (0 = left/lo, 1 = right/hi)
         SRL     H
         RR      L               ; HL = px>>1 = byte column (0..188)
         LD      A,43H
@@ -243,8 +243,8 @@ PLOTPX: LD      B,A             ; B = py
         LD      L,B             ; addr lo = py
         LD      A,C
         OR      A
-        JR      NZ,PPOD
-        LD      A,(COL)         ; even px -> upper nybble
+        JR      Z,PPEV
+        LD      A,(COL)         ; odd px -> upper nybble
         RLCA
         RLCA
         RLCA
@@ -255,7 +255,7 @@ PLOTPX: LD      B,A             ; B = py
         OR      C
         LD      (HL),A
         RET
-PPOD:   LD      A,(COL)         ; odd px -> lower nybble
+PPEV:   LD      A,(COL)         ; even px -> lower nybble
         LD      C,A
         LD      A,(HL)
         AND     0F0H

@@ -1,10 +1,14 @@
 # SDI test programs
 
-Hand-written M80 test programs for the Cromemco SDI graphics card.
-No period SDI software survived in any archive, so this is our own
-verification corpus (see [`SDI_CARD.md`](../../../SDI_CARD.md) §14).
-Each program is short and eyeball-verifiable; together they exercise
-every SDI feature in step with the S1-S8 implementation phases.
+Hand-written test programs for the Cromemco SDI graphics card, and
+`sdipic.py`, which runs them (and real programs) and checks the
+picture. Each program is short and eyeball-verifiable; together they
+exercise every SDI feature in step with the S1-S8 implementation phases.
+
+Period software does exist after all: Cromemco's 1980 SDI disks (IMD
+images, kept in the local-only `Cromemco\disks\IMD`) hold WEATHER,
+MATH, HIROTL and others. WEATHER is the reference test for the pixel
+order (see [`SDI_CONFORMANCE.md`](../../../SDI_CONFORMANCE.md)).
 
 The programs are based on the worked Examples 1-6 in Chapter 2 of the
 *Cromemco SDI Graphics Interface Manual*
@@ -24,14 +28,41 @@ Two flavours of test program:
 |----------------|-------|--------|
 | `SDISTAT.MAC`  | S1    | Card answers on ports 80-83; status port 82h scan-timing bits cycle. |
 | `sdibars.py`   | S3    | Colour map + nybble-48K buffer render 16 vertical colour bars (one per palette slot). **Done.** |
-| `sdihires.py`  | S5    | Bit-mapped 48K (754x482) - sub-pixel checkerboard. **Done.** |
-| `sdi12k.py`    | S5    | Nybble-mapped 12K (188x121) - colour bars proving 12K geometry. **Done.** |
+| `sdihires.py`  | S5    | Bit-mapped 48K (756x482) - sub-pixel checkerboard. **Done.** |
+| `sdi12k.py`    | S5    | Nybble-mapped 12K (184x121) - colour bars proving 12K geometry. **Done.** |
 | `sdifill.py`   | S6    | Auto-fill "copy pixel to the left" - nested filled boxes from their edges only. **Done.** |
 | `sdidual.py`   | S7    | Dual-resolution - nybble bars (left) + hi-res checker (right) via the control area. **Done.** |
 | `sdiwin.py`    | S8    | Window mode - two pages composited (green page-1 band through red page 0). **Done.** |
 | `sdi48ktp.py`  | T4    | 48KTP dual-port RAM coexistence - vram and 48K of main memory hold independent data at once (result byte 0x2000 = A5). **Done.** |
 | `SDIDUAL`      | S7    | Dual-resolution control area. *(TODO)* |
 | `SDIWIN`       | S8    | Two-buffer window mode. *(TODO)* |
+
+## sdipic.py - picture tests
+
+```
+python tests\sdi\sdipic.py              every case
+python tests\sdi\sdipic.py WEATHER      one case
+python tests\sdi\sdipic.py --update     store the new pictures as right
+```
+
+Each case boots cpmemu (`--no-autostart`, from `tests\boot\rt`) with the
+SDI pointed at port 13799, where `sdi-display --dump` listens under SDL's
+offscreen driver, so no window opens. The case types its commands, waits,
+and shuts cpmemu down; sdi-display writes the picture it was showing to
+`out\<case>.bmp` (and a `.png` beside it) and exits. So this tests the
+whole chain: the program, cpmemu's SDI card and memory, the stream and
+sdi-display's decoder.
+
+Most cases compare a hash with `sdipic.json`. The live Tetris cases
+check their `/BX` calibration box instead (all four sides drawn).
+
+| Case | What |
+|------|------|
+| `WEATHER`   | Cromemco's own demo (1980) on CDOS + two 48KTP boards. Needs `Cromemco\disks\sdi_demo_cdos258_8.dsk` (local); skipped without it. |
+| `TETRIS12K` | Our 12K Tetris (`B:TETRIS /BX`): box on all four edges of 184x121. |
+| `TETRIS48`  | The 48KTP Tetris from the sister repo, as `B:TET48`: grey box to X 374. Skipped if that repo isn't beside this one. |
+| `SDIMAND`   | `D:SDIMAND`, the full Mandelbrot set (APU, 48KTP), unthrottled. |
+| `sdibars` ... `sdi48ktp` | The bare-metal rigs below; `sdi48ktp` also checks its pass byte (2000h = A5). |
 
 ## sdibars.py (S3) - the first picture
 

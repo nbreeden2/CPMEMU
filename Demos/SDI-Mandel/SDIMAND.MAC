@@ -39,7 +39,7 @@ BNKMEM  EQU     01H             ; OUT 40h,01h -> main memory back
 
 ; 48K nybble frame buffer: base 4000h, image at 4300h, column-major
 ; (addr = 4300h + (bytecol<<8) + row).  Each byte = two horizontal
-; pixels (hi nybble = left).
+; pixels (lo nybble = left, hi = right: manual p. 32).
 NXPIX   EQU     378             ; horizontal pixels (2 per byte-column)
 NYPIX   EQU     241             ; visible rows
 MAXIT   EQU     63              ; escape-iteration limit
@@ -408,7 +408,7 @@ VEDL:   LD      B,A
 
 ; XORPX - XOR pixel (HL = px, B = py) nybble with 0F.  Self-erasing.
 XORPX:  LD      A,L
-        AND     1               ; parity: 0 even/left (hi), 1 odd/right (lo)
+        AND     1               ; parity: 0 even/left (lo), 1 odd/right (hi)
         LD      C,A
         SRL     H
         RR      L               ; HL = px>>1 = bytecol
@@ -418,12 +418,12 @@ XORPX:  LD      A,L
         LD      L,B             ; addr_lo = py
         LD      A,C
         OR      A
-        JR      NZ,XPOD
-        LD      A,(HL)          ; even: flip hi nybble
+        JR      Z,XPEV
+        LD      A,(HL)          ; odd: flip hi nybble
         XOR     0F0H
         LD      (HL),A
         RET
-XPOD:   LD      A,(HL)          ; odd: flip lo nybble
+XPEV:   LD      A,(HL)          ; even: flip lo nybble
         XOR     0FH
         LD      (HL),A
         RET
@@ -957,7 +957,7 @@ MOD15:  CP      15
 
 ;---------------------------------------------------------------------
 ; PUTPIX - plot colour A (0..15) at pixel (PX,PY).  bytecol = px>>1;
-;   addr = 4300h+(bytecol<<8)+py; even px = hi nybble, odd = lo.
+;   addr = 4300h+(bytecol<<8)+py; even px = lo nybble, odd = hi.
 ;---------------------------------------------------------------------
 PUTPIX: LD      C,A             ; save colour
         LD      HL,(PX)
@@ -973,8 +973,8 @@ PUTPIX: LD      C,A             ; save colour
         LD      L,A             ; addr_lo = py
         LD      A,(HL)          ; current byte
         BIT     0,B
-        JR      NZ,PPODD
-        AND     0FH             ; even: replace hi nybble
+        JR      Z,PPEVEN
+        AND     0FH             ; odd: replace hi nybble
         LD      D,A
         LD      A,C
         ADD     A,A
@@ -984,7 +984,7 @@ PUTPIX: LD      C,A             ; save colour
         OR      D
         LD      (HL),A
         RET
-PPODD:  AND     0F0H            ; odd: replace lo nybble
+PPEVEN: AND     0F0H            ; even: replace lo nybble
         OR      C
         LD      (HL),A
         RET

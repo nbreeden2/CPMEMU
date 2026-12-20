@@ -180,7 +180,7 @@ BLKC:   LD      HL,(BXC)
         JR      NZ,BLKR
         RET
 
-; ---- SDI primitives (page-0 banking; even x = upper nybble) ---------
+; ---- SDI primitives (page-0 banking; even x = lower nybble) ---------
 MYBIN:  LD      A,20H
         OUT     (40H),A
         RET
@@ -222,8 +222,8 @@ MWX:    LD      A,L
         LD      L,B
         LD      A,D
         OR      A
-        JR      NZ,MWOD
-        LD      A,C
+        JR      Z,MWEV              ; even x -> lower nybble (left)
+        LD      A,C                 ; odd x -> upper nybble (right)
         RLCA
         RLCA
         RLCA
@@ -234,7 +234,7 @@ MWX:    LD      A,L
         OR      D
         LD      (HL),A
         RET
-MWOD:   LD      A,(HL)
+MWEV:   LD      A,(HL)
         AND     0F0H
         OR      C
         LD      (HL),A

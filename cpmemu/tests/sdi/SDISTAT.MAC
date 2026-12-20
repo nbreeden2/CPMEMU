@@ -2,7 +2,8 @@
 ;
 ; Reads the SDI status port (82H) repeatedly and prints each byte as
 ; two hex digits, 16 samples per line, for 256 samples, then returns
-; to CP/M. The status bits are (low nybble): ODD HG VS VG. A stream
+; to CP/M. The status bits are (high nybble, D7-D4): VG VS HG ODD; the
+; low nybble is unused and reads 0 (manual p. 21). A stream
 ; that changes from sample to sample proves the card's wall-clock
 ; scan-timing generator is running - VG/HG toggle fast, VS pulses
 ; briefly at vertical blank, ODD alternates each field.

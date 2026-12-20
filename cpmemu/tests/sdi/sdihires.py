@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bare-metal Z80 high-resolution demo for the SDI S5 bring-up.
 
-Bit-mapped 48K mode (OUT 82h=C4h): 754x482, 1 bit per pixel, 2 colours
+Bit-mapped 48K mode (OUT 82h=C4h): 756x482, 1 bit per pixel, 2 colours
 (Colour Map slot 0 = background, slot 15 = foreground). Each byte is a
 4-wide x 2-tall block of sub-pixels (manual "Byte/Pixel Correspondence":
 top row bits 0,1,4,5; bottom row bits 2,3,6,7).

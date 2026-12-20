@@ -8,8 +8,10 @@ Area picks per-segment whether each 8-column segment is high-res
 This splits the screen left/right: the left two-thirds is nybble-mapped
 (four chunky 16-colour bars) and the right third is bit-mapped (a fine
 white/blue checkerboard). The control area selects it: control columns
-0-1 (segments 0-15 = image cols 3..130) are 0x00 = nybble; control
-column 2 (segments 16-23 = cols 131..191) is 0xFF = hi-res.
+0-1 (segments 0-15 = image cols 3..127) are 0x00 = nybble; control
+column 2 (segments 16-23 = cols 128..191) is 0xFF = hi-res. Segment k
+is the byte columns with col/8 == k, so segment 0 is only the 5 picture
+columns 3-7 (manual p. 33: 8 bytes each "except 1st").
 
 Bit-48K mode (OUT 82h=C4h), 754x482 raster. No CP/M: Intel HEX at
 ORG 0100h via ROM= + AUTOSTART. 48K layout: base 0x4000, image
@@ -54,14 +56,14 @@ def fill(dst, n, val):
 fill(0x4000, 0x200, 0x00)
 fill(0x4200, 0x100, 0xFF)
 
-# Left region = 4 nybble colour bars (cols 3..130, doubled nybble codes).
-fill(0x4300, 0x2000, 0x11)      # cols 3..34   red
-fill(0x6300, 0x2000, 0x22)      # cols 35..66  yellow
-fill(0x8300, 0x2000, 0x33)      # cols 67..98  green
-fill(0xA300, 0x2000, 0x44)      # cols 99..130 cyan
+# Left region = 4 nybble colour bars (cols 3..127, doubled nybble codes).
+fill(0x4300, 0x1F00, 0x11)      # cols 3..33   red
+fill(0x6200, 0x1F00, 0x22)      # cols 34..64  yellow
+fill(0x8100, 0x1F00, 0x33)      # cols 65..95  green
+fill(0xA000, 0x2000, 0x44)      # cols 96..127 cyan
 
-# Right region = bit-mapped checkerboard (cols 131..191 = 0xC300-0xFFFF).
-fill(0xC300, 0x3D00, 0x99)
+# Right region = bit-mapped checkerboard (cols 128..191 = 0xC000-0xFFFF).
+fill(0xC000, 0x4000, 0x99)
 
 # Colour Map.
 for i, (r, g, b) in enumerate(PAL):

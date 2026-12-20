@@ -155,11 +155,12 @@ static sdi_t sdi;
 #define SDI_HG_DUTY    0.81      /* visible horizontal fraction of a line */
 #define SDI_VS_PULSE_S 0.0003    /* VS high window at start of vblank */
 
-/* Status bit positions on port 82h IN. */
-#define SDI_ST_VG   0x01
-#define SDI_ST_VS   0x02
-#define SDI_ST_HG   0x04
-#define SDI_ST_ODD  0x08
+/* Status bit positions on port 82h IN, from the top bit: VG VS HG ODD,
+ * then four bits for future use (manual p. 21). */
+#define SDI_ST_VG   0x80
+#define SDI_ST_VS   0x40
+#define SDI_ST_HG   0x20
+#define SDI_ST_ODD  0x10
 
 static double sdi_elapsed_s(void) {
     LARGE_INTEGER now;
@@ -184,7 +185,7 @@ static uint8_t sdi_status(void) {
         fphase < vg_end + SDI_VS_PULSE_S)        st |= SDI_ST_VS;
     if (lphase < SDI_HG_DUTY * line_s)           st |= SDI_ST_HG;
     if (((uint64_t)(t / field_s)) & 1ull)        st |= SDI_ST_ODD;
-    return st;   /* upper four bits "FUTURE USE" = 0 */
+    return st;   /* low four bits "FUTURE USE" = 0 */
 }
 
 /* --------------------------------------------------------------- port I/O */

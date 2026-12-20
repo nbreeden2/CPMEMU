@@ -32,7 +32,7 @@ PIBIT   EQU     02H
 BNKPG0  EQU     20H             ; bank page 0 into 4000H-FFFFH
 BNKPG1  EQU     40H             ; bank page 1 into 4000H-FFFFH
 BNKMEM  EQU     01H             ; main memory back
-VGBIT   EQU     01H             ; VG status bit
+VGBIT   EQU     80H             ; VG status bit (D7, manual p. 21)
 YMAX    EQU     240
 
 ;--- SDIINIT: palette + enable + clear (falls into SDICLR with colour 0) --
@@ -155,7 +155,7 @@ WPSET:  CALL    SDIBIN
         JP      SDIBOUT
 
 ;--- WPSETB: same, but page 0 must ALREADY be banked in (batch plotting) --
-; addr = 4300H + (x>>1)*100H + y ; upper nybble = left pixel (even x).
+; addr = 4300H + (x>>1)*100H + y ; lower nybble = left pixel (even x).
 WPSETB: LD      C,A             ; C = colour
         LD      A,B             ; y in range?
         CP      YMAX+1
@@ -170,7 +170,7 @@ WPSETB: LD      C,A             ; C = colour
         RET     NC
 WPXOK:  LD      A,L
         AND     1
-        LD      D,A             ; D = parity (0 = left/hi nybble)
+        LD      D,A             ; D = parity (0 = left/lo nybble)
         SRL     H
         RR      L               ; HL = x>>1 = byte column
         LD      A,43H
@@ -179,8 +179,8 @@ WPXOK:  LD      A,L
         LD      L,B             ; addr lo = y
         LD      A,D
         OR      A
-        JR      NZ,WPOD
-        LD      A,C             ; even x -> upper nybble
+        JR      Z,WPEV
+        LD      A,C             ; odd x -> upper nybble
         RLCA
         RLCA
         RLCA
@@ -191,7 +191,7 @@ WPXOK:  LD      A,L
         OR      D
         LD      (HL),A
         RET
-WPOD:   LD      A,(HL)          ; odd x -> lower nybble
+WPEV:   LD      A,(HL)          ; even x -> lower nybble
         AND     0F0H
         OR      C
         LD      (HL),A
@@ -223,8 +223,8 @@ WXOK:   LD      A,L
         LD      L,B
         LD      A,D
         OR      A
-        JR      NZ,WXOD
-        LD      A,C             ; even x -> XOR upper nybble
+        JR      Z,WXEV
+        LD      A,C             ; odd x -> XOR upper nybble
         RLCA
         RLCA
         RLCA
@@ -234,7 +234,7 @@ WXOK:   LD      A,L
         XOR     D
         LD      (HL),A
         RET
-WXOD:   LD      A,(HL)          ; odd x -> XOR lower nybble
+WXEV:   LD      A,(HL)          ; even x -> XOR lower nybble
         XOR     C
         LD      (HL),A
         RET

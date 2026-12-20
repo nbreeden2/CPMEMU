@@ -88,7 +88,13 @@ static inline uint8_t mem_read(uint16_t addr) {
     /* 48KTP video RAM banked into 0x4000-0xFFFF hides everything there
      * (main memory, banks, ROM) - matches the real board. The low 16K
      * always falls through to normal memory (common). */
-    if (g_48ktp_page && addr >= 0x4000) return g_48ktp_page[addr - 0x4000];
+    if (g_48ktp_page) {
+        if (addr >= 0x4000) return g_48ktp_page[addr - 0x4000];
+        /* Low 16K while a 48KTP page is in: main memory (bank 0), even
+         * under Cromemco banking. The manual (pp. 34, 57) says only this
+         * 16K stays visible, and programs keep their code there. */
+        return g_mem[addr];
+    }
     if (g_cromemco_bank) {
         /* 64K banks. Reads always take the selected bank; the common
          * upper-32K copy lives there too (writes mirror it). */
@@ -119,7 +125,10 @@ static inline int mem_write(uint16_t addr, uint8_t val) {
         g_48ktp_dirty = 1;
         return 1;
     }
-    if (g_cromemco_bank) {
+    /* A 48KTP page is in: the low 16K is main memory (see mem_read), so
+     * skip the bank selection and use the checked write below. */
+    if (g_48ktp_page) {
+    } else if (g_cromemco_bank) {
         /* Common upper-32K: mirror the write to every bank so any bank
          * reads the same shared copy (z80pack's common model). */
         if (g_cromemco_common && addr >= 0x8000) {

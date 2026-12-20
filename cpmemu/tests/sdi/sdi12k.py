@@ -2,9 +2,9 @@
 """Bare-metal Z80 12K-mode demo for the SDI S5 bring-up.
 
 Nybble-mapped 12K mode (OUT 82h=81h: E, 12K, nybble, base bit A=1 ->
-0x4000). 188x121, 16 colours. The 12K buffer differs from 48K: columns
-are 128 bytes (stride 0x80, not 0x100), 256-byte control area, image
-columns 2..95. Draws 8 vertical colour bars to prove the geometry.
+0x4000). 184x121, 16 colours. The 12K buffer differs from 48K: columns
+are 128 bytes (stride 0x80, not 0x100), 384-byte control area (3
+columns, as 48K), image columns 3..94 (manual pp. 16-17). Draws 8 vertical colour bars to prove the geometry.
 
 No CP/M: emits an Intel HEX loaded at ORG 0100h via ROM= + AUTOSTART.
 """
@@ -39,7 +39,7 @@ PAL = [
 
 BASE   = 0x4000
 STRIDE = 0x80
-COL0   = 2                      # first image column (256-byte ctrl area)
+COL0   = 3                      # first image column (384-byte ctrl area)
 NROWS  = 128                    # bytes per column
 
 def fill_col(col, code):
@@ -58,9 +58,9 @@ for i, (r, g, b) in enumerate(PAL):
 MVI_A(0x81); OUT(0x82)
 MVI_A(0x00); OUT(0x83)
 
-# 8 vertical bars over 94 image columns (6 of 12 + 2 of 11 = 94).
-WIDTHS = [12] * 6 + [11] * 2
-assert sum(WIDTHS) == 94
+# 8 vertical bars over 92 image columns (4 of 12 + 4 of 11 = 92).
+WIDTHS = [12] * 4 + [11] * 4
+assert sum(WIDTHS) == 92
 col = COL0
 for b in range(8):
     code = ((b + 1) << 4) | (b + 1)     # colours 1..8, doubled nybble

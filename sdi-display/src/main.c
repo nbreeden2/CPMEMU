@@ -51,13 +51,16 @@
  * bytes per the current mode:
  *
  *   mode         buffer  columns  stride  rows  resolution
- *   nybble 12K   12K     94       0x80    121   188 x 121
+ *   nybble 12K   12K     92       0x80    121   184 x 121
  *   nybble 48K   48K     189      0x100   241   378 x 241
- *   bit    12K   12K     94       0x80    121   376 x 242
- *   bit    48K   189      0x100   241   756 x 482
+ *   bit    12K   12K     92       0x80    121   368 x 242
+ *   bit    48K   48K     189      0x100   241   756 x 482
  *
+ * Both sizes have 3 control columns (0-2) and the picture from column
+ * 3 (manual pp. 16-17: 12K picture = base+180h to base+6F00h).
  * Column-major: byte addr = base + col*stride + row. In nybble mode a
- * byte = 2 horizontal pixels (upper nybble = left). In bit mode a byte
+ * byte = 2 horizontal pixels, D3-D0 = left, D7-D4 = right (manual
+ * p. 32, "Byte/Pixel Correspondence"). In bit mode a byte
  * = a 4-wide x 2-tall block of 1bpp sub-pixels (BITMASK_X4 below), so
  * bit mode doubles both dimensions. 48K base = 0x4000; 12K base comes
  * from the B/A bits (0x0000/0x4000/0x8000/0xC000). */
@@ -132,6 +135,7 @@ static uint8_t  g_fb1[FB_SIZE];/* window-mode page 1 */
 static int      g_scene_dirty = 1;  /* re-decode the picture when set */
 static int      g_verbose = 0;      /* -v: log every MODE/RESET message */
 static int      g_keep = 0;         /* -k: keep window open on disconnect */
+static const char *g_dump = NULL;   /* --dump FILE: write the picture at exit */
 
 /* Expand a 4-bit intensity (0-15) to 8-bit (0,17,34,...,255). */
 static uint32_t rgb444(uint8_t r, uint8_t g, uint8_t b) {
@@ -160,8 +164,8 @@ static geom_t sdi_geom(uint8_t ctrl) {
         g.ncols = 189;   g.nrows  = 241;
     } else {                                /* 12K: base from B/A bits */
         g.base = (ctrl & 0x03) * 0x4000;    /* 0000/4000/8000/C000 */
-        g.stride = 0x80; g.col0 = 2;
-        g.ncols = 94;    g.nrows = 121;
+        g.stride = 0x80; g.col0 = 3;
+        g.ncols = 92;    g.nrows = 121;
     }
     if (g.bit) { g.w = g.ncols * 4; g.h = g.nrows * 2; }
     else       { g.w = g.ncols * 2; g.h = g.nrows;     }
@@ -179,6 +183,9 @@ static uint8_t fb_at(const geom_t *g, int col, int row) {
     return fb_get(g_fb, g, col, row);
 }
 
+/* Dual-resolution / window segment of a byte column (see decode()). */
+static int sdi_seg(int col) { return col >> 3; }
+
 /* Decode the current mode's image area into an ARGB pixel grid.
  *
  * Nybble: byte = 2 horizontal pixels through the Colour Map. Auto-Fill
@@ -187,12 +194,13 @@ static uint8_t fb_at(const geom_t *g, int col, int row) {
  * Bit: byte = a 4x2 block of 1bpp sub-pixels; 1 -> Colour Map slot 15,
  *   0 -> slot 0 (or slot 1 when the key-code bit C is set).
  *
- * Dual resolution (manual 2.6): when the bit option is on, the Control
- * Area picks per-segment whether each 8-column segment is hi-res (bit)
- * or normal (nybble), so both coexist. Segment k = image columns
- * [col0 + k*8 .. +7]; its control bit lives in control column k/8, bit
- * k&7 (bit order approximated - real software uniformly sets a whole
- * control column, so the exact bit-within-byte order is untested).
+ * Dual resolution (manual 2.6, p. 33): when the bit option is on, the
+ * Control Area picks per segment whether it is hi-res (bit) or normal
+ * (nybble), so both coexist. Segments are 8 byte columns, except the
+ * first: segment k = columns with col/8 == k, so segment 0 is the 5
+ * picture columns 3-7 (48K: 5 + 23 x 8 = 189; 12K: 12 segments, the
+ * last 7 wide). Its control bit is in control column k/8, bit k&7
+ * (column 0 bit 0 = the first segment).
  * The raster is always the hi-res grid; a nybble segment's two pixels
  * each fill a 2x2 sub-pixel block. */
 static void decode(uint32_t *pixels, const geom_t *g) {
@@ -204,7 +212,7 @@ static void decode(uint32_t *pixels, const geom_t *g) {
             for (int x = 0; x < g->w; x++) {
                 int col = g->col0 + (x >> 2);
                 uint8_t byte = fb_at(g, col, byterow);
-                int seg  = (col - g->col0) >> 3;         /* 8 cols/segment */
+                int seg  = sdi_seg(col);
                 uint8_t ctl = fb_at(g, seg >> 3, byterow);   /* control col */
                 int subx = x & 3, suby = y & 1;
                 uint32_t pix;
@@ -212,7 +220,7 @@ static void decode(uint32_t *pixels, const geom_t *g) {
                     uint8_t mask = BITMASK_X4[(suby << 2) | subx];
                     pix = g_palette[(byte & mask) ? one : zero];
                 } else {                                 /* nybble segment */
-                    uint8_t nyb = (subx < 2) ? (byte >> 4) : (byte & 0x0F);
+                    uint8_t nyb = (subx < 2) ? (byte & 0x0F) : (byte >> 4);
                     pix = g_palette[nyb];
                 }
                 pixels[y * g->w + x] = pix;
@@ -225,7 +233,7 @@ static void decode(uint32_t *pixels, const geom_t *g) {
             for (int x = 0; x < g->w; x++) {
                 int col = g->col0 + (x >> 1);
                 uint8_t byte = fb_at(g, col, y);
-                uint8_t nyb  = (x & 1) ? (byte & 0x0F) : (byte >> 4);
+                uint8_t nyb  = (x & 1) ? (byte >> 4) : (byte & 0x0F);
                 uint32_t c;
                 if (af && nyb == 0) {
                     c = left;                    /* copy pixel to the left */
@@ -249,7 +257,7 @@ static void decode_window(uint32_t *pixels, const geom_t *g) {
         int byterow = g->bit ? (y >> 1) : y;
         for (int x = 0; x < g->w; x++) {
             int col = g->col0 + (g->bit ? (x >> 2) : (x >> 1));
-            int seg = (col - g->col0) >> 3;
+            int seg = sdi_seg(col);
             uint8_t ctl = fb_get(g_fb, g, seg >> 3, byterow);  /* page-0 ctrl */
             int show_p1 = (ctl >> (seg & 7)) & 1;
             uint32_t pix;
@@ -261,13 +269,13 @@ static void decode_window(uint32_t *pixels, const geom_t *g) {
                     pix = g_palette[(byte & mask) ? one : zero];
                 } else {                             /* page 0: nybble 2x2 */
                     uint8_t byte = fb_get(g_fb, g, col, byterow);
-                    uint8_t nyb = (subx < 2) ? (byte >> 4) : (byte & 0x0F);
+                    uint8_t nyb = (subx < 2) ? (byte & 0x0F) : (byte >> 4);
                     pix = g_palette[nyb];
                 }
             } else {                                 /* both pages nybble */
                 const uint8_t *src = show_p1 ? g_fb1 : g_fb;
                 uint8_t byte = fb_get(src, g, col, byterow);
-                uint8_t nyb = (x & 1) ? (byte & 0x0F) : (byte >> 4);
+                uint8_t nyb = (x & 1) ? (byte >> 4) : (byte & 0x0F);
                 pix = g_palette[nyb];
             }
             pixels[y * g->w + x] = pix;
@@ -342,6 +350,47 @@ static int handle_msg(uint8_t cmd, const uint8_t *payload, uint16_t len) {
     }
 }
 
+/* --dump: decode the picture as it stands and write it as a 24-bit BMP,
+ * at the mode's own resolution (black when the display is off). For
+ * tests: run with SDL_VIDEO_DRIVER=offscreen and no window appears. */
+static int dump_bmp(const char *path) {
+    static uint32_t px[MAX_W * MAX_H];
+    geom_t g = sdi_geom(g_ctrl);
+    if (CTRL_E(g_ctrl)) {
+        if (CTRL2_IN(g_ctrl2)) decode_window(px, &g);
+        else                   decode(px, &g);
+    } else {
+        memset(px, 0, sizeof px);
+    }
+    FILE *f = fopen(path, "wb");
+    if (!f) { fprintf(stderr, "--dump: can't write %s\n", path); return 1; }
+    int rowb = (g.w * 3 + 3) & ~3;
+    uint32_t size = 54u + (uint32_t)rowb * g.h;
+    uint8_t h[54] = { 'B', 'M' };
+    #define PUT32(o, v) (h[o] = (uint8_t)(v), h[o+1] = (uint8_t)((v) >> 8), \
+                         h[o+2] = (uint8_t)((v) >> 16), h[o+3] = (uint8_t)((v) >> 24))
+    PUT32(2, size); PUT32(10, 54u); PUT32(14, 40u);
+    PUT32(18, (uint32_t)g.w); PUT32(22, (uint32_t)g.h);
+    h[26] = 1; h[28] = 24;
+    PUT32(34, (uint32_t)rowb * g.h);
+    #undef PUT32
+    fwrite(h, 1, sizeof h, f);
+    static uint8_t row[MAX_W * 3 + 4];
+    for (int y = g.h - 1; y >= 0; y--) {          /* BMP rows bottom-up */
+        memset(row, 0, (size_t)rowb);
+        for (int x = 0; x < g.w; x++) {
+            uint32_t c = px[y * g.w + x];
+            row[x*3]   = (uint8_t)c;                /* B */
+            row[x*3+1] = (uint8_t)(c >> 8);         /* G */
+            row[x*3+2] = (uint8_t)(c >> 16);        /* R */
+        }
+        fwrite(row, 1, (size_t)rowb, f);
+    }
+    fclose(f);
+    printf("picture written to %s (%dx%d)\n", path, g.w, g.h);
+    return 0;
+}
+
 /* ------------------------------------------------------------ main */
 
 static void try_attach_parent_console(void) {
@@ -368,6 +417,8 @@ int main(int argc, char **argv) {
             g_verbose = 1;
         } else if (strcmp(argv[i], "-k") == 0 || strcmp(argv[i], "--keep") == 0) {
             g_keep = 1;
+        } else if (strcmp(argv[i], "--dump") == 0 && i + 1 < argc) {
+            g_dump = argv[++i];
         } else {
             int p = atoi(argv[i]);
             if (p > 0 && p <= 65535) port = (uint16_t)p;
@@ -407,8 +458,10 @@ int main(int argc, char **argv) {
     static winpos_t wp;
     char wpkey[8];
     snprintf(wpkey, sizeof wpkey, "%u", (unsigned)port);
-    winpos_open(&wp, "sdi-display", wpkey, 0);
-    winpos_apply(&wp, win);
+    if (!g_dump) {                 /* a test run leaves the saved place alone */
+        winpos_open(&wp, "sdi-display", wpkey, 0);
+        winpos_apply(&wp, win);
+    }
 
     SDL_Renderer *ren = SDL_CreateRenderer(win, NULL);
     if (!ren) {
@@ -448,12 +501,12 @@ int main(int argc, char **argv) {
     while (running) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
-            winpos_event(&wp, &ev);
+            if (!g_dump) winpos_event(&wp, &ev);
             if (ev.type == SDL_EVENT_QUIT) running = 0;
             else if (ev.type == SDL_EVENT_KEY_DOWN &&
                      ev.key.key == SDLK_ESCAPE) running = 0;
         }
-        winpos_tick(&wp);
+        if (!g_dump) winpos_tick(&wp);
 
         if (csock == INVALID_SOCKET) {
             csock = accept(lsock, NULL, NULL);
@@ -565,13 +618,14 @@ int main(int argc, char **argv) {
         SDL_RenderPresent(ren);
     }
 
+    int rc = g_dump ? dump_bmp(g_dump) : 0;
     if (csock != INVALID_SOCKET) closesocket(csock);
     closesocket(lsock);
     SDL_DestroyTexture(tex);
     SDL_DestroyRenderer(ren);
-    winpos_close(&wp);
+    if (!g_dump) winpos_close(&wp);
     SDL_DestroyWindow(win);
     SDL_Quit();
     WSACleanup();
-    return 0;
+    return rc;
 }

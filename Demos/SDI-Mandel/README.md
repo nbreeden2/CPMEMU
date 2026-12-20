@@ -126,7 +126,7 @@ L80 SDIMAND,SDIMAND/N/E
   you watch the set build instead of waiting on black.
 - **Frame buffer.**  48K nybble mode: image at `4300h`, column-major
   (`addr = 4300h + (bytecol<<8) + row`), two horizontal pixels per byte
-  (high nybble = left).
+  (low nybble = left, as the manual's page 32 shows).
 - **Escape colouring.**  `ec = MAXIT - ITC` at escape; banded =
   `1 + (ec-1) mod 15`, smooth = `1 + (ec*15)/63`.  `MAXIT = 63`.
 - **View.**  Square pixels; re in `[-2.25, 0.75]` across 378 px, im

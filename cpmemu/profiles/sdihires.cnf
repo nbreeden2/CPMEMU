@@ -1,7 +1,7 @@
 # Profile: sdihires
 #
 # SDI S5 bit-mapped 48K high-resolution demo. Runs sdihires.hex
-# (tests/sdi/sdihires.py): 754x482, 1bpp, fills the image with 0x99 so
+# (tests/sdi/sdihires.py): 756x482, 1bpp, fills the image with 0x99 so
 # each 4x2 sub-pixel block is a checkerboard - a fine white-on-blue
 # high-res texture. If the bit ordering were wrong it would show
 # stripes, so the picture is self-checking.
