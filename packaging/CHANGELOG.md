@@ -3,7 +3,7 @@ CPMEMU changelog
 
 Newest first.
 
-## 1.8 - not released yet
+## 1.8 - 2026-12-20
 
 Cromemco SDI: now matches Cromemco's manual (see SDI_CONFORMANCE.md)
   An outside tester found that our SDI and our SDI programs agreed with
