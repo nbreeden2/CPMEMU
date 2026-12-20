@@ -3,6 +3,11 @@ CPMEMU changelog
 
 Newest first.
 
+## 1.8 - not released yet
+
+Cromemco SDI (see SDI_CONFORMANCE.md)
+  - Work in progress: the SDI is being made to match Cromemco's manual.
+
 ## 1.7 - 2026-12-19
 
 Linux (preview: tested under WSL only)
