@@ -3,6 +3,13 @@ CPMEMU changelog
 
 Newest first.
 
+## 1.9 - not released yet
+
+Cromemco SDI pictures (see PXS_TOOLS.md)
+  - Work in progress: PXSHOW, a CP/M program that shows Cromemco .PXS
+    pictures (one at a time or as a slide show), and pxsconv, which
+    turns ordinary pictures into .PXS files.
+
 ## 1.8 - 2026-12-20
 
 Cromemco SDI: now matches Cromemco's manual (see SDI_CONFORMANCE.md)

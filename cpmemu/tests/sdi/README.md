@@ -70,6 +70,33 @@ check their `/BX` calibration box instead (all four sides drawn).
 | `SDIMAND`   | `D:SDIMAND`, the full Mandelbrot set (APU, 48KTP), unthrottled. |
 | `sdibars` ... `sdi48ktp` | The bare-metal rigs below; `sdi48ktp` also checks its pass byte (2000h = A5). |
 
+## pxs.py and pxs_check.py - Cromemco's PXS pictures
+
+`pxs.py` is the reference code for Cromemco's compressed picture format
+(`.PXS`, made by PIXSAVE, shown by PIXLOAD and PRESENT); the format is
+in [`PXS_TOOLS.md`](../../../PXS_TOOLS.md). It decodes a file to the
+48K page, encodes a 48K page, and draws a page as sdi-display does. It
+is the yardstick for pxsconv and PXSHOW.
+
+```
+python tests\sdi\pxs.py info  NORMAN.PXS
+python tests\sdi\pxs.py png   NORMAN.PXS norman.png
+python tests\sdi\pxs.py raw   NORMAN.PXS norman.raw     the 48K page
+python tests\sdi\pxs.py pack  norman.raw NORMAN.PXS
+python tests\sdi\pxs_check.py              all checks (about 2 minutes)
+python tests\sdi\pxs_check.py --offline    no emulator
+```
+
+`pxs_check.py` first round-trips Cromemco's four pictures (read from
+`dist\Disks\CFDC\sdi_graphics_cdos_8.dsk`) and five synthetic pages
+(blank, colour bars, random noise, a gradient, bit mode), at automatic
+and forced run widths. Then the real test of the encoder: every file
+it wrote goes on a fresh 8" disk as drive C, and **Cromemco's own
+PIXLOAD 1.21** loads each one under CDOS in cpmemu. The page, Colour
+Map and 82h/83h bytes PIXLOAD leaves (from an emulator snapshot) must
+be what was encoded. Cromemco's four files are loaded too, as the
+control. The PIXLOAD part is skipped without the local CDOS disks.
+
 ## sdibars.py (S3) - the first picture
 
 Generates a bare-metal program that loads the palette, selects 48K
