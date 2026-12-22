@@ -1,0 +1,738 @@
+;=====================================================================
+; PXSHOW - shows Cromemco SDI pictures (.PXS files) under CP/M.
+;
+; A .PXS file is Cromemco's compressed SDI picture (PIXSAVE / PIXLOAD /
+; PRESENT, 1980-82): the whole 48K of a 48KTP page, 4000h-FFFFh, with
+; its Colour Map and mode. The format is in PXS_TOOLS.md; pxsconv
+; makes .PXS files from ordinary pictures.
+;
+;   PXSHOW [d:]NAME[.PXS] [/0] [/1] [/K] [/G] [/Q]
+;
+; The 48KTP page sits at 4000h-FFFFh. While it is switched in, CP/M's
+; BDOS (high memory) is switched out and only the low 16K stays, so
+; everything PXSHOW uses lives below 4000h: code, stack, decode tables
+; and an 8K file buffer. The file is decoded a buffer at a time; to
+; refill the buffer PXSHOW switches main memory back, reads, and
+; switches the page in again.
+;
+; Z80 (M80 .Z80 / L80), one module. Neil Breeden & Claude 2026.
+;=====================================================================
+        .Z80
+        CSEG
+
+;----- CP/M ----------------------------------------------------------
+BDOS    EQU     5
+TAILLN  EQU     0080H           ; command-tail length
+TAIL    EQU     0081H           ; command-tail text
+CR      EQU     0DH
+LF      EQU     0AH
+
+;----- Cromemco SDI + 48KTP ------------------------------------------
+SDICM1  EQU     80H             ; Colour Map byte 1  (RRRR CCCC)
+SDICM2  EQU     81H             ; Colour Map byte 2  (BBBB GGGG)
+SDICTL  EQU     82H             ; control OUT / status IN (VG VS HG ODD)
+SDICT2  EQU     83H             ; AF IN PI TP
+SDIBNK  EQU     40H             ; 48KTP bank select
+BNKPG0  EQU     20H             ; bank 5 = page 0
+BNKPG1  EQU     40H             ; bank 6 = page 1
+BNKMEM  EQU     01H             ; main memory back
+VSBIT   EQU     40H             ; status: vertical sync
+
+;----- fixed low-memory areas (all below 4000h) ------------------------
+; Each decode table is one 256-byte page, indexed by node number.
+SYMT    EQU     1000H           ; leaf -> symbol
+LCHILD  EQU     1100H           ; node -> left child
+LLEAF   EQU     1200H           ; node -> 1 if the left child is a leaf
+RCHILD  EQU     1300H           ; node -> right child
+RLEAF   EQU     1400H           ; node -> 1 if the right child is a leaf
+STKTOP  EQU     1600H           ; stack 1500h-15FFh
+BUF     EQU     1800H           ; file buffer
+BUFREC  EQU     64              ; 64 records = 8K: 1800h-37FFh
+HDRLEN  EQU     342H            ; PXS header
+PAGE    EQU     4000H           ; the 48KTP page
+; PXSHOW.COM must end below SYMT (build.bat checks its size).
+
+;=====================================================================
+START:  LD      SP,STKTOP
+        CALL    PARSE           ; name -> FCB, options
+        LD      DE,FCB
+        LD      C,15            ; open
+        CALL    BDOS
+        INC     A
+        JP      Z,ENOTF
+        CALL    PROBE           ; is there a 48KTP page here?
+        CALL    LOADP           ; decode into the page
+        CALL    SHOWP           ; Colour Map + 82h/83h
+        LD      A,(QUIET)
+        OR      A
+        JP      NZ,0
+        CALL    PRNAME
+        LD      DE,MSHOWN
+        CALL    PSTR
+        LD      A,(PAGEN)
+        ADD     A,'0'
+        CALL    PCHAR
+        LD      DE,CRLF
+        CALL    PSTR
+        JP      0               ; warm boot (SP is ours, not the CCP's)
+
+;=====================================================================
+; PARSE - the command tail: one picture name and /options.
+;=====================================================================
+PARSE:  LD      A,(TAILLN)      ; zero-terminate the tail
+        LD      L,A
+        LD      H,0
+        LD      DE,TAIL
+        ADD     HL,DE
+        LD      (HL),0
+        EX      DE,HL           ; HL = tail
+PLOOP:  LD      A,(HL)
+        CP      ' '
+        JR      NZ,PL1
+        INC     HL
+        JR      PLOOP
+PL1:    OR      A
+        JR      Z,PEND
+        CP      '/'
+        JR      Z,POPT
+        LD      A,(HAVEN)       ; a second name?
+        OR      A
+        JP      NZ,EUSAGE
+        CALL    PFNAME          ; HL -> FCB, HL past the name
+        LD      A,1
+        LD      (HAVEN),A
+        JR      PLOOP
+POPT:   INC     HL              ; letters after the '/'
+POL:    LD      A,(HL)
+        OR      A
+        JR      Z,PEND
+        CP      ' '
+        JR      Z,PLOOP
+        CP      '/'
+        JR      Z,POPT
+        CALL    UPPER
+        INC     HL
+        CP      '0'
+        JR      Z,PO0
+        CP      '1'
+        JR      Z,PO1
+        CP      'K'
+        JR      Z,POK
+        CP      'G'
+        JR      Z,POG
+        CP      'Q'
+        JR      Z,POQ
+        JP      EUSAGE
+PO0:    XOR     A
+        LD      (PAGEN),A
+        LD      A,BNKPG0
+        LD      (BANK),A
+        JR      POL
+PO1:    LD      A,1
+        LD      (PAGEN),A
+        LD      A,BNKPG1
+        LD      (BANK),A
+        JR      POL
+POK:    LD      A,1
+        LD      (KEEP),A
+        JR      POL
+POG:    LD      A,1
+        LD      (GREY),A
+        JR      POL
+POQ:    LD      A,1
+        LD      (QUIET),A
+        JR      POL
+PEND:   LD      A,(HAVEN)
+        OR      A
+        JP      Z,EUSAGE
+        RET
+
+; PFNAME - [d:]NAME[.EXT] at HL into FCB (no wildcards); .PXS if no
+; extension. HL ends on the character after the name.
+PFNAME: PUSH    HL              ; clear the FCB: drive 0, blank name
+        LD      HL,FCB
+        LD      (HL),0
+        INC     HL
+        LD      B,11
+PFB:    LD      (HL),' '
+        INC     HL
+        DJNZ    PFB
+        LD      B,24
+PFZ:    LD      (HL),0
+        INC     HL
+        DJNZ    PFZ
+        POP     HL
+        INC     HL              ; drive?
+        LD      A,(HL)
+        DEC     HL
+        CP      ':'
+        JR      NZ,PFN
+        LD      A,(HL)
+        CALL    UPPER
+        SUB     'A'-1
+        JP      Z,EBADN
+        CP      17
+        JP      NC,EBADN
+        LD      (FCB),A
+        INC     HL
+        INC     HL
+PFN:    LD      DE,FCB+1        ; name, up to 8
+        LD      B,8
+        CALL    PFPART
+        LD      A,(HL)
+        CP      '.'
+        JR      NZ,PFDEF
+        INC     HL
+        LD      DE,FCB+9        ; extension, up to 3
+        LD      B,3
+        CALL    PFPART
+        JR      PFEND
+PFDEF:  PUSH    HL              ; no extension: .PXS
+        LD      HL,DEFEXT
+        LD      DE,FCB+9
+        LD      BC,3
+        LDIR
+        POP     HL
+PFEND:  LD      A,(FCB+1)       ; a name is needed
+        CP      ' '
+        JP      Z,EBADN
+        LD      A,(HL)          ; and must end cleanly
+        OR      A
+        RET     Z
+        CP      ' '
+        RET     Z
+        CP      '/'
+        RET     Z
+        JP      EBADN
+
+; PFPART - copy up to B name characters from HL to DE (upper case).
+PFPART: LD      A,(HL)
+        CALL    DELIM
+        RET     Z
+        CP      '*'
+        JP      Z,EBADN
+        CP      '?'
+        JP      Z,EBADN
+        CALL    UPPER
+        LD      (DE),A
+        INC     HL
+        INC     DE
+        DJNZ    PFPART
+        LD      A,(HL)          ; too long?
+        CALL    DELIM
+        RET     Z
+        JP      EBADN
+
+; DELIM - Z if A ends a name part: 0 space . / :
+DELIM:  OR      A
+        RET     Z
+        CP      ' '
+        RET     Z
+        CP      '.'
+        RET     Z
+        CP      '/'
+        RET     Z
+        CP      ':'
+        RET
+
+UPPER:  CP      'a'
+        RET     C
+        CP      'z'+1
+        RET     NC
+        SUB     20H
+        RET
+
+;=====================================================================
+; PROBE - make sure the 48KTP page exists. With no board, OUT 40h
+; leaves main memory at 4000h, and decoding would overwrite CP/M.
+;=====================================================================
+PROBE:  LD      A,(PAGE)        ; main memory: keep its byte, mark 5Ah
+        LD      (SAVED),A
+        LD      A,5AH
+        LD      (PAGE),A
+        LD      A,(BANK)        ; the page: write A5h
+        OUT     (SDIBNK),A
+        LD      A,0A5H
+        LD      (PAGE),A
+        LD      A,BNKMEM        ; back: still 5Ah?
+        OUT     (SDIBNK),A
+        LD      A,(PAGE)
+        LD      B,A
+        LD      A,(SAVED)
+        LD      (PAGE),A
+        LD      A,B
+        CP      5AH
+        RET     Z
+        LD      DE,ENOPG
+        CALL    PSTR
+        LD      A,(PAGEN)
+        ADD     A,'0'
+        CALL    PCHAR
+        LD      DE,ENOPG2
+        JP      EXITE
+
+;=====================================================================
+; LOADP - read the header, build the tables, decode the picture into
+; the page, and copy its control bytes down to low memory.
+;=====================================================================
+LOADP:  CALL    RDBLK
+        CP      (HDRLEN+127)/128
+        JP      C,ESHORT
+        LD      A,(BUF)
+        CP      3
+        JP      NZ,EALG
+        LD      A,(BUF+2)       ; run width
+        CP      17
+        JP      NC,EBADH
+        LD      (RBITS),A
+        LD      A,(BUF+3)       ; escape symbol
+        LD      (ESCV),A
+        LD      (CPESC+1),A
+        LD      HL,BUF+4        ; symbols 1-255, then 0
+        LD      DE,SYMT+1
+        LD      BC,255
+        LDIR
+        LD      A,(BUF+103H)
+        LD      (SYMT),A
+        LD      HL,BUF+104H
+        LD      DE,LCHILD+1
+        LD      BC,255
+        LDIR
+        LD      HL,BUF+223H
+        LD      DE,RCHILD+1
+        LD      BC,255
+        LDIR
+        XOR     A
+        LD      (LCHILD),A
+        LD      (RCHILD),A
+        LD      HL,BUF+203H
+        LD      DE,LLEAF
+        CALL    XBITS
+        LD      HL,BUF+322H
+        LD      DE,RLEAF
+        CALL    XBITS
+
+        LD      A,(BANK)        ; the page in
+        OUT     (SDIBNK),A
+        EXX
+        LD      HL,PAGE         ; HL' = where the next byte goes
+        LD      C,0             ; C'  = the previous byte
+        EXX
+        LD      DE,BUF+HDRLEN   ; DE  = next data byte
+        LD      B,0             ; B   = bits left in C
+        CALL    DECODE
+
+        LD      HL,PAGE+0F1H    ; 82h, 83h
+        LD      DE,C82
+        LDI
+        LDI
+        LD      HL,PAGE+0F8H    ; red, green, blue nybbles
+        LD      DE,CMR
+        LD      BC,8
+        LDIR
+        LD      HL,PAGE+1F8H
+        LD      DE,CMG
+        LD      BC,8
+        LDIR
+        LD      HL,PAGE+2F8H
+        LD      DE,CMB
+        LD      BC,8
+        LDIR
+        LD      A,BNKMEM
+        OUT     (SDIBNK),A
+        RET
+
+; XBITS - 32 bytes of flags at HL (MSB first, nodes 1-255) -> one byte
+; per node at DE (node 0 = 0).
+XBITS:  XOR     A
+        LD      (DE),A
+        INC     DE
+        LD      B,255
+XBL:    LD      A,B             ; 255-B = this node's bit number
+        CPL
+        AND     7
+        JR      NZ,XB2
+        LD      C,(HL)          ; every 8th: the next byte
+        INC     HL
+XB2:    XOR     A
+        RLC     C
+        ADC     A,0
+        LD      (DE),A
+        INC     DE
+        DJNZ    XBL
+        RET
+
+;---------------------------------------------------------------------
+; DECODE - Huffman-coded byte differences, with runs, until the page
+; is full (HL' wraps to 0000h).
+;   Registers: L = tree node, DE = data pointer, B/C = bit reader,
+;   HL' = output, C' = previous byte.
+;---------------------------------------------------------------------
+DECODE:
+DLOOP:  LD      L,0FFH          ; root
+DBIT:   CALL    NBIT
+        JR      C,DRIGHT
+        LD      H,HIGH LLEAF
+        LD      A,(HL)
+        LD      H,HIGH LCHILD
+        JR      DSTEP
+DRIGHT: LD      H,HIGH RLEAF
+        LD      A,(HL)
+        LD      H,HIGH RCHILD
+DSTEP:  LD      L,(HL)          ; the child
+        OR      A
+        JR      Z,DBIT          ; inner node: next bit
+        LD      H,HIGH SYMT     ; leaf: its symbol
+        LD      A,(HL)
+CPESC:  CP      0               ; the escape (patched in LOADP)
+        JR      Z,DESC
+DPUT:   EXX                     ; byte = previous + symbol
+        ADD     A,C
+        LD      C,A
+        LD      (HL),A
+        INC     HL
+        LD      A,H
+        OR      L
+        EXX
+        JR      NZ,DLOOP
+        RET
+
+DESC:   LD      HL,0            ; escape: a count of RBITS bits
+        LD      A,(RBITS)
+        OR      A
+        JR      Z,DESC2
+DESC1:  LD      (RLEFT),A
+        CALL    NBIT
+        ADC     HL,HL
+        LD      A,(RLEFT)
+        DEC     A
+        JR      NZ,DESC1
+DESC2:  LD      A,H
+        OR      L
+        JR      NZ,DRUN
+        LD      A,(ESCV)        ; 0: the escape is a plain difference
+        JR      DPUT
+DRUN:   LD      A,H             ; a run: at least 2 (PIXLOAD's LDIR
+        OR      A               ; would copy 64K for 1)
+        JR      NZ,DRUN1
+        LD      A,L
+        CP      2
+        JP      C,EDATA
+DRUN1:  PUSH    HL
+        EXX
+        LD      E,C             ; E' = the byte to repeat
+        POP     BC              ; BC' = count
+        PUSH    HL
+        ADD     HL,BC           ; must not pass FFFFh
+        JR      NC,DRUN2
+        LD      A,H
+        OR      L
+        JP      NZ,EDATA
+DRUN2:  POP     HL
+        LD      A,E
+        LD      (HL),A
+        DEC     BC
+        LD      D,H
+        LD      E,L
+        INC     DE
+        LDIR
+        EX      DE,HL           ; HL' = after the run
+        LD      C,A
+        LD      A,H
+        OR      L
+        EXX
+        JR      NZ,DLOOP
+        RET
+
+; NBIT - next data bit into carry. Keeps HL.
+NBIT:   LD      A,B
+        OR      A
+        JR      NZ,NB1
+        CALL    NEXTB
+        LD      C,A
+        LD      B,8
+NB1:    DEC     B
+        SLA     C
+        RET
+
+; NEXTB - next data byte into A; refills the buffer when it runs out.
+NEXTB:  PUSH    HL
+        LD      HL,(FILLEND)
+        OR      A
+        SBC     HL,DE
+        CALL    Z,REFILL
+        POP     HL
+        LD      A,(DE)
+        INC     DE
+        RET
+
+; REFILL - main memory in, next block of the file, page back in.
+; Keeps every register (the BIOS may use any) except DE = BUF.
+REFILL: PUSH    AF
+        PUSH    BC
+        PUSH    HL
+        EXX
+        PUSH    BC
+        PUSH    DE
+        PUSH    HL
+        EXX
+        EX      AF,AF'
+        PUSH    AF
+        EX      AF,AF'
+        PUSH    IX
+        PUSH    IY
+        LD      A,BNKMEM
+        OUT     (SDIBNK),A
+        CALL    RDBLK
+        OR      A
+        JP      Z,EEOF
+        LD      A,(BANK)
+        OUT     (SDIBNK),A
+        POP     IY
+        POP     IX
+        EX      AF,AF'
+        POP     AF
+        EX      AF,AF'
+        EXX
+        POP     HL
+        POP     DE
+        POP     BC
+        EXX
+        POP     HL
+        POP     BC
+        POP     AF
+        LD      DE,BUF
+        RET
+
+; RDBLK - read up to BUFREC records into BUF. A = records read;
+; FILLEND = the end of what was read. Main memory must be in.
+RDBLK:  LD      HL,BUF
+        LD      B,0
+RBL:    PUSH    HL
+        PUSH    BC
+        EX      DE,HL
+        LD      C,26            ; set DMA
+        CALL    BDOS
+        LD      DE,FCB
+        LD      C,20            ; read sequential
+        CALL    BDOS
+        POP     BC
+        POP     HL
+        OR      A
+        JR      NZ,RBEND        ; end of file
+        INC     B
+        LD      DE,128
+        ADD     HL,DE
+        LD      A,B
+        CP      BUFREC
+        JR      C,RBL
+RBEND:  LD      (FILLEND),HL
+        LD      A,B
+        RET
+
+;=====================================================================
+; SHOWP - in vertical blank: the Colour Map (unless /K), then 82h, 83h.
+;=====================================================================
+SHOWP:  LD      A,(C83)         ; show the page we loaded: PI = page
+        AND     0FDH
+        LD      B,A
+        LD      A,(PAGEN)
+        ADD     A,A
+        OR      B
+        LD      (C83),A
+        CALL    VBWAIT
+        LD      A,(KEEP)
+        OR      A
+        JR      NZ,SHCTL
+        LD      C,0             ; slot
+SMLP:   LD      A,(GREY)
+        OR      A
+        JR      Z,SMFILE
+        LD      A,C             ; grey: slot = intensity
+        ADD     A,A
+        ADD     A,A
+        ADD     A,A
+        ADD     A,A
+        OR      C
+        OUT     (SDICM1),A
+        OUT     (SDICM2),A
+        JR      SMNEXT
+SMFILE: LD      A,C             ; byte C/2, nybble C AND 1
+        SRL     A
+        LD      E,A
+        LD      D,0
+        LD      HL,CMR
+        ADD     HL,DE
+        LD      A,(HL)
+        CALL    NYB
+        ADD     A,A
+        ADD     A,A
+        ADD     A,A
+        ADD     A,A
+        OR      C
+        OUT     (SDICM1),A      ; red + slot
+        LD      HL,CMG
+        ADD     HL,DE
+        LD      A,(HL)
+        CALL    NYB
+        LD      B,A
+        LD      HL,CMB
+        ADD     HL,DE
+        LD      A,(HL)
+        CALL    NYB
+        ADD     A,A
+        ADD     A,A
+        ADD     A,A
+        ADD     A,A
+        OR      B
+        OUT     (SDICM2),A      ; blue + green
+SMNEXT: INC     C
+        LD      A,C
+        CP      16
+        JR      C,SMLP
+SHCTL:  LD      A,(C82)
+        OUT     (SDICTL),A
+        LD      A,(C83)
+        OUT     (SDICT2),A
+        RET
+
+; NYB - slot C's nybble of A: low for even slots, high for odd.
+NYB:    BIT     0,C
+        JR      Z,NYB1
+        RRCA
+        RRCA
+        RRCA
+        RRCA
+NYB1:   AND     0FH
+        RET
+
+; VBWAIT - wait for the start of vertical sync (gives up after 64K
+; reads, so a missing card can't hang it).
+VBWAIT: LD      HL,0
+VW1:    IN      A,(SDICTL)
+        AND     VSBIT
+        JR      Z,VW2
+        DEC     HL
+        LD      A,H
+        OR      L
+        JR      NZ,VW1
+        RET
+VW2:    LD      HL,0
+VW3:    IN      A,(SDICTL)
+        AND     VSBIT
+        RET     NZ
+        DEC     HL
+        LD      A,H
+        OR      L
+        JR      NZ,VW3
+        RET
+
+;=====================================================================
+; console
+;=====================================================================
+PSTR:   LD      C,9
+        JP      BDOS
+
+PCHAR:  LD      E,A
+        LD      C,2
+        JP      BDOS
+
+; PRNAME - the file name from the FCB, e.g. B:NORMAN.PXS
+PRNAME: LD      A,(FCB)
+        OR      A
+        JR      Z,PRN1
+        ADD     A,'A'-1
+        CALL    PCHAR
+        LD      A,':'
+        CALL    PCHAR
+PRN1:   LD      HL,FCB+1
+        LD      B,8
+        CALL    PRPART
+        LD      A,'.'
+        CALL    PCHAR
+        LD      HL,FCB+9
+        LD      B,3
+PRPART: LD      A,(HL)
+        AND     7FH
+        CP      ' '
+        RET     Z
+        PUSH    HL
+        PUSH    BC
+        CALL    PCHAR
+        POP     BC
+        POP     HL
+        INC     HL
+        DJNZ    PRPART
+        RET
+
+;=====================================================================
+; errors: main memory back, say what went wrong, warm boot
+;=====================================================================
+EUSAGE: LD      DE,MUSAGE
+        JR      EXITE
+EBADN:  LD      DE,MBADN
+        JR      EXITE
+ENOTF:  CALL    PRNAME
+        LD      DE,MNOTF
+        JR      EXITE
+ESHORT: LD      DE,MSHORT
+        JR      EXITE
+EALG:   LD      DE,MALG
+        JR      EXITE
+EBADH:  LD      DE,MBADH
+        JR      EXITE
+EEOF:   LD      DE,MEOF
+        JR      EXITE
+EDATA:  LD      DE,MDATA
+EXITE:  LD      A,BNKMEM
+        OUT     (SDIBNK),A
+        LD      SP,STKTOP
+        CALL    PSTR
+        JP      0
+
+;=====================================================================
+; text
+;=====================================================================
+MUSAGE: DB      'PXSHOW 1.0 - shows a Cromemco SDI picture (.PXS)',CR,LF
+        DB      'Usage: PXSHOW [d:]NAME[.PXS] [/options]',CR,LF
+        DB      '  /0  load into page 0 (the default)',CR,LF
+        DB      '  /1  load into page 1 (the second 48KTP board)',CR,LF
+        DB      '  /K  keep the Colour Map now loaded',CR,LF
+        DB      '  /G  grey Colour Map',CR,LF
+        DB      '  /Q  quiet',CR,LF,'$'
+MSHOWN: DB      ': shown on page $'
+CRLF:   DB      CR,LF,'$'
+MBADN:  DB      'PXSHOW: not a file name (PXSHOW alone for help)',CR,LF,'$'
+MNOTF:  DB      ': file not found',CR,LF,'$'
+MSHORT: DB      'PXSHOW: not a PXS picture (too short)',CR,LF,'$'
+MALG:   DB      'PXSHOW: not a PXS picture (unknown algorithm)',CR,LF,'$'
+MBADH:  DB      'PXSHOW: not a PXS picture (bad header)',CR,LF,'$'
+MEOF:   DB      CR,LF,'PXSHOW: the file ends inside the picture',CR,LF,'$'
+MDATA:  DB      CR,LF,'PXSHOW: bad picture data',CR,LF,'$'
+ENOPG:  DB      'PXSHOW: no 48KTP page $'
+ENOPG2: DB      ' (SDI_48KTP in the profile?)',CR,LF,'$'
+DEFEXT: DB      'PXS'
+
+;=====================================================================
+; variables
+;=====================================================================
+BANK:   DB      BNKPG0          ; OUT 40h value for the page
+PAGEN:  DB      0               ; 0 or 1
+KEEP:   DB      0               ; /K
+GREY:   DB      0               ; /G
+QUIET:  DB      0               ; /Q
+HAVEN:  DB      0               ; a name was given
+SAVED:  DB      0               ; PROBE's main-memory byte
+RBITS:  DB      0               ; run-count width
+RLEFT:  DB      0
+ESCV:   DB      0
+FILLEND: DW     BUF
+C82:    DB      0               ; the picture's 82h, 83h
+C83:    DB      0
+CMR:    DS      8               ; its Colour Map nybbles
+CMG:    DS      8
+CMB:    DS      8
+FCB:    DS      36
+
+        END     START
+

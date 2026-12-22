@@ -1,6 +1,6 @@
 # PXS pictures on CP/M (plan for 1.9)
 
-Status: 2026-12-22. Steps 0-2 done; step 3 (PXSHOW, one picture) next.
+Status: 2026-12-22. Steps 0-3 done; step 4 (PXSHOW slide show) next.
 
 ## What we are making
 
@@ -153,7 +153,23 @@ Checks: same output as the Python encoder for the same picture and
 settings; `-d` of the four Cromemco files gives the same pictures
 sdipic gets from the emulator.
 
-### Step 3 - PXSHOW, one picture
+### Step 3 - PXSHOW, one picture (done)
+
+**Done** (2026-12-22): `Demos/SDI-PXS/` (PXSHOW.MAC, build.bat via
+CPMEMUTK, README.md). PXSHOW.COM is 1,775 bytes. Besides the options
+below it has `/0` and `/Q` (quiet), and checks the 48KTP page exists
+before decoding (else it would decode over CP/M). Tested by
+`cpmemu/tests/sdi/pxshow_check.py`: under IMSAI CP/M with two 48KTP
+boards (eight pictures byte-exact, /1 /G /K /Q, eight error cases
+with CP/M surviving each), with one board (/1 refuses), and under
+CDOS. At 4 MHz under CDOS: NORMAN 3.7 s (Cromemco's PIXLOAD 1.21:
+14.7 s), GULFBOWL 12.7 s (PIXLOAD 9.1 s); the decoder could be made
+faster if that matters.
+
+Found on the way, not ours: Cromemco's PIXLOAD **0.29** (cdos-sdi
+drive A, the one PRESENT runs) never finishes with `CPU_SPEED = 4`; it
+starts by timing a loop against TUART timer interrupts. Unthrottled
+(the cdos-sdi profile sets no CPU_SPEED) it works. Not looked into.
 
 ```
 PXSHOW NORMAN           .PXS is assumed; picture stays up, back to CP/M

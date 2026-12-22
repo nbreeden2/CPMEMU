@@ -101,6 +101,13 @@ control. The PIXLOAD part is skipped without the local CDOS disks.
 against `pxs.py`: byte-identical files for the same page, `-d` drawing
 what `pxs.render` draws, and each conversion option doing what it says.
 
+`pxshow_check.py` runs PXSHOW (`Demos\SDI-PXS`) in cpmemu: under IMSAI
+CP/M with two 48KTP boards (every picture, /1 /G /K /Q, and eight error
+cases, each followed by a DIR to show CP/M survived), with one board
+(/1 must refuse rather than decode over CP/M), and under CDOS. After
+each picture an emulator snapshot gives the SDI's pages, Colour Map and
+82h/83h, which must match `pxs.py`. Skipped if PXSHOW.COM isn't built.
+
 ## sdibars.py (S3) - the first picture
 
 Generates a bare-metal program that loads the palette, selects 48K

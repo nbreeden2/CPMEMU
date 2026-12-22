@@ -1,0 +1,29 @@
+# build.tks - CPMEMUTK build for PXSHOW.COM (single Z80 module).
+# Bare lines are CP/M commands; .verbs control the runner.
+# Drive A: = qpm22d01 (CP/M system).  Drive B: = src.unpacked
+# (M80.COM + L80.COM + PXSHOW.MAC staged by build.bat).
+# Exit codes: 0 OK, 1 tool error, 66 missing file.
+
+.PRINT === PXSHOW assemble + link ===
+B:
+.EXIST B:PXSHOW.MAC : PXSHOW.MAC not staged on B:
+
+# Clean build: drop stale outputs so a failure can't ship an old artifact.
+ERA PXSHOW.REL
+ERA PXSHOW.COM
+
+.PRINT --- Assembling PXSHOW ---
+M80 =PXSHOW
+.CHECKNOT "*"
+.CHECK    "No Fatal error"
+.WARN     "warning"
+.EXIST    B:PXSHOW.REL : M80 produced no PXSHOW.REL
+
+.PRINT --- Linking PXSHOW.COM ---
+L80 PXSHOW,PXSHOW/N/E
+.CHECKNOT "*"
+.CHECKNOT "?"
+.EXIST    B:PXSHOW.COM : L80 produced no PXSHOW.COM
+
+.PRINT === BUILD OK ===
+.EXIT 0
