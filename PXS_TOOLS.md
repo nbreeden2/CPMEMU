@@ -243,7 +243,12 @@ drive B `sdi_pxs_cpm_8.dsk` (via a new `CFDC.disks-sdi.cnf`), cdos-sdi
 drive C gets PXSHOW.COM; both welcome texts name PXSHOW. Our own
 pictures (answer to open question 1, for now): nine drawn by
 `Demos/SDI-PXS/pictures/makepics.py`; Neil is converting Christmas
-photos to add. `Demos/SDI-PXS/make_disks.py` makes all the disks.
+photos to add. Added the same day: 52 vintage Christmas cards, public
+domain from publicdomainpictures.net (Neil, 2026-12-22; one duplicate
+removed; the JPEGs are not in git), by `pictures/makexmas.py` ->
+`pictures/xmas/XMAS01-XMAS52.PXS`, on hd-SDI in user 15 with XMAS.LST
+and a PXSHOW.COM; credited in `packaging/licenses/PICTURES.txt`; sdipic
+PXCARDS. `Demos/SDI-PXS/make_disks.py` makes all the disks.
 Tests: sdipic PXNORMAN (same picture as PIXLOAD's NORMAN), PXXMAS,
 PXSLIDES (two-page flip); boot_smoke imsai-sdi (new), cromemco-sdi and
 cdos-sdi look for the files.

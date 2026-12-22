@@ -1,0 +1,19 @@
+SDI pictures (.PXS) on the bundled disks
+========================================
+
+The Cromemco SDI pictures shown by PXSHOW come from three places:
+
+  Christmas cards  disks\FIF\hd-SDI.unpacked, user area 15 (XMAS01.PXS
+                   on). Vintage Christmas cards, public domain, from
+                   Public Domain Pictures:
+                   https://www.publicdomainpictures.net/en/hledej.php?hleda=christmas
+                   Converted to PXS with pxsconv.
+
+  Our own          XMASTREE SNOWFLAK MANDEL JULIA PLASMA HILLS SPIRO MOIRE
+                   COLOURS: drawn for CPMEMU by
+                   Demos/SDI-PXS/pictures/makepics.py. Public domain, like
+                   the rest of CPMEMU (see CPMEMU.txt).
+
+  Cromemco         NORMAN GULFBOWL LANDSCAP ZOM11: Cromemco's own sample
+                   pictures (1980-82), from the Cromemco SDI Graphics
+                   Software disk, shipped as the cdos-sdi disks are.

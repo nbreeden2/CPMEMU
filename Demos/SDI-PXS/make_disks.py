@@ -8,6 +8,7 @@ pictures). It writes:
   hd-SDI.unpacked   the IMSAI hard disk (drive I: of the imsai-sdi
                     profile), with diskmap-sdi.json beside it:
                       user 0: PXSHOW.COM, PXSHOW.DOC, the pictures, lists
+                      user 15: the Christmas cards, XMAS.LST, PXSHOW.COM
                       user 1: PXSHOW.MAC, M80.COM, L80.COM
   sdi_pxs_cpm_8.dsk drive B: of the cromemco-sdi profile (8" SSSD):
                     PXSHOW.COM, PXSHOW.DOC, the pictures, lists
@@ -79,6 +80,11 @@ with pxsconv, which comes with CPMEMU for Windows and Linux.
 """
 
 DOC_SRC = DOC + """
+Christmas: user area 15 holds vintage Christmas cards (XMAS01.PXS on,
+public domain, from publicdomainpictures.net), with PXSHOW itself:
+  USER 15
+  PXSHOW XMAS.LST /D8 /L    a Christmas slide show, 8 seconds a card
+
 The source is in user area 1: PXSHOW.MAC (Z80), with M80 and L80 to
 build it. To build:
   USER 1
@@ -140,11 +146,21 @@ def main():
         pics[n + ".PXS"] = need(os.path.join(HERE, "pictures", "out", n + ".PXS"))
     lists = {"SHOW.LST": lst(CROMEMCO + OURS), "CROMEMCO.LST": lst(CROMEMCO),
              "OURS.LST": lst(OURS)}
+    # The Christmas cards (pictures/makexmas.py): the hard disk only, user 15
+    out = os.path.join(HERE, "pictures", "xmas")
+    cards = sorted(f[:-4] for f in (os.listdir(out) if os.path.isdir(out) else [])
+                   if len(f) == 10 and f.startswith("XMAS") and f[4:6].isdigit()
+                   and f.endswith(".PXS"))
+    if not cards:
+        raise SystemExit("no XMASnn.PXS in pictures/xmas (pictures/makexmas.py)")
+    xmas = {n + ".PXS": need(os.path.join(out, n + ".PXS")) for n in cards}
 
     user0 = {"PXSHOW.COM": com, "PXSHOW.DOC": text(DOC_SRC)}
     user0.update(pics)
     user0.update(lists)
     user1 = {"PXSHOW.MAC": mac, "M80.COM": m80, "L80.COM": l80}
+    user15 = {"PXSHOW.COM": com, "XMAS.LST": lst(cards)}
+    user15.update(xmas)
     floppy = {"PXSHOW.COM": com, "PXSHOW.DOC": text(DOC)}
     floppy.update(pics)
     floppy.update(lists)
@@ -159,7 +175,7 @@ def main():
         shutil.rmtree(hd, ignore_errors=True)
         for u in range(16):
             os.makedirs(os.path.join(hd, str(u)))
-        for u, files in ((0, user0), (1, user1)):
+        for u, files in ((0, user0), (1, user1), (15, user15)):
             for n, d in files.items():
                 open(os.path.join(hd, str(u), n), "wb").write(d)
         open(os.path.join(fif, "diskmap-sdi.json"), "w").write(DISKMAP)
@@ -167,7 +183,8 @@ def main():
         os.makedirs(cfdc, exist_ok=True)
         open(os.path.join(cfdc, CPMDISK), "wb").write(cpmdisk)
         open(os.path.join(cfdc, TOOLS), "wb").write(tools_img)
-        print(f"{root}: {HD} ({len(user0)} + {len(user1)} files), {CPMDISK}, {TOOLS}")
+        print(f"{root}: {HD} (users 0/1/15: {len(user0)}/{len(user1)}/{len(user15)}"
+              f" files), {CPMDISK}, {TOOLS}")
     print(f"{CPMDISK}: {sum((len(d) + 1023) // 1024 for d in floppy.values())}K of 241K")
 
 

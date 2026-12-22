@@ -70,6 +70,7 @@ check their `/BX` calibration box instead (all four sides drawn).
 | `SDIMAND`   | `D:SDIMAND`, the full Mandelbrot set (APU, 48KTP), unthrottled. |
 | `PXNORMAN`  | Our `PXSHOW NORMAN` from `I:` (`hd-SDI.unpacked`, the imsai-sdi drive map): must be the same picture as the `NORMAN` case (Cromemco's PIXLOAD). |
 | `PXXMAS`    | `PXSHOW XMASTREE`, one of our own pictures (`Demos\SDI-PXS\pictures`): must be exactly what `pxs.py` draws for the file. |
+| `PXCARDS`   | `PXSHOW XMAS.LST` in user 15, then SPACE: the second Christmas card (a scan through pxsconv), checked against `pxs.py`. |
 | `PXSLIDES`  | `PXSHOW CROMEMCO.LST`, then SPACE: GULFBOWL, loaded ahead into page 1, shown by the flip; checked against `pxs.py` the same way. |
 | `sdibars` ... `sdi48ktp` | The bare-metal rigs below; `sdi48ktp` also checks its pass byte (2000h = A5). |
 

@@ -20,3 +20,8 @@ PXSHOW.COM
 
 # pictures/makepics.py output (made again from the script)
 pictures/out/
+
+# Neil's Christmas cards (public domain, publicdomainpictures.net) and
+# pictures/makexmas.py's output from them
+pictures/Christmas/
+pictures/xmas/

@@ -68,11 +68,13 @@ CASES = {
     "GameNight":    CPM_IMSAI[:2],
     "dazzler":      CPM_IMSAI,
     # SDI + two 48KTP + APU; I: = hd-SDI: PXSHOW and pictures in user 0,
-    # its source (and M80/L80) in user 1.
+    # its source (and M80/L80) in user 1, the Christmas cards in user 15.
     "imsai-sdi":    CPM_IMSAI + [("I:\r", r"I>", 10),
                                  ("DIR\r", r"XMASTREE[\s\S]*I>", 20),
                                  ("USER 1\r", r"I1>", 10),
-                                 ("DIR\r", r"PXSHOW\s*\.MAC[\s\S]*I1>", 20)],
+                                 ("DIR\r", r"PXSHOW\s*\.MAC[\s\S]*I1>", 20),
+                                 ("USER 15\r", r"I15>", 10),
+                                 ("DIR\r", r"XMAS52\s*\.PXS[\s\S]*I15>", 20)],
     "mandel":       CPM_IMSAI,
     "altair":       [("GO F800\r", r"\*", 10), ("BOOT\r", r"A>", 40),
                      ("DIR\r", r"A>", 20)],

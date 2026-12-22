@@ -129,12 +129,21 @@ made into a `.PXS` with pxsconv (`--stretch --dither none --palette`),
 then checked: decoded and drawn again it must be exactly what was
 drawn. They go to `pictures/out/` (not in git).
 
-`make_disks.py` (after `build.bat` and `makepics.py`) puts it all on the
+`pictures/makexmas.py` converts the vintage Christmas cards in
+`pictures/Christmas/` (52 JPEGs, public domain, from
+[Public Domain Pictures](https://www.publicdomainpictures.net/en/hledej.php?hleda=christmas);
+not in git) to `XMAS01.PXS` ... `XMAS52.PXS` in their own folder,
+`pictures/xmas/`, with pxsconv's defaults (whole card, 16 colours,
+Floyd-Steinberg); `xmas/XMAS.TXT` says which card is which. One card is
+a progressive JPEG that pxsconv's reader (stb_image) refuses; the
+script reads such files with Pillow and hands pxsconv a PNG.
+
+`make_disks.py` (after `build.bat`, `makepics.py` and `makexmas.py`) puts it all on the
 shipped disks, in `dist\Disks` and `cpmemu\build\disks`:
 
 | Disk | Profile | What |
 |---|---|---|
-| `FIF\hd-SDI.unpacked` | imsai-sdi, drive I: | user 0: PXSHOW.COM, PXSHOW.DOC, Cromemco's four pictures and our nine, SHOW.LST (all), CROMEMCO.LST, OURS.LST; user 1: PXSHOW.MAC, M80.COM, L80.COM |
+| `FIF\hd-SDI.unpacked` | imsai-sdi, drive I: | user 0: PXSHOW.COM, PXSHOW.DOC, Cromemco's four pictures and our nine, SHOW.LST (those 13), CROMEMCO.LST, OURS.LST; user 1: PXSHOW.MAC, M80.COM, L80.COM; user 15: the 52 Christmas cards, XMAS.LST and a PXSHOW.COM (CP/M 2.2 runs only the current user's programs) |
 | `FIF\diskmap-sdi.json` | imsai-sdi | A: CP/M, B: SDI-Tetris, D: SDI-Mandel, I: hd-SDI |
 | `CFDC\sdi_pxs_cpm_8.dsk` | cromemco-sdi, drive B: | user 0 of the above, on an 8" disk |
 | `CFDC\sdi_tools_cdos_8.dsk` | cdos-sdi, drive C: | Cromemco's tools disk gains PXSHOW.COM |

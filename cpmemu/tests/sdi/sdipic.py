@@ -180,12 +180,12 @@ IMSAI_SDI = ("SDI_48KTP = 2\n"
              + IMSAI_BASE.replace("diskmap.json", "diskmap-sdi.json"))
 
 
-def is_pxs(name):
+def is_pxs(name, user=0):
     """The picture must be exactly what pxs.py draws for NAME.PXS in HD_SDI."""
     def check(w, h, rgb):
         import pxs
-        want = pxs.render(pxs.decode(open(os.path.join(HD_SDI, name + ".PXS"),
-                                          "rb").read()))
+        path = os.path.join(os.path.dirname(HD_SDI), str(user), name + ".PXS")
+        want = pxs.render(pxs.decode(open(path, "rb").read()))
         if (w, h) != want[:2]:
             return f"picture is {w}x{h}, want {want[0]}x{want[1]}"
         bad = sum(1 for i in range(0, len(rgb), 3) if rgb[i:i + 3] != want[2][i:i + 3])
@@ -220,6 +220,17 @@ CASES["PXSLIDES"] = {
                            (" ", r"2/4  GULFBOWL\.PXS", 30)],
     "settle": 2,
     "check": is_pxs("GULFBOWL"),
+}
+# The Christmas cards (pictures/makexmas.py, photos through pxsconv):
+# XMAS.LST (user 15) and its second card, after a flip.
+CASES["PXCARDS"] = {
+    "profile": IMSAI_SDI,
+    "steps": IMSAI_BOOT + [("I:\r", r"I>", 10), ("USER 15\r", r"I15>", 10),
+                           ("PXSHOW XMAS.LST\r", r"1/52  XMAS01\.PXS", 120),
+                           (None, r"", 20),
+                           (" ", r"2/52  XMAS02\.PXS", 30)],
+    "settle": 2,
+    "check": is_pxs("XMAS02", user=15),
 }
 
 # The bare-metal rigs (tests\sdi\<name>.py -> Intel HEX run from ROM=),

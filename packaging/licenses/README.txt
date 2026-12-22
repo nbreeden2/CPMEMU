@@ -9,6 +9,8 @@ the package. Files in this folder:
   SDL3.txt        - SDL3.dll (zlib license)
   frontpanel.txt  - frontpanel-display's panel library and artwork (z80pack)
   stb.txt         - stb_image / stb_image_write inside pxsconv (public domain)
+  PICTURES.txt    - the SDI pictures on the disks (Christmas cards: public
+                    domain, publicdomainpictures.net)
   sidplayfp.txt   - the SID player bundled inside sound-player.exe (GPL-2)
   CPM.txt         - CP/M itself and the bundled CP/M disk images (DRI/Caldera)
   TOOLCHAIN.txt   - MBASIC, MACRO-80/LINK-80, and fdcServer tooling
