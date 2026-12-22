@@ -101,8 +101,20 @@ def preprocess_midi_for_gb(in_path: Path) -> mido.MidiFile:
       * Everything else → next free channel in 0..15, skipping 9.
         Overflow past 15 collides on the last channel — fine for
         files with ≤16 named tracks.
+
+    Only a file whose notes are all on ONE channel is rewritten. An
+    ordinary General MIDI file (the Christmas cart's songs) already puts
+    each part on its own channel, with its own program and its drums on
+    channel 9; rewriting it would squash parts together and turn the
+    drums into notes, so it is played as it is.
     """
     mf = mido.MidiFile(str(in_path))
+    used = {ev.channel for track in mf.tracks for ev in track
+            if ev.type == "note_on"}
+    if len(used) > 1:
+        logging.debug("audio: %s uses channels %s - played as it is",
+                      in_path.name, sorted(used))
+        return mf
     next_ch = 0
     DRUM_CH = 9
 

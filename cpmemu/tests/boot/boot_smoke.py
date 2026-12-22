@@ -66,6 +66,9 @@ CASES = {
     # Without its five companions running, GameNight crawls (~5 chars/s on
     # the console - pre-existing at 1.1), so only boot to A>, no DIR.
     "GameNight":    CPM_IMSAI[:2],
+    "Christmas":    CPM_IMSAI[:2] + [("I:\r", r"I>", 10),
+                                     ("USER 15\r", r"I15>", 10),
+                                     ("DIR\r", r"XMAS52\s*\.PXS[\s\S]*I15>", 20)],
     "dazzler":      CPM_IMSAI,
     # SDI + two 48KTP + APU; I: = hd-SDI: PXSHOW and pictures in user 0,
     # its source (and M80/L80) in user 1, the Christmas cards in user 15.

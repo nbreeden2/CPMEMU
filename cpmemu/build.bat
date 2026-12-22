@@ -143,7 +143,7 @@ if %RC% equ 0 (
         )
     )
     rem Sound cartridges (SOUND_CART = ..\carts\NAME in the profiles) and
-    rem the GameNight launcher, as the package lays them out. A cartridge
+    rem the GameNight and Christmas launchers, as the package lays them out. A cartridge
     rem already in build\carts is never touched.
     if exist ..\sound-player\carts (
         if not exist build\carts mkdir build\carts
@@ -155,6 +155,7 @@ if %RC% equ 0 (
         )
     )
     if not exist build\GameNight.bat copy /Y GameNight.bat build\GameNight.bat >NUL
+    if not exist build\Christmas.bat copy /Y Christmas.bat build\Christmas.bat >NUL
 )
 
 popd

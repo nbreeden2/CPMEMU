@@ -154,6 +154,11 @@ a single piano voice — wrong.
 | `Noise` | 9 (drum bus) | drums (note pitch picks kit voice) |
 | anything else | next free | unchanged |
 
+Only a file whose notes are all on one channel is rewritten. A file
+that already uses several channels (an ordinary General MIDI file, like
+the songs in `carts/ChristmasMusic`) is played as it is: rewriting it
+would squash its parts together and turn its drums into notes.
+
 Each track gets its own MIDI channel; a `program_change` event is
 inserted at the start of each non-drum track. The result is six
 distinct voices that approximate the GB hardware on the host's stock GM

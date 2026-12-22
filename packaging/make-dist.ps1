@@ -99,7 +99,9 @@ foreach ($n in $Man.Carts.Names) {
 foreach ($n in $Man.Docs.Names) {
     if (-not (Test-Path (Src "$($Man.Docs.From)/$n"))) { $missing.Add("$($Man.Docs.From)/$n") }
 }
-if (-not (Test-Path (Src 'cpmemu/GameNight.bat'))) { $missing.Add('cpmemu/GameNight.bat') }
+foreach ($b in 'GameNight.bat', 'Christmas.bat') {
+    if (-not (Test-Path (Src "cpmemu/$b"))) { $missing.Add("cpmemu/$b") }
+}
 foreach ($n in $Man.ProgramManuals.Names) {
     if (-not (Test-Path (Src "$($Man.ProgramManuals.From)/$n"))) { $missing.Add("$($Man.ProgramManuals.From)/$n") }
 }
@@ -311,9 +313,11 @@ echo Stopped.
 '@
 Set-Content -LiteralPath (Dst 'stop.bat') -Value $stopBat -Encoding Ascii
 
-# GameNight.bat is hand-written (COMPANIONS.md 10.2): cpmemu starts the
-# companion windows itself from the profile's _AUTOSTART keys.
-Copy-Item -LiteralPath (Src 'cpmemu/GameNight.bat') -Destination (Dst 'GameNight.bat') -Force
+# GameNight.bat and Christmas.bat are hand-written (COMPANIONS.md 10.2):
+# cpmemu starts the companion windows itself from the profile's _AUTOSTART keys.
+foreach ($b in 'GameNight.bat', 'Christmas.bat') {
+    Copy-Item -LiteralPath (Src "cpmemu/$b") -Destination (Dst $b) -Force
+}
 
 # --- README (operator quickstart) ------------------------------------------
 $readme = @"
@@ -349,6 +353,9 @@ DEMOS
   GameNight.bat - the graphics + sound showcase: cpmemu --profile GameNight.
                   cpmemu opens the Dazzler, SDI, Tek 4010, D+7A and sound
                   player windows itself and closes them when it exits.
+  Christmas.bat - 52 vintage Christmas cards on the SDI, with Christmas
+                  music on the sound card: cpmemu --profile Christmas.
+                  The welcome text at MON> says what to type.
 
 COMPANION WINDOWS
   A profile can have cpmemu start its display and player windows (its

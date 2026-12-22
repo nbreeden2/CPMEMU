@@ -96,6 +96,7 @@ one folder:
 | `start.bat` / `stop.bat` | start cpmemu with `CPMEMU.CNF` / close cpmemu and every companion window |
 | `CPMEMU.CNF` | the default configuration (§4) |
 | `GameNight.bat` | `cpmemu --profile GameNight` (the graphics + sound showcase) |
+| `Christmas.bat` | `cpmemu --profile Christmas` (the Christmas cards with Christmas music) |
 | `profile-editor.exe` | the profile editor (§4) |
 | `dazzler-display.exe`, `sdi-display.exe`, `tek-display.exe`, `d7a-player.exe`, `sound-player.exe`, `frontpanel-display.exe`, `disk-display.exe` | the companion programs (§7) |
 | `pxsconv.exe` | makes Cromemco SDI pictures (`.PXS`) from ordinary pictures ([SDI_CARD.md §10](SDI_CARD.md#10-pictures-pxshow-pxsconv-and-pxs-files)) |
@@ -135,7 +136,7 @@ Windows package, with these differences:
 | On Windows | On Linux |
 |------------|----------|
 | `cpmemu.exe`, `tek-display.exe`, ... | `./cpmemu`, `./tek-display`, ... (no `.exe`) |
-| `start.bat`, `stop.bat`, `GameNight.bat` | `./start.sh`, `./stop.sh`, `./GameNight.sh` |
+| `start.bat`, `stop.bat`, `GameNight.bat`, `Christmas.bat` | `./start.sh`, `./stop.sh`, `./GameNight.sh`, `./Christmas.sh` |
 | `SDL3.dll` | `libSDL3.so.0`, beside the programs |
 | Exit: Ctrl-Break, or `QUIT` at `MON>` | Exit: Ctrl-\ for `MON>`, then `QUIT`. Closing the terminal also stops cpmemu and its windows. |
 | Serial port: `com:COM3:9600` | `com:/dev/ttyUSB0:9600` (USB adapters are `/dev/ttyUSBn` or `/dev/ttyACMn`). You need to be in the `dialout` group: `sudo usermod -aG dialout $USER`, then log in again. |
@@ -217,6 +218,7 @@ boot code — at the `MON>` prompt, `GO <addr>` *is* the front-panel operation
 |---|---|---|---|
 | *(default `CPMEMU.CNF`)* | IMSAI 8080 · **FIF** | `disks\FIF\` | `GO F800` then `BO` |
 | `default` `dazzler` `GameNight` | IMSAI 8080 · FIF (dazzler and GameNight add cards/demos) | `disks\FIF\` | `GO F800` then `BO` |
+| `Christmas` | GameNight's machine with the hd-SDI disk as `I:` (52 Christmas cards in user 15) and the `ChristmasMusic` cartridge | `disks\FIF\` (`diskmap-christmas.json`) | Music: `OUTP B0 40` at `MON>` (the songs in turn); then `GO F800`, `BO`, `I:`, `USER 15`, `PXSHOW XMAS.LST /D8 /L` |
 | `imsai-sdi` | IMSAI 8080 · FIF **+ SDI** + two 48KTP boards + APU, PXSHOW and pictures on the hard disk `I:` | `disks\FIF\` (`diskmap-sdi.json`) | `GO F800` then `BO`; cpmemu starts `sdi-display.exe` itself |
 | `altair` | MITS Altair 8800 · **88-DCDD** | `disks\DCDD\` | `GO F800` (ALTMON) then `*BOOT` |
 | `altair63k` | Altair 8800, 63 K build · 88-DCDD | `disks\DCDD\` | `GO FF00` (CDBL direct) |
@@ -785,7 +787,9 @@ SOUND_AUTOSTART = on              ; cpmemu starts sound-player.exe itself
 
 The player, `sound-player.exe`, plays a "cartridge" folder of music slots
 (`.mid` slots render on the host MIDI synth via winmm; `.sid` via sidplayfp).
-The package ships one cartridge, `carts\tetris`. With `SOUND_AUTOSTART = on`
+The package ships two cartridges: `carts\tetris` (Korobeiniki and SID tunes)
+and `carts\ChristmasMusic` (Christmas songs, used by the Christmas
+profile; its `README.txt` lists them). With `SOUND_AUTOSTART = on`
 (as in the GameNight profile) cpmemu starts the player with the profile's
 `SOUND_CART`; `SOUND_HOST` / `SOUND_PORT_TCP` (default `127.0.0.1` / `13751`)
 say where it listens. To start it yourself instead:

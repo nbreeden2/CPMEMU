@@ -1,0 +1,95 @@
+# Profile: Christmas
+#
+# GameNight's machine (Dazzler, SDI, sound, Tek 4010, D+7A analog, a
+# modem) dressed for Christmas: drive I: is the hd-SDI disk with 52
+# vintage Christmas cards in user 15, and the sound card holds the
+# ChristmasMusic cartridge. cpmemu starts the companion windows itself
+# (the _AUTOSTART keys below); each "#>" line is the command that starts
+# one by hand. The profile editor rewrites the #> lines on save.
+#     cpmemu --profile Christmas      (or double-click Christmas.bat)
+
+#: **************************************************************
+#: * Christmas - vintage Christmas cards on the Cromemco SDI,
+#: * with Christmas music on the sound card
+#: *
+#: * Music first, at MON>:
+#: *   OUTP B0 40   all ten songs in turn, round and round
+#: *   OUTP B0 3n   song n on a loop:
+#: *     0 Deck the Halls          5 God Rest Ye Merry Gentlemen
+#: *     1 Do You Hear What I Hear 6 We Three Kings
+#: *     2 Silent Night            7 What Child Is This?
+#: *     3 O Come All Ye Faithful  8 The First Noel
+#: *     4 Hark! The Herald Angels 9 We Wish You a Merry Christmas
+#: *   OUTP B0 00   stops the music.  CART lists the songs.
+#: * Then the slide show:
+#: *   At MON> type: GO F800
+#: *   At >    type: BO
+#: *   At A>   type: I:
+#: *   At I>   type: USER 15
+#: *   At I15> type: PXSHOW XMAS.LST /D8 /L
+#: *   (SPACE next card, BACKSPACE back, ESC stops)
+#: * To change the music, press <Ctrl>\ for MON>, type OUTP B0 3n
+#: *   (or 4n: all of them, from song n),
+#: *   then GO to carry on with the show.
+#: * To exit CPMEMU type QUIT at MON>
+#: *   (on Windows <Ctrl><Break> also works)
+#: * WELCOME at MON> shows this text again.
+#: **************************************************************
+
+ROM       = ../rom/memon80.hex
+CPU_SPEED = 4
+FIF_DISKMAP = ../disks/FIF/diskmap-christmas.json
+
+# ----- S-100 cards (all default OFF; this profile enables what it needs) -----
+# Disk controllers FIF / DCDD / CFDC are mutually exclusive - only one active.
+FIF     = internal  # port FD         - IMSAI FIF disk (internal | fdcserver | off)
+DAZZLER = on        # ports 0E, 0F    - Cromemco Dazzler graphics
+#> dazzler-display.exe 13750
+SDI     = on        # ports 80-83, 40 - Cromemco SDI colour graphics + 48KTP
+#> sdi-display.exe 13752
+SOUND   = on        # port B0         - chiptune sound card
+#> sound-player.exe --cart carts\ChristmasMusic --port 13751 --exit-on-disconnect
+D7A     = on        # ports 18-1F     - Cromemco D+7A analog I/O (SAM / PLAYZ80)
+#> d7a-player.exe 13753
+APU     = on        # ports A2, A3    - Am9511 FP coprocessor
+CPA     = on        # port FF         - IMSAI CP-A front panel
+SIO2    = on        # ports 02-05     - IMSAI SIO-2: CHA console, CHB Tek wire
+#> tek-display.exe --connect 13770
+SIO2B   = on        # ports 22-25     - IMSAI SIO-2: CHA modem
+
+# Display / player targets, all started with cpmemu.
+DAZZLER_DISPLAY   = 127.0.0.1:13750
+DAZZLER_AUTOSTART = on
+SDI_HOST          = 127.0.0.1
+SDI_PORT_TCP      = 13752
+SDI_AUTOSTART     = on
+D7A_HOST          = 127.0.0.1
+D7A_PORT_TCP      = 13753
+D7A_AUTOSTART     = on
+SOUND_CART        = ../carts/ChristmasMusic
+SOUND_AUTOSTART   = on
+
+# Cromemco 48KTP dual-port RAM: two boards (bank 5 = page 0, bank 6 =
+# page 1) on the one-hot port 40h, so the SDI's 48K modes run under CP/M
+# without the picture eating the CPU's 0x4000-0xFFFF - and with both
+# pages PXSHOW loads the next card while you look at this one. Bank in
+# with OUT 40h,20h (page 0) / 40h (page 1); OUT 40h,01 banks main
+# memory back. Needs no MMU / CROMEMCO_BANK
+# (both also own port 40h); this profile uses neither, so 48KTP stays live.
+SDI_48KTP       = 2
+FRONTPANEL      = on
+#> frontpanel-display.exe --port 13785
+FRONTPANEL_AUTOSTART = on
+
+# Console on card 1 CHA; Tek 4010 on card 1 CHB (1200 baud), its window
+# started with cpmemu; modem on card 2 CHA.
+[SIO2]
+CHA           = cmd
+CHA_BAUD      = 9600
+CHB           = tcp-listen:13770
+CHB_BAUD      = 1200
+CHB_DEVICE    = tek
+CHB_AUTOSTART = on
+[SIO2B]
+CHA      = modem:listen=2323
+CHA_BAUD = 9600

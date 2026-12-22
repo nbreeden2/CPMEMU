@@ -122,6 +122,13 @@ cd "$(dirname "$0")" || exit 1
 exec ./cpmemu --profile GameNight "$@"
 """
 
+CHRISTMAS_SH = """#!/bin/sh
+# Christmas: the Christmas cards on the SDI. cpmemu starts the display
+# windows itself (the profile's _AUTOSTART keys).
+cd "$(dirname "$0")" || exit 1
+exec ./cpmemu --profile Christmas "$@"
+"""
+
 README = """CPMEMU {ver} ({arch}) - LINUX PREVIEW
 ==========================================
 
@@ -172,6 +179,8 @@ DEMOS
   ./GameNight.sh - the graphics showcase: cpmemu --profile GameNight.
                    cpmemu opens the Dazzler, SDI, Tek 4010 and D+7A windows
                    itself and closes them when it exits.
+  ./Christmas.sh - 52 vintage Christmas cards on the SDI: cpmemu --profile
+                   Christmas. The welcome text at MON> says what to type.
 
 NOT IN THE LINUX VERSION YET
   The sound card's player (sound-player) and MIDI output (midi: in a
@@ -318,7 +327,7 @@ def main() -> int:
 
     print("Generating launchers + metadata...")
     for fn, body in (("start.sh", START_SH), ("stop.sh", STOP_SH),
-                     ("GameNight.sh", GAMENIGHT_SH)):
+                     ("GameNight.sh", GAMENIGHT_SH), ("Christmas.sh", CHRISTMAS_SH)):
         (stage / fn).write_text(body, encoding="ascii", newline="\n")
     (stage / "README.txt").write_text(README.format(ver=ver, arch=ARCH),
                                       encoding="ascii", newline="\n")
@@ -334,7 +343,7 @@ def main() -> int:
         raise SystemExit(f"md2html.py failed (exit {r.returncode})")
 
     # Programs and launchers executable; everything else plain files.
-    progs = {d for _, d in files if "." not in d} | {"start.sh", "stop.sh", "GameNight.sh"}
+    progs = {d for _, d in files if "." not in d} | {"start.sh", "stop.sh", "GameNight.sh", "Christmas.sh"}
     for p in progs:
         f = stage / p
         f.chmod(f.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)

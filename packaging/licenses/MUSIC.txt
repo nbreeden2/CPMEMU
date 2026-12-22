@@ -1,0 +1,25 @@
+CPMEMU - the music in carts/ChristmasMusic
+==========================================
+
+The Christmas cartridge's MIDI files are public domain. They come from a
+collection of holiday MIDI files posted to the Usenet group
+alt.binaries.midi, as gathered at:
+
+    https://www.westnet.com/Holiday/midi/
+
+  Slot  Song                            File there
+  0     Deck the Halls                  deckthe.mid
+  1     Do You Hear What I Hear?        duyuhear.mid
+  2     Silent Night                    s-night.mid
+  3     O Come All Ye Faithful          ocomeall.mid
+  4     Hark! The Herald Angels Sing    hark.mid
+  5     God Rest Ye Merry Gentlemen     grymgcs.mid
+  6     We Three Kings                  wtkm.mid
+  7     What Child Is This?             whatchld.mid
+  8     The First Noel                  noel.mid
+  9     We Wish You a Merry Christmas   wewishu.mid
+
+The files are shipped as they were, only renamed to the cartridge's slot
+numbers (0.mid to 9.mid). Some carry the sequencer's original notice
+inside the file: duyuhear.mid and whatchld.mid "(c)1992 Country Fair
+Software", noel.mid "(C)1991 Roland Corporation".

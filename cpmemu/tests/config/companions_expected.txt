@@ -9,6 +9,13 @@ sdi-display.exe 13752                                autostart
 frontpanel-display.exe --port 13785                  autostart
 == cdos.cnf (exit 0)
 frontpanel-display.exe --port 13785                  autostart
+== Christmas.cnf (exit 0)
+dazzler-display.exe 13750                            autostart
+sdi-display.exe 13752                                autostart
+d7a-player.exe 13753                                 autostart
+sound-player.exe: not started - SOUND_CART <cpmemu>\profiles\../carts/ChristmasMusic does not exist
+frontpanel-display.exe --port 13785                  autostart
+tek-display.exe --connect 13770                      autostart   (SIO2 CHB)
 == comms.cnf (exit 0)
 No companion programs.
 == cromemco-sdi.cnf (exit 0)

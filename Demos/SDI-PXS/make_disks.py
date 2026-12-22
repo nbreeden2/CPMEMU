@@ -6,7 +6,8 @@ Run after build.bat (PXSHOW.COM) and pictures/makepics.py (our own
 pictures). It writes:
 
   hd-SDI.unpacked   the IMSAI hard disk (drive I: of the imsai-sdi
-                    profile), with diskmap-sdi.json beside it:
+                    profile), with diskmap-sdi.json beside it, and
+                    diskmap-christmas.json for the Christmas profile:
                       user 0: PXSHOW.COM, PXSHOW.DOC, the pictures, lists
                       user 15: the Christmas cards, XMAS.LST, PXSHOW.COM
                       user 1: PXSHOW.MAC, M80.COM, L80.COM
@@ -39,6 +40,10 @@ CPMDISK = "sdi_pxs_cpm_8.dsk"
 HD = "hd-SDI.unpacked"
 DISKMAP = ('{ "A": "qpm22d01.unpacked", "B": "SDI-Tetris.unpacked", '
            '"D": "SDI-Mandel.unpacked", "I": "hd-SDI.unpacked" }\n')
+# The Christmas profile: GameNight's drives, with hd-SDI as I:.
+XMASMAP = ('{ "A": "qpm22d01.unpacked", "B": "SDI-Tetris.unpacked", '
+           '"C": "music.unpacked", "D": "SDI-Mandel.unpacked", '
+           '"I": "hd-SDI.unpacked" }\n')
 
 
 def text(s):
@@ -179,6 +184,7 @@ def main():
             for n, d in files.items():
                 open(os.path.join(hd, str(u), n), "wb").write(d)
         open(os.path.join(fif, "diskmap-sdi.json"), "w").write(DISKMAP)
+        open(os.path.join(fif, "diskmap-christmas.json"), "w").write(XMASMAP)
         cfdc = os.path.join(root, "CFDC")
         os.makedirs(cfdc, exist_ok=True)
         open(os.path.join(cfdc, CPMDISK), "wb").write(cpmdisk)

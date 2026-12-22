@@ -119,16 +119,19 @@ memory-mapped.
 ### 2.1 Write
 
 One byte. Bit 4 is play/stop, bit 5 asks for looping, and the low
-nibble is the song number.
+nibble is the song number. Bit 6 on its own plays the whole cartridge
+in turn.
 
 ```
    bit:  7  6  5  4   3  2  1  0
         +--+--+--+---+-----------+
-        | 0  0 |lp|cmd|  song #  |
+        | 0|al|lp|cmd|  song #  |
         +--+--+--+---+-----------+
-         must   |  |     0..15
-         be 0   |  command bit (1 = play, 0 = stop)
-                loop bit (only counts when bit 4 = 1)
+         |  |  |  |     0..15
+         |  |  |  command bit (1 = play, 0 = stop)
+         |  |  loop bit (only counts when bit 4 = 1)
+         |  all: play the cart in turn (bits 5, 4 must be 0)
+         must be 0
 ```
 
 | Byte    | Meaning |
@@ -136,7 +139,8 @@ nibble is the song number.
 | `0000_xxxx` | **STOP**: stop playback. Bit 5 and bits 0-3 are ignored. |
 | `0001_nnnn` | **PLAY ONCE**: play song `nnnn` (0..15) once. See the note below. |
 | `0011_nnnn` | **PLAY LOOP**: play song `nnnn` (0..15) over and over until STOP. |
-| bit 7 or bit 6 set | Ignored. The write does nothing. |
+| `0100_nnnn` | **PLAY ALL**: play the cartridge's songs in order, starting at song `nnnn`, each once; after the last, start again at the first. Empty slots are skipped. Runs until STOP or another PLAY. `40h` starts at song 0. |
+| `0101_xxxx` to `0111_xxxx`, or bit 7 set | Ignored. The write does nothing. |
 
 **The shipped sound-player loops every song.** It acknowledges a
 PLAY ONCE as a loop, so after `OUT B0h,1n` the port reads `3n`, and
@@ -155,6 +159,7 @@ The same port. A read returns the state the player last reported:
 | `00` | Stopped, the slot is empty, or there is no player. |
 | `0001_vvvv` | Song `vvvv` is playing once (the card supports this, but the shipped player never reports it). |
 | `0011_vvvv` | Song `vvvv` is playing on a loop. |
+| `0101_vvvv` | PLAY ALL is on, and song `vvvv` is the one playing now. |
 
 A write does not change the read value by itself. The value changes
 when the player answers. That takes a moment, so a read straight
@@ -175,6 +180,13 @@ SPLAYL: ANI  0FH               ; clamp to song range
         OUT  SOUND_PORT
         RET
 
+        ; Play the whole cart in turn from song A (0..15), round and
+        ; round until STOP. Trashes A.
+SPLAYA: ANI  0FH               ; clamp to song range
+        ORI  40H               ; PLAY ALL
+        OUT  SOUND_PORT
+        RET
+
         ; Stop playback. Trashes A.
 SSTOP:  XRA  A
         OUT  SOUND_PORT
@@ -187,7 +199,11 @@ SSTAT:  IN   SOUND_PORT
 ```
 
 A "wait for the song to end" loop (poll until bit 4 clears) never
-ends with the shipped player, because it loops every song.
+ends with the shipped player, because it loops every song. To follow
+PLAY ALL, read the port: the low nibble changes as each song starts.
+
+From `MON>`: `OUTP B0 40` plays the whole cartridge, `OUTP B0 00`
+stops it.
 
 ---
 
@@ -216,7 +232,14 @@ extension picks the decoder:
 A missing slot is an empty slot. To use a different cartridge, point
 `SOUND_CART` at another folder (or restart the player with a
 different `--cart`). cpmemu doesn't need to know. The package ships
-one cartridge, `carts\tetris`.
+two cartridges: `carts\tetris` and `carts\ChristmasMusic` (Christmas
+songs, listed in its `README.txt`; the Christmas profile uses it). Any other file in the folder, such as a `README.txt`,
+is ignored.
+
+A `.mid` file whose notes are all on one MIDI channel (the Game Boy
+Korobeiniki in `tetris`) gets one channel and instrument per track
+before it plays. A file that already uses several channels, as an
+ordinary General MIDI file does, is played as it is.
 
 ---
 
@@ -259,7 +282,7 @@ cpmemu to player:
 
 | Code | Name | Payload | Meaning |
 |---|---|---|---|
-| 0x01 | PLAY | u8 song (0..15), u8 flags | Start song N. Flags bit 0 = 1 asks for a loop. |
+| 0x01 | PLAY | u8 song (0..15), u8 flags | Start song N. Flags bit 0 = 1 asks for a loop; bit 1 = 1 is PLAY ALL from song N (the player then plays the songs in turn, sending NOW_PLAYING as each starts). A player that doesn't know bit 1 loops song N. |
 | 0x02 | STOP | none | Stop playback. |
 | 0x03 | PING | none | Connection check. |
 | 0x04 | CART_QUERY | none | Ask what the cartridge holds (used by `MON> CART`). |
@@ -268,7 +291,7 @@ Player to cpmemu:
 
 | Code | Name | Payload | Meaning |
 |---|---|---|---|
-| 0x80 | NOW_PLAYING | u8 song, u8 flags | Song started. Flags bit 0 = loop. The card's read value becomes `0x10 + song`, plus `0x20` if looping. |
+| 0x80 | NOW_PLAYING | u8 song, u8 flags | Song started. Flags bit 0 = loop, bit 1 = PLAY ALL. The card's read value becomes `0x10 + song`, plus `0x20` if looping or `0x40` for PLAY ALL. |
 | 0x81 | NOW_STOPPED | none | Playback stopped (STOP, empty slot, decoder error, or song end). The read value becomes `00`. |
 | 0x82 | PONG | none | Reply to PING. |
 | 0x83 | CART_INFO | see below | Reply to CART_QUERY. |
@@ -302,7 +325,10 @@ SOUND cart: 2 slot(s) loaded
 | PLAY for an empty slot | The player stops the current song and answers NOW_STOPPED. The port reads `00`. |
 | PLAY or STOP while the player is offline | The card tries to connect. If that fails, the write is lost and the port reads `00`. |
 | The player goes away mid-song | The card notices the closed connection and the port reads `00`. The next write tries to reconnect. |
-| Write with bit 7 or bit 6 set (e.g. `FF`) | Ignored. The port keeps its old value. |
+| Write with bit 7 set, or `50`-`7F` (e.g. `FF`, `55`) | Ignored. The port keeps its old value. |
+| PLAY ALL on a cartridge with nothing playable | The player answers NOW_STOPPED. The port reads `00`. |
+| PLAY ALL reaches a `.wav` slot | WAV is not decoded yet and never ends, so PLAY ALL stays on that slot. |
+| PLAY ALL reaches a `.sid` slot | sidplayfp plays it for its default length (3:30), then the next song starts. |
 | STOP with other bits set (e.g. `05`) | Treated as STOP. |
 | `MON>` pause, or a breakpoint | The music keeps playing. It runs in the player, not on the emulated CPU. |
 | `MON> RESET`, or a reset over the control port | The card sends STOP and the port reads `00`. |

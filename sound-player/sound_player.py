@@ -124,47 +124,92 @@ def _stop_all(midi, sid):
             logging.warning("%s.stop() raised: %s", type(r).__name__, e)
 
 
-def _make_on_end(sock, state, slot):
-    """Build a callback the renderer's watcher thread will fire when a
-    once-mode song reaches its end. Sends NOW_STOPPED to cpmemu and
-    clears state["playing"]. The state["lock"] guard makes it safe
-    against concurrent handle_play / handle_stop on the dispatch thread,
-    and the slot check filters out stale callbacks from songs that have
-    already been superseded. (Stale callbacks are also filtered at the
-    renderer level via its self._lock + ptr/proc identity check, but
-    belt-and-braces here is cheap.)"""
-    def on_end():
+# PLAY flags (SOUND_CARD.md section 5): bit 0 = loop, bit 1 = play the
+# whole cart in order (OUT B0h,4n), starting at the slot given.
+FLAG_LOOP = 0x01
+FLAG_ALL  = 0x02
+
+
+def _start(sock, slots, state, midi, sid, slot, loop, on_end, ack_flags) -> bool:
+    """Start the song in `slot` and send NOW_PLAYING [slot, ack_flags].
+    Caller holds state["lock"]. Returns False (and sends nothing) when
+    the slot is empty or its renderer can't play it."""
+    if slot >= MAX_SLOTS or slot not in slots:
+        logging.info("PLAY slot=%d → empty (no file at this slot)", slot)
+        return False
+    file = slots[slot]
+    ext = file.suffix.lower()
+    if ext in (".mid", ".sid"):
+        r, kind = (midi, "MIDI") if ext == ".mid" else (sid, "SID")
+        if r is None:
+            logging.info("PLAY slot=%d → %s (%s: no renderer; replying "
+                         "NOW_STOPPED)", slot, file.name, kind)
+            return False
+        try:
+            r.play(file, loop=loop, on_end=on_end)
+        except Exception as e:
+            logging.error("PLAY slot=%d → %s failed: %s", slot, file.name, e)
+            return False
+        logging.info("PLAY slot=%d → %s (%s, %s)", slot, file.name, kind,
+                     "all, in turn" if ack_flags & FLAG_ALL else "loop")
+    else:
+        # WAV and other extensions are placeholders for now. Stub-ack so
+        # cpmemu sees the slot as "playing" even though no audio comes
+        # out. Such a slot never ends, so PLAY ALL stays on it.
+        logging.info("PLAY slot=%d → %s (%s decoder not yet wired; stub ack)",
+                     slot, file.name, ext or "no-ext")
+    state["playing"] = slot
+    send_frame(sock, FRAME_NOW_PLAYING, bytes([slot, ack_flags]))
+    return True
+
+
+def _play_in_turn(sock, slots, state, midi, sid, slot, gen) -> None:
+    """PLAY ALL: play `slot` once, then the next slot in the cart, and
+    round again after the last. Empty or unplayable slots are skipped.
+    Caller holds state["lock"]."""
+    order = sorted(slots)
+    later = [n for n in order if n >= slot]
+    tries = later + [n for n in order if n < slot]
+    for n in tries:
+        on_end = _make_advance(sock, slots, state, midi, sid, n, gen)
+        if _start(sock, slots, state, midi, sid, n, False, on_end, FLAG_ALL):
+            return
+    logging.info("PLAY ALL: nothing in the cart can play; NOW_STOPPED")
+    state["playing"] = None
+    send_frame(sock, FRAME_NOW_STOPPED)
+
+
+def _make_advance(sock, slots, state, midi, sid, slot, gen):
+    """on_end for a PLAY ALL song: start the next one. The renderer calls
+    on_end from its own playing thread, which a new play() would wait
+    for, so the next song is started from a fresh thread. `gen` drops a
+    song that ends after a STOP, another PLAY or a disconnect."""
+    def advance():
         with state["lock"]:
-            if state["playing"] != slot:
-                logging.debug("on_end for slot %d: already superseded "
-                              "(playing=%s); not sending NOW_STOPPED",
-                              slot, state["playing"])
+            if state["gen"] != gen or state["playing"] != slot:
                 return
-            logging.info("on_end: once-mode slot %d ended; sending NOW_STOPPED",
-                         slot)
-            state["playing"] = None
+            nxt = [n for n in sorted(slots) if n > slot]
+            first = nxt[0] if nxt else min(slots)
+            logging.info("PLAY ALL: slot %d ended; next slot %d", slot, first)
             try:
-                send_frame(sock, FRAME_NOW_STOPPED)
+                _play_in_turn(sock, slots, state, midi, sid, first, gen)
             except OSError as e:
-                logging.warning("on_end send_frame failed: %s", e)
-    return on_end
+                logging.warning("PLAY ALL: send failed: %s", e)
+    return lambda: threading.Thread(target=advance, daemon=True).start()
 
 
 def handle_play(sock, slots, payload, state, midi, sid) -> None:
     # Per SOUND_CARD.md §4.1, every PLAY reinitializes the cart's replay
     # engine — i.e. any currently-playing song is halted before we even
-    # decide whether the new request is honourable. Hoisting _stop_all to
-    # the top makes that invariant uniform and fixes the "PLAY for an
-    # empty/missing slot left the previous song playing" bug, which used
-    # to bite every early-exit path below.
+    # decide whether the new request is honourable.
     #
     # state["lock"] serializes us against the renderer watcher threads
-    # (which fire on_end when a once-mode song ends naturally). Without
-    # the lock, an on_end firing mid-handle_play could send a stale
-    # NOW_STOPPED for the song we're about to replace.
+    # (which fire on_end when a song played once ends naturally), and
+    # state["gen"] marks every older on_end as stale.
     with state["lock"]:
         _stop_all(midi, sid)
         state["playing"] = None
+        state["gen"] += 1
 
         if len(payload) != 2:
             logging.warning("PLAY payload was %d bytes, expected 2; ignoring",
@@ -173,70 +218,17 @@ def handle_play(sock, slots, payload, state, midi, sid) -> None:
             return
         slot  = payload[0]
         flags = payload[1]
+        if flags & FLAG_ALL:
+            logging.info("PLAY ALL from slot %d", slot)
+            _play_in_turn(sock, slots, state, midi, sid, slot & 0x0F,
+                          state["gen"])
+            return
         # The protocol carries an once/loop flag, but the player always
-        # loops: a song should keep playing until the game sends another
-        # PLAY (or a STOP). Otherwise short pieces leave dead air between
-        # game events. The flag is logged for visibility only.
-        requested_loop = bool(flags & 0x01)
-        loop  = True
-        mode  = "loop" if requested_loop else "once→loop (forced)"
-
-        if slot >= MAX_SLOTS or slot not in slots:
-            logging.info("PLAY slot=%d (%s) → empty (no file at this slot)",
-                         slot, mode)
+        # loops a single song: it should keep playing until the game
+        # sends another PLAY (or a STOP). Otherwise short pieces leave
+        # dead air between game events.
+        if not _start(sock, slots, state, midi, sid, slot, True, None, FLAG_LOOP):
             send_frame(sock, FRAME_NOW_STOPPED)
-            return
-        file = slots[slot]
-        ext = file.suffix.lower()
-
-        # on_end is only consulted by the renderer in once mode.
-        on_end = _make_on_end(sock, state, slot) if not loop else None
-
-        # Format dispatch. Only one renderer can be sounding at a time
-        # and they were already quieted at the top of this block.
-        if ext == ".mid":
-            if midi is None:
-                logging.info("PLAY slot=%d → %s (MIDI: no renderer / MIDI out "
-                             "unavailable; replying NOW_STOPPED)", slot, file.name)
-                send_frame(sock, FRAME_NOW_STOPPED)
-                return
-            try:
-                midi.play(file, loop=loop, on_end=on_end)
-            except Exception as e:
-                logging.error("PLAY slot=%d → %s failed: %s", slot, file.name, e)
-                send_frame(sock, FRAME_NOW_STOPPED)
-                return
-            logging.info("PLAY slot=%d → %s (MIDI, %s)", slot, file.name, mode)
-            state["playing"] = slot
-            send_frame(sock, FRAME_NOW_PLAYING, bytes([slot, 0x01 if loop else 0x00]))
-            return
-
-        if ext == ".sid":
-            if sid is None:
-                logging.info("PLAY slot=%d → %s (SID: no renderer; --sidplayer "
-                             "not supplied or sidplayfp.exe missing; replying "
-                             "NOW_STOPPED)", slot, file.name)
-                send_frame(sock, FRAME_NOW_STOPPED)
-                return
-            try:
-                sid.play(file, loop=loop, on_end=on_end)
-            except Exception as e:
-                logging.error("PLAY slot=%d → %s failed: %s", slot, file.name, e)
-                send_frame(sock, FRAME_NOW_STOPPED)
-                return
-            logging.info("PLAY slot=%d → %s (SID, %s)", slot, file.name, mode)
-            state["playing"] = slot
-            send_frame(sock, FRAME_NOW_PLAYING, bytes([slot, 0x01 if loop else 0x00]))
-            return
-
-        # WAV and other extensions are placeholders for now. Stub-ack so
-        # cpmemu sees the slot as "playing" even though no audio comes out.
-        # Once-mode never auto-stops here because we have no decoder to
-        # detect end-of-song; callers will need to STOP explicitly.
-        logging.info("PLAY slot=%d → %s (%s decoder not yet wired; stub ack)",
-                     slot, file.name, ext or "no-ext")
-        state["playing"] = slot
-        send_frame(sock, FRAME_NOW_PLAYING, bytes([slot, 0x01 if loop else 0x00]))
 
 
 def handle_stop(sock, state, midi, sid) -> None:
@@ -250,6 +242,7 @@ def handle_stop(sock, state, midi, sid) -> None:
             logging.info("STOP (was playing slot %d)", state["playing"])
             _stop_all(midi, sid)
         state["playing"] = None
+        state["gen"] += 1
         send_frame(sock, FRAME_NOW_STOPPED)
 
 
@@ -299,8 +292,8 @@ def serve_one(client: socket.socket, addr: tuple[str, int],
               slots: dict[int, Path], midi, sid) -> None:
     logging.info("client connected from %s:%d", *addr)
     # state["lock"] is held by handle_play / handle_stop and acquired
-    # by renderer watcher threads' on_end callbacks. See _make_on_end.
-    state: dict = {"playing": None, "lock": threading.Lock()}
+    # by renderer watcher threads' on_end callbacks. See _make_advance.
+    state: dict = {"playing": None, "gen": 0, "lock": threading.Lock()}
     try:
         while True:
             header = recv_exact(client, 2)
@@ -318,8 +311,11 @@ def serve_one(client: socket.socket, addr: tuple[str, int],
             frame_type = body[0]
             payload = body[1:]
             dispatch(client, slots, frame_type, payload, state, midi, sid)
-    except ConnectionResetError:
-        logging.info("client connection reset")
+    except OSError as e:
+        # cpmemu going away shows up as a reset, an abort (WinError 10053
+        # when it exits) or a broken pipe on our next send. All mean the
+        # same: the client is gone.
+        logging.info("client connection lost (%s)", e.__class__.__name__)
     finally:
         # Disconnect cleanup — quiet the renderers and prevent any
         # watcher-thread on_end from trying to send on the closing
@@ -328,6 +324,7 @@ def serve_one(client: socket.socket, addr: tuple[str, int],
             if state["playing"] is not None:
                 _stop_all(midi, sid)
             state["playing"] = None
+            state["gen"] += 1
         client.close()
         logging.info("client closed")
 

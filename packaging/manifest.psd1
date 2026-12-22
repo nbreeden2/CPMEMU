@@ -92,7 +92,7 @@
             'altair.cnf', 'altair63k.cnf', 'altair8mb.cnf',
             'DCDD.disks.cnf', 'DCDD.disks-63k.cnf', 'DCDD.disks-8mb.cnf',
             'cromemco.cnf', 'cdos.cnf', 'cdos-sdi.cnf', 'cromix.cnf', 'cromemco-sdi.cnf', 'z1.cnf',
-            'imsai-sdi.cnf',
+            'imsai-sdi.cnf', 'Christmas.cnf',
             'CFDC.disks.cnf', 'CFDC.disks-cdos.cnf', 'CFDC.disks-cdos-sdi.cnf', 'CFDC.disks-cromix.cnf',
             'CFDC.disks-sdi.cnf'
         )
@@ -115,7 +115,7 @@
     # --- sound-player cartridges -> carts/
     Carts = @{
         From = 'sound-player/carts'
-        Names = @('tetris')
+        Names = @('tetris', 'ChristmasMusic')
     }
 
     # --- Operator docs (shipped as-is) -> docs/

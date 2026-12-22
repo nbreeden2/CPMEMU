@@ -11,6 +11,8 @@ the package. Files in this folder:
   stb.txt         - stb_image / stb_image_write inside pxsconv (public domain)
   PICTURES.txt    - the SDI pictures on the disks (Christmas cards: public
                     domain, publicdomainpictures.net)
+  MUSIC.txt       - the songs in carts\ChristmasMusic (public domain,
+                    www.westnet.com/Holiday/midi)
   sidplayfp.txt   - the SID player bundled inside sound-player.exe (GPL-2)
   CPM.txt         - CP/M itself and the bundled CP/M disk images (DRI/Caldera)
   TOOLCHAIN.txt   - MBASIC, MACRO-80/LINK-80, and fdcServer tooling

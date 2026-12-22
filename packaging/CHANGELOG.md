@@ -36,6 +36,28 @@ Cromemco SDI pictures (see PXS_TOOLS.md)
   - New tests: cpmemu/tests/sdi/pxshow_check.py (PXSHOW under CP/M and
     CDOS) and four PXSHOW cases in sdipic.py.
 
+Christmas profile and Christmas music
+  - New profile Christmas (Christmas.bat, ./Christmas.sh): GameNight's
+    machine with the hd-SDI disk as drive I:, so the 52 Christmas cards
+    are in user 15, and the sound card holds the new ChristmasMusic
+    cartridge: ten carols and songs, from Deck the Halls and Silent
+    Night to We Wish You a Merry Christmas (public domain MIDI files
+    from www.westnet.com/Holiday/midi; list and credit in
+    LICENSES/MUSIC.txt). At MON>, OUTP B0 40 plays them all in turn,
+    OUTP B0 30 to 39 plays one on a loop and OUTP B0 00 stops the
+    music; the welcome text says how to start the slide show. (Linux: no sound player yet, so the cards without music.)
+  - Sound card: PLAY ALL. OUT B0h,4n plays every song in the cartridge
+    in order from song n, each once, and goes round again after the
+    last, until STOP; the port reads 5n while song n plays. Bytes 50-7F
+    are still ignored. See SOUND_CARD.md section 2. New test
+    cpmemu/tests/sound/playall_check.py (silent; also run by ctest).
+  - sound-player: a MIDI file that already uses several channels is
+    played as it is. Before, every .mid was rewritten for the Game Boy
+    Korobeiniki, which turned ordinary MIDI files into one instrument
+    and lost their drums. The tetris cartridge sounds as before.
+  - sound-player no longer ends with a ConnectionAbortedError traceback
+    in logs/sound-player.log when cpmemu exits.
+
 ## 1.8 - 2026-12-20
 
 Cromemco SDI: now matches Cromemco's manual (see SDI_CONFORMANCE.md)

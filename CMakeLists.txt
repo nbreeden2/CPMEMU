@@ -237,6 +237,13 @@ if(Python3_FOUND)
         COMMAND ${Python3_EXECUTABLE} tests/sdi/pxsconv_check.py
                 $<TARGET_FILE:pxsconv>
         WORKING_DIRECTORY ${CPMEMU_DIR})
+    # The sound card's PLAY ALL (OUT B0h,4n): sound-player's logic with
+    # stand-in renderers, and cpmemu's card against a stand-in player
+    # (port 13953). Silent.
+    add_test(NAME sound_playall
+        COMMAND ${Python3_EXECUTABLE} tests/sound/playall_check.py
+                $<TARGET_FILE:cpmemu>
+        WORKING_DIRECTORY ${CPMEMU_DIR})
     add_test(NAME companions_check
         COMMAND ${Python3_EXECUTABLE} tests/config/companions_check.py
         WORKING_DIRECTORY ${CPMEMU_DIR})
