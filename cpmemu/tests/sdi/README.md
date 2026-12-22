@@ -68,6 +68,9 @@ check their `/BX` calibration box instead (all four sides drawn).
 | `TETRIS12K` | Our 12K Tetris (`B:TETRIS /BX`): box on all four edges of 184x121. |
 | `TETRIS48`  | The 48KTP Tetris from the sister repo, as `B:TET48`: grey box to X 374. Skipped if that repo isn't beside this one. |
 | `SDIMAND`   | `D:SDIMAND`, the full Mandelbrot set (APU, 48KTP), unthrottled. |
+| `PXNORMAN`  | Our `PXSHOW NORMAN` from `I:` (`hd-SDI.unpacked`, the imsai-sdi drive map): must be the same picture as the `NORMAN` case (Cromemco's PIXLOAD). |
+| `PXXMAS`    | `PXSHOW XMASTREE`, one of our own pictures (`Demos\SDI-PXS\pictures`): must be exactly what `pxs.py` draws for the file. |
+| `PXSLIDES`  | `PXSHOW CROMEMCO.LST`, then SPACE: GULFBOWL, loaded ahead into page 1, shown by the flip; checked against `pxs.py` the same way. |
 | `sdibars` ... `sdi48ktp` | The bare-metal rigs below; `sdi48ktp` also checks its pass byte (2000h = A5). |
 
 ## pxs.py and pxs_check.py - Cromemco's PXS pictures

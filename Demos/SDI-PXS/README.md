@@ -119,6 +119,26 @@ BDOS 6 would then never get it.
 Runs are at least 2 bytes long; a run of 1 is refused as bad data, as
 Cromemco's PIXLOAD would copy 64K for it.
 
+## Pictures and disks
+
+`pictures/makepics.py` draws nine pictures of our own, from nothing, so
+they are free to share: XMASTREE, MANDEL, JULIA, PLASMA,
+HILLS and COLOURS in 16 colours, SPIRO, MOIRE and SNOWFLAK in bit mode
+(756x482). Each is drawn at the SDI's size in its own Colour Map and
+made into a `.PXS` with pxsconv (`--stretch --dither none --palette`),
+then checked: decoded and drawn again it must be exactly what was
+drawn. They go to `pictures/out/` (not in git).
+
+`make_disks.py` (after `build.bat` and `makepics.py`) puts it all on the
+shipped disks, in `dist\Disks` and `cpmemu\build\disks`:
+
+| Disk | Profile | What |
+|---|---|---|
+| `FIF\hd-SDI.unpacked` | imsai-sdi, drive I: | user 0: PXSHOW.COM, PXSHOW.DOC, Cromemco's four pictures and our nine, SHOW.LST (all), CROMEMCO.LST, OURS.LST; user 1: PXSHOW.MAC, M80.COM, L80.COM |
+| `FIF\diskmap-sdi.json` | imsai-sdi | A: CP/M, B: SDI-Tetris, D: SDI-Mandel, I: hd-SDI |
+| `CFDC\sdi_pxs_cpm_8.dsk` | cromemco-sdi, drive B: | user 0 of the above, on an 8" disk |
+| `CFDC\sdi_tools_cdos_8.dsk` | cdos-sdi, drive C: | Cromemco's tools disk gains PXSHOW.COM |
+
 ## Building
 
 ```

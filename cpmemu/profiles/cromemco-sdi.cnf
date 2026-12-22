@@ -4,12 +4,17 @@
 # card enabled and pointed at the sdi-display window, which cpmemu starts
 # itself (SDI_AUTOSTART, below). Auto-boots to A>:
 #     cpmemu --profile cromemco-sdi
-# Then drive the SDI from CP/M with your own software.
+# Drive B holds PXSHOW and SDI pictures (CFDC.disks-sdi.cnf).
 
 #: **************************************************************
 #: * cromemco-sdi - Cromemco CP/M 2.2 with the SDI colour card
 #: *
 #: * CP/M boots by itself; the SDI window starts with it.
+#: * Pictures and slide shows on the SDI, from drive B:
+#: *   A> B:
+#: *   B> PXSHOW XMASTREE      (one picture)
+#: *   B> PXSHOW SHOW.LST      (slide show: SPACE next, ESC stop)
+#: *   B> TYPE PXSHOW.DOC      (more)
 #: * To return to the MON> prompt press: <Ctrl>\
 #: * To exit CPMEMU type QUIT at MON>
 #: *   (on Windows <Ctrl><Break> also works)
@@ -38,7 +43,7 @@ SDI_48KTP     = 2
 TUART0A = cmd
 
 # CFDC drive mounts.
-INCLUDE CFDC.disks.cnf
+INCLUDE CFDC.disks-sdi.cnf
 FRONTPANEL = on
 #> frontpanel-display.exe --port 13785
 FRONTPANEL_AUTOSTART = on

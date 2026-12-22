@@ -17,3 +17,6 @@ tk/src.unpacked/0/*.COM
 
 # Project-root build output
 PXSHOW.COM
+
+# pictures/makepics.py output (made again from the script)
+pictures/out/

@@ -67,6 +67,12 @@ CASES = {
     # the console - pre-existing at 1.1), so only boot to A>, no DIR.
     "GameNight":    CPM_IMSAI[:2],
     "dazzler":      CPM_IMSAI,
+    # SDI + two 48KTP + APU; I: = hd-SDI: PXSHOW and pictures in user 0,
+    # its source (and M80/L80) in user 1.
+    "imsai-sdi":    CPM_IMSAI + [("I:\r", r"I>", 10),
+                                 ("DIR\r", r"XMASTREE[\s\S]*I>", 20),
+                                 ("USER 1\r", r"I1>", 10),
+                                 ("DIR\r", r"PXSHOW\s*\.MAC[\s\S]*I1>", 20)],
     "mandel":       CPM_IMSAI,
     "altair":       [("GO F800\r", r"\*", 10), ("BOOT\r", r"A>", 40),
                      ("DIR\r", r"A>", 20)],
@@ -80,12 +86,14 @@ CASES = {
     "z1":           [("GO C000\r", r"C000", 5), ("~\r", r"Preparing", 20),
                      (None, r"A>", 60), ("DIR\r", r"A>", 20)],
     "cromemco-sdi": [("GO C000\r", r"C000", 5), ("~\r", r"Preparing", 20),
-                     (None, r"A>", 60), ("DIR\r", r"A>", 20)],
+                     (None, r"A>", 60), ("DIR\r", r"A>", 20),
+                     ("DIR B:\r", r"XMASTREE[\s\S]*A>", 20)],
     # RDOS 3.08 + SWITCHES=10 (fixed baud): no RETURN needed.
     "cdos":         [("GO C000\r", r"A\.", 60), ("DIR\r", r"A\.", 20)],
     # The same CDOS with the SDI demo disk on A: and SDI Graphics on B:.
     "cdos-sdi":     [("GO C000\r", r"A\.", 60), ("DIR\r", r"WEATHER", 20),
-                     ("DIR B:\r", r"SDIBAS", 20), ("DIR C:\r", r"MCAL", 20)],
+                     ("DIR B:\r", r"SDIBAS", 20), ("DIR C:\r", r"MCAL", 20),
+                     ("DIR C:\r", r"PXSHOW", 20)],
     # Cromix: root device 2 (hard disk), unit 0, date, time, login.
     # Answers are sent only when the matching question appears.
     "cromix":       [("GO C000\r", r"major root device number:", 90),

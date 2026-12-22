@@ -1,0 +1,57 @@
+# Profile: imsai-sdi
+#
+# IMSAI 8080 (Z80 CPU card) with the Cromemco SDI colour-graphics card,
+# two 48KTP video boards and the Am9511 APU. cpmemu starts the SDI window
+# and the IMSAI front panel itself:
+#     cpmemu --profile imsai-sdi
+# Boot CP/M at the MON> prompt: GO F800 then BO. Drives (diskmap-sdi.json):
+# A: CP/M, B: SDI Tetris, D: SDI Mandelbrot, I: hd-SDI (PXSHOW, pictures
+# in user 0, its source and M80/L80 in user 1).
+
+#: **************************************************************
+#: * imsai-sdi - IMSAI 8080 with the Cromemco SDI colour card
+#: *
+#: * To boot CP/M:
+#: *   At MON> type: GO F800
+#: *   At >    type: BO
+#: * Then, for pictures and slide shows on the SDI:
+#: *   A> I:
+#: *   I> PXSHOW XMASTREE      (one picture)
+#: *   I> PXSHOW SHOW.LST      (slide show: SPACE next, ESC stop)
+#: *   I> TYPE PXSHOW.DOC      (more)
+#: * Also: B:TETRIS (12K) and D:SDIMAND (Mandelbrot, uses the APU).
+#: * To return to the MON> prompt press: <Ctrl>\
+#: * To exit CPMEMU type QUIT at MON>
+#: *   (on Windows <Ctrl><Break> also works)
+#: * Monitor help at the MON> prompt:
+#: *   Type HELP
+#: *   Press <F1> - it is context sensitive: CARDS<F1>
+#: * WELCOME at MON> shows this text again.
+#: **************************************************************
+
+ROM       = ../rom/memon80.hex
+CPU_SPEED = 4
+FIF_DISKMAP = ../disks/FIF/diskmap-sdi.json
+
+# ----- S-100 cards (all default OFF; this profile enables what it needs) -----
+# Disk controllers FIF / DCDD / CFDC are mutually exclusive - only one active.
+FIF     = internal  # port FD         - IMSAI FIF disk (internal | fdcserver | off)
+SDI     = on        # ports 80-83     - Cromemco SDI colour graphics
+#> sdi-display.exe 13752
+APU     = on        # ports A2, A3    - Am9511 FP coprocessor (SDIMAND's maths)
+SIO2    = on        # ports 02-05     - IMSAI SIO-2 serial (console, below)
+FRONTPANEL = on
+#> frontpanel-display.exe --port 13785
+FRONTPANEL_AUTOSTART = on
+
+# SDI external display target, and two 48KTP boards (banks 5 and 6 at
+# 4000-FFFF on port 40h): page 0 and page 1.
+SDI_HOST      = 127.0.0.1
+SDI_PORT_TCP  = 13752
+SDI_AUTOSTART = on
+SDI_48KTP     = 2
+
+# Console: SIO-2 card 1, channel A on the cpmemu window.
+[SIO2]
+CHA      = cmd
+CHA_BAUD = 9600

@@ -173,6 +173,55 @@ CASES["SDIMAND"] = {
     "settle": 2,
 }
 
+# PXSHOW (Demos/SDI-PXS) on the imsai-sdi profile's hard disk I:
+# (hd-SDI.unpacked, made by Demos/SDI-PXS/make_disks.py).
+HD_SDI = os.path.join(REPO, "dist", "Disks", "FIF", "hd-SDI.unpacked", "0")
+IMSAI_SDI = ("SDI_48KTP = 2\n"
+             + IMSAI_BASE.replace("diskmap.json", "diskmap-sdi.json"))
+
+
+def is_pxs(name):
+    """The picture must be exactly what pxs.py draws for NAME.PXS in HD_SDI."""
+    def check(w, h, rgb):
+        import pxs
+        want = pxs.render(pxs.decode(open(os.path.join(HD_SDI, name + ".PXS"),
+                                          "rb").read()))
+        if (w, h) != want[:2]:
+            return f"picture is {w}x{h}, want {want[0]}x{want[1]}"
+        bad = sum(1 for i in range(0, len(rgb), 3) if rgb[i:i + 3] != want[2][i:i + 3])
+        return f"{bad} pixels differ from {name}.PXS" if bad else None
+    return check
+
+
+# PXSHOW NORMAN must leave the same picture as Cromemco's PIXLOAD does
+# (the NORMAN case above): "same" compares with that case's stored digest.
+CASES["PXNORMAN"] = {
+    "profile": IMSAI_SDI,
+    "steps": IMSAI_BOOT + [("I:\r", r"I>", 10),
+                           ("PXSHOW NORMAN\r", r"shown on page 0[\s\S]*I>", 120)],
+    "settle": 2,
+    "same": "NORMAN",
+}
+# One of our own pictures, drawn by pictures/makepics.py, through pxsconv.
+CASES["PXXMAS"] = {
+    "profile": IMSAI_SDI,
+    "steps": IMSAI_BOOT + [("I:\r", r"I>", 10),
+                           ("PXSHOW XMASTREE\r", r"shown on page 0[\s\S]*I>", 120)],
+    "settle": 2,
+    "check": is_pxs("XMASTREE"),
+}
+# The slide show's two-page flip: NORMAN on page 0, GULFBOWL loaded
+# ahead into page 1, SPACE shows it. Captured on GULFBOWL (page 1).
+CASES["PXSLIDES"] = {
+    "profile": IMSAI_SDI,
+    "steps": IMSAI_BOOT + [("I:\r", r"I>", 10),
+                           ("PXSHOW CROMEMCO.LST\r", r"1/4  NORMAN\.PXS", 120),
+                           (None, r"", 15),
+                           (" ", r"2/4  GULFBOWL\.PXS", 30)],
+    "settle": 2,
+    "check": is_pxs("GULFBOWL"),
+}
+
 # The bare-metal rigs (tests\sdi\<name>.py -> Intel HEX run from ROM=),
 # one per SDI mode. Each draws its picture and spins.
 for _rig, _extra in (("sdibars", ""), ("sdi12k", ""), ("sdihires", ""),
@@ -251,6 +300,9 @@ def run_case(name, case):
         elif case["steps"]:
             c.rpc("events.subscribe", {"topics": ["console.output"]})
             for send, expect, tmo in case["steps"]:
+                if send is None:                # just wait (tmo seconds)
+                    time.sleep(tmo)
+                    continue
                 m = c.mark()
                 time.sleep(0.3)
                 c.send(send)
@@ -302,7 +354,15 @@ def main():
         st, info = run_case(name, CASES[name])
         if st == "OK":
             w, h, digest = info
-            want = refs.get(name)
+            same = CASES[name].get("same")
+            want = refs.get(same or name)
+            if same:                            # never stored for itself
+                st, info = (("PASS", f"{w}x{h}, the same as {same}")
+                            if want == digest else
+                            ("FAIL", f"picture differs from {same}: see out\\{name}.png"))
+                failed += st == "FAIL"
+                print(f"[sdipic] {name:10s} {st}  {info}")
+                continue
             if update:
                 refs[name] = digest
                 st, info = "STORED", f"{w}x{h} {digest[:16]}"

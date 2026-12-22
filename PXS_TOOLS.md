@@ -1,6 +1,6 @@
 # PXS pictures on CP/M (plan for 1.9)
 
-Status: 2026-12-22. Steps 0-4 done; step 5 (disks, profiles, tests) next.
+Status: 2026-12-22. Steps 0-5 done; step 6 (docs and release) next.
 
 ## What we are making
 
@@ -232,7 +232,23 @@ PXSHOW SHOW.LST /L      start again after the last one
 - The list format is PRESENT's (names with or without .PXS), so
   Cromemco's slide lists work too.
 
-### Step 5 - disks, profiles, tests
+### Step 5 - disks, profiles, tests (done)
+
+**Done** (2026-12-22), Neil's choice: a new IMSAI profile, `imsai-sdi`
+(SDI, two 48KTP boards, APU, front panel), with its own drive map
+`disks/FIF/diskmap-sdi.json` (A: CP/M, B: SDI-Tetris, D: SDI-Mandel,
+I: a new hard disk `hd-SDI.unpacked`: PXSHOW, its pictures and lists
+in user 0, its source with M80/L80 in user 1). Also: cromemco-sdi gets
+drive B `sdi_pxs_cpm_8.dsk` (via a new `CFDC.disks-sdi.cnf`), cdos-sdi
+drive C gets PXSHOW.COM; both welcome texts name PXSHOW. Our own
+pictures (answer to open question 1, for now): nine drawn by
+`Demos/SDI-PXS/pictures/makepics.py`; Neil is converting Christmas
+photos to add. `Demos/SDI-PXS/make_disks.py` makes all the disks.
+Tests: sdipic PXNORMAN (same picture as PIXLOAD's NORMAN), PXXMAS,
+PXSLIDES (two-page flip); boot_smoke imsai-sdi (new), cromemco-sdi and
+cdos-sdi look for the files.
+
+Plan as written:
 
 - PXSHOW.COM, the four Cromemco pictures, some pictures of our own made
   with pxsconv, and a SHOW.LST, on:
