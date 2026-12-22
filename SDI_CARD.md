@@ -35,8 +35,11 @@ numbered sections after it are the reference.
    SDI_48KTP     = 2           ; two 48KTP boards (0, 1 or 2)
    ```
 
-   Three shipped profiles have these lines:
+   Four shipped profiles have these lines:
 
+   - **imsai-sdi**: IMSAI 8080 with CP/M 2.2 on the FIF disks, the SDI,
+     two 48KTP boards and the APU, with PXSHOW and its pictures on the
+     hard disk I: (see [§10](#10-pictures-pxshow-pxsconv-and-pxs-files)).
    - **GameNight**: IMSAI 8080 with CP/M 2.2 on the FIF disks, plus
      the SDI, two 48KTP boards and the APU.
    - **cromemco-sdi**: Cromemco CP/M 2.2 on the 16FDC, with the SDI
@@ -62,6 +65,17 @@ numbered sections after it are the reference.
    - **`D:SDIMAND`**: a 16-colour Mandelbrot at 378x241, computed on
      the Am9511 APU. It needs the APU and a 48KTP board. `SDIMAND.DOC`
      on drive D: lists the options and the zoom keys.
+
+   **Pictures.** In imsai-sdi, PXSHOW shows Cromemco `.PXS` pictures
+   (§10):
+
+   ```
+   A>I:
+   I>PXSHOW XMASTREE         (one picture; .PXS is assumed)
+   I>PXSHOW SHOW.LST         (slide show; SPACE next, BACKSPACE back, ESC stop)
+   I>USER 15
+   I15>PXSHOW XMAS.LST /D8 /L   (52 vintage Christmas cards, 8 s each, looping)
+   ```
 
    **Cromemco's own programs.** The cdos-sdi profile boots to the CDOS
    `A.` prompt. Drive A has the 1980 demonstration programs; drive B
@@ -105,7 +119,8 @@ numbered sections after it are the reference.
 7. [Limits of the emulation](#7-limits-of-the-emulation)
 8. [The sdi-display program](#8-the-sdi-display-program)
 9. [Wire protocol](#9-wire-protocol)
-10. [References](#10-references)
+10. [Pictures: PXSHOW, pxsconv and .PXS files](#10-pictures-pxshow-pxsconv-and-pxs-files)
+11. [References](#11-references)
 
 ---
 
@@ -435,10 +450,161 @@ and then the whole buffer.
 
 ---
 
-## 10. References
+## 10. Pictures: PXSHOW, pxsconv and .PXS files
+
+A `.PXS` file is Cromemco's compressed SDI picture: what PIXSAVE saved
+and PIXLOAD and PRESENT show (1980-82), under CDOS and Cromix only.
+CPMEMU adds two programs for them:
+
+- **PXSHOW.COM** (CP/M 2.2 and CDOS, Z80): shows one picture, or a
+  slide show. It needs the SDI and a 48KTP board.
+- **pxsconv** (`pxsconv.exe` in the package; Windows and Linux): makes
+  `.PXS` files from ordinary pictures, and turns them back into PNG.
+
+### Where they are
+
+| Profile | Drive | What |
+|---|---|---|
+| imsai-sdi | `I:` (`disks\FIF\hd-SDI.unpacked`) | user 0: PXSHOW, `PXSHOW.DOC`, Cromemco's four pictures and nine of our own, `SHOW.LST`, `CROMEMCO.LST`, `OURS.LST`; user 1: `PXSHOW.MAC` with M80 and L80 to build it; user 15: 52 vintage Christmas cards, `XMAS.LST`, and PXSHOW again |
+| cromemco-sdi | `B:` (`disks\CFDC\sdi_pxs_cpm_8.dsk`) | PXSHOW, `PXSHOW.DOC`, the 13 pictures, the lists |
+| cdos-sdi | `C:` | `PXSHOW.COM` beside Cromemco's PRESENT |
+
+CP/M 2.2 runs only programs in the current user area, so user 15 has
+its own copy of PXSHOW. The Christmas cards are public domain, from
+[Public Domain Pictures](https://www.publicdomainpictures.net/en/hledej.php?hleda=christmas);
+`LICENSES\PICTURES.txt` credits every picture.
+
+### PXSHOW
+
+```
+PXSHOW [d:]NAME[.PXS] [/options]     one picture
+PXSHOW [d:]*.PXS [/options]          slide show: every match, in name order
+PXSHOW [d:]NAME.LST [/options]       slide show: the pictures a list names
+
+  /0  page 0 only (the default for one picture)
+  /1  page 1 only (the second 48KTP board)
+  /K  keep the Colour Map now loaded
+  /G  grey Colour Map
+  /Q  quiet
+  /Dn slide show: the next picture every n seconds (/D alone: 5)
+  /L  slide show: start again after the last
+```
+
+The picture stays on screen when PXSHOW returns to CP/M. A list has one
+name a line, with or without `.PXS` and a drive (a name with no drive
+is on the list's drive): Cromemco PRESENT's format, so its lists work
+too. Up to 160 pictures.
+
+| Key | Does |
+|---|---|
+| SPACE or RETURN | next picture (after the last, the show ends) |
+| BACKSPACE or DELETE | the one before |
+| ESC (or Ctrl-C) | stop; the picture stays up |
+
+With two 48KTP boards PXSHOW loads the next picture into the page that
+is not on screen while you look at the current one, then switches pages
+in vertical blank: the change is instant. With one board (or `/0`,
+`/1`) each picture loads straight onto the screen, as PRESENT does.
+`/Dn` is timed by the SDI itself (the ODD status bit flips every field)
+and counts from when a picture appears; with one board the loading time
+adds to it. A picture that won't load is reported (`NAME.PXS: file not
+found, skipped`) and the show goes on.
+
+How it works: while a 48KTP page is switched in at `4000-FFFF`, the
+BDOS is switched out ([§5](#5-48ktp-dual-port-ram-board)), so PXSHOW
+keeps its code, stack, decode tables, an 8K file buffer and the slide
+list below `4000h`. It decodes a buffer at a time, switching main
+memory back to read the next 8K. Before decoding it checks that the
+48KTP page is really there (otherwise it would decode over CP/M).
+
+### pxsconv
+
+```
+pxsconv [options] PICTURE OUT.PXS     a picture (PNG JPG BMP GIF TGA) to PXS
+pxsconv -d IN.PXS OUT.PNG             a PXS file back to a picture
+pxsconv -i IN.PXS                     what is in a PXS file
+```
+
+| Option | Meaning |
+|---|---|
+| `-m nybble` | 378 x 241 in 16 colours (the default) |
+| `-m bit` | 756 x 482 in 2 colours (Colour Map slots 0 and 15) |
+| `--fit` / `--fill` / `--stretch` | whole picture with borders (default) / fill the screen, cropping / fill, changing the shape |
+| `--dither fs` / `ordered` / `none` | Floyd-Steinberg (default), Bayer 8x8, or none |
+| `--grey` | 16 greys instead of the best 16 colours |
+| `--palette FILE` | use this Colour Map: 16 lines of three hex digits (red, green, blue, 0-F), slot 0 first |
+| `--save-palette FILE` | write the Colour Map used |
+| `--border RRGGBB` | colour of the `--fit` borders (default black) |
+| `--preview FILE.PNG` | also write the picture as the SDI will show it |
+
+The SDI's pixels are not square (378 x 241 on a 4:3 screen, each about
+0.85 as wide as it is tall); pxsconv allows for that. It picks the best
+16 colours (median cut, then k-means) and rounds them to the Colour
+Map's 4 bits a channel. Give the `.PXS` an 8.3 name (`XMAS01.PXS`), as
+CP/M needs. Some progressive JPEGs are refused ("Corrupt JPEG"): save
+them as PNG first.
+
+Files made by pxsconv load with Cromemco's own PIXLOAD as well.
+
+### The PXS format
+
+Worked out from Cromemco's PIXLOAD 0.29 for CPMEMU 1.9. A decoder written from it unpacks all four of Cromemco's
+pictures (NORMAN, GULFBOWL, LANDSCAP, ZOM11) **byte-identical** to what
+the real PIXLOAD 1.21 leaves in 48KTP memory in the emulator.
+
+**What is stored:** the whole 48K of one 48KTP page, 4000h-FFFFh, in
+memory order. Nothing is left out, so the control columns come with the
+picture:
+
+| Address | Holds |
+|---|---|
+| 40F1h | the port 82h byte (mode; C0h in NORMAN, C4h in LANDSCAP) |
+| 40F2h | the port 83h byte |
+| 40F8h-40FFh | Colour Map red: byte *i* low nybble = slot 2*i*, high nybble = slot 2*i*+1 |
+| 41F8h-41FFh | Colour Map green, same order |
+| 42F8h-42FFh | Colour Map blue, same order |
+
+So one file can be any 48K mode: NORMAN is 378 x 241 in 16 colours,
+LANDSCAP is 756 x 482 bit mode.
+
+**Header, 834 (342h) bytes:**
+
+| Offset | Size | Meaning |
+|---|---|---|
+| 000h | 1 | algorithm, always 3 (PIXLOAD refuses others: "Unmatched algorithms") |
+| 001h | 1 | 14h in all four files; meaning unknown, PIXLOAD 0.29 ignores it |
+| 002h | 1 | width in bits of a run count |
+| 003h | 1 | the escape symbol |
+| 004h | 255 | symbols 1-255 |
+| 103h | 1 | symbol 0 |
+| 104h | 255 | left child of nodes 1-255 |
+| 203h | 32 | left-is-a-leaf bits for nodes 1-255 (MSB first) |
+| 223h | 255 | right child of nodes 1-255 |
+| 322h | 32 | right-is-a-leaf bits for nodes 1-255 |
+| 342h | - | the coded data |
+
+**Data:** a Huffman code, read MSB first, starting at node FFh. A 0 bit
+takes the left child and a 1 bit the right; when the child is a leaf,
+its number picks a symbol *s* from the symbol table and decoding starts
+again at node FFh.
+
+- *s* is not the escape: the next byte = previous byte + *s* (mod 256).
+  The "previous byte" starts at 0.
+- *s* is the escape: read a count *n* of the header's run width.
+  *n* = 0 means the byte is previous + escape (a literal escape).
+  Otherwise the previous byte repeats *n* times.
+
+Decoding stops after 49,152 bytes. The file is padded to whole
+128-byte records.
+
+---
+
+## 11. References
 
 - *Cromemco SDI Graphics Interface Manual* (1981). Chapter 2 is the
   programming guide, with worked Examples 1-6 (colour map, high
   resolution, dual resolution, window mode).
 - **CPMEMU source:** `cpmemu/src/cromemco_sdi.c` (the card) and
-  `sdi-display/src/main.c` (the display program).
+  `sdi-display/src/main.c` (the display program); `Demos/SDI-PXS`
+  (PXSHOW) and `pxsconv/` (the converter); `cpmemu/tests/sdi/pxs.py`,
+  the reference code for the PXS format.

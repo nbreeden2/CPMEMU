@@ -48,6 +48,9 @@ The SDI's pixels are not square: its picture fills a 4:3 screen with
 378 x 241 of them, so each is about 0.85 as wide as it is tall. pxsconv
 scales for that, so circles stay round.
 
+Some progressive JPEGs are refused ("Corrupt JPEG"): open them in any
+picture program, save them as PNG and convert the PNG.
+
 ### Colour Maps
 
 A palette file has 16 lines, slot 0 first, each three hex digits for

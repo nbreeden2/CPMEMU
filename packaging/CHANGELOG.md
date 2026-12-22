@@ -6,9 +6,35 @@ Newest first.
 ## 1.9 - not released yet
 
 Cromemco SDI pictures (see PXS_TOOLS.md)
-  - Work in progress: PXSHOW, a CP/M program that shows Cromemco .PXS
-    pictures (one at a time or as a slide show), and pxsconv, which
-    turns ordinary pictures into .PXS files.
+  Cromemco's PIXLOAD and PRESENT show .PXS pictures under CDOS only.
+  Two new programs bring them to CP/M and to the PC:
+  - PXSHOW.COM (Z80, CP/M 2.2 or CDOS) shows a .PXS picture on the
+    SDI: PXSHOW NORMAN. With a wildcard (PXSHOW *.PXS) or a list file
+    (PXSHOW SHOW.LST, PRESENT's format) it gives a slide show: SPACE
+    or RETURN for the next picture, BACKSPACE for the one before, ESC
+    to stop; /Dn changes pictures every n seconds and /L loops. With
+    two 48KTP boards the next picture is loaded while you look at
+    this one, so the change is instant. Source and notes in
+    Demos/SDI-PXS.
+  - pxsconv (pxsconv.exe on Windows, pxsconv on Linux) turns a JPEG,
+    PNG, BMP or GIF into a .PXS: 378x241 in 16 colours, or 756x482 in
+    two; fit, fill or stretch; three kinds of dithering; your own
+    Colour Map. pxsconv -d turns a .PXS back into a PNG. See
+    pxsconv/README.md and SDI_CARD.md section 10.
+  - New profile imsai-sdi: the IMSAI with the SDI, two 48KTP boards
+    and the APU, under CP/M 2.2. Drive I: is the new hd-SDI disk:
+    user 0 has PXSHOW, our nine pictures, Cromemco's four and three
+    slide lists; user 1 has PXSHOW's source with M80 and L80; user 15
+    has 52 vintage Christmas cards (USER 15, then PXSHOW XMAS.LST /D8
+    /L). Drives B and D hold SDI Tetris and SDI-Mandel.
+  - cromemco-sdi: drive B is a new disk with PXSHOW and the pictures.
+  - cdos-sdi: PXSHOW is on drive C, so C:PXSHOW SHOW.LST runs
+    Cromemco's slide show with instant changes.
+  - The Christmas cards are public domain, from
+    publicdomainpictures.net; LICENSES/PICTURES.txt says where every
+    picture came from.
+  - New tests: cpmemu/tests/sdi/pxshow_check.py (PXSHOW under CP/M and
+    CDOS) and four PXSHOW cases in sdipic.py.
 
 ## 1.8 - 2026-12-20
 

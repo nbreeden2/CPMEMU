@@ -98,6 +98,7 @@ one folder:
 | `GameNight.bat` | `cpmemu --profile GameNight` (the graphics + sound showcase) |
 | `profile-editor.exe` | the profile editor (§4) |
 | `dazzler-display.exe`, `sdi-display.exe`, `tek-display.exe`, `d7a-player.exe`, `sound-player.exe`, `frontpanel-display.exe`, `disk-display.exe` | the companion programs (§7) |
+| `pxsconv.exe` | makes Cromemco SDI pictures (`.PXS`) from ordinary pictures ([SDI_CARD.md §10](SDI_CARD.md#10-pictures-pxshow-pxsconv-and-pxs-files)) |
 | `profiles\` | the machine profiles (§3) |
 | `disks\` | the disk images: `FIF\`, `DCDD\`, `CFDC\` (§6) |
 | `rom\` | the boot ROMs |
@@ -216,6 +217,7 @@ boot code — at the `MON>` prompt, `GO <addr>` *is* the front-panel operation
 |---|---|---|---|
 | *(default `CPMEMU.CNF`)* | IMSAI 8080 · **FIF** | `disks\FIF\` | `GO F800` then `BO` |
 | `default` `dazzler` `GameNight` | IMSAI 8080 · FIF (dazzler and GameNight add cards/demos) | `disks\FIF\` | `GO F800` then `BO` |
+| `imsai-sdi` | IMSAI 8080 · FIF **+ SDI** + two 48KTP boards + APU, PXSHOW and pictures on the hard disk `I:` | `disks\FIF\` (`diskmap-sdi.json`) | `GO F800` then `BO`; cpmemu starts `sdi-display.exe` itself |
 | `altair` | MITS Altair 8800 · **88-DCDD** | `disks\DCDD\` | `GO F800` (ALTMON) then `*BOOT` |
 | `altair63k` | Altair 8800, 63 K build · 88-DCDD | `disks\DCDD\` | `GO FF00` (CDBL direct) |
 | `altair8mb` | Altair 8800, 56 K CP/M for the FDC+ **8 MB drive** · 88-DCDD (8 MB on A:/B:, floppy on C:) | `disks\DCDD\` | `GO F800` (ALTMON) then `*BOOT`; prompt is `A0>` |
@@ -709,11 +711,27 @@ SDI_PORT_TCP = 13752            ; default
 ```
 
 Launch the window with `sdi-display.exe` (optional port argument; default
-13752), then start cpmemu. The ready profile is `--profile cromemco-sdi`:
-Cromemco CP/M 2.2 + the SDI card with two 48KTP boards, for running your own
-SDI software. It starts `sdi-display.exe` itself.
+13752), then start cpmemu. Three ready profiles start `sdi-display.exe`
+themselves (the third, `cdos-sdi`, is below):
 
-To see what the card can do, use `--profile cdos-sdi`: CDOS 2.58 with the SDI,
+- `--profile imsai-sdi`: the IMSAI 8080 with CP/M 2.2, the SDI, two 48KTP
+  boards and the APU. Drive B has SDI Tetris, D the APU Mandelbrot
+  (`SDIMAND`), and the hard disk I: has **PXSHOW**, which shows Cromemco
+  `.PXS` pictures one at a time or as a slide show:
+
+  | Type | What you see |
+  |---|---|
+  | `I:` then `PXSHOW XMASTREE` | one picture (`.PXS` is assumed) |
+  | `I:` then `PXSHOW SHOW.LST` | a slide show of 13 pictures: SPACE next, BACKSPACE back, ESC stop |
+  | `I:`, `USER 15`, then `PXSHOW XMAS.LST /D8 /L` | 52 vintage Christmas cards, 8 seconds each, round and round |
+  | `D:SDIMAND` | the Mandelbrot set in 16 colours |
+
+  `TYPE PXSHOW.DOC` on I: lists the options. Make your own pictures with
+  `pxsconv.exe` ([SDI_CARD.md §10](SDI_CARD.md#10-pictures-pxshow-pxsconv-and-pxs-files)).
+- `--profile cromemco-sdi`: Cromemco CP/M 2.2 + the SDI card with two 48KTP
+  boards, for your own SDI software; drive B has PXSHOW and its pictures.
+
+To see what the card did in 1980, use `--profile cdos-sdi`: CDOS 2.58 with the SDI,
 two 48KTP boards and three disks built from Cromemco's own SDI floppies.
 Drive A holds the 1980 demonstration programs; drive B holds the SDI Graphics
 Software (SDI BASIC and PIXLOAD) and four pictures; drive C holds MCAL,
@@ -728,6 +746,7 @@ PRESENT and the graphics libraries for C and FORTRAN. At the CDOS `A.` prompt:
 | `B:` then `PIXLOAD NORMAN.PXS` | a photo (also `GULFBOWL`, `LANDSCAP`, `ZOM11`) |
 | `B:` then `SDIBAS`, `ENTER "SDIDEMO.ASC"`, `RUN` | SDI BASIC drawing 15 filled circles |
 | `B:` then `C:PRESENT SHOW.LST` | a slide show of the four pictures (Space = next slide) |
+| `B:` then `C:PXSHOW SHOW.LST` | the same slide show with our PXSHOW: each change is instant |
 | `C:MCAL` | Cromemco's monitor calibration patterns: colour bars, grids, dots (Ctrl-C exits) |
 
 `SDIDEMO.ASC` and the slide list `SHOW.LST` are short files we added;

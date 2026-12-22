@@ -1,6 +1,6 @@
 # PXS pictures on CP/M (plan for 1.9)
 
-Status: 2026-12-22. Steps 0-5 done; step 6 (docs and release) next.
+Status: 2026-12-22. Steps 0-6 done (1.9 packages built, not pushed).
 
 ## What we are making
 
@@ -20,55 +20,8 @@ one CP/M program for both jobs; Z80; this plan first.
 
 ## The PXS format
 
-Worked out from PIXLOAD 0.29 (`sdi_demo_cdos258_8.dsk`, 1,408 bytes).
-A Python decoder written from it unpacks all four of Cromemco's
-pictures (NORMAN, GULFBOWL, LANDSCAP, ZOM11) **byte-identical** to what
-the real PIXLOAD 1.21 leaves in 48KTP memory in the emulator.
-
-**What is stored:** the whole 48K of one 48KTP page, 4000h-FFFFh, in
-memory order. Nothing is left out, so the control columns come with the
-picture:
-
-| Address | Holds |
-|---|---|
-| 40F1h | the port 82h byte (mode; C0h in NORMAN, C4h in LANDSCAP) |
-| 40F2h | the port 83h byte |
-| 40F8h-40FFh | Colour Map red: byte *i* low nybble = slot 2*i*, high nybble = slot 2*i*+1 |
-| 41F8h-41FFh | Colour Map green, same order |
-| 42F8h-42FFh | Colour Map blue, same order |
-
-So one file can be any 48K mode: NORMAN is 378 x 241 in 16 colours,
-LANDSCAP is 756 x 482 bit mode.
-
-**Header, 834 (342h) bytes:**
-
-| Offset | Size | Meaning |
-|---|---|---|
-| 000h | 1 | algorithm, always 3 (PIXLOAD refuses others: "Unmatched algorithms") |
-| 001h | 1 | 14h in all four files; meaning unknown, PIXLOAD 0.29 ignores it |
-| 002h | 1 | width in bits of a run count |
-| 003h | 1 | the escape symbol |
-| 004h | 255 | symbols 1-255 |
-| 103h | 1 | symbol 0 |
-| 104h | 255 | left child of nodes 1-255 |
-| 203h | 32 | left-is-a-leaf bits for nodes 1-255 (MSB first) |
-| 223h | 255 | right child of nodes 1-255 |
-| 322h | 32 | right-is-a-leaf bits for nodes 1-255 |
-| 342h | - | the coded data |
-
-**Data:** a Huffman code, read MSB first, starting at node FFh. A 0 bit
-takes the left child and a 1 bit the right; when the child is a leaf,
-its number picks a symbol *s* from the symbol table and decoding starts
-again at node FFh.
-
-- *s* is not the escape: the next byte = previous byte + *s* (mod 256).
-  The "previous byte" starts at 0.
-- *s* is the escape: read a count *n* of the header's run width.
-  *n* = 0 means the byte is previous + escape (a literal escape).
-  Otherwise the previous byte repeats *n* times.
-
-Decoding stops after 49,152 bytes. The file is padded to whole
-128-byte records.
+Moved to [SDI_CARD.md §10](SDI_CARD.md#10-pictures-pxshow-pxsconv-and-pxs-files)
+when 1.9 was released.
 
 ## The plan
 
