@@ -193,6 +193,7 @@ WHAT'S HERE
   d7a-player .............. Cromemco D+7A analog/audio
   frontpanel-display ...... graphical IMSAI / Altair / Z-1 front panel
   disk-display ............ disk activity: drives, heads, sectors read/written
+  pxsconv ................. pictures to Cromemco SDI .PXS files (./pxsconv -h)
   libSDL3.so.0 ............ graphics/sound library the windows use
   CPMEMU.CNF .............. main configuration (see docs/GUIDE.md section 5)
   profiles/ ............... alternate configs: run  ./cpmemu --profile NAME

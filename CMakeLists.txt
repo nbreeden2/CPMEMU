@@ -194,6 +194,17 @@ target_include_directories(profile-editor PRIVATE ${PE}/src ${CMAKE_SOURCE_DIR}/
 target_compile_options(profile-editor PRIVATE ${CPMEMU_WARN})
 set_target_properties(profile-editor PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PE}/build)
 
+# ---- pxsconv (pictures to and from Cromemco SDI .PXS; PXS_TOOLS.md) -----------
+# The same list as pxsconv/build.bat. stb.c is Sean Barrett's stb_image /
+# stb_image_write (public domain), built as upstream wrote it.
+set(PXSCONV_SOURCES src/main.c src/pxs.c src/image.c src/stb.c)
+list(TRANSFORM PXSCONV_SOURCES PREPEND ${CMAKE_SOURCE_DIR}/pxsconv/)
+add_executable(pxsconv ${PXSCONV_SOURCES})
+target_compile_options(pxsconv PRIVATE ${CPMEMU_WARN})
+set_source_files_properties(${CMAKE_SOURCE_DIR}/pxsconv/src/stb.c PROPERTIES COMPILE_OPTIONS -w)
+target_link_libraries(pxsconv PRIVATE m)
+set_target_properties(pxsconv PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/pxsconv/build)
+
 # ---- tests ------------------------------------------------------------------
 enable_testing()
 find_package(Python3 COMPONENTS Interpreter)
@@ -219,6 +230,12 @@ if(Python3_FOUND)
         WORKING_DIRECTORY ${CPMEMU_DIR})
     add_test(NAME gen_cnf_ref
         COMMAND ${Python3_EXECUTABLE} ../packaging/gen-cnf-ref.py --check
+        WORKING_DIRECTORY ${CPMEMU_DIR})
+    # pxsconv writes the same files as the reference code (tests/sdi/pxs.py)
+    # and every option does what it says.
+    add_test(NAME pxsconv_check
+        COMMAND ${Python3_EXECUTABLE} tests/sdi/pxsconv_check.py
+                $<TARGET_FILE:pxsconv>
         WORKING_DIRECTORY ${CPMEMU_DIR})
     add_test(NAME companions_check
         COMMAND ${Python3_EXECUTABLE} tests/config/companions_check.py

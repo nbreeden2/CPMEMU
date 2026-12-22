@@ -367,6 +367,7 @@ WHAT'S HERE
   sound-player.exe ........ chiptune / SID / MIDI cartridge player
   frontpanel-display.exe .. graphical IMSAI / Altair / Z-1 front panel
   disk-display.exe ........ disk activity: drives, heads, sectors read/written
+  pxsconv.exe ............. pictures to Cromemco SDI .PXS files (pxsconv -h)
   CPMEMU.CNF .............. main configuration (see docs\GUIDE.md section 5)
   profiles\ ............... alternate configs: run  cpmemu.exe --profile NAME
   disks\ .................. CP/M disk images + diskmap.json (drive letters)

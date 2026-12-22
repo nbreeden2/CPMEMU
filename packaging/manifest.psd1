@@ -30,6 +30,9 @@
         @{ Src = 'disk-display/build/disk-display.exe';           Dst = 'disk-display.exe' }
         # profile editor: loopback web UI, embedded; runs the cpmemu.exe beside it
         @{ Src = 'profile-editor/build/profile-editor.exe';       Dst = 'profile-editor.exe' }
+        # pictures to and from Cromemco SDI .PXS files (PXS_TOOLS.md); a
+        # command-line program, plain C, no DLLs
+        @{ Src = 'pxsconv/build/pxsconv.exe';                     Dst = 'pxsconv.exe' }
         # frozen Python audio player (self-contained; bundles Python + mido +
         # sidplayfp.exe). ~32 MB.
         @{ Src = 'sound-player/dist/sound-player.exe';            Dst = 'sound-player.exe' }

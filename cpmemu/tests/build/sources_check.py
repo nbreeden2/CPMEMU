@@ -22,6 +22,7 @@ PAIRS = [
     (("CPMEMU_SOURCES", "FIFC_SOURCES"),   "cpmemu/build.bat"),
     (("CPMEMUTK_SOURCES", "FIFC_SOURCES"), "cpmemu/build-tk.bat"),
     (("PROFILE_EDITOR_SOURCES",),          "profile-editor/build.bat"),
+    (("PXSCONV_SOURCES",),                 "pxsconv/build.bat"),
 ]
 
 

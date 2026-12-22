@@ -1,6 +1,6 @@
 # PXS pictures on CP/M (plan for 1.9)
 
-Status: 2026-12-22. Steps 0 and 1 done; step 2 (pxsconv) next.
+Status: 2026-12-22. Steps 0-2 done; step 3 (PXSHOW, one picture) next.
 
 ## What we are making
 
@@ -109,7 +109,17 @@ Checks:
   and gives the same 48K. That proves the encoder against the real
   thing, not just against our own decoder.
 
-### Step 2 - pxsconv (Windows and Linux)
+### Step 2 - pxsconv (Windows and Linux) (done)
+
+**Done** (2026-12-22): `pxsconv/` (README.md has the options), built
+by `pxsconv/build.bat` and by CMake on Linux; in both packages'
+manifest; stb's notice in `packaging/licenses/stb.txt`.
+`cpmemu/tests/sdi/pxsconv_check.py` (also a ctest) passes on Windows
+and Linux: files byte-identical to `pxs.py`'s for Cromemco's four
+pictures and the synthetic pages, `-d` identical to `pxs.render`, and
+every option checked. To make byte-identical files possible, Huffman
+ties now go to the lower symbol in both (pxs.py changed to match).
+Real photos convert well (looked at by eye).
 
 A C program in `pxsconv/`, one exe with no DLLs, built like the other
 tools (Windows build.bat, Linux CMake/make; added to both packages).

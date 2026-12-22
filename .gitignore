@@ -58,6 +58,7 @@ __pycache__/
 # Linux build (CMakeLists.txt): the CMake build folder, and the cpmemutk
 # copy run-zex.sh puts beside the test's CPMEMU.CNF.
 /build-linux/
+/pxsconv/build/
 /cpmemu/tests/cpu/cpmemutk
 
 # ImageDisk downloads (Dunfield): the source may not be redistributed

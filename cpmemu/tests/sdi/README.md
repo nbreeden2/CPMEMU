@@ -97,6 +97,10 @@ Map and 82h/83h bytes PIXLOAD leaves (from an emulator snapshot) must
 be what was encoded. Cromemco's four files are loaded too, as the
 control. The PIXLOAD part is skipped without the local CDOS disks.
 
+`pxsconv_check.py` (also a ctest) checks the converter, `pxsconv/`,
+against `pxs.py`: byte-identical files for the same page, `-d` drawing
+what `pxs.render` draws, and each conversion option doing what it says.
+
 ## sdibars.py (S3) - the first picture
 
 Generates a bare-metal program that loads the palette, selects 48K

@@ -1,0 +1,18 @@
+stb_image and stb_image_write
+=============================
+
+pxsconv (pxsconv.exe) reads pictures with stb_image 2.34 and writes PNG
+files with stb_image_write 1.19, by Sean Barrett and contributors:
+
+    https://github.com/nothings/stb
+
+Both are offered under a choice of two licences; CPMEMU uses them under
+the public domain dedication (ALTERNATIVE B in each file):
+
+    This is free and unencumbered software released into the public
+    domain. Anyone is free to copy, modify, publish, use, compile, sell,
+    or distribute this software, either in source code form or as a
+    compiled binary, for any purpose, commercial or non-commercial, and
+    by any means.
+
+The other choice is the MIT licence, Copyright (c) 2017 Sean Barrett.

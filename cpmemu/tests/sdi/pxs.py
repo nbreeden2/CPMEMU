@@ -148,9 +148,11 @@ def _tokens(page, esc, rb, min_run):
 
 
 def _huffman(freq):
-    """freq {symbol: count} -> {symbol: code length}, and the tree as
-    nested tuples (leaf = int symbol). At least two leaves."""
-    items = [(c, s) for s, c in freq.items() if c > 0]
+    """freq {symbol: count} -> the tree as nested tuples (leaf = int
+    symbol) and {symbol: code length}. At least two leaves. Ties go to
+    the lower symbol, then to the older node (pxsconv does the same, so
+    the two write identical files)."""
+    items = [(freq[s], s) for s in sorted(freq) if freq[s] > 0]
     if len(items) == 0:
         items = [(1, 0)]
     if len(items) == 1:                  # a tree needs two leaves
