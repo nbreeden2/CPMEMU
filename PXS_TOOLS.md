@@ -1,6 +1,6 @@
 # PXS pictures on CP/M (plan for 1.9)
 
-Status: 2026-12-22. Steps 0-3 done; step 4 (PXSHOW slide show) next.
+Status: 2026-12-22. Steps 0-4 done; step 5 (disks, profiles, tests) next.
 
 ## What we are making
 
@@ -197,7 +197,24 @@ Checks: for all four Cromemco pictures, the 48K PXSHOW leaves is
 byte-identical to what PIXLOAD leaves (the emulator snapshot test used
 for the format work), plus sdipic picture cases.
 
-### Step 4 - PXSHOW, slide show
+### Step 4 - PXSHOW, slide show (done)
+
+**Done** (2026-12-22): PXSHOW.COM is now 3,456 bytes (ends 0E19h,
+below the tables at 1000h). As planned, plus: BACKSPACE or DELETE goes
+back, ESC or Ctrl-C stops; `/D` alone is 5 seconds; `/0` or `/1` keeps
+a show to one page; a picture that won't load is reported and skipped
+(`NAME.PXS: file not found, skipped`). A wildcard show is sorted by
+name. The slide list (up to 160) sits at 3880h-3FFFh. `/Dn` is timed by
+the SDI's ODD status bit (flips every field), counted while waiting and
+while decoding, so with two boards a picture stays up n seconds
+however long the next one takes to load; with one board the load time
+adds to it. Keys come through BDOS 11 + BDOS 1 (both CP/M 2.2 and
+CDOS); BDOS 6 is avoided because CP/M 2.2's BDOS 11 keeps the key it
+saw. Tested in `pxshow_check.py` (IMSAI two boards, one board, CDOS,
+and Cromemco's SHOW.LST); at 4 MHz with two boards SPACE shows the
+next picture in 0.4 s, against 2.7 s for a small picture on one board.
+Not done: PRESENT's arrow keys (an ANSI arrow starts with ESC) and its
+-start/-end options.
 
 ```
 PXSHOW SHOW.LST         a list file: one picture name per line

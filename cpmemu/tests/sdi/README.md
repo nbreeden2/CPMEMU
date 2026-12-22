@@ -103,8 +103,12 @@ what `pxs.render` draws, and each conversion option doing what it says.
 
 `pxshow_check.py` runs PXSHOW (`Demos\SDI-PXS`) in cpmemu: under IMSAI
 CP/M with two 48KTP boards (every picture, /1 /G /K /Q, and eight error
-cases, each followed by a DIR to show CP/M survived), with one board
-(/1 must refuse rather than decode over CP/M), and under CDOS. After
+cases, each followed by a DIR to show CP/M survived, then slide
+shows: a wildcard in name order, a list file with bad entries skipped,
+SPACE / BACKSPACE / ESC, /D1 /L, /0, and their errors), with one board
+(/1 must refuse rather than decode over CP/M; slide shows on page 0),
+and under CDOS (the same, plus Cromemco's own SHOW.LST). With two
+boards the next picture must be loaded ahead into the other page. After
 each picture an emulator snapshot gives the SDI's pages, Colour Map and
 82h/83h, which must match `pxs.py`. Skipped if PXSHOW.COM isn't built.
 

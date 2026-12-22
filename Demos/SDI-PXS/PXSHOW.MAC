@@ -1,19 +1,29 @@
 ;=====================================================================
-; PXSHOW - shows Cromemco SDI pictures (.PXS files) under CP/M.
+; PXSHOW - shows Cromemco SDI pictures (.PXS files) under CP/M, one
+; picture or a slide show.
 ;
 ; A .PXS file is Cromemco's compressed SDI picture (PIXSAVE / PIXLOAD /
 ; PRESENT, 1980-82): the whole 48K of a 48KTP page, 4000h-FFFFh, with
 ; its Colour Map and mode. The format is in PXS_TOOLS.md; pxsconv
 ; makes .PXS files from ordinary pictures.
 ;
-;   PXSHOW [d:]NAME[.PXS] [/0] [/1] [/K] [/G] [/Q]
+;   PXSHOW [d:]NAME[.PXS] [/0] [/1] [/K] [/G] [/Q]     one picture
+;   PXSHOW [d:]*.PXS      [options] [/Dn] [/L]          slide show
+;   PXSHOW [d:]NAME.LST   [options] [/Dn] [/L]          slide show
+;
+; A slide show is every picture a wildcard matches (in name order) or
+; the pictures a list file names, one per line (Cromemco PRESENT's
+; format). SPACE or RETURN = next, BACKSPACE or DELETE = back, ESC =
+; stop; /Dn moves on by itself every n seconds, /L starts again after
+; the last. With two 48KTP boards the next picture is loaded into the
+; page that is not on screen, and the change is instant.
 ;
 ; The 48KTP page sits at 4000h-FFFFh. While it is switched in, CP/M's
 ; BDOS (high memory) is switched out and only the low 16K stays, so
-; everything PXSHOW uses lives below 4000h: code, stack, decode tables
-; and an 8K file buffer. The file is decoded a buffer at a time; to
-; refill the buffer PXSHOW switches main memory back, reads, and
-; switches the page in again.
+; everything PXSHOW uses lives below 4000h: code, stack, decode tables,
+; an 8K file buffer and the slide list. The file is decoded a buffer at
+; a time; to refill the buffer PXSHOW switches main memory back, reads,
+; and switches the page in again.
 ;
 ; Z80 (M80 .Z80 / L80), one module. Neil Breeden & Claude 2026.
 ;=====================================================================
@@ -26,6 +36,7 @@ TAILLN  EQU     0080H           ; command-tail length
 TAIL    EQU     0081H           ; command-tail text
 CR      EQU     0DH
 LF      EQU     0AH
+EOFCH   EQU     1AH             ; CP/M text end (Ctrl-Z)
 
 ;----- Cromemco SDI + 48KTP ------------------------------------------
 SDICM1  EQU     80H             ; Colour Map byte 1  (RRRR CCCC)
@@ -37,6 +48,7 @@ BNKPG0  EQU     20H             ; bank 5 = page 0
 BNKPG1  EQU     40H             ; bank 6 = page 1
 BNKMEM  EQU     01H             ; main memory back
 VSBIT   EQU     40H             ; status: vertical sync
+ODDBIT  EQU     10H             ; status: odd field (flips every field)
 
 ;----- fixed low-memory areas (all below 4000h) ------------------------
 ; Each decode table is one 256-byte page, indexed by node number.
@@ -49,18 +61,29 @@ STKTOP  EQU     1600H           ; stack 1500h-15FFh
 BUF     EQU     1800H           ; file buffer
 BUFREC  EQU     64              ; 64 records = 8K: 1800h-37FFh
 HDRLEN  EQU     342H            ; PXS header
+LIST    EQU     3880H           ; slide list, 12 bytes a slide
+MAXN    EQU     160             ;   (drive, name, ext): 3880h-3FFFh
 PAGE    EQU     4000H           ; the 48KTP page
 ; PXSHOW.COM must end below SYMT (build.bat checks its size).
 
 ;=====================================================================
 START:  LD      SP,STKTOP
         CALL    PARSE           ; name -> FCB, options
-        LD      DE,FCB
-        LD      C,15            ; open
-        CALL    BDOS
-        INC     A
-        JP      Z,ENOTF
-        CALL    PROBE           ; is there a 48KTP page here?
+        CALL    ISWILD          ; a wildcard: slide show
+        JP      Z,SHOWW
+        LD      HL,FCB+9        ; .LST: slide show from a list
+        LD      DE,LSTEXT
+        LD      B,3
+ST1:    LD      A,(DE)
+        CP      (HL)
+        JR      NZ,ONE
+        INC     HL
+        INC     DE
+        DJNZ    ST1
+        JP      SHOWL
+
+ONE:    CALL    OPEN            ; one picture
+        CALL    NEEDPG          ; is there a 48KTP page here?
         CALL    LOADP           ; decode into the page
         CALL    SHOWP           ; Colour Map + 82h/83h
         LD      A,(QUIET)
@@ -77,7 +100,7 @@ START:  LD      SP,STKTOP
         JP      0               ; warm boot (SP is ours, not the CCP's)
 
 ;=====================================================================
-; PARSE - the command tail: one picture name and /options.
+; PARSE - the command tail: one name and /options.
 ;=====================================================================
 PARSE:  LD      A,(TAILLN)      ; zero-terminate the tail
         LD      L,A
@@ -86,13 +109,15 @@ PARSE:  LD      A,(TAILLN)      ; zero-terminate the tail
         ADD     HL,DE
         LD      (HL),0
         EX      DE,HL           ; HL = tail
+        LD      A,1             ; wildcards allowed here
+        LD      (WILDOK),A
 PLOOP:  LD      A,(HL)
         CP      ' '
         JR      NZ,PL1
         INC     HL
         JR      PLOOP
 PL1:    OR      A
-        JR      Z,PEND
+        JP      Z,PEND
         CP      '/'
         JR      Z,POPT
         LD      A,(HAVEN)       ; a second name?
@@ -105,7 +130,7 @@ PL1:    OR      A
 POPT:   INC     HL              ; letters after the '/'
 POL:    LD      A,(HL)
         OR      A
-        JR      Z,PEND
+        JP      Z,PEND
         CP      ' '
         JR      Z,PLOOP
         CP      '/'
@@ -122,16 +147,17 @@ POL:    LD      A,(HL)
         JR      Z,POG
         CP      'Q'
         JR      Z,POQ
+        CP      'L'
+        JR      Z,POLP
+        CP      'D'
+        JR      Z,POD
         JP      EUSAGE
 PO0:    XOR     A
-        LD      (PAGEN),A
-        LD      A,BNKPG0
-        LD      (BANK),A
-        JR      POL
+        JR      PO01
 PO1:    LD      A,1
-        LD      (PAGEN),A
-        LD      A,BNKPG1
-        LD      (BANK),A
+PO01:   CALL    SETPG
+        LD      A,1
+        LD      (PAGSET),A
         JR      POL
 POK:    LD      A,1
         LD      (KEEP),A
@@ -142,13 +168,56 @@ POG:    LD      A,1
 POQ:    LD      A,1
         LD      (QUIET),A
         JR      POL
+POLP:   LD      A,1
+        LD      (LOOP),A
+        JR      POL
+POD:    LD      C,0             ; /Dn: n seconds, 1-255 (/D alone = 5)
+        LD      E,0             ; digits seen
+PODL:   LD      A,(HL)
+        SUB     '0'
+        JR      C,PODE
+        CP      10
+        JR      NC,PODE
+        LD      B,A
+        LD      A,C             ; C = C*10 + digit
+        CP      26
+        JP      NC,EUSAGE
+        ADD     A,A
+        LD      D,A
+        ADD     A,A
+        ADD     A,A
+        ADD     A,D
+        ADD     A,B
+        JP      C,EUSAGE
+        LD      C,A
+        INC     E
+        INC     HL
+        JR      PODL
+PODE:   LD      A,E
+        OR      A
+        LD      A,5
+        JR      Z,POD1
+        LD      A,C
+        OR      A
+        JP      Z,EUSAGE
+POD1:   LD      (DELAY),A
+        JP      POL
 PEND:   LD      A,(HAVEN)
         OR      A
         JP      Z,EUSAGE
         RET
 
-; PFNAME - [d:]NAME[.EXT] at HL into FCB (no wildcards); .PXS if no
-; extension. HL ends on the character after the name.
+; SETPG - page A (0 or 1): PAGEN, and BANK = its OUT 40h value.
+SETPG:  LD      (PAGEN),A
+        OR      A
+        LD      A,BNKPG0
+        JR      Z,SETPG1
+        LD      A,BNKPG1
+SETPG1: LD      (BANK),A
+        RET
+
+; PFNAME - [d:]NAME[.EXT] at HL into FCB; .PXS if no extension. With
+; WILDOK, * and ? are allowed. HL ends on the character after the name.
 PFNAME: PUSH    HL              ; clear the FCB: drive 0, blank name
         LD      HL,FCB
         LD      (HL),0
@@ -157,10 +226,7 @@ PFNAME: PUSH    HL              ; clear the FCB: drive 0, blank name
 PFB:    LD      (HL),' '
         INC     HL
         DJNZ    PFB
-        LD      B,24
-PFZ:    LD      (HL),0
-        INC     HL
-        DJNZ    PFZ
+        CALL    ZFCB
         POP     HL
         INC     HL              ; drive?
         LD      A,(HL)
@@ -205,20 +271,45 @@ PFEND:  LD      A,(FCB+1)       ; a name is needed
         RET     Z
         JP      EBADN
 
-; PFPART - copy up to B name characters from HL to DE (upper case).
+; ZFCB - zero FCB+12 to the end (extent, record counts, CR).
+ZFCB:   LD      HL,FCB+12
+        LD      B,24
+ZF1:    LD      (HL),0
+        INC     HL
+        DJNZ    ZF1
+        RET
+
+; PFPART - copy up to B name characters from HL to DE (upper case);
+; * fills the rest of the part with ?.
 PFPART: LD      A,(HL)
         CALL    DELIM
         RET     Z
         CP      '*'
-        JP      Z,EBADN
+        JR      Z,PFSTAR
         CP      '?'
+        JR      NZ,PFP1
+        LD      A,(WILDOK)
+        OR      A
         JP      Z,EBADN
-        CALL    UPPER
+        LD      A,'?'
+PFP1:   CALL    UPPER
         LD      (DE),A
         INC     HL
         INC     DE
         DJNZ    PFPART
         LD      A,(HL)          ; too long?
+        CALL    DELIM
+        RET     Z
+        JP      EBADN
+PFSTAR: LD      A,(WILDOK)
+        OR      A
+        JP      Z,EBADN
+        LD      A,'?'
+PFS1:   LD      (DE),A
+        INC     DE
+        DJNZ    PFS1
+        INC     HL
+        LD      A,(HL)          ; * ends the part
         CALL    DELIM
         RET     Z
         JP      EBADN
@@ -242,15 +333,28 @@ UPPER:  CP      'a'
         SUB     20H
         RET
 
+; ISWILD - Z if the FCB's name or extension holds a ?.
+ISWILD: LD      HL,FCB+1
+        LD      B,11
+        LD      A,'?'
+IW1:    CP      (HL)
+        RET     Z
+        INC     HL
+        DJNZ    IW1
+        OR      A               ; NZ
+        RET
+
 ;=====================================================================
-; PROBE - make sure the 48KTP page exists. With no board, OUT 40h
-; leaves main memory at 4000h, and decoding would overwrite CP/M.
+; PROBE - Z if the 48KTP page whose OUT 40h value is in A exists. With
+; no board, OUT 40h leaves main memory at 4000h; writing the "page"
+; then writes main memory, which is put back.
 ;=====================================================================
-PROBE:  LD      A,(PAGE)        ; main memory: keep its byte, mark 5Ah
+PROBE:  LD      B,A
+        LD      A,(PAGE)        ; main memory: keep its byte, mark 5Ah
         LD      (SAVED),A
         LD      A,5AH
         LD      (PAGE),A
-        LD      A,(BANK)        ; the page: write A5h
+        LD      A,B             ; the page: write A5h
         OUT     (SDIBNK),A
         LD      A,0A5H
         LD      (PAGE),A
@@ -262,14 +366,520 @@ PROBE:  LD      A,(PAGE)        ; main memory: keep its byte, mark 5Ah
         LD      (PAGE),A
         LD      A,B
         CP      5AH
+        RET
+
+; NEEDPG - stop unless page PAGEN is there (decoding into a missing
+; page would overwrite CP/M).
+NEEDPG: LD      A,(BANK)
+        CALL    PROBE
         RET     Z
-        LD      DE,ENOPG
-        CALL    PSTR
         LD      A,(PAGEN)
         ADD     A,'0'
+        LD      (NOPGN),A
+        LD      DE,MNOPG
+        JP      ERR
+
+;=====================================================================
+; Slide show. The show loop runs at the top level (nothing on the
+; stack), so a picture that won't load is skipped by putting SP back
+; to STKTOP and jumping to SKIPJP (see ERRF).
+;=====================================================================
+; SHOWW - the slide list from a wildcard: every match, in name order.
+SHOWW:  LD      DE,BUF          ; directory records land in BUF
+        LD      C,26
+        CALL    BDOS
+        LD      DE,FCB
+        LD      C,17            ; search first
+        CALL    BDOS
+SW1:    CP      0FFH
+        JR      Z,SW2
+        ADD     A,A             ; entry = BUF + 32*A (BUF = xx00h)
+        ADD     A,A
+        ADD     A,A
+        ADD     A,A
+        ADD     A,A
+        LD      L,A
+        LD      H,HIGH BUF
+        INC     HL              ; past the user number
+        LD      A,(FCB)
+        LD      C,A
+        CALL    ADDENT
+        LD      C,18            ; search next
+        CALL    BDOS
+        JR      SW1
+SW2:    CALL    SORT
+        JP      SHOW
+
+; SHOWL - the slide list from a list file: one name a line, with or
+; without .PXS; a name with no drive is on the list's drive.
+SHOWL:  CALL    OPEN            ; read the list (its first 8K)
+        LD      A,(FCB)
+        LD      (LSTDRV),A
+        CALL    RDBLK
+        LD      HL,(FILLEND)    ; an end mark (at most 3800h, below LIST)
+        LD      (HL),EOFCH
+        XOR     A               ; no wildcards in a list
+        LD      (WILDOK),A
+        INC     A
+        LD      (INLIST),A
+        LD      HL,BUF
+SL1:    LD      (LINEP),HL      ; a line: find its end, tabs to spaces
+SL2:    LD      A,(HL)
+        CP      EOFCH
+        JR      Z,SL4
+        CP      CR
+        JR      Z,SL4
+        CP      LF
+        JR      Z,SL4
+        CP      9
+        JR      NZ,SL3
+        LD      (HL),' '
+SL3:    INC     HL
+        JR      SL2
+SL4:    LD      (LINECH),A      ; the line ends here
+        LD      (HL),0
+        LD      (LINEND),HL
+        LD      HL,(LINEP)
+SL5:    LD      A,(HL)          ; leading spaces
+        CP      ' '
+        JR      NZ,SL6
+        INC     HL
+        JR      SL5
+SL6:    OR      A               ; a blank line
+        JR      Z,SL8
+        CALL    PFNAME
+        LD      A,(FCB)
+        OR      A
+        JR      NZ,SL7
+        LD      A,(LSTDRV)
+SL7:    LD      C,A
+        LD      HL,FCB+1
+        CALL    ADDENT
+SL8:    LD      HL,(LINEND)
+        LD      A,(LINECH)
+        CP      EOFCH
+        INC     HL
+        JR      NZ,SL1
+        XOR     A
+        LD      (INLIST),A
+        ; on to SHOW
+
+; SHOW - the show itself.
+SHOW:   LD      A,(NSLIDE)
+        OR      A
+        LD      DE,MNONE
+        JP      Z,ERR
+        LD      A,(PAGSET)      ; /0 or /1: that page only
+        OR      A
+        JR      NZ,SH1
+        LD      A,BNKPG1        ; both pages: flip between them
+        CALL    PROBE
+        JR      NZ,SH1
+        LD      A,1
+        LD      (TWO),A
+        LD      (DISPG),A       ; so the first picture goes to page 0
+SH1:    CALL    NEEDPG
+        LD      A,(DELAY)       ; /Dn in fields: 60n
+        LD      L,A
+        LD      H,0
+        ADD     HL,HL
+        ADD     HL,HL
+        LD      D,H             ; DE = 4n
+        LD      E,L
+        ADD     HL,HL
+        ADD     HL,HL
+        ADD     HL,HL
+        ADD     HL,HL           ; HL = 64n
+        OR      A
+        SBC     HL,DE
+        LD      (DFRAMS),HL
+        LD      A,(QUIET)
+        OR      A
+        LD      DE,MKEYS
+        CALL    Z,PSTR
+        LD      A,0FFH
+        LD      (CUR),A         ; nothing on screen yet
+        LD      (PRE),A         ; nothing loaded ahead
+        XOR     A
+        LD      (TGT),A
+        LD      A,1
+        LD      (DIRN),A
+        JP      SLOADS
+
+; SLOAD - load picture TGT, then show it. In two-page mode it goes to
+; the page that is not on screen.
+SLOAD:  LD      A,(TWO)
+        OR      A
+        JR      Z,SLD1
+        LD      A,(DISPG)
+        XOR     1
+        CALL    SETPG
+SLD1:   LD      A,(TGT)
+        CALL    LOADN
+        XOR     A
+        LD      (FAILS),A
+; SFLIP - show what was loaded last (TGT, page PAGEN); with two pages
+; load the next one ahead into the other page; then wait.
+SFLIP:  CALL    SHOWP
+        LD      HL,0
+        LD      (FRAMES),HL     ; the /D clock starts now
+        LD      A,(PAGEN)
+        LD      (DISPG),A
+        LD      A,(TGT)
+        LD      (CUR),A
+        LD      A,(QUIET)
+        OR      A
+        CALL    Z,PRSLID
+        LD      A,0FFH
+        LD      (PRE),A
+        LD      A,(TWO)
+        OR      A
+        JR      Z,SWAIT
+        LD      A,(CUR)
+SPRE1:  CALL    STEPF
+        JR      C,SWAIT         ; the end: nothing to load
+        LD      HL,CUR
+        CP      (HL)            ; round to this one again (/L)
+        JR      Z,SPSAME
+        LD      (PRE),A
+        LD      A,(DISPG)
+        XOR     1
+        CALL    SETPG
+        LD      HL,SPSKIP
+        LD      (SKIPJP),HL
+        LD      A,(PRE)
+        CALL    LOADN
+        JR      SWAIT
+SPSKIP: LD      A,0FFH          ; that one won't load: the one after
+        LD      HL,PRE
+        LD      B,(HL)
+        LD      (HL),A
+        LD      A,B
+        JR      SPRE1
+SPSAME: LD      (PRE),A
+
+; SWAIT - wait for a key, or the /D time.
+SWAIT:  XOR     A
+        LD      (SKIPON),A      ; no skipping outside a load
+SW3:    CALL    TICK
+        CALL    GETKEY
+        OR      A
+        JR      NZ,SWKEY
+        LD      A,(DELAY)
+        OR      A
+        JR      Z,SW3
+        LD      HL,(FRAMES)
+        LD      DE,(DFRAMS)
+        OR      A
+        SBC     HL,DE
+        JR      C,SW3
+        JR      SNEXT
+SWKEY:  CP      ' '
+        JR      Z,SNEXT
+        CP      CR
+        JR      Z,SNEXT
+        CP      8
+        JR      Z,SBACK
+        CP      7FH
+        JR      Z,SBACK
+        CP      1BH
+        JP      Z,SEND
+        CP      3
+        JP      Z,SEND
+        JR      SW3
+
+; SNEXT - on to the next picture.
+SNEXT:  LD      A,1
+        LD      (DIRN),A
+        LD      A,(PRE)
+        CP      0FFH
+        JR      Z,SN1
+        LD      HL,CUR
+        CP      (HL)
+        JR      Z,SNSAME
+        LD      (TGT),A         ; loaded ahead: just show it
+        LD      A,(DISPG)
+        XOR     1
+        CALL    SETPG
+        JP      SFLIP
+SN1:    LD      A,(CUR)         ; load it now
+        CALL    STEPF
+        JP      C,SEND
+        LD      HL,CUR
+        CP      (HL)
+        JR      Z,SNSAME
+        LD      (TGT),A
+        JR      SLOADS
+SNSAME: LD      HL,0            ; the only picture: wait again
+        LD      (FRAMES),HL
+        JR      SWAIT
+
+; SBACK - back to the one before.
+SBACK:  LD      A,0FFH
+        LD      (DIRN),A
+        LD      A,(CUR)
+        CALL    STEPB
+        JP      C,SW3           ; at the first: nothing to do
+        LD      HL,CUR
+        CP      (HL)
+        JP      Z,SW3
+        LD      (TGT),A
+        LD      A,0FFH          ; the page loaded ahead gets used
+        LD      (PRE),A
+        ; on to SLOADS
+
+; SLOADS - load TGT, skipping pictures that won't load.
+SLOADS: LD      HL,SKIPT
+        LD      (SKIPJP),HL
+        JP      SLOAD
+
+; SKIPT - picture TGT won't load (ERRF said why): try the next one the
+; same way. When there is none, keep what is on screen: with one page
+; the failed load has spoilt it, so load it again.
+SKIPT:  LD      HL,FAILS
+        INC     (HL)
+        LD      A,(NSLIDE)      ; tried them all?
+        CP      (HL)
+        JR      C,SKALL
+        LD      A,(TGT)
+        CALL    STEP
+        JR      C,SKNONE
+        LD      HL,CUR
+        CP      (HL)
+        JR      Z,SKNONE
+        LD      (TGT),A
+        JP      SLOAD
+SKNONE: LD      A,(CUR)
+        CP      0FFH
+        JR      Z,SKALL
+        LD      A,(TWO)
+        OR      A
+        JP      NZ,SWAIT
+        LD      A,(CUR)
+        LD      (TGT),A
+        JP      SLOAD
+SKALL:  LD      DE,MNOSH
+        JP      ERR
+
+; SEND - the end of the show: the last picture stays up.
+SEND:   LD      A,(QUIET)
+        OR      A
+        JP      NZ,0
+        LD      DE,MEND
+        CALL    PSTR
+        JP      0
+
+; STEP - the index after A in direction DIRN; CY if there is none.
+STEP:   LD      B,A
+        LD      A,(DIRN)
+        INC     A
+        LD      A,B
+        JR      Z,STEPB
+; STEPF - the index after A (round to 0 with /L); CY if none.
+STEPF:  INC     A
+        LD      HL,NSLIDE
+        CP      (HL)
+        JR      NC,STF1
+        OR      A               ; NC
+        RET
+STF1:   LD      A,(LOOP)
+        OR      A
+        SCF
+        RET     Z
+        XOR     A
+        RET
+; STEPB - the index before A (round to the last with /L); CY if none.
+STEPB:  OR      A
+        JR      Z,STB1
+        DEC     A
+        RET                     ; NC (from OR A)
+STB1:   LD      A,(LOOP)
+        OR      A
+        SCF
+        RET     Z
+        LD      A,(NSLIDE)
+        DEC     A
+        OR      A
+        RET
+
+; LOADN - slide A into the FCB, open it, decode it into page PAGEN.
+; Errors skip (to SKIPJP).
+LOADN:  CALL    ENTADR
+        LD      DE,FCB
+        LD      BC,12
+        LDIR
+        CALL    ZFCB
+        LD      A,1
+        LD      (SKIPON),A
+        CALL    OPEN
+        JP      LOADP
+
+; ADDENT - add a slide: C = drive, HL = its 11 name bytes.
+ADDENT: LD      A,(NSLIDE)
+        CP      MAXN
+        LD      DE,MTOOMN
+        JP      NC,ERR
+        PUSH    HL
+        CALL    ENTADR
+        LD      (HL),C
+        INC     HL
+        EX      DE,HL
+        POP     HL
+        LD      B,11
+ADE1:   LD      A,(HL)
+        AND     7FH             ; attribute bits off
+        LD      (DE),A
+        INC     HL
+        INC     DE
+        DJNZ    ADE1
+        LD      HL,NSLIDE
+        INC     (HL)
+        RET
+
+; ENTADR - HL = LIST + 12*A. Keeps DE.
+ENTADR: PUSH    DE
+        LD      L,A
+        LD      H,0
+        ADD     HL,HL
+        ADD     HL,HL
+        LD      D,H
+        LD      E,L
+        ADD     HL,HL
+        ADD     HL,DE
+        LD      DE,LIST
+        ADD     HL,DE
+        POP     DE
+        RET
+
+; SORT - the slide list into name order (bubble sort: 160 at most).
+SORT:   XOR     A
+        LD      (SWAPD),A
+        LD      A,(NSLIDE)
+        CP      2
+        RET     C
+        DEC     A
+        LD      B,A             ; pairs to compare
+        LD      HL,LIST
+SO1:    PUSH    BC
+        PUSH    HL
+        LD      DE,12           ; DE = the next entry
+        EX      DE,HL
+        ADD     HL,DE
+        EX      DE,HL
+        PUSH    HL
+        PUSH    DE
+        INC     HL              ; compare the 11 name bytes
+        INC     DE
+        LD      B,11
+SO2:    LD      A,(DE)
+        CP      (HL)
+        JR      NZ,SO3
+        INC     HL
+        INC     DE
+        DJNZ    SO2
+SO3:    POP     DE
+        POP     HL
+        JR      NC,SO5          ; next >= this: in order
+        LD      B,12            ; swap
+SO4:    LD      A,(DE)
+        LD      C,(HL)
+        LD      (HL),A
+        LD      A,C
+        LD      (DE),A
+        INC     HL
+        INC     DE
+        DJNZ    SO4
+        LD      A,1
+        LD      (SWAPD),A
+SO5:    POP     HL
+        LD      DE,12
+        ADD     HL,DE
+        POP     BC
+        DJNZ    SO1
+        LD      A,(SWAPD)
+        OR      A
+        JR      NZ,SORT
+        RET
+
+; PRSLID - "  n/N  NAME.PXS" (CR first: past the key the BDOS echoed).
+PRSLID: LD      A,CR
         CALL    PCHAR
-        LD      DE,ENOPG2
-        JP      EXITE
+        LD      A,(CUR)
+        INC     A
+        CALL    PDEC
+        LD      A,'/'
+        CALL    PCHAR
+        LD      A,(NSLIDE)
+        CALL    PDEC
+        LD      DE,MSEP
+        CALL    PSTR
+        CALL    PRNAME
+        LD      DE,CRLF
+        JP      PSTR
+
+; PDEC - A (0-255) in decimal, no leading zeros.
+PDEC:   LD      C,0             ; C = a digit has been printed
+        LD      B,100
+        CALL    PDIG
+        LD      B,10
+        CALL    PDIG
+        LD      C,1             ; the last digit always prints
+        LD      B,1
+PDIG:   LD      D,'0'           ; D = the digit, A = the rest
+PDG1:   SUB     B
+        JR      C,PDG2
+        INC     D
+        JR      PDG1
+PDG2:   ADD     A,B
+        PUSH    AF
+        LD      A,D
+        CP      '0'
+        JR      NZ,PDG3
+        LD      A,C
+        OR      A
+        JR      Z,PDG4          ; a leading zero
+PDG3:   LD      C,1
+        PUSH    BC
+        LD      A,D
+        CALL    PCHAR
+        POP     BC
+PDG4:   POP     AF
+        RET
+
+; GETKEY - a key, or 0 if none. BDOS 11 then 1: both CP/M 2.2 and
+; CDOS have them (BDOS 1 echoes printable keys, but not ESC).
+GETKEY: LD      C,11
+        CALL    BDOS
+        OR      A
+        RET     Z
+        LD      C,1
+        JP      BDOS
+
+; TICK - count fields: ODDBIT flips every field, 60 times a second.
+; Keeps every register but A and the flags.
+TICK:   PUSH    HL
+        IN      A,(SDICTL)
+        AND     ODDBIT
+        LD      HL,LASTOD
+        CP      (HL)
+        JR      Z,TK1
+        LD      (HL),A
+        LD      HL,(FRAMES)
+        INC     HL
+        LD      (FRAMES),HL
+TK1:    POP     HL
+        RET
+
+;=====================================================================
+; OPEN - open the file in the FCB, or stop (or skip) if it's not there.
+;=====================================================================
+OPEN:   LD      DE,FCB
+        LD      C,15
+        CALL    BDOS
+        INC     A
+        RET     NZ
+        LD      DE,MNOTF
+        JP      ERRF
 
 ;=====================================================================
 ; LOADP - read the header, build the tables, decode the picture into
@@ -277,13 +887,16 @@ PROBE:  LD      A,(PAGE)        ; main memory: keep its byte, mark 5Ah
 ;=====================================================================
 LOADP:  CALL    RDBLK
         CP      (HDRLEN+127)/128
-        JP      C,ESHORT
+        LD      DE,MSHORT
+        JP      C,ERRF
         LD      A,(BUF)
         CP      3
-        JP      NZ,EALG
+        LD      DE,MALG
+        JP      NZ,ERRF
         LD      A,(BUF+2)       ; run width
         CP      17
-        JP      NC,EBADH
+        LD      DE,MBADH
+        JP      NC,ERRF
         LD      (RBITS),A
         LD      A,(BUF+3)       ; escape symbol
         LD      (ESCV),A
@@ -417,7 +1030,9 @@ DRUN:   LD      A,H             ; a run: at least 2 (PIXLOAD's LDIR
         JR      NZ,DRUN1
         LD      A,L
         CP      2
-        JP      C,EDATA
+        JR      NC,DRUN1
+DBAD:   LD      DE,MDATA
+        JP      ERRF
 DRUN1:  PUSH    HL
         EXX
         LD      E,C             ; E' = the byte to repeat
@@ -427,7 +1042,7 @@ DRUN1:  PUSH    HL
         JR      NC,DRUN2
         LD      A,H
         OR      L
-        JP      NZ,EDATA
+        JR      NZ,DBAD
 DRUN2:  POP     HL
         LD      A,E
         LD      (HL),A
@@ -435,13 +1050,27 @@ DRUN2:  POP     HL
         LD      D,H
         LD      E,L
         INC     DE
+DRUN3:  LD      A,B             ; 256 at a time, so TICK sees every field
+        OR      A
+        JR      Z,DRUN4
+        DEC     B
+        PUSH    BC
+        LD      BC,256
         LDIR
+        POP     BC
+        CALL    TICK
+        JR      DRUN3
+DRUN4:  LD      A,C
+        OR      A
+        JR      Z,DRUN5
+        LDIR
+DRUN5:  LD      A,(HL)          ; the byte again (HL = the last copied)
         EX      DE,HL           ; HL' = after the run
         LD      C,A
         LD      A,H
         OR      L
         EXX
-        JR      NZ,DLOOP
+        JP      NZ,DLOOP
         RET
 
 ; NBIT - next data bit into carry. Keeps HL.
@@ -455,12 +1084,16 @@ NB1:    DEC     B
         SLA     C
         RET
 
-; NEXTB - next data byte into A; refills the buffer when it runs out.
+; NEXTB - next data byte into A; refills the buffer when it runs out,
+; and every 16th byte counts the fields (TICK).
 NEXTB:  PUSH    HL
         LD      HL,(FILLEND)
         OR      A
         SBC     HL,DE
         CALL    Z,REFILL
+        LD      A,E
+        AND     0FH
+        CALL    Z,TICK
         POP     HL
         LD      A,(DE)
         INC     DE
@@ -485,7 +1118,8 @@ REFILL: PUSH    AF
         OUT     (SDIBNK),A
         CALL    RDBLK
         OR      A
-        JP      Z,EEOF
+        LD      DE,MEOF
+        JP      Z,ERRF
         LD      A,(BANK)
         OUT     (SDIBNK),A
         POP     IY
@@ -669,59 +1303,123 @@ PRPART: LD      A,(HL)
 ; errors: main memory back, say what went wrong, warm boot
 ;=====================================================================
 EUSAGE: LD      DE,MUSAGE
-        JR      EXITE
-EBADN:  LD      DE,MBADN
-        JR      EXITE
-ENOTF:  CALL    PRNAME
-        LD      DE,MNOTF
-        JR      EXITE
-ESHORT: LD      DE,MSHORT
-        JR      EXITE
-EALG:   LD      DE,MALG
-        JR      EXITE
-EBADH:  LD      DE,MBADH
-        JR      EXITE
-EEOF:   LD      DE,MEOF
-        JR      EXITE
-EDATA:  LD      DE,MDATA
-EXITE:  LD      A,BNKMEM
+        CALL    PSTR
+        JP      0
+
+; EBADN - a bad name: on the command line, or a line of the list.
+EBADN:  LD      A,(INLIST)
+        OR      A
+        LD      DE,MBADN
+        JR      Z,ERR
+        LD      SP,STKTOP
+        LD      DE,MPFX
+        CALL    PSTR
+        LD      DE,MBADL
+        CALL    PSTR
+        LD      HL,(LINEP)
+EBN1:   LD      A,(HL)
+        OR      A
+        JR      Z,ERR3
+        PUSH    HL
+        CALL    PCHAR
+        POP     HL
+        INC     HL
+        JR      EBN1
+
+; ERRF - a picture file's error (DE = what): skipped in a slide show,
+; otherwise PXSHOW stops. Either way it says NAME.PXS: what.
+ERRF:   LD      A,BNKMEM
         OUT     (SDIBNK),A
         LD      SP,STKTOP
+        PUSH    DE
+        LD      A,(SKIPON)
+        OR      A
+        JR      NZ,ERRF1
+        LD      DE,MPFX
+        CALL    PSTR
+ERRF1:  CALL    PRNAME
+        LD      DE,MCOLON
+        CALL    PSTR
+        POP     DE
+        CALL    PSTR
+        LD      A,(SKIPON)
+        OR      A
+        JR      Z,ERR3
+        LD      DE,MSKIP
+        CALL    PSTR
+        LD      HL,(SKIPJP)
+        JP      (HL)
+
+; ERR - stop: PXSHOW: what (DE).
+ERR:    LD      A,BNKMEM
+        OUT     (SDIBNK),A
+        LD      SP,STKTOP
+        PUSH    DE
+        LD      DE,MPFX
+        CALL    PSTR
+        POP     DE
+        CALL    PSTR
+ERR3:   LD      DE,CRLF
         CALL    PSTR
         JP      0
 
 ;=====================================================================
 ; text
 ;=====================================================================
-MUSAGE: DB      'PXSHOW 1.0 - shows a Cromemco SDI picture (.PXS)',CR,LF
-        DB      'Usage: PXSHOW [d:]NAME[.PXS] [/options]',CR,LF
-        DB      '  /0  load into page 0 (the default)',CR,LF
-        DB      '  /1  load into page 1 (the second 48KTP board)',CR,LF
+MUSAGE: DB      'PXSHOW 1.0 - shows Cromemco SDI pictures (.PXS)',CR,LF
+        DB      'Usage: PXSHOW [d:]NAME[.PXS] [/options]   one picture'
+        DB      CR,LF
+        DB      '       PXSHOW [d:]*.PXS [/options]        slide show'
+        DB      CR,LF
+        DB      '       PXSHOW [d:]NAME.LST [/options]     slide show,'
+        DB      ' a list',CR,LF
+        DB      '  /0  page 0 only (the default for one picture)',CR,LF
+        DB      '  /1  page 1 only (the second 48KTP board)',CR,LF
         DB      '  /K  keep the Colour Map now loaded',CR,LF
         DB      '  /G  grey Colour Map',CR,LF
-        DB      '  /Q  quiet',CR,LF,'$'
+        DB      '  /Q  quiet',CR,LF
+        DB      '  /Dn slide show: the next picture every n seconds'
+        DB      CR,LF
+        DB      '  /L  slide show: start again after the last',CR,LF
+MKEYS:  DB      'Slide show keys: SPACE or RETURN next, BACKSPACE back,'
+        DB      ' ESC stop',CR,LF,'$'
 MSHOWN: DB      ': shown on page $'
 CRLF:   DB      CR,LF,'$'
-MBADN:  DB      'PXSHOW: not a file name (PXSHOW alone for help)',CR,LF,'$'
-MNOTF:  DB      ': file not found',CR,LF,'$'
-MSHORT: DB      'PXSHOW: not a PXS picture (too short)',CR,LF,'$'
-MALG:   DB      'PXSHOW: not a PXS picture (unknown algorithm)',CR,LF,'$'
-MBADH:  DB      'PXSHOW: not a PXS picture (bad header)',CR,LF,'$'
-MEOF:   DB      CR,LF,'PXSHOW: the file ends inside the picture',CR,LF,'$'
-MDATA:  DB      CR,LF,'PXSHOW: bad picture data',CR,LF,'$'
-ENOPG:  DB      'PXSHOW: no 48KTP page $'
-ENOPG2: DB      ' (SDI_48KTP in the profile?)',CR,LF,'$'
+MSEP:   DB      '  $'
+MPFX:   DB      'PXSHOW: $'
+MCOLON: DB      ': $'
+MSKIP:  DB      ', skipped',CR,LF,'$'
+MEND:   DB      'PXSHOW: end of the show',CR,LF,'$'
+MBADN:  DB      'not a file name (PXSHOW alone for help)$'
+MBADL:  DB      'bad name in the list: $'
+MNOTF:  DB      'file not found$'
+MSHORT: DB      'not a PXS picture (too short)$'
+MALG:   DB      'not a PXS picture (unknown algorithm)$'
+MBADH:  DB      'not a PXS picture (bad header)$'
+MEOF:   DB      'the file ends inside the picture$'
+MDATA:  DB      'bad picture data$'
+MNOPG:  DB      'no 48KTP page '
+NOPGN:  DB      '0 (SDI_48KTP in the profile?)$'
+MNONE:  DB      'no pictures$'
+MNOSH:  DB      'none of the pictures would load$'
+MTOOMN: DB      'too many pictures (160 at most)$'
 DEFEXT: DB      'PXS'
+LSTEXT: DB      'LST'
 
 ;=====================================================================
 ; variables
 ;=====================================================================
 BANK:   DB      BNKPG0          ; OUT 40h value for the page
 PAGEN:  DB      0               ; 0 or 1
+PAGSET: DB      0               ; /0 or /1 given
 KEEP:   DB      0               ; /K
 GREY:   DB      0               ; /G
 QUIET:  DB      0               ; /Q
+LOOP:   DB      0               ; /L
+DELAY:  DB      0               ; /Dn seconds (0 = wait for a key)
 HAVEN:  DB      0               ; a name was given
+WILDOK: DB      0               ; PFNAME may take * and ?
+INLIST: DB      0               ; reading the list file
 SAVED:  DB      0               ; PROBE's main-memory byte
 RBITS:  DB      0               ; run-count width
 RLEFT:  DB      0
@@ -732,6 +1430,25 @@ C83:    DB      0
 CMR:    DS      8               ; its Colour Map nybbles
 CMG:    DS      8
 CMB:    DS      8
+; slide show
+NSLIDE: DB      0               ; slides in LIST
+CUR:    DB      0               ; the one on screen (FFh = none)
+TGT:    DB      0               ; the one being loaded to show
+PRE:    DB      0               ; the one loaded ahead (FFh = none)
+DIRN:   DB      1               ; 1 forward, FFh back
+TWO:    DB      0               ; flipping between two pages
+DISPG:  DB      0               ; the page on screen
+FAILS:  DB      0               ; loads failed in a row
+SKIPON: DB      0               ; ERRF skips (a show's load)
+SKIPJP: DW      0               ; where ERRF goes to skip
+FRAMES: DW      0               ; fields since the picture was shown
+DFRAMS: DW      0               ; /Dn in fields
+LASTOD: DB      0               ; TICK's last ODD bit
+LSTDRV: DB      0               ; the list file's drive
+LINEP:  DW      0               ; list line: start, end, end character
+LINEND: DW      0
+LINECH: DB      0
+SWAPD:  DB      0               ; SORT swapped
 FCB:    DS      36
 
         END     START
