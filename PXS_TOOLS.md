@@ -1,6 +1,6 @@
 # PXS pictures on CP/M (plan for 1.9)
 
-Status: 2026-12-22. Steps 0-6 done (1.9 packages built, not pushed).
+Status: 2026-12-23. Steps 0-6 done; released in 1.9.
 
 ## What we are making
 

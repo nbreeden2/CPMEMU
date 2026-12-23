@@ -3,7 +3,7 @@ CPMEMU changelog
 
 Newest first.
 
-## 1.9 - not released yet
+## 1.9 - 2026-12-23
 
 Cromemco SDI pictures (see PXS_TOOLS.md)
   Cromemco's PIXLOAD and PRESENT show .PXS pictures under CDOS only.
