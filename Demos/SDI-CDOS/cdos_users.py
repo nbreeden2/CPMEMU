@@ -11,6 +11,7 @@ The Cromemco programs are read from the CDOS disks in dist/Disks/CFDC:
   user 2  MATH, HIROTL, WEATHER + DEMO.QSB (FORTRAN SDI demos; no CDOSX)
   user 3  CMAPGEN, MCAL          (need CDOSX)
   user 4  SDI BASIC: BASIC, SDIBAS, SDIBASZ.MEM, SDILIB, examples
+          (BASIC.COM patched so Backspace deletes: see patch_basic)
   user 5  PIXSAVE + our PIXLOAD stand-in (PIXLOAD.COM, PIXLOAD.MAC)
   user 6  CDOSX.COM + CDOSX.MAC (the CDOS system calls for CP/M)
   user 7  the graphics REL libraries, MAP1.REL, CNVFNT, DOCUMENT.DOC
@@ -78,6 +79,10 @@ take over the warm boot): CDOSX OFF first if you installed it.
   COLOUR.ASC  CT.ASC  SDIDEMO.ASC  examples, in text: ENTER "name"
               in BASIC, then LIST or RUN
   BYE         back to CP/M
+Editing a line: Backspace or DEL deletes a character, Ctrl-U deletes
+the line. Cromemco's BASIC.COM used underscore (_) where Backspace is
+now; this copy has one byte changed (0419h: 5Fh to 08h), so _ types
+an underscore.
 """ + CDOSX_NOTE,
     5: """User 5: saving and loading SDI pictures (.PXS).
   PIXSAVE NAME.PXS   saves 48KTP page 0 (Cromemco's PIXSAVE 1.02); it
@@ -107,6 +112,17 @@ Demos\\SDI-CDOS\\build.bat (two M80 builds and a relocation map).
 }
 
 
+def patch_basic(data):
+    """BASIC 5.70 edits its own input lines; its delete keys are DEL (7Fh)
+    and the patch byte at 0419h (5Fh, underscore). Make that byte 08h so
+    Backspace deletes too. 041Bh is line-kill (15h, Ctrl-U), 041Dh the
+    erase string (08 20 08). File offset = address - 100h."""
+    at = 0x0419 - 0x100
+    if data[at:at + 7] != bytes.fromhex("5f041500082008"):
+        raise SystemExit("BASIC.COM: edit-key bytes at 0419h not as expected")
+    return data[:at] + b"\x08" + data[at + 1:]
+
+
 def need(path):
     if not os.path.isfile(path):
         raise SystemExit(f"missing {path} (run build.bat first?)")
@@ -121,6 +137,7 @@ def users():
     for u, files in FROM_CDOS.items():
         for d, n in files:
             out[u][n] = pc.read_file(disks[d], n)
+    out[4]["BASIC.COM"] = patch_basic(out[4]["BASIC.COM"])
     out[2]["DEMO.QSB"] = text("MATH\nHIROTL\nWEATHER\n")   # QP/M's QSUB
     out[5]["PIXLOAD.COM"] = need(os.path.join(HERE, "PIXLOAD.COM"))
     out[5]["PIXLOAD.MAC"] = need(os.path.join(HERE, "PIXLOAD.MAC"))
