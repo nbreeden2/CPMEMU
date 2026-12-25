@@ -1,0 +1,1098 @@
+;=====================================================================
+; CDOSX - Cromemco CDOS system calls for CP/M 2.2
+;
+; Cromemco's SDI programs were written for CDOS, which is CP/M-like
+; but adds system calls 128 (80h) and up. Under CP/M those calls do
+; nothing, so the programs hang or quit. CDOSX stays in memory below
+; the CCP and answers them:
+;
+;   CDOSX          install (once per session)
+;   CDOSX /T       trace: show every CDOS call as {nn}
+;   CDOSX /A       trace every system call, CP/M ones too
+;   CDOSX /D       trace disk and CDOS calls (0Dh and up)
+;   CDOSX /N       trace off
+;   CDOSX OFF      remove it (a warm boot follows)
+;   CDOSX /?       help
+;
+; Calls below 128 go to CP/M's BDOS. As CDOS does, every call keeps
+; all registers but F and the ones it returns values in (see ENTRY).
+; Calls handled:
+;   128  read the console, no echo      137  multiply   DE = DE * HL
+;   129  user-register pointer (dummy)  138  divide     HL = HL / DE,
+;   130  set the Ctrl-C address (noted)                 DE = remainder
+;   131,132 logical record: A = 2       139,140,148,150  ignored
+;   134  name string to FCB             141  version: A = 0 (CDOS) 2.58
+;   136  load and run another program   142  CRT functions, as ANSI
+;   143-146  date and time (kept here)  147  return code for the next
+;   149  disk label: A = 1 (none)            program run by 136
+; Others print "[CDOSX: CDOS call nnH not supported]" and return
+; A = FFh.
+;
+; How it stays: CDOSX sits just below the CCP, points the BDOS address
+; at 0006h at itself, and keeps a copy of the CCP. CP/M programs keep
+; below 0006h, so the CCP is left alone. A warm boot (JP 0) would
+; reload CCP and BDOS from disk and drop CDOSX, so CDOSX takes over the
+; BIOS warm-boot entry instead: it puts the CCP copy back, sets 0000h
+; and 0005h again, and enters the CCP (as XSUB does).
+;
+; Build (build.bat): the file is assembled twice, with RBASE = 0 and
+; RBASE = 100h. mkrel.py compares the two and appends a relocation
+; bitmap, so the loader can move the resident part to any page.
+;
+; Z80 (M80 .Z80 / L80), one module. Neil Breeden & Claude 2026.
+;=====================================================================
+        .Z80
+        CSEG
+
+RBASE   EQU     0               ; build.bat: 100H in the second copy
+
+BDOS    EQU     0005H
+TAIL    EQU     0080H
+CR      EQU     0DH
+LF      EQU     0AH
+ESC     EQU     1BH
+
+;---------------------------------------------------------------------
+; Loader (runs at 0100h)
+;---------------------------------------------------------------------
+        JP      START
+        DB      'CDXH'          ; mkrel.py finds this, then:
+        DW      RIMG            ; where the resident image is
+        DW      RLEN            ; and its length
+
+START:  LD      (OLDSP),SP
+        LD      SP,LSTACK
+        CALL    OPTS            ; options into OPTT / OPTOFF / OPTHLP
+        LD      A,(OPTHLP)
+        OR      A
+        JP      NZ,HELP
+        CALL    FINDME          ; HL = resident base, Z if installed
+        JP      Z,ISIN
+        LD      A,(OPTOFF)
+        OR      A
+        LD      DE,MNOTIN
+        JP      NZ,MSGRET
+        JP      INSTAL
+
+; ---- already installed: trace options, OFF, or status ----
+ISIN:   LD      (RESA),HL
+        LD      A,(OPTOFF)
+        OR      A
+        JP      NZ,REMOVE
+        LD      A,(OPTT)
+        CP      0FFH
+        JR      Z,ISIN1         ; no trace option: just say so
+        LD      DE,TRACEF
+        CALL    RADDR
+        LD      (HL),A
+        LD      DE,MTRACE
+        CALL    PSTR
+        CALL    PTRACE
+        JP      DONE
+ISIN1:  LD      DE,MALRDY
+        CALL    PSTR
+        LD      HL,(RESA)
+        CALL    PHEX4
+        LD      DE,MHCRLF
+        JP      MSGRET
+
+; ---- remove: give the BIOS its warm boot back, then warm boot ----
+REMOVE: LD      DE,OWBT
+        CALL    RADDR
+        LD      E,(HL)
+        INC     HL
+        LD      D,(HL)          ; DE = BIOS warm-boot target before us
+        LD      HL,(0001H)      ; HL = BIOS+3, the warm-boot JP
+        INC     HL
+        LD      (HL),E
+        INC     HL
+        LD      (HL),D
+        LD      DE,MOFF
+        CALL    PSTR
+        JP      0000H           ; real warm boot: CCP + BDOS reloaded
+
+; ---- install ----
+INSTAL: LD      HL,(0001H)
+        DEC     HL
+        DEC     HL
+        DEC     HL
+        LD      (BIOSL),HL      ; BIOS base
+        LD      DE,-0E00H+6     ; BDOS entry should be BIOS-0E00h+6
+        ADD     HL,DE
+        EX      DE,HL
+        LD      HL,(0006H)
+        OR      A
+        SBC     HL,DE
+        LD      DE,MRSX
+        JP      NZ,MSGRET       ; something else already moved 0006h
+        LD      HL,(BIOSL)
+        LD      DE,-1600H       ; CCP = BIOS - 1600h (2K CCP, 3.5K BDOS)
+        ADD     HL,DE
+        LD      (CCPL),HL
+        LD      A,(HL)          ; a CCP starts JP ccp / JP ccpclear
+        CP      0C3H
+        JR      NZ,NOCCP
+        INC     HL
+        INC     HL
+        INC     HL
+        LD      A,(HL)
+        CP      0C3H
+        JR      Z,INST1
+NOCCP:  LD      DE,MNOCCP
+        JP      MSGRET
+INST1:  LD      HL,(CCPL)       ; resident base = (CCP - size) to a page
+        LD      DE,-(RLEN+RTSIZE)
+        ADD     HL,DE
+        LD      L,0
+        LD      (RESA),HL
+        LD      DE,BITEND       ; must clear this program
+        OR      A
+        SBC     HL,DE
+        LD      DE,MNOMEM
+        JP      C,MSGRET
+        ; copy the image up, then relocate it
+        LD      HL,RIMG
+        LD      DE,(RESA)
+        LD      BC,RLEN
+        LDIR
+        CALL    RELOC
+        ; fill in the resident's variables
+        LD      A,(OPTT)
+        CP      0FFH
+        JR      NZ,INST2
+        XOR     A
+INST2:  LD      DE,TRACEF
+        CALL    RADDR
+        LD      (HL),A
+        LD      HL,(BIOSL)      ; BIOSA = BIOS base
+        EX      DE,HL
+        LD      HL,BIOSA
+        CALL    RPUTW
+        LD      HL,(CCPL)       ; CCPA = CCP base
+        EX      DE,HL
+        LD      HL,CCPA
+        CALL    RPUTW
+        LD      HL,(BIOSL)      ; CONOP = BIOS+0Dh (CONOUT's target)
+        LD      DE,0DH
+        ADD     HL,DE
+        EX      DE,HL
+        LD      HL,CONOP
+        CALL    RPUTW
+        LD      HL,(BIOSL)      ; CONJP: JP BIOS+0Ch
+        LD      DE,0CH
+        ADD     HL,DE
+        EX      DE,HL
+        LD      HL,CONJP+1
+        CALL    RPUTW
+        LD      DE,(0006H)      ; OBDOS: JP the real BDOS
+        LD      HL,OBDOS+1
+        CALL    RPUTW
+        LD      HL,(BIOSL)      ; OWBT = the BIOS warm-boot target
+        INC     HL
+        INC     HL
+        INC     HL
+        INC     HL
+        LD      E,(HL)
+        INC     HL
+        LD      D,(HL)
+        LD      HL,OWBT
+        CALL    RPUTW
+        ; keep a copy of the CCP
+        LD      DE,CCPCPY
+        CALL    RADDR
+        EX      DE,HL
+        LD      HL,(CCPL)
+        LD      BC,0800H
+        LDIR
+        ; take over the warm boot, then point 0006h at the resident
+        LD      DE,WBHOOK
+        CALL    RADDR
+        EX      DE,HL           ; DE = resident WBHOOK
+        LD      HL,(BIOSL)
+        INC     HL
+        INC     HL
+        INC     HL
+        INC     HL
+        LD      (HL),E
+        INC     HL
+        LD      (HL),D
+        LD      HL,(RESA)
+        LD      (0006H),HL      ; RBEG is JP ENTRY
+        ; tell the user
+        LD      DE,MINST
+        CALL    PSTR
+        LD      HL,(RESA)
+        CALL    PHEX4
+        LD      DE,MINST2
+        CALL    PSTR
+        CALL    PTRACE
+        JP      DONE
+
+; ---- relocation: bitmap bit set = add the resident's page ----
+RELOC:  LD      HL,BITMAP
+        LD      DE,(RESA)
+        LD      BC,RLEN
+RL1:    LD      A,(HL)
+        INC     HL
+        PUSH    HL
+        LD      H,A             ; H = 8 bits, MSB first
+        LD      L,8
+RL2:    SLA     H
+        JR      NC,RL3
+        LD      A,(RESA+1)
+        EX      DE,HL
+        ADD     A,(HL)
+        LD      (HL),A
+        EX      DE,HL
+RL3:    INC     DE
+        DEC     BC
+        LD      A,B
+        OR      C
+        JR      Z,RLX
+        DEC     L
+        JR      NZ,RL2
+        POP     HL
+        JR      RL1
+RLX:    POP     HL
+        RET
+
+; ---- small helpers ----
+; RADDR: HL = RESA + DE (an address in the resident)
+RADDR:  LD      HL,(RESA)
+        ADD     HL,DE
+        RET
+; RPUTW: store DE at resident offset HL
+RPUTW:  PUSH    DE
+        EX      DE,HL
+        CALL    RADDR
+        POP     DE
+        LD      (HL),E
+        INC     HL
+        LD      (HL),D
+        RET
+
+; FINDME: Z and HL = base if 0006h points at a CDOSX
+FINDME: LD      HL,(0006H)
+        PUSH    HL
+        INC     HL
+        INC     HL
+        INC     HL
+        LD      DE,SIGTXT
+        LD      B,5
+FM1:    LD      A,(DE)
+        CP      (HL)
+        JR      NZ,FM2
+        INC     HL
+        INC     DE
+        DJNZ    FM1
+FM2:    POP     HL
+        RET
+
+; OPTS: read the command tail
+OPTS:   LD      A,0FFH
+        LD      (OPTT),A
+        XOR     A
+        LD      (OPTOFF),A
+        LD      (OPTHLP),A
+        LD      HL,TAIL
+        LD      B,(HL)
+        INC     HL
+        LD      A,B
+        OR      A
+        RET     Z
+OP1:    LD      A,(HL)
+        CP      '/'
+        JR      Z,OPSL
+        CP      'O'
+        JR      NZ,OPNX
+        INC     HL
+        LD      A,(HL)
+        DEC     HL
+        CP      'F'
+        JR      NZ,OPNX
+        LD      A,1
+        LD      (OPTOFF),A
+        JR      OPNX
+OPSL:   INC     HL
+        DEC     B
+        RET     Z
+        LD      A,(HL)
+        CP      'T'
+        LD      C,1
+        JR      Z,OPSET
+        CP      'A'
+        LD      C,2
+        JR      Z,OPSET
+        CP      'D'
+        LD      C,3
+        JR      Z,OPSET
+        CP      'N'
+        LD      C,0
+        JR      Z,OPSET
+        LD      A,1             ; /? or anything else: help
+        LD      (OPTHLP),A
+        JR      OPNX
+OPSET:  LD      A,C
+        LD      (OPTT),A
+OPNX:   INC     HL
+        DJNZ    OP1
+        RET
+
+; PTRACE: "trace off/CDOS calls/all calls" for the resident's TRACEF
+PTRACE: LD      DE,TRACEF
+        CALL    RADDR
+        LD      A,(HL)
+        LD      DE,MTR0
+        OR      A
+        JR      Z,PSTR
+        LD      DE,MTR1
+        DEC     A
+        JR      Z,PSTR
+        LD      DE,MTR2
+        DEC     A
+        JR      Z,PSTR
+        LD      DE,MTR3
+        JR      PSTR
+
+HELP:   LD      DE,MHELP
+MSGRET: CALL    PSTR
+DONE:   LD      SP,(OLDSP)
+        RET
+
+PSTR:   LD      C,9
+        JP      BDOS
+
+PHEX4:  LD      A,H
+        CALL    PHEX2
+        LD      A,L
+PHEX2:  PUSH    AF
+        RRCA
+        RRCA
+        RRCA
+        RRCA
+        CALL    PHEX1
+        POP     AF
+PHEX1:  AND     0FH
+        ADD     A,90H
+        DAA
+        ADC     A,40H
+        DAA
+        PUSH    HL
+        LD      E,A
+        LD      C,2
+        CALL    BDOS
+        POP     HL
+        RET
+
+SIGTXT: DB      'CDOSX'
+MINST:  DB      'CDOSX 1.0 - CDOS system calls for CP/M. Installed at $'
+MINST2: DB      'H, below the CCP.',CR,LF,'$'
+MALRDY: DB      'CDOSX is already installed at $'
+MHCRLF: DB      'H.',CR,LF,'$'
+MTRACE: DB      'CDOSX: $'
+MTR0:   DB      'trace off.',CR,LF,'$'
+MTR1:   DB      'tracing CDOS calls as {nn}.',CR,LF,'$'
+MTR2:   DB      'tracing all system calls as {nn}.',CR,LF,'$'
+MTR3:   DB      'tracing disk and CDOS calls (0Dh up) as {nn}.',CR,LF,'$'
+MNOTIN: DB      'CDOSX is not installed.',CR,LF,'$'
+MOFF:   DB      'CDOSX removed.',CR,LF,'$'
+MRSX:   DB      'CDOSX: something else has already moved the BDOS address'
+        DB      ' (0006h). Install CDOSX first.',CR,LF,'$'
+MNOCCP: DB      'CDOSX: no CCP found 1600h below the BIOS. CP/M 2.2 only.'
+        DB      CR,LF,'$'
+MNOMEM: DB      'CDOSX: not enough memory.',CR,LF,'$'
+MHELP:  DB      'CDOSX - Cromemco CDOS system calls for CP/M 2.2',CR,LF
+        DB      '  CDOSX        install (once per session)',CR,LF
+        DB      '  CDOSX /T     trace CDOS calls as {nn}',CR,LF
+        DB      '  CDOSX /A     trace all system calls',CR,LF
+        DB      '  CDOSX /D     trace disk + CDOS calls (0Dh up)',CR,LF
+        DB      '  CDOSX /N     trace off',CR,LF
+        DB      '  CDOSX OFF    remove it',CR,LF,'$'
+
+OLDSP:  DW      0
+RESA:   DW      0
+BIOSL:  DW      0
+CCPL:   DW      0
+OPTT:   DB      0
+OPTOFF: DB      0
+OPTHLP: DB      0
+        DS      64
+LSTACK:
+
+;---------------------------------------------------------------------
+; Resident part: assembled at RBASE, moved and relocated by the loader
+;---------------------------------------------------------------------
+RIMG:
+        .PHASE  RBASE
+RBEG:   JP      ENTRY           ; +0: 0006h points here
+        DB      'CDOSX'         ; +3: signature (FINDME)
+        DB      10H             ; +8: version 1.0
+TRACEF: DB      0               ; +9: 0 off, 1 CDOS, 2 all, 3 from 0Dh
+OWBT:   DW      0               ; BIOS warm-boot target before CDOSX
+CCPA:   DW      0               ; CCP base
+BIOSA:  DW      0               ; BIOS base
+CONOP:  DW      0               ; address of BIOS CONOUT's jump target
+OBDOS:  JP      0               ; the real BDOS
+CONJP:  JP      0               ; BIOS CONOUT (C = character)
+CCADR:  DW      0               ; CDOS 130 Ctrl-C address (noted only)
+RETCD:  DB      0               ; CDOS 147 return code
+DATE:   DB      0,0,0           ; day, month, year-1900
+TIME:   DB      0,0,0           ; seconds, minutes, hours
+SAVA:   DB      0
+SAVC:   DB      0
+SAVCO:  DW      0
+USP:    DW      0               ; the caller's SP
+RHL:    DW      0               ; a call's results
+RDE:    DW      0
+RBC:    DW      0
+RAF:    DW      0
+RMSK:   DB      0
+UREGS:  DW      0,0,0,0         ; CDOS 129: a table of zeros
+
+; ---- system call entry ----
+; CDOS keeps every register but F and the ones a call returns values
+; in (the CDOS manual: "All Z-80 registers will be preserved by system
+; calls except the F (Flag) register and those containing Return
+; Parameters"), and Cromemco's programs count on it (BASIC 5.70 loses
+; its program lines without it). CP/M's BDOS keeps none, so ENTRY saves
+; them all, on a stack of its own, and puts back all but the results
+; (RMASK says which).
+ENTRY:  LD      (SAVA),A
+        LD      A,C
+        LD      (SAVC),A
+        LD      (USP),SP
+        LD      SP,USTK
+        PUSH    IX
+        PUSH    IY
+        EXX
+        PUSH    BC
+        PUSH    DE
+        PUSH    HL
+        EXX
+        EX      AF,AF'
+        PUSH    AF
+        EX      AF,AF'
+        PUSH    BC
+        PUSH    DE
+        PUSH    HL
+        LD      A,(SAVA)
+        CALL    DISP
+        LD      (RHL),HL        ; the results
+        LD      (RDE),DE
+        LD      (RBC),BC
+        PUSH    AF
+        POP     HL
+        LD      (RAF),HL
+        CALL    RMASK
+        LD      (RMSK),A
+        POP     HL              ; the caller's registers
+        POP     DE
+        POP     BC
+        LD      A,(RMSK)        ; but the results
+        RRCA
+        JR      NC,RS1
+        LD      HL,(RHL)
+RS1:    RRCA
+        JR      NC,RS2
+        LD      DE,(RDE)
+RS2:    RRCA
+        JR      NC,RS3
+        LD      BC,(RBC)
+RS3:    EX      AF,AF'
+        POP     AF
+        EX      AF,AF'
+        EXX
+        POP     HL
+        POP     DE
+        POP     BC
+        EXX
+        POP     IY
+        POP     IX
+        LD      (RHL),HL        ; A and F: the call's
+        LD      HL,(RAF)
+        PUSH    HL
+        LD      HL,(RHL)
+        POP     AF
+        LD      SP,(USP)
+        RET
+
+; RMASK - A = the registers call SAVC returns values in: bit 0 HL,
+; bit 1 DE, bit 2 BC (A and F always).
+RMASK:  LD      HL,RMTAB
+        LD      A,(SAVC)
+        LD      B,A
+RMK1:   LD      A,(HL)
+        INC     HL
+        CP      0FFH
+        JR      Z,RMK0
+        CP      B
+        LD      A,(HL)
+        INC     HL
+        RET     Z
+        JR      RMK1
+RMK0:   XOR     A
+        RET
+RMTAB:  DB      12,1, 24,1, 27,1, 29,1, 31,1    ; CP/M: HL
+        DB      129,4, 134,1, 137,2, 138,3       ; CDOS
+        DB      141,4, 144,4, 146,4
+        DB      0FFH
+
+; DISP - the call itself (A, C as the caller gave them).
+DISP:   LD      A,C
+        CP      80H
+        JR      NC,CDOS
+        LD      A,(TRACEF)      ; 2: trace all, 3: from 0Dh up
+        CP      2
+        JR      Z,ETR
+        CP      3
+        JR      NZ,ENT1
+        LD      A,C
+        CP      0DH
+        JR      C,ENT1
+ETR:    CALL    TRCALL
+ENT1:   LD      A,(SAVC)        ; open (15) and make (22): CDOS starts
+        CP      15              ; the file at record 0, CP/M leaves the
+        JR      Z,ZCR           ; FCB's CR byte alone; SDIBAS relies
+        CP      22              ; on CDOS here, so clear CR first
+        JR      NZ,NOZCR
+ZCR:    PUSH    HL
+        LD      HL,32
+        ADD     HL,DE
+        LD      (HL),0
+        POP     HL
+NOZCR:  LD      A,(SAVA)
+        JP      OBDOS           ; back to ENTRY from the BDOS
+
+RETC:   RET                     ; (ENTRY puts the registers back)
+
+CDOS:   LD      A,(TRACEF)
+        OR      A
+        CALL    NZ,TRCALL
+        LD      A,C
+        SUB     80H
+        CP      NFUNC
+        JR      NC,UNKN
+        PUSH    HL
+        LD      HL,FTAB
+        ADD     A,A
+        ADD     A,L
+        LD      L,A
+        JR      NC,CD1
+        INC     H
+CD1:    LD      A,(HL)
+        INC     HL
+        LD      H,(HL)
+        LD      L,A
+        EX      (SP),HL         ; HL back, handler address on the stack
+        LD      A,(SAVA)
+        RET
+
+FTAB:   DW      K128,K129,K130,K131,K131,UNKN,K134,UNKN ; 128-135
+        DW      K136,K137,K138,KNOP,KNOP,K141,K142,K143 ; 136-143
+        DW      K144,K145,K146,K147,KNOP,K149,KNOP,UNKN ; 144-151
+        DW      UNKN,UNKN                               ; 152-153
+NFUNC   EQU     ($-FTAB)/2
+
+; ---- a call we don't do: say so, A = FFh ----
+UNKN:   PUSH    HL
+        PUSH    DE
+        PUSH    BC
+        LD      HL,MUNK
+        CALL    OUTZ
+        LD      A,(SAVC)
+        CALL    HEXB
+        LD      HL,MUNK2
+        CALL    OUTZ
+        POP     BC
+        POP     DE
+        POP     HL
+        LD      A,0FFH
+        JP      RETC
+
+KNOP:   XOR     A
+        JP      RETC
+
+; ---- 128: read the console without echo ----
+; BDOS 1 reads the key (and any key BDOS 11 is holding); its echo is
+; switched off by pointing BIOS CONOUT at a RET for the call.
+K128:   PUSH    DE
+        PUSH    HL
+        LD      HL,(CONOP)
+        LD      E,(HL)
+        INC     HL
+        LD      D,(HL)
+        LD      (SAVCO),DE
+        LD      DE,RETOP
+        LD      (HL),D
+        DEC     HL
+        LD      (HL),E
+        LD      C,1
+        CALL    OBDOS
+        LD      HL,(CONOP)
+        LD      DE,(SAVCO)
+        LD      (HL),E
+        INC     HL
+        LD      (HL),D
+        POP     HL
+        POP     DE
+        JP      RETC
+RETOP:  RET
+
+; ---- 129: user-register pointer (a dummy table) ----
+K129:   LD      BC,UREGS
+        XOR     A
+        RET
+
+; ---- 130: Ctrl-C address (CP/M doesn't abort mid-program anyway) ----
+K130:   LD      (CCADR),DE
+        XOR     A
+        JP      RETC
+
+; ---- 131, 132: logical record read/write: "illegal request" ----
+K131:   LD      A,2
+        JP      RETC
+
+; ---- 134: name string at HL to FCB at DE; HL = the terminator ----
+K134:   PUSH    DE
+        PUSH    BC
+FN0:    LD      A,(HL)          ; skip leading blanks
+        CP      ' '
+        JR      Z,FN0A
+        CP      9
+        JR      NZ,FN1
+FN0A:   INC     HL
+        JR      FN0
+FN1:    INC     HL              ; d: ?
+        LD      A,(HL)
+        DEC     HL
+        CP      ':'
+        LD      A,0
+        JR      NZ,FN2
+        LD      A,(HL)
+        CALL    UPPER
+        SUB     '@'
+        INC     HL
+        INC     HL
+FN2:    LD      (DE),A
+        INC     DE
+        LD      B,8
+        CALL    FNPRT
+        LD      A,(HL)
+        CP      '.'
+        JR      NZ,FN3
+        INC     HL
+FN3:    LD      B,3
+        CALL    FNPRT
+        POP     BC
+        POP     DE
+        XOR     A
+        JP      RETC
+
+; FNPRT: B characters of name or type from HL to DE
+FNPRT:  LD      A,(HL)
+        CALL    ISTRM
+        JR      Z,FNPAD
+        CP      '*'
+        JR      Z,FNSTR
+        CALL    UPPER
+        LD      (DE),A
+        INC     HL
+        INC     DE
+        DJNZ    FNPRT
+FNSKP:  LD      A,(HL)          ; field full: skip to '.' or the end
+        CALL    ISTRM
+        RET     Z
+        INC     HL
+        JR      FNSKP
+FNSTR:  INC     HL
+        LD      A,'?'
+        JR      FNFIL
+FNPAD:  LD      A,' '
+FNFIL:  LD      (DE),A
+        INC     DE
+        DJNZ    FNFIL
+        JR      FNSKP
+
+; ISTRM: Z if A ends a name part: below 21h, / = , or .
+ISTRM:  CP      21H
+        JR      C,ISTY
+        CP      '/'
+        RET     Z
+        CP      '='
+        RET     Z
+        CP      ','
+        RET     Z
+        CP      '.'
+        RET
+ISTY:   CP      A
+        RET
+
+UPPER:  CP      'a'
+        RET     C
+        CP      'z'+1
+        RET     NC
+        SUB     20H
+        RET
+
+; ---- 136: load and run the program in the FCB at DE ----
+K136:   EX      DE,HL
+        LD      DE,LFCB
+        LD      BC,33
+        LDIR
+        LD      A,(LFCB+9)      ; no type: COM
+        CP      ' '
+        JR      NZ,LK1
+        LD      HL,COMTX
+        LD      DE,LFCB+9
+        LD      BC,3
+        LDIR
+LK1:    XOR     A
+        LD      (LFCB+12),A
+        LD      (LFCB+14),A
+        LD      (LFCB+32),A
+        LD      DE,LFCB
+        LD      C,15
+        CALL    OBDOS
+        INC     A
+        JR      NZ,LK2
+        DEC     A               ; not found: A = FFh, back to the caller
+        JP      RETC
+LK2:    LD      SP,RSTACK       ; the caller is about to be overwritten
+        LD      DE,0100H
+LK3:    PUSH    DE
+        LD      C,26
+        CALL    OBDOS
+        LD      DE,LFCB
+        LD      C,20
+        CALL    OBDOS
+        POP     DE
+        OR      A
+        JR      NZ,LK4          ; end of file
+        LD      HL,80H
+        ADD     HL,DE
+        EX      DE,HL
+        LD      HL,RBEG-80H     ; room for another record?
+        OR      A
+        SBC     HL,DE
+        JR      NC,LK3
+        LD      HL,MBIG
+        CALL    OUTZ
+        JP      0000H
+LK4:    LD      DE,0080H
+        LD      C,26
+        CALL    OBDOS
+        LD      HL,RBEG         ; stack at the top of the TPA, and a
+        LD      SP,HL           ; return to 0000h
+        LD      HL,0
+        PUSH    HL
+        LD      A,(RETCD)
+        JP      0100H
+
+; ---- 137: DE = DE * HL ----
+K137:   PUSH    HL
+        PUSH    BC
+        LD      B,H
+        LD      C,L
+        LD      HL,0
+        LD      A,16
+ML1:    ADD     HL,HL
+        EX      DE,HL
+        ADD     HL,HL
+        EX      DE,HL
+        JR      NC,ML2
+        ADD     HL,BC
+ML2:    DEC     A
+        JR      NZ,ML1
+        EX      DE,HL
+        POP     BC
+        POP     HL
+        XOR     A
+        JP      RETC
+
+; ---- 138: HL = HL / DE, DE = remainder ----
+K138:   PUSH    BC
+        LD      A,D
+        OR      E
+        JR      Z,DVZ
+        LD      B,H
+        LD      C,L
+        LD      HL,0
+        LD      A,16
+DV1:    SLA     C
+        RL      B
+        ADC     HL,HL
+        JR      C,DV3
+        OR      A
+        SBC     HL,DE
+        JR      NC,DV2
+        ADD     HL,DE
+        JR      DV4
+DV3:    OR      A
+        SBC     HL,DE
+DV2:    INC     C
+DV4:    DEC     A
+        JR      NZ,DV1
+        EX      DE,HL
+        LD      H,B
+        LD      L,C
+        POP     BC
+        XOR     A
+        JP      RETC
+DVZ:    LD      HL,0FFFFH       ; divide by zero
+        LD      DE,0
+        POP     BC
+        LD      A,0FFH
+        JP      RETC
+
+; ---- 141: CDOS 2.58 ----
+K141:   LD      B,02H
+        LD      C,58H
+        XOR     A
+        RET
+
+; ---- 142: CRT functions, sent as ANSI sequences ----
+; E <> 0: cursor to column D, row E. E = 0: function D (CRTTB).
+K142:   PUSH    BC
+        PUSH    DE
+        PUSH    HL
+        LD      A,E
+        OR      A
+        JR      Z,CRTF
+        LD      A,ESC
+        CALL    OUTC
+        LD      A,'['
+        CALL    OUTC
+        LD      A,E
+        CALL    OUTDC
+        LD      A,';'
+        CALL    OUTC
+        LD      A,D
+        CALL    OUTDC
+        LD      A,'H'
+        CALL    OUTC
+        JR      CRTX
+CRTF:   LD      A,D
+        CP      NCRT
+        JR      NC,CRTX
+        LD      HL,CRTTB
+        ADD     A,A
+        ADD     A,L
+        LD      L,A
+        JR      NC,CRT1
+        INC     H
+CRT1:   LD      A,(HL)
+        INC     HL
+        LD      H,(HL)
+        LD      L,A
+        OR      H
+        CALL    NZ,OUTS
+CRTX:   POP     HL
+        POP     DE
+        POP     BC
+        XOR     A
+        JP      RETC
+
+; ---- 143-146: date and time, kept here ----
+K143:   LD      A,B
+        LD      (DATE),A
+        LD      A,D
+        LD      (DATE+1),A
+        LD      A,E
+        LD      (DATE+2),A
+        XOR     A
+        JP      RETC
+K144:   LD      A,(DATE+1)
+        LD      B,A
+        LD      A,(DATE+2)
+        LD      C,A
+        LD      A,(DATE)
+        RET
+K145:   LD      A,B
+        LD      (TIME),A
+        LD      A,D
+        LD      (TIME+1),A
+        LD      A,E
+        LD      (TIME+2),A
+        XOR     A
+        JP      RETC
+K146:   LD      A,(TIME+1)
+        LD      B,A
+        LD      A,(TIME+2)
+        LD      C,A
+        LD      A,(TIME)
+        RET
+
+; ---- 147: return code for the next program (136) ----
+K147:   LD      A,(SAVA)
+        LD      (RETCD),A
+        XOR     A
+        JP      RETC
+
+; ---- 149: disk label: none ----
+K149:   LD      A,1
+        JP      RETC
+
+; ---- output helpers ----
+; OUTC: A to the console through the BDOS (keeps its column count)
+OUTC:   PUSH    BC
+        PUSH    DE
+        PUSH    HL
+        LD      E,A
+        LD      C,2
+        CALL    OBDOS
+        POP     HL
+        POP     DE
+        POP     BC
+        RET
+; OUTS: zero-ended string at HL through OUTC
+OUTS:   LD      A,(HL)
+        OR      A
+        RET     Z
+        CALL    OUTC
+        INC     HL
+        JR      OUTS
+; OUTDC: A as decimal
+OUTDC:  LD      B,0
+        LD      C,100
+        CALL    OUTD1
+        LD      C,10
+        CALL    OUTD1
+        ADD     A,'0'
+        JR      OUTC
+OUTD1:  LD      H,'0'-1
+OUTD2:  INC     H
+        SUB     C
+        JR      NC,OUTD2
+        ADD     A,C
+        PUSH    AF
+        LD      A,H
+        CP      '0'
+        JR      NZ,OUTD3
+        LD      A,B             ; no leading zeros
+        OR      A
+        JR      Z,OUTD4
+        LD      A,H
+OUTD3:  LD      B,1
+        CALL    OUTC
+OUTD4:  POP     AF
+        RET
+; OUTZ: zero-ended string at HL straight to BIOS CONOUT
+OUTZ:   LD      A,(HL)
+        OR      A
+        RET     Z
+        PUSH    HL
+        LD      C,A
+        CALL    CONJP
+        POP     HL
+        INC     HL
+        JR      OUTZ
+
+; TRCALL: {nn} for the call in SAVC, straight to BIOS CONOUT
+TRCALL: PUSH    AF
+        PUSH    BC
+        PUSH    DE
+        PUSH    HL
+        LD      C,'{'
+        CALL    CONJP
+        LD      A,(SAVC)
+        CALL    HEXB
+        LD      C,'}'
+        CALL    CONJP
+        POP     HL
+        POP     DE
+        POP     BC
+        POP     AF
+        RET
+HEXB:   PUSH    AF
+        RRCA
+        RRCA
+        RRCA
+        RRCA
+        CALL    HEXN
+        POP     AF
+HEXN:   AND     0FH
+        ADD     A,90H
+        DAA
+        ADC     A,40H
+        DAA
+        LD      C,A
+        JP      CONJP
+
+; ---- warm boot: CCP back from the copy, vectors again, enter CCP ----
+WBHOOK: LD      SP,RSTACK
+        LD      HL,CCPCPY
+        LD      DE,(CCPA)
+        LD      BC,0800H
+        LDIR
+        LD      A,0C3H
+        LD      (0000H),A
+        LD      (0005H),A
+        LD      HL,(BIOSA)
+        INC     HL
+        INC     HL
+        INC     HL
+        LD      (0001H),HL
+        LD      HL,RBEG
+        LD      (0006H),HL
+        LD      A,(0004H)       ; C = user and drive, as the BIOS gives it
+        LD      C,A
+        LD      HL,(CCPA)       ; CCP+3: clear the command line, start
+        INC     HL
+        INC     HL
+        INC     HL
+        JP      (HL)
+
+COMTX:  DB      'COM'
+MUNK:   DB      CR,LF,'[CDOSX: CDOS call ',0
+MUNK2:  DB      'H not supported]',CR,LF,0
+MBIG:   DB      CR,LF,'[CDOSX: program too big to run]',CR,LF,0
+
+; CDOS 142 functions (E = 0, D = number), Cromemco 3101/3102 order
+; [VERIFY numbering against the 3102 manual]
+CRTTB:  DW      C00,C01,C02,C03,C04,C05,C06,C07         ; 0-7
+        DW      C08,C09,C10,0,0,0,0,0                   ; 8-15
+        DW      0,C17,C18,0,0,0,C22,C23                 ; 16-23
+        DW      C24,C25,0,0,C28,C29,C30,C31             ; 24-31
+        DW      0,0,0,0,0,0,0,C39                       ; 32-39
+        DW      C40,0,0,0,0,0,C46,0                     ; 40-47
+NCRT    EQU     ($-CRTTB)/2
+C00:    DB      ESC,'[H',ESC,'[2J',0    ; clear screen
+C01:    DB      ESC,'[H',0              ; home
+C02:    DB      ESC,'[D',0              ; left
+C03:    DB      ESC,'[C',0              ; right
+C04:    DB      ESC,'[A',0              ; up
+C05:    DB      ESC,'[B',0              ; down
+C06:    DB      ESC,'[K',0              ; clear to end of line
+C07:    DB      ESC,'[J',0              ; clear to end of screen
+C08:    DB      ESC,'[1m',0             ; high light
+C09:    DB      ESC,'[2m',0             ; low light
+C10:    DB      ESC,'[0m',0             ; normal
+C17:    DB      ESC,'[5m',0             ; blink on
+C18:    DB      ESC,'[25m',0            ; blink off
+C22:    DB      ESC,'[P',0              ; delete character
+C23:    DB      ESC,'[@',0              ; insert character
+C24:    DB      ESC,'[M',0              ; delete line
+C25:    DB      ESC,'[L',0              ; insert line
+C28:    DB      ESC,'[7m',0             ; reverse on
+C29:    DB      ESC,'[27m',0            ; reverse off
+C30:    DB      ESC,'[4m',0             ; underline on
+C31:    DB      ESC,'[24m',0            ; underline off
+C39:    DB      ESC,'[?25h',0           ; cursor on
+C40:    DB      ESC,'[?25l',0           ; cursor off
+C46:    DB      7,0                     ; alarm
+
+RIEND:
+; run-time area, after the image (not in the file)
+CCPCPY  EQU     RIEND                   ; 2K copy of the CCP
+LFCB    EQU     CCPCPY+0800H            ; 36: FCB for 136
+RSTACK  EQU     LFCB+36+96              ; stack for 136 and the warm boot
+USTK    EQU     RSTACK+96               ; ENTRY's stack
+RTSIZE  EQU     0800H+36+96+96
+        .DEPHASE
+
+RLEN    EQU     RIEND-RBEG
+BITMAP  EQU     RIMG+RLEN               ; mkrel.py appends it here
+BITEND  EQU     BITMAP+(RLEN+7)/8
+
+        END     START
+

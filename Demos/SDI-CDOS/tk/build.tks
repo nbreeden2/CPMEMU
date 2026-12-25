@@ -1,0 +1,57 @@
+# build.tks - CPMEMUTK build for CDOSX.COM and PIXLOAD.COM.
+# Bare lines are CP/M commands; .verbs control the runner.
+# Drive A: = qpm22d01 (CP/M system).  Drive B: = src.unpacked
+# (M80.COM + L80.COM + CDOSX.MAC + CDOSXR.MAC staged by build.bat).
+# CDOSX.MAC has the resident part at RBASE = 0, CDOSXR.MAC (made by
+# build.bat) at RBASE = 100h; mkrel.py makes CDOSX.COM from the two.
+# Exit codes: 0 OK, 1 tool error, 66 missing file.
+
+.PRINT === CDOSX assemble + link (two builds) ===
+B:
+.EXIST B:CDOSX.MAC : CDOSX.MAC not staged on B:
+.EXIST B:CDOSXR.MAC : CDOSXR.MAC not staged on B:
+.EXIST B:PIXLOAD.MAC : PIXLOAD.MAC not staged on B:
+
+ERA CDOSX.REL
+ERA CDOSXR.REL
+ERA CDOSX0.COM
+ERA CDOSX1.COM
+ERA PIXLOAD.REL
+ERA PIXLOAD.COM
+
+.PRINT --- Assembling CDOSX (RBASE 0) ---
+M80 =CDOSX
+.CHECKNOT "*"
+.CHECK    "No Fatal error"
+.WARN     "warning"
+.EXIST    B:CDOSX.REL : M80 produced no CDOSX.REL
+
+.PRINT --- Assembling CDOSXR (RBASE 100h) ---
+M80 =CDOSXR
+.CHECKNOT "*"
+.CHECK    "No Fatal error"
+.EXIST    B:CDOSXR.REL : M80 produced no CDOSXR.REL
+
+.PRINT --- Linking ---
+L80 CDOSX,CDOSX0/N/E
+.CHECKNOT "*"
+.CHECKNOT "?"
+.EXIST    B:CDOSX0.COM : L80 produced no CDOSX0.COM
+L80 CDOSXR,CDOSX1/N/E
+.CHECKNOT "*"
+.CHECKNOT "?"
+.EXIST    B:CDOSX1.COM : L80 produced no CDOSX1.COM
+
+.PRINT --- Assembling + linking PIXLOAD ---
+M80 =PIXLOAD
+.CHECKNOT "*"
+.CHECK    "No Fatal error"
+.WARN     "warning"
+.EXIST    B:PIXLOAD.REL : M80 produced no PIXLOAD.REL
+L80 PIXLOAD,PIXLOAD/N/E
+.CHECKNOT "*"
+.CHECKNOT "?"
+.EXIST    B:PIXLOAD.COM : L80 produced no PIXLOAD.COM
+
+.PRINT === BUILD OK ===
+.EXIT 0

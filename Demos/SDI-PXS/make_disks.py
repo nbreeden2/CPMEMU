@@ -11,6 +11,9 @@ pictures). It writes:
                       user 0: PXSHOW.COM, PXSHOW.DOC, the pictures, lists
                       user 15: the Christmas cards, XMAS.LST, PXSHOW.COM
                       user 1: PXSHOW.MAC, M80.COM, L80.COM
+                      users 2-7: Cromemco's CDOS SDI software for CP/M,
+                        with CDOSX and our PIXLOAD (Demos/SDI-CDOS,
+                        cdos_users.py; run its build.bat first)
   sdi_pxs_cpm_8.dsk drive B: of the cromemco-sdi profile (8" SSSD):
                     PXSHOW.COM, PXSHOW.DOC, the pictures, lists
   sdi_tools_cdos_8.dsk  (cdos-sdi drive C:) gains PXSHOW.COM
@@ -27,6 +30,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "cpmemu", "tests", "sdi"))
 import pxs_check as pc                                       # noqa: E402
+sys.path.insert(0, os.path.join(REPO, "Demos", "SDI-CDOS"))
+import cdos_users                                            # noqa: E402
 
 TARGETS = [os.path.join(REPO, "dist", "Disks"),
            os.path.join(REPO, "cpmemu", "build", "disks"),
@@ -96,6 +101,11 @@ build it. To build:
   M80 =PXSHOW
   L80 PXSHOW,PXSHOW/N/E
 The new PXSHOW.COM is in user 1; USER 0 goes back to the pictures.
+
+Users 2-7 hold Cromemco's CDOS SDI software, running under CP/M with
+CDOSX (the CDOS system calls; user 6): 2 the FORTRAN demos (MATH,
+HIROTL, WEATHER), 3 MCAL and CMAPGEN, 4 SDI BASIC, 5 PIXSAVE and
+PIXLOAD, 7 the graphics libraries. Each has a READ.ME: TYPE READ.ME.
 """
 
 
@@ -171,6 +181,7 @@ def main():
     floppy.update(lists)
     cpmdisk = pc.make_disk(floppy)
     tools_img = add_file(need(os.path.join(cfdc_src, TOOLS)), "PXSHOW.COM", com)
+    cdos = cdos_users.users()                                # users 2-7
 
     for root in TARGETS:
         if not os.path.isdir(root):
@@ -183,6 +194,7 @@ def main():
         for u, files in ((0, user0), (1, user1), (15, user15)):
             for n, d in files.items():
                 open(os.path.join(hd, str(u), n), "wb").write(d)
+        cdos_users.write(hd, cdos)
         open(os.path.join(fif, "diskmap-sdi.json"), "w").write(DISKMAP)
         open(os.path.join(fif, "diskmap-christmas.json"), "w").write(XMASMAP)
         cfdc = os.path.join(root, "CFDC")
@@ -190,7 +202,7 @@ def main():
         open(os.path.join(cfdc, CPMDISK), "wb").write(cpmdisk)
         open(os.path.join(cfdc, TOOLS), "wb").write(tools_img)
         print(f"{root}: {HD} (users 0/1/15: {len(user0)}/{len(user1)}/{len(user15)}"
-              f" files), {CPMDISK}, {TOOLS}")
+              f" files, 2-7: {sum(len(f) for f in cdos.values())}), {CPMDISK}, {TOOLS}")
     print(f"{CPMDISK}: {sum((len(d) + 1023) // 1024 for d in floppy.values())}K of 241K")
 
 
