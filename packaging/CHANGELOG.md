@@ -3,7 +3,7 @@ CPMEMU changelog
 
 Newest first.
 
-## 2.00 - not released yet
+## 2.00 - 2026-12-26
 
 Version numbers
   From 2.00 on, versions have two digits after the point: 2.00, 2.01,
