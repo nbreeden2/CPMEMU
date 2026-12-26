@@ -3,6 +3,18 @@ CPMEMU changelog
 
 Newest first.
 
+## 2.01 - not released yet
+
+Documents only; the programs and disks are the same as in 2.00.
+  - LICENSES/CROMEMCO.txt (new): what in the package is Cromemco's
+    (the RDOS, MBC and Z-1 ROMs; the CDOS, Cromix, Dazzler and SDI
+    disks; the programs in hd-SDI users 2-7), and how to ask for
+    something to be removed.
+  - The imsai-sdi welcome text names users 2-7 of drive I: (Cromemco's
+    CDOS SDI software) and how to start: USER 4, TYPE READ.ME.
+  - SDI_CARD.md (section on the disks) and Demos/SDI-PXS/README.md list
+    users 2-7 of hd-SDI.
+
 ## 2.00 - 2026-12-26
 
 Version numbers
