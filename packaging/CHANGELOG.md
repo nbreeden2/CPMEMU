@@ -3,7 +3,7 @@ CPMEMU changelog
 
 Newest first.
 
-## 2.01 - not released yet
+## 2.01 - 2026-12-26
 
 Documents only; the programs and disks are the same as in 2.00.
   - LICENSES/CROMEMCO.txt (new): what in the package is Cromemco's
