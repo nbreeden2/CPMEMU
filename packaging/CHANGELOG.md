@@ -3,6 +3,47 @@ CPMEMU changelog
 
 Newest first.
 
+## 2.00 - not released yet
+
+Version numbers
+  From 2.00 on, versions have two digits after the point: 2.00, 2.01,
+  2.02 and so on, so they read and sort in order (1.10 would have
+  looked like 1.1). The releases before this one, 1.0 to 1.9, keep
+  their numbers.
+
+Cromemco's CDOS SDI software under CP/M (hd-SDI users 2-7)
+  The Cromemco programs for the SDI were written for CDOS. They now
+  run under CP/M 2.2 on the imsai-sdi profile's drive I:, one user
+  area each, and every area has a READ.ME (TYPE READ.ME):
+  - user 2: the FORTRAN demos MATH, HIROTL and WEATHER; A:QSUB DEMO
+    runs all three.
+  - user 3: MCAL (Colour Map calibration) and CMAPGEN.
+  - user 4: Cromemco 16K Extended BASIC with the SDI graphics package
+    (SDIBAS) and its examples: ENTER "SDIDEMO.ASC", then RUN. BASIC.COM
+    has one byte changed so Backspace deletes a character, as well as
+    DEL; underscore (_) is now an ordinary character.
+  - user 5: PIXSAVE, and PIXLOAD (see below).
+  - user 6: CDOSX and its source.
+  - user 7: the SDI Graphics Package REL libraries, CNVFNT and
+    Cromemco's DOCUMENT.DOC.
+  DIGISIGN is not included: it reads the keyboard from a Cromemco
+  TU-ART, which the IMSAI doesn't have.
+
+CDOSX (new, Z80)
+  CDOSX gives CP/M the CDOS system calls these programs use. Run it
+  once: it stays in memory below the CCP until a cold boot. CDOSX on
+  its own says whether it is installed, CDOSX OFF removes it, and
+  /T, /A and /D trace the calls programs make (/N stops tracing).
+  QSUB won't run while CDOSX is in memory, because both take over
+  the warm boot: CDOSX OFF first. Source in Demos/SDI-CDOS.
+
+PIXLOAD for CP/M (new, Z80)
+  Cromemco's PIXLOAD needs a TU-ART timer, so it can't run on the
+  IMSAI. This PIXLOAD takes its place: it loads .PXS pictures with
+  PXSHOW's decoder and accepts Cromemco's options (PIXLOAD /H lists
+  them), including the /0RV that PIXSAVE uses to check and name the
+  picture it has saved. Source in Demos/SDI-CDOS.
+
 ## 1.9 - 2026-12-23
 
 Cromemco SDI pictures (see PXS_TOOLS.md)
