@@ -1,0 +1,40 @@
+CPMEMU - Cromemco software
+==========================
+
+Cromemco was a US computer company that no longer exists. Dynabyte bought
+Cromemco in the 1980s and closed around 2001. (A company called Dynabyte
+trades today, but it is not the Dynabyte that owned Cromemco.)
+
+The Cromemco programs, disks and ROMs in this package are here for
+posterity only. They are believed to be in the public domain. However, if
+you claim and can show clear ownership of any of the documents and
+programs supplied in this emulator and are unhappy with their storage and
+distribution here, please contact me for their removal:
+retrotechreboot@gmail.com
+
+What is Cromemco's here
+-----------------------
+
+  rom\        rdos252.hex, rdos0308.hex, rdos0312.hex, rdos1.hex (RDOS
+              boot ROMs), mbc.hex, z1mon-1.0.hex, z1mon-1.4.hex and
+              z1-boot.hex (the Z-1 monitor and boot ROMs)
+
+  disks\CFDC\ CDOS 2.36 and 2.58 (cdos236_8, cdos258_8), Cromix 11.27
+              (cromix1127_8.dsk, cromix_work.dsk, the hd*.hdd hard
+              disks), the Dazzler disks (dazzler_graphics.dsk,
+              dazzler_stuff.dsk) and the SDI Graphics Software disks
+              (sdi_demo_cdos258_8.dsk, sdi_graphics_cdos_8.dsk,
+              sdi_tools_cdos_8.dsk)
+
+  disks\FIF\hd-SDI.unpacked, users 2-7
+              Programs copied from the SDI disks above, to run under
+              CP/M: MATH, HIROTL, WEATHER, CMAPGEN, MCAL, BASIC, SDIBAS,
+              SDIBASZ.MEM, SDILIB and its examples, PIXSAVE, the REL
+              libraries, CNVFNT and DOCUMENT.DOC. BASIC.COM has one byte
+              changed (0419h, 5Fh to 08h) so that Backspace deletes.
+
+  The Cromemco sample pictures (NORMAN, GULFBOWL, LANDSCAP, ZOM11): see
+  PICTURES.txt.
+
+Not Cromemco's: CDOSX and the CP/M PIXLOAD in hd-SDI users 5 and 6 were
+written for CPMEMU (see CPMEMU.txt), as were PXSHOW and pxsconv.
