@@ -465,7 +465,7 @@ CPMEMU adds two programs for them:
 
 | Profile | Drive | What |
 |---|---|---|
-| imsai-sdi | `I:` (`disks\FIF\hd-SDI.unpacked`) | user 0: PXSHOW, `PXSHOW.DOC`, Cromemco's four pictures and nine of our own, `SHOW.LST`, `CROMEMCO.LST`, `OURS.LST`; user 1: `PXSHOW.MAC` with M80 and L80 to build it; user 15: 52 vintage Christmas cards, `XMAS.LST`, and PXSHOW again |
+| imsai-sdi | `I:` (`disks\FIF\hd-SDI.unpacked`) | user 0: PXSHOW, `PXSHOW.DOC`, Cromemco's four pictures and nine of our own, `SHOW.LST`, `CROMEMCO.LST`, `OURS.LST`; user 1: `PXSHOW.MAC` with M80 and L80 to build it; users 2-7: Cromemco's CDOS SDI software (FORTRAN demos, MCAL, SDI BASIC, PIXSAVE, the graphics libraries), run under CP/M with CDOSX, and our CP/M PIXLOAD; each user has a `READ.ME`; user 15: 52 vintage Christmas cards, `XMAS.LST`, and PXSHOW again |
 | cromemco-sdi | `B:` (`disks\CFDC\sdi_pxs_cpm_8.dsk`) | PXSHOW, `PXSHOW.DOC`, the 13 pictures, the lists |
 | cdos-sdi | `C:` | `PXSHOW.COM` beside Cromemco's PRESENT |
 

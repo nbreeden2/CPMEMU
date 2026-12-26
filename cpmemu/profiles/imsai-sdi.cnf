@@ -6,7 +6,9 @@
 #     cpmemu --profile imsai-sdi
 # Boot CP/M at the MON> prompt: GO F800 then BO. Drives (diskmap-sdi.json):
 # A: CP/M, B: SDI Tetris, D: SDI Mandelbrot, I: hd-SDI (PXSHOW, pictures
-# in user 0, its source and M80/L80 in user 1, Christmas cards in user 15).
+# in user 0, its source and M80/L80 in user 1, Cromemco's CDOS SDI
+# software in users 2-7 (run under CP/M with CDOSX), Christmas cards in
+# user 15).
 
 #: **************************************************************
 #: * imsai-sdi - IMSAI 8080 with the Cromemco SDI colour card
@@ -22,6 +24,9 @@
 #: * Christmas cards, a slide show:
 #: *   I> USER 15
 #: *   I15> PXSHOW XMAS.LST /D8 /L   (ESC stops)
+#: * Cromemco's own SDI software is in users 2-7; each has a READ.ME:
+#: *   I> USER 4
+#: *   I4> TYPE READ.ME     (SDI BASIC: run CDOSX, then SDIBAS)
 #: * Also: B:TETRIS (12K) and D:SDIMAND (Mandelbrot, uses the APU).
 #: * To return to the MON> prompt press: <Ctrl>\
 #: * To exit CPMEMU type QUIT at MON>

@@ -143,7 +143,7 @@ shipped disks, in `dist\Disks` and `cpmemu\build\disks`:
 
 | Disk | Profile | What |
 |---|---|---|
-| `FIF\hd-SDI.unpacked` | imsai-sdi, drive I: | user 0: PXSHOW.COM, PXSHOW.DOC, Cromemco's four pictures and our nine, SHOW.LST (those 13), CROMEMCO.LST, OURS.LST; user 1: PXSHOW.MAC, M80.COM, L80.COM; user 15: the 52 Christmas cards, XMAS.LST and a PXSHOW.COM (CP/M 2.2 runs only the current user's programs) |
+| `FIF\hd-SDI.unpacked` | imsai-sdi, drive I: | user 0: PXSHOW.COM, PXSHOW.DOC, Cromemco's four pictures and our nine, SHOW.LST (those 13), CROMEMCO.LST, OURS.LST; user 1: PXSHOW.MAC, M80.COM, L80.COM; users 2-7: Cromemco's CDOS SDI software with CDOSX and our CP/M PIXLOAD, from Demos/SDI-CDOS/cdos_users.py (each user has a READ.ME); user 15: the 52 Christmas cards, XMAS.LST and a PXSHOW.COM (CP/M 2.2 runs only the current user's programs) |
 | `FIF\diskmap-sdi.json` | imsai-sdi | A: CP/M, B: SDI-Tetris, D: SDI-Mandel, I: hd-SDI |
 | `CFDC\sdi_pxs_cpm_8.dsk` | cromemco-sdi, drive B: | user 0 of the above, on an 8" disk |
 | `CFDC\sdi_tools_cdos_8.dsk` | cdos-sdi, drive C: | Cromemco's tools disk gains PXSHOW.COM |
