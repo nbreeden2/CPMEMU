@@ -1,6 +1,9 @@
 # IMSAI VIO Video Card - Spec and Design (DRAFT)
 
-Status: **draft for review, spec and design only, no code** (2026-12-27).
+Status: **phase 1 (card core) done** (2026-12-27): `cpmemu/src/imsai_vio.c`,
+keys `VIO`, `VIO_BASE`, `VIO_ROM`, test `cpmemu/tests/vio/vio_core.py`.
+Phases 2-5 (vio-display, keyboard, profile and disks, finishing) are not
+started.
 
 Neil answered the open questions on 2026-12-27; those choices are
 marked **(decided)**. No choices are left open. Facts not yet confirmed are marked **[VERIFY]**.
@@ -409,9 +412,16 @@ Answered by Neil, 2026-12-27:
 
 ## 13. Phases
 
-1. **Card core.** Config keys, VIO_ROM load and ROM marking, clash
-   check, memory watch, latch, MON> CARD output. Check: boot MPU-A with
-   VIO on, `EX F000` shows the firmware's cleared screen after CALL F800.
+1. **Card core. Done 2026-12-27.** Keys `VIO`, `VIO_BASE`, `VIO_ROM`
+   (`VIO_HOST`, `VIO_PORT_TCP` and `VIO_AUTOSTART` come with phase 2),
+   firmware load and ROM marking, the clash check, the memory watch, the
+   latch, the MON> CARDS line and the snapshot section. The firmware is
+   reloaded after a POWER cycle. `tests/vio/vio_core.py` calls INIT and
+   CHAROUT and checks screen RAM, the latch, RESET and the empty socket.
+   Found on the way: the `rom/viofm1.hex` shipped since 1.0 began with an
+   assembler symbol table and had a space before every record, so it
+   could never load. It is now plain Intel HEX (the same 2048 bytes as
+   z80pack's copy).
 2. **vio-display.** SDL3 window, character ROM from z80pack, the four
    modes, 40/12 scaling, reverse, wire protocol, autostart, window place.
 3. **Keyboard.** The `vio:` serial backend, KEY messages, console merge. Check: MONT and the z80pack BIOS read keys on port 04.

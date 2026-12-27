@@ -20,6 +20,7 @@
 #include "disk_timing.h"
 #include "machine.h"
 #include "cromemco_sdi.h"
+#include "imsai_vio.h"
 #include "control.h"
 #include "speed_meter.h"
 
@@ -409,6 +410,14 @@ int main(int argc, char **argv) {
      * are still called separately below. */
     s100_init();
     io_init();
+    /* IMSAI VIO: after ROM= so it can refuse a boot ROM in its block. */
+    if (g_config.vio_enabled) {
+        char err[512];
+        if (imsai_vio_init(err, sizeof err) != 0) {
+            banner_msg("%s", err);
+            return 2;
+        }
+    }
     if (g_config.ram_poweron_random && g_config.sdi_enabled)
         cromemco_sdi_power_on(1);       /* 48KTP pages wake up random too */
 

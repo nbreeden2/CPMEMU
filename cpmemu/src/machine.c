@@ -9,6 +9,7 @@
 #include "s100.h"
 #include "config.h"
 #include "cromemco_sdi.h"
+#include "imsai_vio.h"
 #include "trace.h"
 
 #include <stdio.h>
@@ -41,6 +42,7 @@ uint32_t machine_power_on(void) {
         if (hex_load(g_rom_path, HEX_MODE_ROM, NULL, &r) != 0 || !r.any_loaded)
             fprintf(stderr, "power-on: ROM %s could not be reloaded\n", g_rom_path);
     }
+    imsai_vio_power_on();               /* its firmware lost its ROM marks too */
     s100_reset_all();
     cpu_reset(machine_poweron_pc());
     trace_printf("MACHINE: power on, RAM seed %u, PC=%04X", (unsigned)seed, cpu.pc);

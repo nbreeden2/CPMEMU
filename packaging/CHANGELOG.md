@@ -3,6 +3,17 @@ CPMEMU changelog
 
 Newest first.
 
+## 2.02 - not released yet
+
+  - rom/viofm1.hex, the IMSAI VIO firmware, is now plain Intel HEX. The
+    copy shipped since 1.0 began with an assembler symbol table and
+    could not be loaded.
+  - IMSAI VIO card, first part (VIO_CARD.md): VIO = on fits the board's
+    screen memory at F000 and its firmware at F800; VIO_BASE and VIO_ROM
+    set them. There is no VIO window or keyboard yet. A ROM = image
+    inside the VIO's addresses (MEMON/80 at F800) stops cpmemu with a
+    message: a VIO machine boots from mpu-a-rom.hex at D800.
+
 ## 2.01 - 2026-12-26
 
 Documents only; the programs and disks are the same as in 2.00.

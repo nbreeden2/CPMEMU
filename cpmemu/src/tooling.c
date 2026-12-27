@@ -524,6 +524,7 @@ static int card_installed(const card_desc_t *d, int i) {
     if (!strcmp(id, "WDI"))      return g_config.wdi_enabled;
     if (!strcmp(id, "DAZZLER"))  return g_config.dazzler_enabled;
     if (!strcmp(id, "SDI"))      return g_config.sdi_enabled;
+    if (!strcmp(id, "VIO"))      return g_config.vio_enabled;
     if (!strcmp(id, "CROMEMCO_BANK")) return g_config.cromemco_bank_enabled;
     if (!strcmp(id, "MMU"))      return g_config.mmu_enabled && !g_config.cromemco_bank_enabled;
     if (!strcmp(id, "RTC"))      return g_config.rtc_enabled;
@@ -920,6 +921,12 @@ int tooling_dry_run(const char *cnf_path, int is_profile) {
         MEM(0x4000, 0xFFFF, g_config.sdi_48ktp > 1
             ? "48KTP dual-port RAM, 2 boards (OUT 40h,20h / 40h bank in a page)"
             : "48KTP dual-port RAM, 1 board (OUT 40h,20h banks it in)");
+    if (g_config.vio_enabled) {
+        MEM(g_config.vio_base, g_config.vio_base + 0x07FF,
+            "IMSAI VIO screen RAM (top byte also the command port)");
+        MEM(g_config.vio_base + 0x0800, g_config.vio_base + 0x0FFF,
+            "IMSAI VIO firmware ROM (VIO_ROM)");
+    }
     if (g_config.mmu_enabled && !g_config.cromemco_bank_enabled)
         MEM(0x0000, 0xFFFF, "Z80pack MMU: banks selected by OUT 40h (binary)");
 #undef MEM

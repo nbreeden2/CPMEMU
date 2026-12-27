@@ -1192,6 +1192,17 @@ Port 40 is used only with SDI_48KTP; the 48KTP pages sit at 4000-FFFF when banke
 | `SDI_48KTP` | 0–2 | `0` | 48KTP dual-port RAM boards (banks 5/6 on port 40h, 4000-FFFF). |
 | `SDI_AUTOSTART` | on / off | `off` | Start sdi-display with cpmemu (needs SDI_HOST on this machine). |
 
+### IMSAI VIO video
+
+IMSAI.
+Memory only, no ports: 4K block, screen RAM then firmware ROM. Keyboard on SIO-2 channel B (ports 04/05).
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `VIO` | on / off | `off` | Install the VIO: screen RAM at VIO_BASE, firmware ROM 2K above it. |
+| `VIO_BASE` | hex 0000–FFFF | `F000` | The board's 4K block (switch SW1). The stock firmware only works at F000. |
+| `VIO_ROM` | path (relative to the .cnf) | none | Firmware HEX file for the 2K socket; none = empty socket. Unset = rom\viofm1.hex beside cpmemu. A ROM = image inside the VIO's block stops cpmemu (exit 2): boot a VIO machine from mpu-a-rom.hex at D800. |
+
 ### Cromemco bank select
 
 Cromemco; ports 40.

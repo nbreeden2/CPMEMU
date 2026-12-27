@@ -217,6 +217,12 @@ typedef struct {
      * 1); the low 16K stays common. 0 = SDI scans main memory (default,
      * the pre-48KTP behaviour). Lets the 48K modes run under CP/M. */
     int       sdi_48ktp;
+    /* IMSAI VIO video board (VIO_CARD.md): a 4K memory block, screen RAM
+     * at vio_base, firmware ROM at vio_base + 800h. Off by default.
+     * vio_rom_path NULL = <exe_dir>/rom/viofm1.hex; "none" = empty socket. */
+    int       vio_enabled;
+    uint16_t  vio_base;            /* 4K boundary, default F000 */
+    char     *vio_rom_path;
     /* Absolute host path to the .unpacked disk-image tree the running
      * fdcServer is using. Set from DISKS_ROOT in the CNF; defaults to
      * <exe_dir>/disks when the key is absent (matches the standard

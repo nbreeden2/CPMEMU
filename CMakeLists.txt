@@ -52,7 +52,7 @@ set(CPMEMU_SOURCES
     cromemco_tuart_card.c cromemco_tuart/cromemco-tu-art.c
     cromemco_tuart/cromemco-hal.c cromemco_fdc_card.c
     cromemco_fdc/cromemco-fdc.c cromemco_fdc/cromemco-fdc-stubs.c
-    cromemco_d7a_card.c cromemco_sdi.c cromemco_wdi_card.c
+    cromemco_d7a_card.c cromemco_sdi.c imsai_vio.c cromemco_wdi_card.c
     cromemco_wdi/cromemco-wdi.c
 )
 
@@ -67,7 +67,7 @@ set(CPMEMUTK_SOURCES
     cromemco_tuart_card.c cromemco_tuart/cromemco-tu-art.c
     cromemco_tuart/cromemco-hal.c cromemco_fdc_card.c
     cromemco_fdc/cromemco-fdc.c cromemco_fdc/cromemco-fdc-stubs.c
-    cromemco_d7a_card.c cromemco_sdi.c cromemco_wdi_card.c
+    cromemco_d7a_card.c cromemco_sdi.c imsai_vio.c cromemco_wdi_card.c
     cromemco_wdi/cromemco-wdi.c
 )
 

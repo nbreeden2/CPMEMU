@@ -69,6 +69,7 @@
 #include "io.h"
 #include "fif.h"
 #include "cpu.h"
+#include "imsai_vio.h"
 #ifdef FIF_LOCAL
 #include "fif_local_glue.h"
 #endif
@@ -976,6 +977,12 @@ int main(int argc, char **argv) {
 
     s100_init();
     io_init();
+    if (g_config.vio_enabled) {
+        char err[512];
+        if (imsai_vio_init(err, sizeof err) != 0) {
+            fprintf(stderr, "%s", err); return 2;
+        }
+    }
     (void)s100_check_overlaps();              /* warn on port overlaps */
     (void)card_desc_check_registered();       /* descriptor vs bus */
     (void)fif_init("127.0.0.1", 13740);       /* harmless probe; FIF=local overrides */

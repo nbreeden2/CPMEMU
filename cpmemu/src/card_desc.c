@@ -397,6 +397,19 @@ static const key_desc_t mmu_keys[] = {
           "Z80pack binary bank-select MMU (CP/M 3). Not for Cromemco software."),
 };
 
+/* ---- IMSAI VIO video board (VIO_CARD.md) ---------------------------- */
+static const card_inst_t vio_inst[] = { { "VIO", 0x00, NULL } };
+static const key_desc_t vio_keys[] = {
+    KBOOL("VIO", "off", KF_ENABLE,
+          "Install the VIO: screen RAM at VIO_BASE, firmware ROM 2K above it."),
+    { "VIO_BASE", KT_HEX16, "F000", NULL, 0, 0xF000, 0, NULL,
+      "The board's 4K block (switch SW1). The stock firmware only works at F000." },
+    KSTR("VIO_ROM", KT_PATH, NULL, KF_REL_CNF,
+         "Firmware HEX file for the 2K socket; none = empty socket. Unset = "
+         "rom\\viofm1.hex beside cpmemu. A ROM = image inside the VIO's block stops "
+         "cpmemu (exit 2): boot a VIO machine from mpu-a-rom.hex at D800."),
+};
+
 /* ---- Z80pack RTC ----------------------------------------------------- */
 static const card_inst_t rtc_inst[] = { { "RTC", 0x00, NULL } };
 static const port_role_t rtc_ports[] = {
@@ -460,6 +473,11 @@ static const card_desc_t g_cards[] = {
       CARD_ARRAYS(sdi_inst, sdi_ports, sdi_keys),
       "", "Port 40 is used only with SDI_48KTP; the 48KTP pages sit at "
           "4000-FFFF when banked in." },
+    { "VIO", "IMSAI VIO video", "IMSAI", "IMSAI VIO",
+      DECODE_FULL, 0, NULL,
+      vio_inst, N(vio_inst), NO_PORTS, vio_keys, N(vio_keys),
+      "", "Memory only, no ports: 4K block, screen RAM then firmware ROM. "
+          "Keyboard on SIO-2 channel B (ports 04/05)." },
     { "CROMEMCO_BANK", "Cromemco bank select", "Cromemco", "Cromemco bank",
       DECODE_FULL, 0, "cromemco-bank",
       CARD_ARRAYS(cbank_inst, cbank_ports, cbank_keys),

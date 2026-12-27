@@ -247,6 +247,7 @@ void config_free(void) {
     free(g_config.cfdc_state_file);
     free(g_config.wdi_disks_dir);
     free(g_config.sdi_host);
+    free(g_config.vio_rom_path);
     free(g_config.d7a_host);
     free(g_config.sound_host);
     free(g_config.sound_cart);
@@ -568,6 +569,9 @@ int config_load(const char *path) {
     g_config.sdi_host        = NULL;     /* no external display unless SDI_HOST set */
     g_config.sdi_port_tcp    = 0;        /* card code falls back to 13752 */
     g_config.sdi_48ktp       = 0;        /* 0 = SDI scans main memory (no 48KTP) */
+    g_config.vio_enabled     = 0;        /* off by default; opt-in via VIO=on */
+    g_config.vio_base        = 0xF000;   /* the firmware is assembled for F000 */
+    g_config.vio_rom_path    = NULL;     /* NULL = <exe_dir>/rom/viofm1.hex */
     g_config.d7a_enabled     = 0;        /* off by default; opt-in via CNF */
     g_config.d7a_port_base   = 0x18;     /* cromemcosim default wiring */
     g_config.d7a_host        = NULL;     /* card code falls back to 127.0.0.1 */
@@ -1038,6 +1042,20 @@ static int parse_one(const char *path, int depth) {
                 had_error = 1; continue;
             }
             g_config.sdi_48ktp = n;
+        } else if (ieq(key, "VIO_BASE")) {
+            uint16_t a;
+            if (!parse_hex16(val, &a) || (a & 0x0FFF)) {
+                cfg_err(path, lineno, "bad VIO_BASE '%s' "
+                        "(a 4K boundary: 0000, 1000, ... F000)\n", val);
+                had_error = 1; continue;
+            }
+            g_config.vio_base = a;
+        } else if (ieq(key, "VIO_ROM")) {
+            /* "none" = empty firmware socket; else a HEX file resolved
+             * against this .cnf's folder, like ROM=. */
+            free(g_config.vio_rom_path);
+            g_config.vio_rom_path = ieq(val, "none") ? dup_str("none")
+                                                     : resolve_path(path, val);
         } else if (ieq(key, "CFDC_DRIVE_A") || ieq(key, "CFDC_DRIVE_B") ||
                    ieq(key, "CFDC_DRIVE_C") || ieq(key, "CFDC_DRIVE_D")) {
             int idx = (int)(toupper((unsigned char)key[11]) - 'A');
@@ -1246,7 +1264,7 @@ static int parse_one(const char *path, int depth) {
                    ieq(key, "CPA")     || ieq(key, "APU")   ||
                    ieq(key, "PTR300")  ||
                    ieq(key, "CFDC")    || ieq(key, "WDI")   ||
-                   ieq(key, "SDI")     ||
+                   ieq(key, "SDI")     || ieq(key, "VIO")   ||
                    ieq(key, "CROMEMCO_BANK") ||
                    ieq(key, "D7A")) {
             int v;
@@ -1267,6 +1285,7 @@ static int parse_one(const char *path, int depth) {
             else if (ieq(key, "CFDC"))    g_config.cfdc_enabled    = v;
             else if (ieq(key, "WDI"))     g_config.wdi_enabled     = v;
             else if (ieq(key, "SDI"))     g_config.sdi_enabled     = v;
+            else if (ieq(key, "VIO"))     g_config.vio_enabled     = v;
             else if (ieq(key, "CROMEMCO_BANK")) g_config.cromemco_bank_enabled = v;
             else                          g_config.d7a_enabled     = v;
 
