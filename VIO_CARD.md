@@ -220,10 +220,11 @@ calls F800. With no VIO it prints `NO VIO` and stays on the TTY.
 
 QP/M's `CPM62.SYS` on our `qpm22d01` disk has the same logic, but its
 BIOS is at F200, inside the VIO screen RAM, so it cannot run with a VIO
-fitted. There is no smaller QP/M build **(decided)**; to run QP/M-style
-software on a VIO machine we will need to find a smaller CP/M build
-(open, not part of this card's phases). Its `VMODE.COM` works on any
-CP/M that leaves F000-FFFF alone (z80pack's `cpm22.dsk` carries a copy).
+fitted. There is no smaller QP/M build **(decided)**, so QP/M is not
+used on a VIO machine. It is not needed: the `imsai-vio` profile boots
+z80pack's 54K CP/M (`cpm22.dsk`, drive A), which is built for the VIO.
+QP/M's `VMODE.COM` works on any CP/M that leaves F000-FFFF alone, and
+z80pack's `cpm22.dsk` carries a copy.
 
 ---
 
@@ -447,8 +448,8 @@ Answered by Neil, 2026-12-27:
 
 9. Dark streaks from CPU access: not drawn (section 11).
 10. Reset clears the latch: assume yes (section 9).
-11. A smaller QP/M build: there is none; a smaller CP/M build is to be
-    found later (section 4.2).
+11. A smaller QP/M build: there is none, and none is needed; the VIO
+    machine runs z80pack's 54K CP/M (section 4.2).
 
 ---
 
