@@ -3,8 +3,7 @@
 Status: **draft for review, spec and design only, no code** (2026-12-27).
 
 Neil answered the open questions on 2026-12-27; those choices are
-marked **(decided)**. The one choice still open is marked **[DECIDE]**,
-with a recommendation. Facts not yet confirmed are marked **[VERIFY]**.
+marked **(decided)**. No choices are left open. Facts not yet confirmed are marked **[VERIFY]**.
 There is no real VIO to check against, so they will be settled from the
 manual, z80pack and running the period software.
 
@@ -377,8 +376,8 @@ would ship them as found, not promote them.
 ## 11. Limits of the emulation
 
 - **Dark streaks** from CPU access during display are not drawn
-  **[DECIDE]** (recommended: no; it is a flaw, not a feature, and
-  nothing depends on it).
+  **(decided)**. They depend on the real CRT and beam timing, would be
+  messy to emulate, and nothing depends on them.
 - **Wait-state jumper** is not modelled; cpmemu's CPU_SPEED covers speed.
 - **Analogue video** (sync, blanking, bloom) is not modelled; vio-display
   draws clean dots.
@@ -404,7 +403,7 @@ Answered by Neil, 2026-12-27:
 8. MCP tools in the first release: `vio_text` (the screen as 24 lines
    of text, the cursor and the mode) and `vio_screenshot` (a PNG).
 
-Still open: whether to draw the dark streaks (section 11).
+9. Dark streaks from CPU access: not drawn (section 11).
 
 ---
 
