@@ -248,6 +248,7 @@ void config_free(void) {
     free(g_config.wdi_disks_dir);
     free(g_config.sdi_host);
     free(g_config.vio_rom_path);
+    free(g_config.vio_host);
     free(g_config.d7a_host);
     free(g_config.sound_host);
     free(g_config.sound_cart);
@@ -572,6 +573,8 @@ int config_load(const char *path) {
     g_config.vio_enabled     = 0;        /* off by default; opt-in via VIO=on */
     g_config.vio_base        = 0xF000;   /* the firmware is assembled for F000 */
     g_config.vio_rom_path    = NULL;     /* NULL = <exe_dir>/rom/viofm1.hex */
+    g_config.vio_host        = NULL;     /* no vio-display unless VIO_HOST set */
+    g_config.vio_port_tcp    = 0;        /* card code falls back to 13758 */
     g_config.d7a_enabled     = 0;        /* off by default; opt-in via CNF */
     g_config.d7a_port_base   = 0x18;     /* cromemcosim default wiring */
     g_config.d7a_host        = NULL;     /* card code falls back to 127.0.0.1 */
@@ -1000,10 +1003,12 @@ static int parse_one(const char *path, int depth) {
                    : parse_autostart(key, val, path, lineno, &a->autostart);
             if (!ok) { had_error = 1; continue; }
         } else if (ieq(key, "DAZZLER_AUTOSTART") || ieq(key, "SDI_AUTOSTART") ||
+                   ieq(key, "VIO_AUTOSTART") ||
                    ieq(key, "D7A_AUTOSTART") || ieq(key, "SOUND_AUTOSTART") ||
                    ieq(key, "FRONTPANEL_AUTOSTART") || ieq(key, "DISKVIEW_AUTOSTART")) {
             int *dst = ieq(key, "DAZZLER_AUTOSTART") ? &g_config.dazzler_autostart
                      : ieq(key, "SDI_AUTOSTART")     ? &g_config.sdi_autostart
+                     : ieq(key, "VIO_AUTOSTART")     ? &g_config.vio_autostart
                      : ieq(key, "D7A_AUTOSTART")     ? &g_config.d7a_autostart
                      : ieq(key, "SOUND_AUTOSTART")   ? &g_config.sound_autostart
                      : ieq(key, "DISKVIEW_AUTOSTART") ? &g_config.diskview_autostart
@@ -1050,6 +1055,17 @@ static int parse_one(const char *path, int depth) {
                 had_error = 1; continue;
             }
             g_config.vio_base = a;
+        } else if (ieq(key, "VIO_HOST")) {
+            /* IPv4 dotted-quad for the external vio-display process. */
+            free(g_config.vio_host);
+            g_config.vio_host = dup_str(val);
+        } else if (ieq(key, "VIO_PORT_TCP")) {
+            int p = atoi(val);
+            if (p <= 0 || p > 65535) {
+                cfg_err(path, lineno, "bad VIO_PORT_TCP '%s'\n", val);
+                had_error = 1; continue;
+            }
+            g_config.vio_port_tcp = (uint16_t)p;
         } else if (ieq(key, "VIO_ROM")) {
             /* "none" = empty firmware socket; else a HEX file resolved
              * against this .cnf's folder, like ROM=. */

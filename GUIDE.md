@@ -1202,6 +1202,9 @@ Memory only, no ports: 4K block, screen RAM then firmware ROM. Keyboard on SIO-2
 | `VIO` | on / off | `off` | Install the VIO: screen RAM at VIO_BASE, firmware ROM 2K above it. |
 | `VIO_BASE` | hex 0000–FFFF | `F000` | The board's 4K block (switch SW1). The stock firmware only works at F000. |
 | `VIO_ROM` | path (relative to the .cnf) | none | Firmware HEX file for the 2K socket; none = empty socket. Unset = rom\viofm1.hex beside cpmemu. A ROM = image inside the VIO's block stops cpmemu (exit 2): boot a VIO machine from mpu-a-rom.hex at D800. |
+| `VIO_HOST` | IPv4 host | none | vio-display host (unset = no display). |
+| `VIO_PORT_TCP` | 1–65535 | `13758` | vio-display TCP port. |
+| `VIO_AUTOSTART` | on / off | `off` | Start vio-display with cpmemu (needs VIO_HOST on this machine). |
 
 ### Cromemco bank select
 

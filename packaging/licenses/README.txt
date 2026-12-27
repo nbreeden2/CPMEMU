@@ -8,6 +8,7 @@ the package. Files in this folder:
   CPMEMU.txt      - the emulator and all first-party code/assets (public domain)
   SDL3.txt        - SDL3.dll (zlib license)
   frontpanel.txt  - frontpanel-display's panel library and artwork (z80pack)
+  VIO.txt         - vio-display's IMSAI VIO character ROM (z80pack)
   stb.txt         - stb_image / stb_image_write inside pxsconv (public domain)
   PICTURES.txt    - the SDI pictures on the disks (Christmas cards: public
                     domain, publicdomainpictures.net)

@@ -407,6 +407,12 @@ FRONTPANEL_AUTOSTART = on
 # VIO_BASE = F000
 # Firmware HEX file for the 2K socket; none = empty socket. Unset = rom\viofm1.hex beside cpmemu. A ROM = image inside the VIO's block stops cpmemu (exit 2): boot a VIO machine from mpu-a-rom.hex at D800.  [path, relative to this file]
 # VIO_ROM =
+# vio-display host (unset = no display).  [IPv4 host]
+# VIO_HOST =
+# vio-display TCP port.  [1-65535]
+# VIO_PORT_TCP = 13758
+# Start vio-display with cpmemu (needs VIO_HOST on this machine).  [on | off]
+# VIO_AUTOSTART = off
 
 # ===== Cromemco bank select (Cromemco) =====
 # Ports: 40

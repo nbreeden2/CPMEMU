@@ -223,6 +223,8 @@ typedef struct {
     int       vio_enabled;
     uint16_t  vio_base;            /* 4K boundary, default F000 */
     char     *vio_rom_path;
+    char     *vio_host;            /* NULL => no vio-display */
+    uint16_t  vio_port_tcp;        /* 0    => default 13758  */
     /* Absolute host path to the .unpacked disk-image tree the running
      * fdcServer is using. Set from DISKS_ROOT in the CNF; defaults to
      * <exe_dir>/disks when the key is absent (matches the standard
@@ -335,6 +337,7 @@ typedef struct {
      * sound player loads, resolved against the CNF's folder; NULL = unset. */
     int       dazzler_autostart;
     int       sdi_autostart;
+    int       vio_autostart;
     int       d7a_autostart;
     int       sound_autostart;
     int       frontpanel_autostart;

@@ -1,9 +1,9 @@
 # IMSAI VIO Video Card - Spec and Design (DRAFT)
 
-Status: **phase 1 (card core) done** (2026-12-27): `cpmemu/src/imsai_vio.c`,
-keys `VIO`, `VIO_BASE`, `VIO_ROM`, test `cpmemu/tests/vio/vio_core.py`.
-Phases 2-5 (vio-display, keyboard, profile and disks, finishing) are not
-started.
+Status: **phases 1 and 2 done** (2026-12-27): the card core
+(`cpmemu/src/imsai_vio.c`, test `cpmemu/tests/vio/vio_core.py`) and the
+vio-display window (`vio-display/`, test `cpmemu/tests/vio/vio_picture.py`).
+Phases 3-5 (keyboard, profile and disks, finishing) are not started.
 
 Neil answered the open questions on 2026-12-27; those choices are
 marked **(decided)**. No choices are left open. Facts not yet confirmed are marked **[VERIFY]**.
@@ -267,13 +267,23 @@ sdi-display, this link is two-way, because the keyboard lives in the
 window.
 
 **Drawing.** The display draws 80x24 cells of 7x10 dots, 560x240, with
-each scan doubled to 560x480 so a 4:3 window looks right. 40-column
-mode doubles the dot width, 12-line mode doubles the scan.
+each scan doubled so a 4:3 window looks right (the texture is 1120x960:
+each dot 2 wide, each scan 4 rows). 40-column mode doubles the dot
+width, 12-line mode doubles the scan. A blanked screen (mode 00) is
+black, background included. The window opens at 840x720, keeps its
+shape when resized, and reopens where it was last left.
 
-**Settings** belong to vio-display, not the CNF **(decided)**: foreground
-and background colour (default white on dark grey 48,48,48, as z80pack)
-and a scanline effect, chosen in the window and remembered by
-vio-display like its window place.
+**Settings** belong to vio-display, not the CNF **(decided)**: F2
+changes the colour (white on dark grey 48,48,48 as in z80pack, green,
+amber), F3 switches a scanline effect (the last row of each scan at 35%),
+F1 shows both in the title bar. They are kept in `vio-display.settings`
+beside the program. The F-keys are the window's own; every other key
+belongs to the VIO keyboard (phase 3), so Esc does not close the window.
+
+**Command line.** `vio-display [PORT] [-v] [-k|--keep] [--dump FILE]`.
+PORT defaults to 13758. `--keep` stays open when cpmemu goes; `--dump`
+writes the 560x240 picture as a BMP at exit (tests run it with SDL's
+offscreen driver) and leaves the saved place and settings alone.
 
 **Keys.** Text input goes as typed. Enter sends CR, Backspace sends 08,
 Delete sends 7F, Esc sends 1B, Ctrl+letter sends the control code.
@@ -422,8 +432,15 @@ Answered by Neil, 2026-12-27:
    assembler symbol table and had a space before every record, so it
    could never load. It is now plain Intel HEX (the same 2048 bytes as
    z80pack's copy).
-2. **vio-display.** SDL3 window, character ROM from z80pack, the four
-   modes, 40/12 scaling, reverse, wire protocol, autostart, window place.
+2. **vio-display. Done 2026-12-27.** SDL3 window, character ROM from
+   z80pack (converted to `vio-display/src/vio_charset.h`; credit in
+   `packaging/licenses/VIO.txt`), the four modes, 40/12 scaling, reverse,
+   the wire protocol (card side: 30 Hz, changed run only, full compare
+   each second), keys `VIO_HOST`, `VIO_PORT_TCP`, `VIO_AUTOSTART`, the
+   companion entry, window place, F1-F3 settings, packaging entries.
+   `tests/vio/vio_picture.py` compares every dot of four pictures (80x24
+   text with a reversed character, 40 columns + 256 characters + whole
+   screen reverse, 12 lines + upper 128, blank) with its own model.
 3. **Keyboard.** The `vio:` serial backend, KEY messages, console merge. Check: MONT and the z80pack BIOS read keys on port 04.
 4. **Profile and disks.** `imsai-vio.cnf`, the four z80pack disks as-is,
    `diskmap-vio.json`, welcome text, credit file. Check: CP/M boots to A> on the VIO screen; VMODE

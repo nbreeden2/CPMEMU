@@ -108,7 +108,7 @@ exec ./cpmemu "$@"
 
 STOP_SH = """#!/bin/sh
 # Stop CPMEMU and its display windows (your own processes only).
-for p in cpmemu dazzler-display sdi-display tek-display d7a-player \\
+for p in cpmemu dazzler-display sdi-display vio-display tek-display d7a-player \\
          profile-editor frontpanel-display disk-display; do
     pkill -u "$(id -u)" -x "$p" 2>/dev/null
 done
@@ -198,6 +198,7 @@ WHAT'S HERE
   profile-editor .......... visual editor for the profiles (opens in a browser)
   dazzler-display ......... Cromemco Dazzler graphics window
   sdi-display ............. Cromemco SDI colour graphics window
+  vio-display ............. IMSAI VIO text screen
   tek-display ............. Tektronix 4010 vector display
   d7a-player .............. Cromemco D+7A analog/audio
   frontpanel-display ...... graphical IMSAI / Altair / Z-1 front panel

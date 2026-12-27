@@ -3,6 +3,7 @@
  *
  * Arguments follow each program's own command line:
  *   dazzler-display.exe PORT        sdi-display.exe PORT
+ *   vio-display.exe PORT
  *   d7a-player.exe PORT             frontpanel-display.exe --port PORT
  *   disk-display.exe --port PORT
  *   sound-player.exe --cart DIR --port PORT --exit-on-disconnect
@@ -149,6 +150,18 @@ int companions_resolve(companion_t *out, int max) {
             c->port = g_config.sdi_port_tcp ? g_config.sdi_port_tcp : 13752;
             snprintf(c->args, sizeof c->args, "%d", c->port);
             check_host(c, g_config.sdi_host, "SDI_HOST");
+        }
+    }
+
+    if (g_config.vio_enabled &&
+        (c = add(out, &n, max, "VIO", "vio-display" PLAT_EXE, "VIO_AUTOSTART"))) {
+        c->autostart_key = g_config.vio_autostart;
+        if (!g_config.vio_host) {
+            not_startable(c, "VIO_HOST is not set, so the card has no display");
+        } else {
+            c->port = g_config.vio_port_tcp ? g_config.vio_port_tcp : 13758;
+            snprintf(c->args, sizeof c->args, "%d", c->port);
+            check_host(c, g_config.vio_host, "VIO_HOST");
         }
     }
 

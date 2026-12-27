@@ -408,6 +408,11 @@ static const key_desc_t vio_keys[] = {
          "Firmware HEX file for the 2K socket; none = empty socket. Unset = "
          "rom\\viofm1.hex beside cpmemu. A ROM = image inside the VIO's block stops "
          "cpmemu (exit 2): boot a VIO machine from mpu-a-rom.hex at D800."),
+    { "VIO_HOST", KT_HOST, NULL, NULL, 0, 0, 0, NULL,
+      "vio-display host (unset = no display).", "127.0.0.1" },
+    KINT("VIO_PORT_TCP", "13758", 1, 65535, "vio-display TCP port."),
+    KBOOL("VIO_AUTOSTART", "off", 0,
+          "Start vio-display with cpmemu (needs VIO_HOST on this machine)."),
 };
 
 /* ---- Z80pack RTC ----------------------------------------------------- */

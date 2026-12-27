@@ -2587,7 +2587,7 @@ static const cmd_entry_t CMDS[] = {
     { "SAVE",     2, wrap_save,      "SAVE folder",                            "snapshot CPU + RAM to folder",                 G_SYS  },
     { "RESTORE",  4, wrap_restore,   "RESTORE folder",                         "restore CPU + RAM from folder",                G_SYS  },
     { "TRACE",    2, wrap_trace,     "TRACE [file | -]",                       "show / start / stop tracing",                  G_SYS  },
-    { "LOG",      3, wrap_log,       "LOG [name] [n]",                         "last n (20) lines of logs\\cpmemu.log; name: DAZZLER SDI D7A SOUND TEK PANEL DISKVIEW", G_SYS },
+    { "LOG",      3, wrap_log,       "LOG [name] [n]",                         "last n (20) lines of logs\\cpmemu.log; name: DAZZLER SDI VIO D7A SOUND TEK PANEL DISKVIEW", G_SYS },
     { "DOCS",     2, cmd_docs,       "DOCS [command | document]",              "open the manual in your web browser (F1 = DOCS for the word typed)", G_SYS },
     { "WELCOME",  2, cmd_welcome,    "WELCOME",                                "show the profile's welcome text again",        G_SYS  },
     { "QUIT",     1, cmd_quit,       "QUIT (Q)",                               "exit emulator",                                G_SYS  },
@@ -2822,6 +2822,7 @@ static const struct { const char *name, *file; } LOG_NAMES[] = {
     { "CPMEMU",  "cpmemu" },
     { "DAZZLER", "dazzler-display" },
     { "SDI",     "sdi-display" },
+    { "VIO",     "vio-display" },
     { "D7A",     "d7a-player" },
     { "SOUND",   "sound-player" },
     { "TEK",     "tek-display" },
@@ -2853,7 +2854,7 @@ static int wrap_log(const char *args) {
         for (int i = 0; tn >= 2 && i < (int)(sizeof LOG_NAMES / sizeof LOG_NAMES[0]); i++)
             if (strncmp(LOG_NAMES[i].name, tok, (size_t)tn) == 0) { hit = i; break; }
         if (hit < 0) {
-            mon_puts("? LOG [CPMEMU | DAZZLER | SDI | D7A | SOUND | TEK | PANEL | DISKVIEW] [n]\r\n");
+            mon_puts("? LOG [CPMEMU | DAZZLER | SDI | VIO | D7A | SOUND | TEK | PANEL | DISKVIEW] [n]\r\n");
             return MON_CONTINUE;
         }
         file = LOG_NAMES[hit].file;

@@ -8,11 +8,13 @@ Newest first.
   - rom/viofm1.hex, the IMSAI VIO firmware, is now plain Intel HEX. The
     copy shipped since 1.0 began with an assembler symbol table and
     could not be loaded.
-  - IMSAI VIO card, first part (VIO_CARD.md): VIO = on fits the board's
-    screen memory at F000 and its firmware at F800; VIO_BASE and VIO_ROM
-    set them. There is no VIO window or keyboard yet. A ROM = image
-    inside the VIO's addresses (MEMON/80 at F800) stops cpmemu with a
-    message: a VIO machine boots from mpu-a-rom.hex at D800.
+  - IMSAI VIO card (VIO_CARD.md), not finished: VIO = on fits the
+    board's screen memory at F000 and its firmware at F800; VIO_BASE and
+    VIO_ROM set them. A ROM = image inside the VIO's addresses (MEMON/80
+    at F800) stops cpmemu with a message: a VIO machine boots from
+    mpu-a-rom.hex at D800. The new vio-display window shows the screen
+    (VIO_HOST, VIO_PORT_TCP, VIO_AUTOSTART); F2 changes its colour, F3
+    switches scanlines. There is no VIO keyboard yet.
 
 ## 2.01 - 2026-12-26
 

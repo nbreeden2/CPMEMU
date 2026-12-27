@@ -155,6 +155,7 @@ if(CPMEMU_DISPLAYS)
     display_target(tek-display src/main.c src/tube.c src/tek4010.c src/font_8x16.c)
     display_target(dazzler-display src/main.c)
     display_target(sdi-display src/main.c)
+    display_target(vio-display src/main.c)
     display_target(disk-display src/main.c)
     display_target(d7a-player src/main.c)
     display_target(frontpanel-display src/main.c src/fp_compat.c

@@ -21,6 +21,8 @@
         @{ Src = 'dazzler-display/build/dazzler-display.exe';     Dst = 'dazzler-display.exe' }
         @{ Src = 'tek-display/build/tek-display.exe';             Dst = 'tek-display.exe' }
         @{ Src = 'sdi-display/build/sdi-display.exe';             Dst = 'sdi-display.exe' }
+        # IMSAI VIO screen (VIO_CARD.md)
+        @{ Src = 'vio-display/build/vio-display.exe';             Dst = 'vio-display.exe' }
         @{ Src = 'd7a-player/build/d7a-player.exe';               Dst = 'd7a-player.exe' }
         # graphical IMSAI / Altair / Cromemco Z-1 front panel (FRONT_PANEL.md);
         # loads panels\<model>\ from beside itself (see Dirs below)

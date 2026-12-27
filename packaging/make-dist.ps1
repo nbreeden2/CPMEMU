@@ -306,7 +306,7 @@ Set-Content -LiteralPath (Dst 'start.bat') -Value $startBat -Encoding Ascii
 $stopBat = @'
 @echo off
 rem Stop CPMEMU and its companion windows.
-for %%P in (cpmemu.exe dazzler-display.exe sdi-display.exe tek-display.exe d7a-player.exe sound-player.exe profile-editor.exe frontpanel-display.exe disk-display.exe) do (
+for %%P in (cpmemu.exe dazzler-display.exe sdi-display.exe vio-display.exe tek-display.exe d7a-player.exe sound-player.exe profile-editor.exe frontpanel-display.exe disk-display.exe) do (
     taskkill /F /IM %%P >NUL 2>&1
 )
 echo Stopped.
@@ -369,6 +369,7 @@ WHAT'S HERE
   profile-editor.exe ...... visual editor for the profiles (opens in a browser)
   dazzler-display.exe ..... Cromemco Dazzler graphics window
   sdi-display.exe ......... Cromemco SDI colour graphics window
+  vio-display.exe ......... IMSAI VIO text screen
   tek-display.exe ......... Tektronix 4010 vector display
   d7a-player.exe .......... Cromemco D+7A analog/audio
   sound-player.exe ........ chiptune / SID / MIDI cartridge player
