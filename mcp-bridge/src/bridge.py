@@ -1463,6 +1463,141 @@ async def dazzler_screenshot(scale: int = 4) -> Image:
     return Image(data=png, format="png")
 
 
+# ---- IMSAI VIO (VIO_CARD.md) ------------------------------------------
+# The screen lives in cpmemu's memory (2K at the card's base, F000), so
+# the bridge draws it itself from vio.state, as it does the DAZZLER. The
+# character ROM is read from vio-display's own source (one copy only).
+
+_VIO_CHARSET_H = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              "..", "..", "vio-display", "src", "vio_charset.h")
+_vio_cs = None
+
+
+def _vio_charset():
+    """256 glyphs x 10 rows; bit 6 of each row byte is the leftmost dot."""
+    global _vio_cs
+    if _vio_cs is None:
+        rows = re.findall(r"\{ (0x[0-9A-Fa-f]{2}(?:, 0x[0-9A-Fa-f]{2}){9}) \}",
+                          open(_VIO_CHARSET_H, encoding="utf-8").read())
+        if len(rows) != 256:
+            raise RuntimeError(f"{_VIO_CHARSET_H}: found {len(rows)} glyphs, want 256")
+        _vio_cs = [[int(v, 16) for v in r.split(", ")] for r in rows]
+    return _vio_cs
+
+
+_VIO_MODES = {0: "blank", 1: "upper 128 + reverse", 2: "lower 128 + reverse",
+              3: "all 256"}
+
+
+def _vio_cells(state: dict):
+    """(latch, cols, rows, [(glyph, reversed) per cell]) as the board
+    shows them: mode 01 = glyph 80|c, mode 10 = glyph c&7F, bit 7 reverses
+    in both; mode 11 = all 256 glyphs, no per-character reverse; VIDREV
+    (latch bit 4) reverses the whole screen."""
+    latch = int(state.get("latch", 0)) & 0x1F
+    ram = bytes.fromhex(state.get("ram", ""))
+    ram = ram + bytes(2048 - len(ram))
+    cols = 40 if latch & 1 else 80
+    rows = 12 if latch & 2 else 24
+    mode = (latch >> 2) & 3
+    vidrev = (latch >> 4) & 1
+    cells = []
+    for i in range(cols * rows):
+        c = ram[i]
+        if mode == 1:
+            glyph, rev = 0x80 | (c & 0x7F), c >> 7
+        elif mode == 2:
+            glyph, rev = c & 0x7F, c >> 7
+        else:
+            glyph, rev = c, 0
+        cells.append((glyph, rev ^ vidrev))
+    return latch, cols, rows, cells
+
+
+@mcp.tool()
+async def vio_text() -> dict:
+    """Read the IMSAI VIO screen as text: one string per screen row (80 x
+    24, or 40 columns / 12 lines as the mode sets), with the mode, whether
+    the whole screen is reversed, and the firmware's cursor (row, col;
+    meaningful while the VIO firmware drives the screen - CP/M on the
+    imsai-vio profile does). Letters and digits come out as themselves;
+    a block-graphics or line-drawing glyph is '#', a blank one ' '; a
+    blanked screen (mode 00) gives empty rows. 'reversed' lists the
+    (row, col) of characters shown reversed (the firmware's cursor is
+    one). Needs VIO = on in the running profile. For the picture, use
+    vio_screenshot."""
+    await ensure_connected()
+    state = await client.rpc("vio.state")
+    latch, cols, rows, cells = _vio_cells(state)
+    mode = (latch >> 2) & 3
+    cs = _vio_charset()
+    lines, rev_cells = [], []
+    for r in range(rows):
+        line = []
+        for col in range(cols):
+            glyph, rev = cells[r * cols + col]
+            if mode == 0:
+                ch = " "
+            elif glyph < 0x80 and 0x20 <= glyph < 0x7F:
+                ch = chr(glyph)
+            else:
+                ch = "#" if any(cs[glyph]) else " "
+            if mode in (1, 2) and rev ^ ((latch >> 4) & 1):  # its own bit 7
+                rev_cells.append([r, col])
+            line.append(ch)
+        lines.append("".join(line).rstrip())
+    return {
+        "mode": _VIO_MODES[mode],
+        "columns": cols,
+        "lines": rows,
+        "screen_reversed": bool((latch >> 4) & 1),
+        "latch": f"{latch:02X}",
+        "cursor": [int(state.get("cursor_row", 0)), int(state.get("cursor_col", 0))],
+        "reversed": rev_cells,
+        "text": lines,
+    }
+
+
+@mcp.tool()
+async def vio_screenshot(scale: int = 1) -> Image:
+    """Render the IMSAI VIO screen as a PNG and return it as an image in
+    the conversation. The picture is 560 x 480: 80 x 24 characters of 7 x
+    10 dots, each scan line drawn twice so the shape matches the 4:3
+    monitor (40-column and 12-line modes double the dots, as the board
+    does). White on dark grey, as vio-display's default; a blanked screen
+    is black. Drawn from cpmemu's memory, so vio-display need not be
+    running. `scale` is a nearest-neighbour multiplier. Needs VIO = on."""
+    await ensure_connected()
+    state = await client.rpc("vio.state")
+    latch, cols, rows, cells = _vio_cells(state)
+    mode = (latch >> 2) & 3
+    W, H = 560, 480
+    fg, bg = b"\xff\xff\xff\xff", b"\x30\x30\x30\xff"
+    if mode == 0:
+        pix = b"\x00\x00\x00\xff" * (W * H)
+    else:
+        cs = _vio_charset()
+        dw, dh = (2 if cols == 40 else 1), (2 if rows == 12 else 1)
+        out = bytearray(W * H * 4)
+        for r in range(rows):
+            for col in range(cols):
+                glyph, rev = cells[r * cols + col]
+                for gy in range(10):
+                    bits = cs[glyph][gy]
+                    for yy in range(dh * 2):           # x2: the scan doubling
+                        y = ((r * 10 + gy) * dh) * 2 + yy
+                        base = y * W * 4
+                        for gx in range(7):
+                            lit = ((bits >> (6 - gx)) & 1) ^ rev
+                            px = fg if lit else bg
+                            for xx in range(dw):
+                                x = (col * 7 + gx) * dw + xx
+                                out[base + x * 4: base + x * 4 + 4] = px
+        pix = bytes(out)
+    png = _encode_png(W, H, pix, scale=max(1, int(scale)))
+    return Image(data=png, format="png")
+
+
 @mcp.tool()
 async def tek_screenshot(timeout_s: float = 8.0) -> Image:
     """Capture the current tek-display storage-tube screen as a PNG and

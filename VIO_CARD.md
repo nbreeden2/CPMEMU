@@ -1,14 +1,19 @@
-# IMSAI VIO Video Card - Spec and Design (DRAFT)
+# IMSAI VIO Video Card - Spec and Design
 
 Status: **phases 1-4 done** (2026-12-27): the card core
 (`cpmemu/src/imsai_vio.c`, test `cpmemu/tests/vio/vio_core.py`), the
 vio-display window (`vio-display/`, test `cpmemu/tests/vio/vio_picture.py`),
 the keyboard (`vio:` backend, test `cpmemu/tests/vio/vio_keys.py`) and the
 `imsai-vio` profile with z80pack's disks (test
-`cpmemu/tests/vio/vio_boot.py`). Phase 5 (finishing) is not started.
+`cpmemu/tests/vio/vio_boot.py`). Phase 5 (finishing) is done too: the
+MCP tools `vio_text` and `vio_screenshot` and a snapshot test
+(`cpmemu/tests/vio/vio_mcp.py`), and the user docs (GUIDE.md,
+COMPANIONS.md, the profile editor).
 
 Neil answered the open questions on 2026-12-27; those choices are
-marked **(decided)**. No choices are left open. Facts not yet confirmed are marked **[VERIFY]**.
+marked **(decided)**. No choices are left open, and no **[VERIFY]**
+items are left: each was settled from the manual, z80pack, running the
+period software, or by Neil's decision.
 There is no real VIO to check against, so they will be settled from the
 manual, z80pack and running the period software.
 
@@ -101,8 +106,10 @@ The firmware's default is 08h: 80x24, lower 128 characters.
 The memory layout is linear in every format: row *r*, column *c* is at
 F000 + *r* x cols + *c* (z80pack, "all resolutions in all video modes
 tested and working"). MAN describes a bit-3 XOR on odd lines in 40-column
-mode, done inside the address computer; the result should still be
-linear [VERIFY on MAN's 512x8 PROM table].
+mode, done inside the address computer; the result is still linear.
+(Not checked against MAN's 512x8 PROM table, but the firmware writes
+40-column text linearly and VMODE C shows it correctly; see
+`tests/vio/vio_boot.py`.)
 
 ### 2.3 Character generation
 
@@ -178,8 +185,10 @@ board.
 The monitor (MONT) reads its keyboard from an 8251 at port 3/2
 (initialised with AAh, 55h, AAh, 27h) and has commands H (Intel hex
 load), R, G, A, V, I, O, T, J, C, D, E, M, F, U, P, L, S, X. The source
-uses no 8085-only instructions (no RIM or SIM), so it runs on the 8080
-and Z80 [VERIFY by running it].
+uses no 8085-only instructions (no RIM or SIM), and it runs on cpmemu's
+Z80 (checked 2026-12-27: `GO F806` at MON> prints "IMSAI SMP/80.0" on the
+VIO screen, takes keys from the cpmemu window on channel A, and its D
+command dumps memory, stopping when a key is typed, as its source says).
 
 ---
 
@@ -211,8 +220,10 @@ calls F800. With no VIO it prints `NO VIO` and stays on the TTY.
 
 QP/M's `CPM62.SYS` on our `qpm22d01` disk has the same logic, but its
 BIOS is at F200, inside the VIO screen RAM, so it cannot run with a VIO
-fitted [VERIFY: is there a smaller QP/M build?]. Its `VMODE.COM` works
-on any CP/M that leaves F000-FFFF alone.
+fitted. There is no smaller QP/M build **(decided)**; to run QP/M-style
+software on a VIO machine we will need to find a smaller CP/M build
+(open, not part of this card's phases). Its `VMODE.COM` works on any
+CP/M that leaves F000-FFFF alone (z80pack's `cpm22.dsk` carries a copy).
 
 ---
 
@@ -365,8 +376,8 @@ Exact keys follow GUIDE.md at the time of writing the profile.
 
 ## 9. Reset and snapshot
 
-**Reset** clears the latch to 00 (screen blank) **[VERIFY]**: U41's
-reset wiring. The screen RAM keeps its contents (2102s are static and
+**Reset** clears the latch to 00 (screen blank) **(decided: assumed,
+as U41's reset wiring was not traced)**. The screen RAM keeps its contents (2102s are static and
 not cleared by reset); at power-on it follows `RAM_POWERON`. The
 firmware's INIT sets 08h.
 
@@ -435,6 +446,9 @@ Answered by Neil, 2026-12-27:
    of text, the cursor and the mode) and `vio_screenshot` (a PNG).
 
 9. Dark streaks from CPU access: not drawn (section 11).
+10. Reset clears the latch: assume yes (section 9).
+11. A smaller QP/M build: there is none; a smaller CP/M build is to be
+    found later (section 4.2).
 
 ---
 
@@ -483,6 +497,17 @@ Answered by Neil, 2026-12-27:
    Also tried by hand: PACMAN plays; IMDOS boots when mounted as A
    (`FIF MOUNT A VIO/imdos202.dsk`, `GO D800`). The upper-128 question
    is settled (section 2.3).
-5. **Finish.** Snapshot section, MCP `vio_text` and `vio_screenshot`, GUIDE.md,
-   COMPANIONS.md, card description for the profile editor, packaging
-   manifest, tests.
+5. **Finish. Done 2026-12-27.** A `vio.state` control-port method
+   (latch, the 2K screen RAM, the firmware's cursor at F780/F781); the
+   MCP tools `vio_text` (rows of text, mode, cursor, the reversed cells)
+   and `vio_screenshot` (a 560x480 PNG, each scan drawn twice) in
+   `mcp-bridge/src/bridge.py`, which reads the character set from
+   `vio-display/src/vio_charset.h`; both draw from cpmemu's memory, so
+   vio-display need not run. `tests/vio/vio_mcp.py` checks the text and
+   cursor after the boot, a save / blank / restore round trip, and
+   compares `vio_screenshot` dot for dot with vio-display's own picture.
+   Docs: a VIO section in GUIDE.md section 7 (plus the package table,
+   the component index and Appendix B), the companion tables in
+   COMPANIONS.md, the mcp-bridge README; VIO_CARD.md is shipped in
+   `docs\`. The profile editor lists VIO with the graphics cards; its
+   card text comes from `card_desc.c`.

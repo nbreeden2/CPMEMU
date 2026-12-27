@@ -401,7 +401,7 @@ FRONTPANEL_AUTOSTART = on
 # SDI_AUTOSTART = off
 
 # ===== IMSAI VIO video (IMSAI) =====
-# Memory only, no ports: 4K block, screen RAM then firmware ROM. Keyboard on SIO-2 channel B (ports 04/05).
+# Memory only, no ports: 4K block, screen RAM then firmware ROM. Keyboard: a serial channel set to vio: (stock: SIO2 CHB, ports 04/05).
 # Install the VIO: screen RAM at VIO_BASE, firmware ROM 2K above it.  [on | off]
 # VIO = on
 # The board's 4K block (switch SW1). The stock firmware only works at F000.  [hex 0000-FFFF]

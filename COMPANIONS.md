@@ -93,6 +93,7 @@ MON> LOG SOUND 50
 |---|---|---|---|---|---|
 | `DAZZLER = on` | `dazzler-display.exe` | `DAZZLER_DISPLAY` (host:port, must be set) | 13750 | `DAZZLER_AUTOSTART` | `dazzler-display.exe 13750` |
 | `SDI = on` | `sdi-display.exe` | `SDI_HOST` (must be set), `SDI_PORT_TCP` | 13752 | `SDI_AUTOSTART` | `sdi-display.exe 13752` |
+| `VIO = on` | `vio-display.exe` | `VIO_HOST` (must be set), `VIO_PORT_TCP` | 13758 | `VIO_AUTOSTART` | `vio-display.exe 13758` |
 | `D7A = on` | `d7a-player.exe` | `D7A_HOST`, `D7A_PORT_TCP` | 13753 | `D7A_AUTOSTART` | `d7a-player.exe 13753` |
 | `SOUND = on` | `sound-player.exe` | `SOUND_HOST`, `SOUND_PORT_TCP`, `SOUND_CART` (must be set) | 13751 | `SOUND_AUTOSTART` | `sound-player.exe --cart carts\tetris --port 13751 --exit-on-disconnect` |
 | `FRONTPANEL = on` | `frontpanel-display.exe` | `FRONTPANEL_DISPLAY` (host:port) | 13785 | `FRONTPANEL_AUTOSTART` | `frontpanel-display.exe --port 13785` |
@@ -104,9 +105,11 @@ MON> LOG SOUND 50
   `SOUND_CART` (section 2.3).
 - The display and player programs listen on their port and cpmemu
   connects to them, retrying until they are there, so they can start
-  before or after cpmemu. Tek is the other way round: cpmemu listens on
+  before or after cpmemu. The VIO link also carries keys back: what you
+  type in the vio-display window goes to the serial channel set to
+  `vio:` (VIO_CARD.md section 7). Tek is the other way round: cpmemu listens on
   the channel's `tcp-listen` port and `tek-display` connects to it.
-- `DAZZLER_DISPLAY` and `SDI_HOST` have no default. Without them the card
+- `DAZZLER_DISPLAY`, `SDI_HOST` and `VIO_HOST` have no default. Without them the card
   has no display, so there is nothing to start.
 - The disk activity display needs a disk controller run inside cpmemu
   (`FIF = internal`, DCDD or CFDC). With `FIF = fdcserver` or no
@@ -123,8 +126,8 @@ MON> LOG SOUND 50
 
 ### 2.1 Autostart
 
-`DAZZLER_AUTOSTART`, `SDI_AUTOSTART`, `D7A_AUTOSTART`, `SOUND_AUTOSTART`,
-`FRONTPANEL_AUTOSTART`, `DISKVIEW_AUTOSTART`, and `<card>_<ch>_AUTOSTART`
+`DAZZLER_AUTOSTART`, `SDI_AUTOSTART`, `VIO_AUTOSTART`, `D7A_AUTOSTART`,
+`SOUND_AUTOSTART`, `FRONTPANEL_AUTOSTART`, `DISKVIEW_AUTOSTART`, and `<card>_<ch>_AUTOSTART`
 for a serial channel. Values: on/off, yes/no, true/false, 1/0. Default
 off.
 
@@ -134,7 +137,7 @@ off.
   started, nothing is started and `--dry-run` warns. This happens when:
   - its host is not this machine (anything but `127.0.0.1` or
     `localhost`); start the companion on that machine instead;
-  - `DAZZLER_DISPLAY`, `SDI_HOST` or `SOUND_CART` is not set;
+  - `DAZZLER_DISPLAY`, `SDI_HOST`, `VIO_HOST` or `SOUND_CART` is not set;
   - the `SOUND_CART` folder does not exist;
   - a Tek channel is not on `tcp-listen:PORT`.
 
@@ -285,6 +288,7 @@ a log:
 | (none) or `CPMEMU` | `cpmemu.log` |
 | `DAZZLER` | `dazzler-display.log` |
 | `SDI` | `sdi-display.log` |
+| `VIO` | `vio-display.log` |
 | `D7A` | `d7a-player.log` |
 | `SOUND` | `sound-player.log` |
 | `TEK` | `tek-display.log` |
@@ -324,8 +328,8 @@ DAZZLER = on        # ports 0E, 0F    - Cromemco Dazzler graphics
 
 Every companion window reopens at the size and place it had when the
 program last ran, maximized if it was. This covers dazzler-display,
-sdi-display, tek-display, disk-display, frontpanel-display and
-d7a-player.
+sdi-display, vio-display, tek-display, disk-display, frontpanel-display
+and d7a-player.
 
 - **Where:** in `<program>.window`, a small text file beside the program's
   exe (`dazzler-display.window`, and so on). Delete it to go back to the

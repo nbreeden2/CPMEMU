@@ -98,7 +98,7 @@ one folder:
 | `GameNight.bat` | `cpmemu --profile GameNight` (the graphics + sound showcase) |
 | `Christmas.bat` | `cpmemu --profile Christmas` (the Christmas cards with Christmas music) |
 | `profile-editor.exe` | the profile editor (§4) |
-| `dazzler-display.exe`, `sdi-display.exe`, `tek-display.exe`, `d7a-player.exe`, `sound-player.exe`, `frontpanel-display.exe`, `disk-display.exe` | the companion programs (§7) |
+| `dazzler-display.exe`, `sdi-display.exe`, `vio-display.exe`, `tek-display.exe`, `d7a-player.exe`, `sound-player.exe`, `frontpanel-display.exe`, `disk-display.exe` | the companion programs (§7) |
 | `pxsconv.exe` | makes Cromemco SDI pictures (`.PXS`) from ordinary pictures ([SDI_CARD.md §10](SDI_CARD.md#10-pictures-pxshow-pxsconv-and-pxs-files)) |
 | `profiles\` | the machine profiles (§3) |
 | `disks\` | the disk images: `FIF\`, `DCDD\`, `CFDC\` (§6) |
@@ -778,6 +778,39 @@ The **GameNight** profile ships with `SDI_48KTP = 2`.
 
 Deep dive: [SDI_CARD.md §5](SDI_CARD.md#5-48ktp-dual-port-ram-board).
 
+### IMSAI VIO (text and block-graphics video)
+
+The IMSAI **VIO** is a memory-mapped video board: 80x24 (or 40-column,
+12-line) characters from 2K of screen RAM at F000, with its own firmware
+at F800 and a character set that includes block graphics and line
+drawing. Enable the card, point it at the display, and give it a
+keyboard by setting a serial channel to `vio:`:
+
+```ini
+VIO          = on
+VIO_HOST     = 127.0.0.1
+VIO_PORT_TCP = 13758            ; default
+SIO2         = on
+[SIO2]
+CHA = cmd                       ; the cpmemu window
+CHB = vio:                      ; the VIO keyboard (ports 04/05)
+```
+
+Keys typed in the `vio-display.exe` window go to the `vio:` channel; keys
+typed in the cpmemu window reach it too, when the program is reading that
+channel. In the window, F1 shows the keys, F2 changes the colour (white,
+green, amber) and F3 switches scanlines.
+
+The VIO's firmware sits where MEMON/80 usually is, so a VIO machine boots
+from the MPU-A ROM at D800 instead; a `ROM =` inside the VIO's block stops
+cpmemu with a message. The ready profile does it all:
+
+- `--profile imsai-vio`: CP/M boots by itself onto the VIO screen. B: has
+  games (`B:PACMAN`, ALIENS, CRAWL), C: has VBASIC and its games, D: is
+  IMDOS 2.02. The welcome text (`WELCOME` at `MON>`) lists what to type.
+
+Deep dive: [VIO_CARD.md](VIO_CARD.md).
+
 ### Sound card
 
 ```ini
@@ -961,6 +994,7 @@ Two companions can bridge to **real** equipment:
 | Altair 88-DCDD floppy controller | [ALTAIR_FDC.md](ALTAIR_FDC.md) |
 | Cromemco D+7A I/O | [D7A_CARD.md](D7A_CARD.md) |
 | Cromemco SDI colour graphics | [SDI_CARD.md](SDI_CARD.md) |
+| IMSAI VIO text and block-graphics video | [VIO_CARD.md](VIO_CARD.md) |
 | Tektronix 4010/4014 | [TEK_DISPLAY.md](TEK_DISPLAY.md) |
 | Sound card | [SOUND_CARD.md](SOUND_CARD.md) |
 | Modem card | [MODEM_CARD.md](MODEM_CARD.md) |
@@ -1197,7 +1231,7 @@ Port 40 is used only with SDI_48KTP; the 48KTP pages sit at 4000-FFFF when banke
 ### IMSAI VIO video
 
 IMSAI.
-Memory only, no ports: 4K block, screen RAM then firmware ROM. Keyboard on SIO-2 channel B (ports 04/05).
+Memory only, no ports: 4K block, screen RAM then firmware ROM. Keyboard: a serial channel set to vio: (stock: SIO2 CHB, ports 04/05).
 
 | Key | Values | Default | Meaning |
 |-----|--------|---------|---------|
@@ -1304,6 +1338,7 @@ Ports 41-42.
 | 13751 | sound-player |
 | 13752 | sdi-display |
 | 13753 | d7a-player |
+| 13758 | vio-display (the VIO keyboard comes back on the same link) |
 | 13760 | cpmemu control port (JSON-RPC) |
 | 13770 | tek-display / serial-over-TCP wire |
 | 13785 | frontpanel-display |

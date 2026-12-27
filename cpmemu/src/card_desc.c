@@ -482,7 +482,7 @@ static const card_desc_t g_cards[] = {
       DECODE_FULL, 0, NULL,
       vio_inst, N(vio_inst), NO_PORTS, vio_keys, N(vio_keys),
       "", "Memory only, no ports: 4K block, screen RAM then firmware ROM. "
-          "Keyboard on SIO-2 channel B (ports 04/05)." },
+          "Keyboard: a serial channel set to vio: (stock: SIO2 CHB, ports 04/05)." },
     { "CROMEMCO_BANK", "Cromemco bank select", "Cromemco", "Cromemco bank",
       DECODE_FULL, 0, "cromemco-bank",
       CARD_ARRAYS(cbank_inst, cbank_ports, cbank_keys),

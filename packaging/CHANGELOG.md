@@ -24,6 +24,9 @@ Newest first.
     they come: A: CP/M, B: games (PACMAN, ALIENS, CRAWL ...), C: VBASIC
     and its games, D: IMDOS 2.02. LICENSES\IMSAI.txt (new) says what is
     IMSAI's and where the disks come from.
+  - docs\VIO_CARD.md (new) and a VIO section in GUIDE.md section 7. The
+    profile editor lists the VIO with the graphics cards. MON> LOG VIO
+    shows vio-display's log.
 
 ## 2.01 - 2026-12-26
 

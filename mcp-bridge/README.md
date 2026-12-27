@@ -31,6 +31,8 @@ first-class function calls:
 | `disk_timing` | show, or switch, the FIF's real-drive disk timing |
 | `disk_activity` | disk access totals and the newest n sector accesses |
 | `dazzler_snapshot`, `dazzler_screenshot` | grab a framebuffer (raw or rendered PNG) for visual tests |
+| `vio_text`, `vio_screenshot` | the IMSAI VIO screen as text (rows, mode, firmware cursor, reversed cells) or as a PNG; drawn from cpmemu's memory, so vio-display need not run |
+| `tek_screenshot` | the tek-display storage tube as a PNG |
 | `monitor_state`, `monitor_break`, `monitor_command`, `monitor_exit` | streaming MON> session — see [MON> sessions](#mon-sessions) below |
 | `emulator_version` | meta / health check |
 

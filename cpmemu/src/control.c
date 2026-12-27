@@ -8,6 +8,7 @@
 #include "s100.h"
 #include "config.h"
 #include "dazzler.h"
+#include "imsai_vio.h"
 #include "monitor.h"
 #include "snapshot.h"
 #include "machine.h"
@@ -117,6 +118,7 @@ static char *m_bp_clear        (const char *p, int pl, char *e, size_t es);
 static char *m_bp_list         (const char *p, int pl, char *e, size_t es);
 static char *m_console_input   (const char *p, int pl, char *e, size_t es);
 static char *m_dazzler_state   (const char *p, int pl, char *e, size_t es);
+static char *m_vio_state       (const char *p, int pl, char *e, size_t es);
 static char *m_events_subscribe(const char *p, int pl, char *e, size_t es);
 static char *m_events_unsubscribe(const char *p, int pl, char *e, size_t es);
 static char *m_emulator_version(const char *p, int pl, char *e, size_t es);
@@ -150,6 +152,7 @@ static const struct {
     {"bp.list",             m_bp_list},
     {"console.input",       m_console_input},
     {"dazzler.state",       m_dazzler_state},
+    {"vio.state",           m_vio_state},
     {"events.subscribe",    m_events_subscribe},
     {"events.unsubscribe",  m_events_unsubscribe},
     {"emulator.version",    m_emulator_version},
@@ -1023,6 +1026,33 @@ static char *m_dazzler_state(const char *p, int pl, char *e, size_t es) {
     static const char hex[] = "0123456789abcdef";
     for (int i = 0; i < 2048; i++) {
         uint8_t b = g_mem[(uint16_t)(fbbase + i)];
+        out[off++] = hex[b >> 4];
+        out[off++] = hex[b & 0xF];
+    }
+    off += snprintf(out + off, cap - off, "\"}");
+    return out;
+}
+
+/* The IMSAI VIO (VIO_CARD.md): the latch (bits 0-4 of the last write to
+ * base+7FF), the 2K screen RAM, and the firmware's cursor (CURLIN and
+ * CURCOL at base+780/781; only meaningful while the VIO firmware drives
+ * the screen). The bridge draws vio_text and vio_screenshot from this. */
+static char *m_vio_state(const char *p, int pl, char *e, size_t es) {
+    (void)p; (void)pl;
+    if (!g_config.vio_enabled) { snprintf(e, es, "no VIO card fitted (VIO = on)"); return NULL; }
+    uint16_t base = imsai_vio_base();
+    size_t cap = 2048 * 2 + 192;
+    char *out = (char *)malloc(cap);
+    if (!out) { snprintf(e, es, "oom"); return NULL; }
+    int off = snprintf(out, cap,
+        "{\"base\":%u,\"latch\":%u,\"cursor_row\":%u,\"cursor_col\":%u,"
+        "\"ram\":\"",
+        (unsigned)base, (unsigned)imsai_vio_latch(),
+        (unsigned)g_mem[(uint16_t)(base + 0x780)],
+        (unsigned)g_mem[(uint16_t)(base + 0x781)]);
+    static const char hex[] = "0123456789abcdef";
+    for (int i = 0; i < 2048; i++) {
+        uint8_t b = g_mem[(uint16_t)(base + i)];
         out[off++] = hex[b >> 4];
         out[off++] = hex[b & 0xF];
     }
