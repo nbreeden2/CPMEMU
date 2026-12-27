@@ -14,7 +14,10 @@ Newest first.
     at F800) stops cpmemu with a message: a VIO machine boots from
     mpu-a-rom.hex at D800. The new vio-display window shows the screen
     (VIO_HOST, VIO_PORT_TCP, VIO_AUTOSTART); F2 changes its colour, F3
-    switches scanlines. There is no VIO keyboard yet.
+    switches scanlines. The new serial backend vio: (usually
+    SIO2_CHB = vio:) is the VIO keyboard: keys typed in the vio-display
+    window, and keys typed at the cpmemu console while the program is
+    reading that channel.
 
 ## 2.01 - 2026-12-26
 

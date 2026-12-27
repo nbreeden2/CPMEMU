@@ -364,6 +364,7 @@ int tooling_dump_default_cnf(void) {
 "#   modem:[opts]             Hayes modem emulation\n"
 "#   file:PATH                write to a file\n"
 "#   midi:[index]             a host MIDI device\n"
+"#   vio:                     the IMSAI VIO keyboard\n"
 "#   off                      nothing\n"
 "\n"
 "#: **************************************************************\n"

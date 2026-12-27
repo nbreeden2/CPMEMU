@@ -13,8 +13,17 @@
  *   01 RESET  card -> display  none
  *   02 MODE   card -> display  u8 latch (D0-D4 of the command port)
  *   03 FRAME  card -> display  u16 offset from the board's base, bytes
+ *   81 KEY    display -> card  u8 byte typed in the window
  * At most 30 times a second the card compares screen RAM with what the
- * display last got and sends the changed run. */
+ * display last got and sends the changed run.
+ *
+ * Keyboard. The VIO has none of its own: on an IMSAI the keyboard is a
+ * serial port, SIO-2 channel B (ports 04/05). The `vio:` serial backend
+ * (any channel; imsai_vio_kbd_backend) is that keyboard: its input is the
+ * keys typed in vio-display, and also the keys typed at the cpmemu
+ * console. A channel only takes a byte when the program polls it, so a
+ * console key goes to whichever channel the running program reads: the
+ * MPU-A monitor on channel A, CP/M with CON: = CRT: on channel B. */
 
 #include "imsai_vio.h"
 #include "s100.h"
@@ -27,6 +36,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "bglog.h"
+#include "tty.h"
+#include "serial.h"
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -47,6 +58,8 @@
 #define VIO_MSG_RESET  0x01
 #define VIO_MSG_MODE   0x02
 #define VIO_MSG_FRAME  0x03
+#define VIO_MSG_KEY    0x81
+#define VIO_KQ_SIZE    256     /* keys typed ahead in the window */
 #define VIO_FRAME_MS   33      /* at most ~30 updates a second */
 #define VIO_FULL_MS    1000    /* compare all of screen RAM at least this often */
 #define VIO_SEND_STALL_MS 15000
@@ -70,7 +83,52 @@ static struct {
     int      latch_sent;       /* -1 = the display has no MODE yet */
     uint8_t  shadow[VIO_RAM_SIZE];   /* what the display holds */
     int      shadow_valid;
+    uint8_t  rxbuf[64];        /* partial message from the display */
+    int      rxlen;
 } vio;
+
+/* ----------------------------------------------------------- keyboard */
+
+/* Keys from vio-display. Lives outside `vio` so the backend works (and
+ * the queue is empty, not garbage) even before or without the card. */
+static uint8_t kq[VIO_KQ_SIZE];
+static int     kq_head, kq_tail;     /* empty when equal */
+
+static void kq_push(uint8_t k) {
+    int next = (kq_head + 1) % VIO_KQ_SIZE;
+    if (next == kq_tail) return;     /* full: drop, as a real FIFO would */
+    kq[kq_head] = k;
+    kq_head = next;
+}
+
+static void kq_clear(void) { kq_head = kq_tail = 0; }
+
+static int kbd_rx_ready(serial_backend_t *b) {
+    (void)b;
+    return kq_head != kq_tail || tty_rx_ready();
+}
+
+static uint8_t kbd_rx(serial_backend_t *b) {
+    (void)b;
+    if (kq_head != kq_tail) {
+        uint8_t k = kq[kq_tail];
+        kq_tail = (kq_tail + 1) % VIO_KQ_SIZE;
+        return k;
+    }
+    return tty_rx();
+}
+
+/* A keyboard has nothing to show: output to it is dropped. */
+static void kbd_tx(serial_backend_t *b, uint8_t v) { (void)b; (void)v; }
+
+static serial_backend_t kbd_backend = {
+    .name     = "vio:",
+    .rx_ready = kbd_rx_ready,
+    .rx       = kbd_rx,
+    .tx       = kbd_tx,
+};
+
+serial_backend_t *imsai_vio_kbd_backend(void) { return &kbd_backend; }
 
 uint8_t  imsai_vio_latch(void) { return vio.latch; }
 uint16_t imsai_vio_base(void)  { return vio.base; }
@@ -123,6 +181,30 @@ static void close_socket(void) {
         vio.sock = INVALID_SOCKET;
     }
     vio.connected = 0;
+    vio.rxlen = 0;
+}
+
+/* Read what the display sent (KEY messages). 0 = fine, -1 = link gone. */
+static int read_display(void) {
+    for (;;) {
+        int room = (int)sizeof vio.rxbuf - vio.rxlen;
+        int rc = recv(vio.sock, (char *)vio.rxbuf + vio.rxlen, room, 0);
+        if (rc == 0) return -1;
+        if (rc < 0) return WSAGetLastError() == WSAEWOULDBLOCK ? 0 : -1;
+        vio.rxlen += rc;
+        int off = 0;
+        while (vio.rxlen - off >= 4) {
+            if (vio.rxbuf[off] != VIO_WIRE_MAGIC) { off++; continue; }   /* resync */
+            int len = vio.rxbuf[off + 2] | (vio.rxbuf[off + 3] << 8);
+            if (len > (int)sizeof vio.rxbuf - 4) { off++; continue; }
+            if (vio.rxlen - off < 4 + len) break;
+            if (vio.rxbuf[off + 1] == VIO_MSG_KEY && len >= 1)
+                kq_push(vio.rxbuf[off + 4]);
+            off += 4 + len;
+        }
+        memmove(vio.rxbuf, vio.rxbuf + off, (size_t)(vio.rxlen - off));
+        vio.rxlen -= off;
+    }
 }
 
 static void warn_unreach(void) {
@@ -268,6 +350,12 @@ static void vio_tick(void) {
         bglog_info("vio: display connected at %s:%d\n", vio.host, vio.port_tcp);
     }
 
+    if (read_display() != 0) {
+        bglog_info("vio: display closed\n");
+        close_socket();
+        return;
+    }
+
     if (now - vio.last_frame_ms < VIO_FRAME_MS) return;
     vio.last_frame_ms = now;
 
@@ -293,6 +381,7 @@ static void vio_shutdown(void) {
  * the static 2102s keep the screen. The firmware's INIT sets 08h. */
 static void vio_reset(void) {
     vio.latch = 0;
+    kq_clear();
 }
 
 static const char *vio_status_line(void) {

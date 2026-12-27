@@ -26,6 +26,7 @@
 #   modem:[opts]             Hayes modem emulation
 #   file:PATH                write to a file
 #   midi:[index]             a host MIDI device
+#   vio:                     the IMSAI VIO keyboard
 #   off                      nothing
 
 #: **************************************************************

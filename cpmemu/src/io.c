@@ -26,6 +26,7 @@
 #include "am9511_card.h"
 #include "trace.h"
 #include "card_desc.h"
+#include "imsai_vio.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -523,6 +524,12 @@ serial_backend_t *io_pick_backend(const char *spec) {
         return b;
     }
 
+    if (_stricmp(spec, "vio:") == 0 || _stricmp(spec, "vio") == 0) {
+        /* vio: - the IMSAI VIO keyboard (VIO_CARD.md): keys typed in
+         * vio-display plus the cpmemu console; output is dropped. */
+        return imsai_vio_kbd_backend();
+    }
+
     if (_strnicmp(spec, "modem:", 6) == 0) {
         /* modem:[opt=val[,opt=val]...] — Hayes-compatible modem
          * with telnet-as-phone-line. Options parsed by the backend
@@ -584,7 +591,7 @@ serial_backend_t *io_pick_backend(const char *spec) {
 
     fprintf(stderr, "SIO_BACKEND: unknown form '%s' "
                     "(use cmd, tcp:HOST:PORT, tcp-listen:PORT, com:COMn:baud,DPS, "
-                    "file:PATH, midi:[index], or modem:[opts])\n",
+                    "file:PATH, midi:[index], modem:[opts], or vio:)\n",
             spec);
     return NULL;
 }

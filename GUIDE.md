@@ -441,6 +441,7 @@ SIO2C_CHA  = tcp-listen:2324
 | Modem | `modem:[opt=val,...]` | Hayes-compatible modem with telnet "phone line": `phonebook=`, `listen=PORT`, `connect-rate=`. |
 | File | `file:PATH` | Append all transmitted bytes to a host file (capture a spool). Receive side is empty. |
 | MIDI | `midi:[index]` | Treat the channel as a **MIDI port**: its byte stream is forwarded to a host MIDI synth (the Windows default GM synth, or `midi:<index>` for a specific device / real gear). MIDI is just a 31250-baud UART, so any channel can drive a synth — license-free. See [§ MIDI](#midi-the-machine-speaks-to-a-synth). Windows only for now. |
+| VIO keyboard | `vio:` | The IMSAI VIO keyboard: keys typed in the vio-display window, and keys typed at the cpmemu console when the program is reading this channel. Transmitted bytes are dropped. Usually `SIO2_CHB = vio:`. See [VIO_CARD.md](VIO_CARD.md). |
 | Off | `off` | Disable the channel. |
 
 There is also a special relay:
@@ -1003,7 +1004,7 @@ starting it, run `cpmemu --dry-run --profile NAME`.
 
 Serial backends (any channel, the printer, `CON_AUX`): `cmd` ·
 `tcp-listen:PORT` · `tcp:HOST:PORT` · `com:COMn[:baud[,DPS]]` (Linux: `com:/dev/ttyUSBn[:baud[,DPS]]`) ·
-`modem:[opts]` · `file:PATH` · `midi:[index]` · `off`.
+`modem:[opts]` · `file:PATH` · `midi:[index]` · `vio:` · `off`.
 
 <!-- BEGIN GENERATED: cnf-keys (packaging\gen-cnf-ref.py from cpmemu --dump-schema; edit card_desc.c, not this) -->
 

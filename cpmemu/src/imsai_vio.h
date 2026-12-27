@@ -27,6 +27,12 @@ int imsai_vio_init(char *err, size_t errlen);
  * (machine_power_on). No-op when the card is not installed. */
 void imsai_vio_power_on(void);
 
+/* The `vio:` serial backend: the VIO keyboard. Input = keys typed in
+ * vio-display, then the cpmemu console's keys; output is dropped. A
+ * singleton, usable before imsai_vio_init (io_init picks backends first). */
+struct serial_backend;
+struct serial_backend *imsai_vio_kbd_backend(void);
+
 /* Live state for MON> and the control port. */
 uint8_t  imsai_vio_latch(void);
 uint16_t imsai_vio_base(void);

@@ -1,9 +1,10 @@
 # IMSAI VIO Video Card - Spec and Design (DRAFT)
 
-Status: **phases 1 and 2 done** (2026-12-27): the card core
-(`cpmemu/src/imsai_vio.c`, test `cpmemu/tests/vio/vio_core.py`) and the
-vio-display window (`vio-display/`, test `cpmemu/tests/vio/vio_picture.py`).
-Phases 3-5 (keyboard, profile and disks, finishing) are not started.
+Status: **phases 1-3 done** (2026-12-27): the card core
+(`cpmemu/src/imsai_vio.c`, test `cpmemu/tests/vio/vio_core.py`), the
+vio-display window (`vio-display/`, test `cpmemu/tests/vio/vio_picture.py`)
+and the keyboard (`vio:` backend, test `cpmemu/tests/vio/vio_keys.py`).
+Phases 4-5 (profile and disks, finishing) are not started.
 
 Neil answered the open questions on 2026-12-27; those choices are
 marked **(decided)**. No choices are left open. Facts not yet confirmed are marked **[VERIFY]**.
@@ -280,10 +281,13 @@ F1 shows both in the title bar. They are kept in `vio-display.settings`
 beside the program. The F-keys are the window's own; every other key
 belongs to the VIO keyboard (phase 3), so Esc does not close the window.
 
-**Command line.** `vio-display [PORT] [-v] [-k|--keep] [--dump FILE]`.
+**Command line.** `vio-display [PORT] [-v] [-k|--keep] [--dump FILE] [--type KEYS]`.
 PORT defaults to 13758. `--keep` stays open when cpmemu goes; `--dump`
 writes the 560x240 picture as a BMP at exit (tests run it with SDL's
 offscreen driver) and leaves the saved place and settings alone.
+`--type KEYS` (tests) types KEYS once cpmemu connects, through the same
+handlers as real keys; `{enter}`, `{bs}`, `{up}`, `{ctrl-c}` and so on name
+keys.
 
 **Keys.** Text input goes as typed. Enter sends CR, Backspace sends 08,
 Delete sends 7F, Esc sends 1B, Ctrl+letter sends the control code.
@@ -309,6 +313,15 @@ window and keys typed at the cpmemu console go into one queue on the
 `vio:` channel. A user who types in the wrong window still reaches the
 machine, and headless tests can type through the control port. Keys
 typed at the console while MON> is active go to MON>, not the queue.
+
+As built, the console is not copied into the queue. The `vio:` channel
+reports a byte ready when the window queue has one or the console does,
+and the window queue is read first. The SIO-2 only takes a byte from
+its backend when the program reads that channel, so a console key goes
+to whichever channel the running program reads: channel A (`cmd`) for
+the MPU-A monitor, channel B (`vio:`) for CP/M with CON: = CRT:. Window
+keys only ever reach the `vio:` channel. The queue holds 256 bytes;
+more are dropped. RESET empties it.
 
 Any SIO card turns off cpmemu's default console, so a VIO profile must
 name its own: SIO-2 channel A on the cpmemu window. That also keeps the
@@ -441,7 +454,16 @@ Answered by Neil, 2026-12-27:
    `tests/vio/vio_picture.py` compares every dot of four pictures (80x24
    text with a reversed character, 40 columns + 256 characters + whole
    screen reverse, 12 lines + upper 128, blank) with its own model.
-3. **Keyboard.** The `vio:` serial backend, KEY messages, console merge. Check: MONT and the z80pack BIOS read keys on port 04.
+3. **Keyboard. Done 2026-12-27.** The `vio:` serial backend (any
+   channel; transmit is dropped), the KEY message, the console merge
+   (section 7), the key codes in vio-display (Enter 0D, Backspace 08,
+   Tab 09, Esc 1B, Delete 7F, Ctrl+letter, cursor keys ^K ^J ^H ^L,
+   Home ^^) and its `--type KEYS` test hook. `tests/vio/vio_keys.py`
+   types through the window and the console and reads both back on
+   port 04. Left for phase 4: the z80pack BIOS reading port 04 needs
+   the disks. MONT reads the 8251 at 02/03 (channel A), not port 04, so
+   with `SIO2_CHA = cmd` its keys come from the cpmemu console only;
+   the phase 4 profile has to choose what channel A is.
 4. **Profile and disks.** `imsai-vio.cnf`, the four z80pack disks as-is,
    `diskmap-vio.json`, welcome text, credit file. Check: CP/M boots to A> on the VIO screen; VMODE
    switches modes; VBASIC runs.
