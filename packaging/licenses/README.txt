@@ -16,6 +16,7 @@ the package. Files in this folder:
                     www.westnet.com/Holiday/midi)
   sidplayfp.txt   - the SID player bundled inside sound-player.exe (GPL-2)
   CROMEMCO.txt    - the Cromemco ROMs, CDOS/Cromix disks and programs
+  IMSAI.txt       - the IMSAI ROMs and the VIO disks (from z80pack)
   CPM.txt         - CP/M itself and the bundled CP/M disk images (DRI/Caldera)
   TOOLCHAIN.txt   - MBASIC, MACRO-80/LINK-80, and fdcServer tooling
   VCRUNTIME.txt   - the Microsoft Visual C++ runtime DLLs

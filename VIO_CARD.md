@@ -1,10 +1,11 @@
 # IMSAI VIO Video Card - Spec and Design (DRAFT)
 
-Status: **phases 1-3 done** (2026-12-27): the card core
+Status: **phases 1-4 done** (2026-12-27): the card core
 (`cpmemu/src/imsai_vio.c`, test `cpmemu/tests/vio/vio_core.py`), the
-vio-display window (`vio-display/`, test `cpmemu/tests/vio/vio_picture.py`)
-and the keyboard (`vio:` backend, test `cpmemu/tests/vio/vio_keys.py`).
-Phases 4-5 (profile and disks, finishing) are not started.
+vio-display window (`vio-display/`, test `cpmemu/tests/vio/vio_picture.py`),
+the keyboard (`vio:` backend, test `cpmemu/tests/vio/vio_keys.py`) and the
+`imsai-vio` profile with z80pack's disks (test
+`cpmemu/tests/vio/vio_boot.py`). Phase 5 (finishing) is not started.
 
 Neil answered the open questions on 2026-12-27; those choices are
 marked **(decided)**. No choices are left open. Facts not yet confirmed are marked **[VERIFY]**.
@@ -113,11 +114,15 @@ per-character reverse video; then VIDREV is XORed for whole-screen
 reverse.
 
 z80pack carries the 256 patterns in `imsai-vio-charset.h`, taken from the
-manual. Mode 01 (upper 128) is drawn by z80pack as
-`charset[(c << 1) & 0xff]`, which uses only even entries. The natural
-reading of the hardware is `charset[0x80 | (c & 0x7f)]` **[VERIFY]**
-against MAN's character table and a real program (VMODE, the
-vio-stuff games).
+manual. Mode 01 (upper 128) shows `charset[0x80 | (c & 0x7f)]`
+(checked 2026-12-27). MAN Table III-3, "High 128 font ROM addresses",
+puts code 80 at ROM address 000, 81 at 001 and so on: bits 0-6 of the
+code go straight to the ROM's address lines. The upper half holds the 64
+2x3 block graphics (80-BF) and line-drawing pieces (C0-FF), so codes
+00-3F in this mode give every block pattern. z80pack draws this mode as
+`charset[(c << 1) & 0xff]`, which reaches only the even entries; that is
+a z80pack fault, not the board. None of the z80pack programs uses mode
+01: VBASIC runs in mode 11 (0C) and the rest in 10 (08).
 
 ### 2.4 Timing
 
@@ -378,10 +383,10 @@ the whole buffer.
 |---|---|---|
 | `viofm1.hex` | VIO firmware | Shipped already |
 | `mpu-a-rom.hex` | MPU-A boot ROM | Shipped already |
-| z80pack `cpm22.dsk` | 54K CP/M 2.2 with VIO BIOS, `CLSV.COM` | To ship as-is |
-| z80pack `vio-stuff.dsk` | ALIENS, PACMAN, CRAWL, MYCHESSN, MYCONFIG, PENCILV1/V3, VIOPEN.COM + .MAC | To ship as-is |
-| z80pack `vbasic.dsk` | VBASIC.COM and V* games: VBJACK, VBOX, VCRAPS, VDEMO, VDRAWPKR, VOTHELLO, VPOKER, VTEST | To ship as-is |
-| z80pack `imdos202.dsk` | IMDOS 2.02, VIO devices VK1: and VK2: | To ship as-is |
+| z80pack `cpm22.dsk` | 54K CP/M 2.2 with VIO BIOS, `CLSV.COM` | As-is in `disks\FIF\VIO` |
+| z80pack `vio-stuff.dsk` | ALIENS, PACMAN, CRAWL, MYCHESSN, MYCONFIG, PENCILV1/V3, VIOPEN.COM + .MAC | As-is in `disks\FIF\VIO` |
+| z80pack `vbasic.dsk` | VBASIC.COM and V* games: VBJACK, VBOX, VCRAPS, VDEMO, VDRAWPKR, VOTHELLO, VPOKER, VTEST | As-is in `disks\FIF\VIO` |
+| z80pack `imdos202.dsk` | IMDOS 2.02, VIO devices VK1: and VK2: | As-is in `disks\FIF\VIO` |
 | our `qpm22d01` | `VMODE.COM` (F init, S clear, R reset, I/N, U, V, C, L) | Shipped; BIOS clash in 4.2 |
 
 All the z80pack disks are 256,256-byte 8-inch SSSD images, the FIF
@@ -460,13 +465,24 @@ Answered by Neil, 2026-12-27:
    Tab 09, Esc 1B, Delete 7F, Ctrl+letter, cursor keys ^K ^J ^H ^L,
    Home ^^) and its `--type KEYS` test hook. `tests/vio/vio_keys.py`
    types through the window and the console and reads both back on
-   port 04. Left for phase 4: the z80pack BIOS reading port 04 needs
-   the disks. MONT reads the 8251 at 02/03 (channel A), not port 04, so
-   with `SIO2_CHA = cmd` its keys come from the cpmemu console only;
-   the phase 4 profile has to choose what channel A is.
-4. **Profile and disks.** `imsai-vio.cnf`, the four z80pack disks as-is,
-   `diskmap-vio.json`, welcome text, credit file. Check: CP/M boots to A> on the VIO screen; VMODE
-   switches modes; VBASIC runs.
+   port 04. MONT reads the 8251 at 02/03 (channel A), not port 04, so
+   with `SIO2_CHA = cmd` its keys come from the cpmemu console only.
+   Nothing in the profile calls MONT, so channel A stays the cpmemu
+   window (section 7).
+4. **Profile and disks. Done 2026-12-27.** `cpmemu/profiles/imsai-vio.cnf`
+   (section 8, plus `CPU_SPEED = 4` like the other IMSAI profiles and
+   welcome text); the four z80pack images unchanged in
+   `disks\FIF\VIO\` (local corpus `dist\Disks\FIF\VIO\`) with
+   `diskmap-vio.json` (A: cpm22, B: vio-stuff, C: vbasic, D: imdos202);
+   `packaging/licenses/IMSAI.txt` (new: the IMSAI ROMs and the VIO
+   disks); the profile in the shipped list and the GUIDE.md profile
+   table. The MPU-A ROM boots drive A by itself and prints nothing on
+   channel A. `tests/vio/vio_boot.py` boots to A> on the VIO screen,
+   lists B-D, switches VMODE C, L and V and checks the latch, starts
+   VBASIC (answers Y, 61440, A, Return, Return), loads and runs VDEMO.
+   Also tried by hand: PACMAN plays; IMDOS boots when mounted as A
+   (`FIF MOUNT A VIO/imdos202.dsk`, `GO D800`). The upper-128 question
+   is settled (section 2.3).
 5. **Finish.** Snapshot section, MCP `vio_text` and `vio_screenshot`, GUIDE.md,
    COMPANIONS.md, card description for the profile editor, packaging
    manifest, tests.

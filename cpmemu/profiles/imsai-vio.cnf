@@ -1,0 +1,59 @@
+# Profile: imsai-vio
+#
+# IMSAI 8080 with the IMSAI VIO video card (VIO_CARD.md). The VIO's
+# firmware sits at F800, where MEMON/80 usually is, so this machine boots
+# from the MPU-A ROM at D800, as z80pack's VIO machine does. cpmemu starts
+# the VIO window itself:
+#     cpmemu --profile imsai-vio
+# Drives (diskmap-vio.json, z80pack's disks as they are): A: 54K CP/M 2.2
+# with the VIO BIOS, B: vio-stuff (games and VIOPEN), C: VBASIC and its
+# games, D: IMDOS 2.02.
+
+#: **************************************************************
+#: * imsai-vio - IMSAI 8080 with the IMSAI VIO video card
+#: *
+#: * CP/M boots by itself and uses the VIO window as its console:
+#: * type in the VIO window (the cpmemu window types there too).
+#: * Drives: A: CP/M, B: games, C: VBASIC, D: IMDOS 2.02
+#: * A game:
+#: *   A> B:PACMAN       (Return, then 1; keys S D E X, Q quits)
+#: * VBASIC and its demo:
+#: *   A> C:VBASIC       (answer Y, 61440, A, then Return twice)
+#: *   OK> LOAD "C:VDEMO.ASC"
+#: *   OK> RUN
+#: * Screen modes: VMODE C (40/80 columns), VMODE L (12/24 lines)
+#: * To boot IMDOS instead, at MON>:
+#: *   FIF MOUNT A VIO/imdos202.dsk     then  GO D800
+#: *   (FIF MOUNT A VIO/cpm22.dsk puts CP/M back)
+#: * To return to the MON> prompt press: <Ctrl>\  (cpmemu window)
+#: * To exit CPMEMU type QUIT at MON>
+#: *   (on Windows <Ctrl><Break> also works)
+#: * Monitor help at the MON> prompt:
+#: *   Type HELP
+#: *   Press <F1> - it is context sensitive: CARDS<F1>
+#: * WELCOME at MON> shows this text again.
+#: **************************************************************
+
+ROM       = ../rom/mpu-a-rom.hex
+CPU_SPEED = 4
+AUTOSTART = D800
+FIF_DISKMAP = ../disks/FIF/diskmap-vio.json
+
+# ----- S-100 cards (all default OFF; this profile enables what it needs) -----
+# Disk controllers FIF / DCDD / CFDC are mutually exclusive - only one active.
+FIF     = internal  # port FD         - IMSAI FIF disk (internal | fdcserver | off)
+VIO     = on        # F000-FFFF       - IMSAI VIO video (screen + firmware)
+#> vio-display.exe 13758
+SIO2    = on        # ports 02-05     - IMSAI SIO-2 (A = console, B = VIO keyboard)
+
+# VIO window: where vio-display listens, and start it with cpmemu.
+VIO_HOST      = 127.0.0.1
+VIO_PORT_TCP  = 13758
+VIO_AUTOSTART = on
+
+# SIO-2 card 1: channel A is the cpmemu window (the MPU-A ROM's messages,
+# and CP/M's TTY:), channel B is the VIO keyboard (CP/M's CRT:).
+[SIO2]
+CHA      = cmd
+CHA_BAUD = 9600
+CHB      = vio:

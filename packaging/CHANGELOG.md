@@ -18,6 +18,12 @@ Newest first.
     SIO2_CHB = vio:) is the VIO keyboard: keys typed in the vio-display
     window, and keys typed at the cpmemu console while the program is
     reading that channel.
+  - New profile imsai-vio: an IMSAI 8080 with the VIO, booting from the
+    MPU-A ROM at D800 to a 54K CP/M that uses the VIO window as its
+    console. Its disks, in disks\FIF\VIO, are z80pack's VIO disks as
+    they come: A: CP/M, B: games (PACMAN, ALIENS, CRAWL ...), C: VBASIC
+    and its games, D: IMDOS 2.02. LICENSES\IMSAI.txt (new) says what is
+    IMSAI's and where the disks come from.
 
 ## 2.01 - 2026-12-26
 

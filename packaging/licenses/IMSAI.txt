@@ -1,0 +1,36 @@
+CPMEMU - IMSAI software and the VIO disks
+=========================================
+
+IMSAI Manufacturing Corporation made the IMSAI 8080 and its boards, the
+VIO video board among them. The company closed in 1979.
+
+The IMSAI ROMs and the VIO disks in this package are here for posterity
+only. They are believed to be free to share. However, if you claim and can
+show clear ownership of any of the documents and programs supplied in this
+emulator and are unhappy with their storage and distribution here, please
+contact me for their removal:
+retrotechreboot@gmail.com
+
+What is IMSAI's here
+--------------------
+
+  rom\        mpu-a-rom.hex (the MPU-A boot ROM, "IMSAI IEEE MONITOR",
+              D800) and viofm1.hex (the VIO board's firmware, F800)
+
+The VIO disks
+-------------
+
+  disks\FIF\VIO\ holds four 8-inch disk images as they come with z80pack
+  (https://github.com/udo-munk/z80pack), unchanged:
+
+  cpm22.dsk     54K CP/M 2.2 for an IMSAI 8080 with the VIO. CP/M itself
+                is Digital Research's (see CPM.txt). The BIOS is z80pack's,
+                Copyright (c) 2017, 2019, 2022 Udo Munk, under the MIT
+                licence printed in VIO.txt.
+  vio-stuff.dsk Games and tools of the period for the VIO: ALIENS, PACMAN,
+                CRAWL, MYCHESSN, MYCONFIG, PENCILV1, PENCILV3, VIOPEN.
+  vbasic.dsk    VBASIC 3.042 (Hawkeye Grafix, 1981) and its games.
+  imdos202.dsk  IMDOS 2.02, IMSAI's own version of CP/M.
+
+  These programs belong to their authors. They are shipped as found, for
+  historical and educational use in this non-commercial package.

@@ -220,6 +220,7 @@ boot code — at the `MON>` prompt, `GO <addr>` *is* the front-panel operation
 | `default` `dazzler` `GameNight` | IMSAI 8080 · FIF (dazzler and GameNight add cards/demos) | `disks\FIF\` | `GO F800` then `BO` |
 | `Christmas` | GameNight's machine with the hd-SDI disk as `I:` (52 Christmas cards in user 15) and the `ChristmasMusic` cartridge | `disks\FIF\` (`diskmap-christmas.json`) | Music: `OUTP B0 40` at `MON>` (the songs in turn); then `GO F800`, `BO`, `I:`, `USER 15`, `PXSHOW XMAS.LST /D8 /L` |
 | `imsai-sdi` | IMSAI 8080 · FIF **+ SDI** + two 48KTP boards + APU, PXSHOW and pictures on the hard disk `I:` | `disks\FIF\` (`diskmap-sdi.json`) | `GO F800` then `BO`; cpmemu starts `sdi-display.exe` itself |
+| `imsai-vio` | IMSAI 8080 · FIF **+ VIO** video board; boots from the MPU-A ROM at D800 (the VIO's firmware is at F800, where MEMON/80 would be); 54K CP/M uses the VIO window as its console | `disks\FIF\VIO\` (`diskmap-vio.json`): A: CP/M, B: VIO games, C: VBASIC, D: IMDOS 2.02 | boots by itself to `A>` on the VIO screen; cpmemu starts `vio-display.exe` itself |
 | `altair` | MITS Altair 8800 · **88-DCDD** | `disks\DCDD\` | `GO F800` (ALTMON) then `*BOOT` |
 | `altair63k` | Altair 8800, 63 K build · 88-DCDD | `disks\DCDD\` | `GO FF00` (CDBL direct) |
 | `altair8mb` | Altair 8800, 56 K CP/M for the FDC+ **8 MB drive** · 88-DCDD (8 MB on A:/B:, floppy on C:) | `disks\DCDD\` | `GO F800` (ALTMON) then `*BOOT`; prompt is `A0>` |
