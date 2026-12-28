@@ -513,6 +513,7 @@ int config_instance_base(const char *name) {
     if (_stricmp(name, "SOUND_MIDI") == 0) return g_config.sound_midi_port;
     if (_stricmp(name, "PTR300") == 0)     return g_config.ptr300_port;
     if (_stricmp(name, "VDM") == 0)        return g_config.vdm_port;
+    if (_stricmp(name, "VDM_KBD") == 0)    return g_config.vdm_kbd_port;
     return -1;
 }
 
@@ -584,6 +585,8 @@ int config_load(const char *path) {
     g_config.vdm_cursor      = 0;        /* SW5, SW6 on */
     g_config.vdm_control     = 0;
     g_config.vdm_charset     = 0;        /* MCM6574 */
+    g_config.vdm_kbd         = 1;        /* the keyboard comes with the card */
+    g_config.vdm_kbd_port    = 0x04;     /* z80pack's 88-PIO at 04/05 */
     g_config.vdm_host        = NULL;     /* no vdm-display unless VDM_HOST set */
     g_config.vdm_port_tcp    = 0;        /* card code falls back to 13759 */
     g_config.d7a_enabled     = 0;        /* off by default; opt-in via CNF */
@@ -1078,6 +1081,17 @@ static int parse_one(const char *path, int depth) {
         } else if (ieq(key, "VDM_PORT")) {
             if (!parse_card_base("VDM", key, val, path, lineno,
                                  &g_config.vdm_port)) {
+                had_error = 1; continue;
+            }
+        } else if (ieq(key, "VDM_KBD_PORT")) {
+            if (!parse_card_base("VDM_KBD", key, val, path, lineno,
+                                 &g_config.vdm_kbd_port)) {
+                had_error = 1; continue;
+            }
+        } else if (ieq(key, "VDM_KBD")) {
+            if (parse_on_off(val, &g_config.vdm_kbd) != 0) {
+                cfg_err(path, lineno, "bad VDM_KBD '%s' "
+                        "(use on/off, yes/no, true/false, 1/0)\n", val);
                 had_error = 1; continue;
             }
         } else if (ieq(key, "VDM_VIDEO")) {

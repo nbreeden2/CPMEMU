@@ -427,6 +427,20 @@ static const key_desc_t vdm_keys[] = {
           "Start vdm-display with cpmemu (needs VDM_HOST on this machine)."),
 };
 
+/* The parallel keyboard the VDM card carries (VDM1_CARD.md section 6):
+ * its own descriptor because its ports are set apart from the VDM's. */
+static const card_inst_t vdmkbd_inst[] = { { "VDM_KBD", 0x04, NULL } };
+static const port_role_t vdmkbd_ports[] = {
+    { 0x00, 0, PR_RW, 0, 0, "keyboard status (bit 0 = 0: a key is ready)" },
+    { 0x01, 0, PR_RW, 0, 0, "keyboard data (reading takes the key)" },
+};
+static const key_desc_t vdmkbd_keys[] = {
+    KBOOL("VDM_KBD", "on", 0,
+          "The VDM card's parallel keyboard (needs VDM = on)."),
+    KHEX8("VDM_KBD_PORT", "04", 0x00, 0xFE,
+          "Keyboard status port, even; data is the next port. Stock software expects 04."),
+};
+
 static const key_desc_t vio_keys[] = {
     KBOOL("VIO", "off", KF_ENABLE,
           "Install the VIO: screen RAM at VIO_BASE, firmware ROM 2K above it."),
@@ -515,6 +529,11 @@ static const card_desc_t g_cards[] = {
       DECODE_BLOCK4, 4, NULL, CARD_ARRAYS(vdm_inst, vdm_ports, vdm_keys),
       "", "1K screen RAM at CC00 and one port, C8, which the board answers at "
           "C8-CB. Stock software expects CC00 and C8." },
+    { "VDM_KBD", "VDM-1 parallel keyboard", "emulator", "ProcTech VDM-1 keyboard",
+      DECODE_FULL, 2, NULL, CARD_ARRAYS(vdmkbd_inst, vdmkbd_ports, vdmkbd_keys),
+      "", "Part of the VDM card, on with it unless VDM_KBD = off: a parallel ASCII "
+          "keyboard as z80pack fits on an 88-PIO. Keys come from the vdm-display "
+          "window and the cpmemu console." },
     { "CROMEMCO_BANK", "Cromemco bank select", "Cromemco", "Cromemco bank",
       DECODE_FULL, 0, "cromemco-bank",
       CARD_ARRAYS(cbank_inst, cbank_ports, cbank_keys),

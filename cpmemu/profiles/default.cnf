@@ -440,6 +440,14 @@ FRONTPANEL_AUTOSTART = on
 # Start vdm-display with cpmemu (needs VDM_HOST on this machine).  [on | off]
 # VDM_AUTOSTART = off
 
+# ===== VDM-1 parallel keyboard =====
+# Ports: 04-05 (moves with the base)
+# Part of the VDM card, on with it unless VDM_KBD = off: a parallel ASCII keyboard as z80pack fits on an 88-PIO. Keys come from the vdm-display window and the cpmemu console.
+# The VDM card's parallel keyboard (needs VDM = on).  [on | off]
+# VDM_KBD = on
+# Keyboard status port, even; data is the next port. Stock software expects 04.  [hex 00-FE]
+# VDM_KBD_PORT = 04
+
 # ===== Cromemco bank select (Cromemco) =====
 # Ports: 40
 # Cromemco one-hot banking on 40h + C000-DFFF boot-ROM overlay (replaces MMU).  [on | off]

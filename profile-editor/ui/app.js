@@ -163,9 +163,14 @@ function changed() {
 
 /* ---- Card facts ------------------------------------------------------------ */
 
+/* The key that sets the card's port base: a hex byte named ..._BASE or
+ * ..._PORT (VDM_PORT; VDM_BASE and VIO_BASE are memory addresses). */
 function baseKeyOf(card) {
-  return card.keys.find((k) => /_BASE$/.test(k.key) && !k.flags.includes("alias"));
+  return card.keys.find((k) => k.type === "hex8" && /_(BASE|PORT)$/.test(k.key) &&
+                               !k.flags.includes("alias"));
 }
+
+const isBaseKey = (card, def) => baseKeyOf(card)?.key === def.key;
 
 function baseOf(card, inst) {
   const bk = baseKeyOf(card);
@@ -429,7 +434,7 @@ function resetBtn(key) {
 
 function control(card, inst, def, key) {
   const v = value(key);
-  const dflt = def.default ?? (def.per_instance && /_BASE$/.test(def.key)
+  const dflt = def.default ?? (def.per_instance && isBaseKey(card, def)
     ? card.instances.find((i) => i.name === inst)?.base_default : null);
   const commit = (x) => { setValue(key, x); renderCard(); };
   const wrap = (...els) => h("div", { class: "ctl" }, ...els,
@@ -456,7 +461,7 @@ function control(card, inst, def, key) {
       return wrap(selectOf(def.choices, v, dflt, commit));
     case "hex8":
     case "hex16":
-      if (/_BASE$/.test(def.key) && card.base_choices)
+      if (isBaseKey(card, def) && card.base_choices)
         return wrap(selectOf(card.base_choices, v && v.toUpperCase().replace(/^0X/, "").padStart(2, "0"), dflt, commit));
       return wrap(hexInput(def, v, dflt, card, commit));
     case "int": {
@@ -553,13 +558,13 @@ function hexInput(def, v, dflt, card, commit) {
     if (!t) return commit(undefined);
     const n = parseInt(t.replace(/^0x/i, ""), 16);
     let bad = !/^(0x)?[0-9a-f]{1,4}$/i.test(t) || n < def.min || n > def.max;
-    if (!bad && /_BASE$/.test(def.key) && card.base_step > 1 && n % card.base_step) bad = true;
+    if (!bad && isBaseKey(card, def) && card.base_step > 1 && n % card.base_step) bad = true;
     inp.setCustomValidity(bad ? "Not a value this setting can take" : "");
     if (bad) inp.reportValidity(); else commit(t.toUpperCase().replace(/^0X/, ""));
   };
   return h("span", {}, inp, h("span", { class: "muted small" },
     ` hex ${def.type === "hex8" ? `${hex2(def.min)}-${hex2(def.max)}` : "0000-FFFF"}` +
-    (/_BASE$/.test(def.key) && card.base_step > 1 ? `, multiple of ${hex2(card.base_step)}` : "")));
+    (isBaseKey(card, def) && card.base_step > 1 ? `, multiple of ${hex2(card.base_step)}` : "")));
 }
 
 function textInput(key, v, dflt, commit) {

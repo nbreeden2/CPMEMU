@@ -140,7 +140,7 @@ def write_profile(video, cursor, control, rom):
     path = os.path.join(bs.RT, "profiles", PROF + ".cnf")
     with open(path, "w", newline="\r\n") as f:
         f.write(f"ROM = ../rom/memon80.hex\nCONTROL_PORT = {CTRL_PORT}\n"
-                f"VDM = on\nVDM_HOST = 127.0.0.1\nVDM_PORT_TCP = {DISP_PORT}\n"
+                f"VDM = on\nVDM_KBD = off\nVDM_HOST = 127.0.0.1\nVDM_PORT_TCP = {DISP_PORT}\n"
                 f"VDM_VIDEO = {video}\nVDM_CURSOR = {cursor}\n"
                 f"VDM_CONTROL = {control}\nVDM_CHARSET = {rom}\n"
                 "SIO2 = on\n[SIO2]\nCHA = cmd\n")

@@ -1,5 +1,5 @@
-/* proctec_vdm.c - Processor Technology VDM-1 video board, card core
- * (VDM1_CARD.md phase 1).
+/* proctec_vdm.c - Processor Technology VDM-1 video board
+ * (VDM1_CARD.md phases 1-3).
  *
  * The board is 1K of screen RAM plus one partly decoded port. Screen
  * reads are plain RAM reads; the card watches writes so phase 2 can
@@ -21,8 +21,21 @@
  *   01 RESET  card -> display  none
  *   02 MODE   card -> display  u8 port byte, u8 switches (proctec_vdm.h)
  *   03 FRAME  card -> display  u16 offset from the board's base, bytes
+ *   81 KEY    display -> card  u8 key typed in the window
  * At most 30 times a second the card compares screen RAM with what the
- * display last got and sends the changed run. */
+ * display last got and sends the changed run.
+ *
+ * Keyboard (VDM_KBD, VDM1_CARD.md sections 2.6, 6, 8). The VDM-1 has none,
+ * but the machines it went in had a parallel ASCII keyboard; z80pack puts
+ * one on an 88-PIO at 04/05. Here it is part of the card, a separate bus
+ * card ("ProcTech VDM-1 keyboard") at VDM_KBD_PORT and the port after:
+ *   status (in)  bit 0 = 0 when a key is ready, 1 when not; the other
+ *                bits read 0 (as z80pack)
+ *   data (in)    takes the key; 00 when there is none
+ *   writes to either port are ignored.
+ * Keys come from the vdm-display window (a 256-byte queue, read first)
+ * and from the cpmemu console: the console is not copied into the queue,
+ * so a console key goes to whatever polls the console first. */
 
 #include "proctec_vdm.h"
 #include "s100.h"
@@ -31,6 +44,7 @@
 #include "trace.h"
 #include "memory.h"
 #include "bglog.h"
+#include "tty.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -62,6 +76,8 @@
 #define VDM_FULL_MS    1000         /* compare all of screen RAM at least this often */
 #define VDM_SEND_STALL_MS 15000
 #define VDM_DEFAULT_TCP 13759
+#define VDM_MSG_KEY    0x81
+#define VDM_KQ_SIZE    256          /* keys typed ahead in the window */
 
 static struct {
     int      installed;
@@ -88,6 +104,14 @@ static struct {
     int      mode_sent;             /* -1 = the display has no MODE yet */
     uint8_t  shadow[VDM_RAM_SIZE];  /* what the display holds */
     int      shadow_valid;
+    uint8_t  rxbuf[64];             /* part of a message from the display */
+    int      rxlen;
+
+    /* The parallel keyboard. */
+    int      kbd;                   /* fitted (VDM_KBD) */
+    uint8_t  kbd_port;              /* status; data is the next port */
+    uint8_t  kq[VDM_KQ_SIZE];       /* keys from the window */
+    int      kq_head, kq_tail;      /* empty when equal */
 } vdm;
 
 int      proctec_vdm_installed(void) { return vdm.installed; }
@@ -184,14 +208,78 @@ static void close_socket(void) {
     vdm.connected = 0;
 }
 
-/* Drain what the display sent (nothing is expected yet: KEY comes with
- * the keyboard, phase 3). 0 = fine, -1 = link gone. */
+/* ----------------------------------------------------------- keyboard */
+
+static void kq_push(uint8_t k) {
+    int next = (vdm.kq_head + 1) % VDM_KQ_SIZE;
+    if (next == vdm.kq_tail) return;    /* full: drop, as a real FIFO would */
+    vdm.kq[vdm.kq_head] = k;
+    vdm.kq_head = next;
+}
+
+static void kq_clear(void) { vdm.kq_head = vdm.kq_tail = 0; }
+
+static int kbd_ready(void) {
+    return vdm.kq_head != vdm.kq_tail || tty_rx_ready();
+}
+
+static uint8_t kbd_port_in(uint8_t port) {
+    if (port == vdm.kbd_port)
+        return kbd_ready() ? 0x00 : 0x01;
+    if (vdm.kq_head != vdm.kq_tail) {
+        uint8_t k = vdm.kq[vdm.kq_tail];
+        vdm.kq_tail = (vdm.kq_tail + 1) % VDM_KQ_SIZE;
+        return k;
+    }
+    return tty_rx_ready() ? tty_rx() : 0x00;
+}
+
+static void kbd_port_out(uint8_t port, uint8_t val) {
+    (void)port; (void)val;          /* an input-only keyboard port */
+}
+
+static const char *kbd_status_line(void) {
+    static char buf[96];
+    int n = (vdm.kq_head - vdm.kq_tail + VDM_KQ_SIZE) % VDM_KQ_SIZE;
+    snprintf(buf, sizeof buf, "status %02X, data %02X; %d key%s from the "
+             "window waiting", vdm.kbd_port, vdm.kbd_port + 1, n,
+             n == 1 ? "" : "s");
+    return buf;
+}
+
+/* The keyboard is a bus card of its own (its ports are not the VDM's), so
+ * MON> CARDS and the port map list it apart; the VDM card's reset and
+ * snapshot handle its queue. */
+static s100_card_t kbd_card = {
+    .name     = "ProcTech VDM-1 keyboard",
+    .port_in  = kbd_port_in,
+    .port_out = kbd_port_out,
+    .status   = kbd_status_line,
+};
+
+/* ----------------------------------------------------------- display */
+
+/* Read what the display sent (KEY messages). 0 = fine, -1 = link gone. */
 static int read_display(void) {
-    uint8_t buf[64];
     for (;;) {
-        int rc = recv(vdm.sock, (char *)buf, (int)sizeof buf, 0);
+        int room = (int)sizeof vdm.rxbuf - vdm.rxlen;
+        int rc = recv(vdm.sock, (char *)vdm.rxbuf + vdm.rxlen, room, 0);
         if (rc == 0) return -1;
         if (rc < 0) return WSAGetLastError() == WSAEWOULDBLOCK ? 0 : -1;
+        vdm.rxlen += rc;
+        int off = 0;
+        while (vdm.rxlen - off >= 4) {
+            if (vdm.rxbuf[off] != VDM_WIRE_MAGIC) { off++; continue; }   /* resync */
+            int len = vdm.rxbuf[off + 2] | (vdm.rxbuf[off + 3] << 8);
+            if (len > (int)sizeof vdm.rxbuf - 4) { off++; continue; }
+            if (vdm.rxlen - off < 4 + len) break;
+            /* With the keyboard off, keys typed in the window go nowhere. */
+            if (vdm.rxbuf[off + 1] == VDM_MSG_KEY && len >= 1 && vdm.kbd)
+                kq_push(vdm.rxbuf[off + 4]);
+            off += 4 + len;
+        }
+        memmove(vdm.rxbuf, vdm.rxbuf + off, (size_t)(vdm.rxlen - off));
+        vdm.rxlen -= off;
     }
 }
 
@@ -365,9 +453,10 @@ static void vdm_shutdown(void) {
 
 /* RESET clears the STATUS one-shot; the port latches IC31/IC32 have no
  * reset line [VERIFY], so the scroll byte stays. Screen RAM keeps its
- * contents. */
+ * contents. The keyboard queue is emptied. */
 static void vdm_reset(void) {
     vdm.status_armed = 0;
+    kq_clear();
 }
 
 static const char *vdm_status_line(void) {
@@ -415,6 +504,7 @@ static void vdm_deserialize(FILE *f) {
     if (l < 0 || s < 0 || b0 < 0 || b1 < 0 || p < 0) return;
     vdm.latch = (uint8_t)l;
     vdm.status_armed = 0;
+    kq_clear();                    /* typed-ahead keys are not saved */
     vdm.dirty = 1;
     vdm.shadow_valid = 0;          /* restored RAM: resend the screen */
     vdm.mode_sent = -1;
@@ -457,6 +547,12 @@ void proctec_vdm_init(void) {
     for (int i = 0; i < VDM_NPORTS; i++) ports[i] = (uint8_t)(vdm.port + i);
     s100_register(&vdm_card, ports, VDM_NPORTS, vdm.base, VDM_RAM_SIZE);
     vdm.installed = 1;
+    if (g_config.vdm_kbd) {
+        vdm.kbd = 1;
+        vdm.kbd_port = g_config.vdm_kbd_port;
+        uint8_t kp[2] = { vdm.kbd_port, (uint8_t)(vdm.kbd_port + 1) };
+        s100_register(&kbd_card, kp, 2, 0, 0);
+    }
     if (g_config.vdm_host && g_config.vdm_host[0]) {
         vdm.host = _strdup(g_config.vdm_host);
         vdm.port_tcp = g_config.vdm_port_tcp ? g_config.vdm_port_tcp : VDM_DEFAULT_TCP;
@@ -467,6 +563,8 @@ void proctec_vdm_init(void) {
                vdm.port + VDM_NPORTS - 1, video_name(vdm.switches),
                cursor_name(vdm.switches), control_name(vdm.switches),
                charset_name(vdm.switches));
+    if (vdm.kbd)
+        log_status("vdm: keyboard at %02X-%02X\n", vdm.kbd_port, vdm.kbd_port + 1);
     if (vdm.host)
         log_status("vdm: display target %s:%d\n", vdm.host, vdm.port_tcp);
     else

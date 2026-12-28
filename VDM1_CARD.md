@@ -1,11 +1,11 @@
 # Processor Technology VDM-1 Video Card - Spec and Design
 
-Status: **phases 1 (card core) and 2 (vdm-display) done**
-(2026-12-28): `cpmemu/src/proctec_vdm.c`, `vdm-display/`, keys `VDM`,
-`VDM_BASE`, `VDM_PORT`, `VDM_VIDEO`, `VDM_CURSOR`, `VDM_CONTROL`,
-`VDM_CHARSET`, `VDM_HOST`, `VDM_PORT_TCP`, `VDM_AUTOSTART`, tests
-`cpmemu/tests/vdm/vdm_core.py` and `vdm_picture.py`. Phases 3-6 are not
-started. The
+Status: **phases 1 (card core), 2 (vdm-display) and 3 (keyboard)
+done** (2026-12-28): `cpmemu/src/proctec_vdm.c`, `vdm-display/`, keys
+`VDM`, `VDM_BASE`, `VDM_PORT`, `VDM_VIDEO`, `VDM_CURSOR`, `VDM_CONTROL`,
+`VDM_CHARSET`, `VDM_KBD`, `VDM_KBD_PORT`, `VDM_HOST`, `VDM_PORT_TCP`,
+`VDM_AUTOSTART`, tests `cpmemu/tests/vdm/vdm_core.py`, `vdm_picture.py`
+and `vdm_keys.py`. Phases 4-6 are not started. The
 doc also covers a second card the VDM machine wants, the **CUTS
 cassette interface** (section 5). Neil answered the questions in
 section 13 on 2026-12-28; the choices they settle are now marked
@@ -581,6 +581,13 @@ so one switch fits the whole "VDM terminal" **(decided)**. It can be
 turned off (`VDM_KBD = off`) for a machine whose keyboard comes another
 way.
 
+As built: the keyboard is a bus card of its own, "ProcTech VDM-1
+keyboard" (descriptor `VDM_KBD`), because its ports are set apart from
+the VDM's; it is fitted when `VDM = on` and `VDM_KBD` is on. The status
+port reads 00 with a key ready and 01 without (bit 0 active low; the
+other bits read 0, as in z80pack). The data port takes the key and reads
+00 when there is none. Writes to either port are ignored.
+
 **Not modelled** (section 12): the access streak, the wait state, the
 vectored-interrupt jumper, the analogue video.
 
@@ -664,7 +671,7 @@ to the window; every other key goes to the machine.
 | `VDM_CHARSET` | 6574 / 6575 / 6576 | 6574 | The character ROM (IC4), section 2.4 |
 | `VDM_CONTROL` | show / show-crvt / blank-crvt / cursor-only | show | SW5-SW6. `show`: control characters shown, no CR/VT blanking (On/On). `show-crvt`: shown, CR/VT blanking (On/Off). `blank-crvt`: control characters blank, CR/VT blanking (Off/On). `cursor-only`: only cursor blocks (Off/Off) |
 | `VDM_KBD` | on / off | on | The parallel keyboard on the card |
-| `VDM_KBD_PORT` | hex | `04` | Keyboard status port; data is the next port |
+| `VDM_KBD_PORT` | hex, even | `04` | Keyboard status port; data is the next port |
 | `VDM_HOST` | host | `127.0.0.1` | Where vdm-display runs |
 | `VDM_PORT_TCP` | TCP port | `13759` | Where vdm-display listens |
 | `VDM_AUTOSTART` | on / off | off | Start vdm-display with cpmemu |
@@ -681,6 +688,14 @@ Option T's machine has no serial card, so the cpmemu console has no
 channel of its own; this merge is what lets it type at all. With a
 serial card fitted, the usual rule applies: any SIO card turns off
 cpmemu's default console.
+
+**The keyboard turns off the default console too (phase 3).** With no
+serial card, cpmemu fits its default console at 02-05 and 22-25, and its
+second channel at 04/05 would sit on the keyboard (an `IN 05` would also
+take a console key as channel data). So when the keyboard is fitted the
+default console is not, as for a serial card; the cpmemu console still
+types into the keyboard and still reaches MON>. A profile that names a
+console with `SIO_BACKEND` keeps it, and cpmemu reports the overlap.
 
 Port clashes are reported, not refused, as for any card: with an IMSAI
 SIO-2 fitted, `VDM_KBD_PORT = 04` collides with channel B, and cpmemu
@@ -851,9 +866,12 @@ Tarbell is still needed beside it (a cassette cannot boot CP/M).
    `tests/vdm/vdm_picture.py` compares every dot of a set of pictures
    with its own model: 12 cases (scroll and wrap, each control and
    cursor switch, reverse, video off, the 6575 and 6576).
-3. **Keyboard.** `VDM_KBD`, `VDM_KBD_PORT`, the KEY message, the console
-   merge, the key codes and `--type KEYS`. `tests/vdm/vdm_keys.py` types
-   through the window and the console and reads both back on port 05.
+3. **Keyboard. Done 2026-12-28.** `VDM_KBD`, `VDM_KBD_PORT`, the KEY
+   message, the console merge, the key codes and `--type KEYS`; the
+   keyboard replaces cpmemu's default console (section 8).
+   `tests/vdm/vdm_keys.py` types through the window and the console and
+   reads both back on port 05, and checks RESET, `VDM_KBD = off`, a moved
+   and an odd `VDM_KBD_PORT`, and the default console rule.
 4. **The machine (option T).** The Tarbell 1011D card (ports F8-FC, the
    boot ROM shadow at 0000-001F, the disk-controller exclusivity, MON>
    mount commands), CUTER in `rom\` (z80pack's `cuter-mits.hex` until

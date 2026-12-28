@@ -108,7 +108,9 @@ MON> LOG SOUND 50
   connects to them, retrying until they are there, so they can start
   before or after cpmemu. The VIO link also carries keys back: what you
   type in the vio-display window goes to the serial channel set to
-  `vio:` (VIO_CARD.md section 7). Tek is the other way round: cpmemu listens on
+  `vio:` (VIO_CARD.md section 7), and the VDM link carries what you type
+  in the vdm-display window to the VDM keyboard (VDM1_CARD.md section 8).
+  Tek is the other way round: cpmemu listens on
   the channel's `tcp-listen` port and `tek-display` connects to it.
 - `DAZZLER_DISPLAY`, `SDI_HOST`, `VIO_HOST` and `VDM_HOST` have no default. Without them the card
   has no display, so there is nothing to start.

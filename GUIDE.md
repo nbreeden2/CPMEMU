@@ -1260,6 +1260,16 @@ Processor Technology; ports C8-CB; decodes a 4-port block.
 | `VDM_PORT_TCP` | 1–65535 | `13759` | vdm-display TCP port. |
 | `VDM_AUTOSTART` | on / off | `off` | Start vdm-display with cpmemu (needs VDM_HOST on this machine). |
 
+### VDM-1 parallel keyboard
+
+Ports 04-05.
+Part of the VDM card, on with it unless VDM_KBD = off: a parallel ASCII keyboard as z80pack fits on an 88-PIO. Keys come from the vdm-display window and the cpmemu console.
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `VDM_KBD` | on / off | `on` | The VDM card's parallel keyboard (needs VDM = on). |
+| `VDM_KBD_PORT` | hex 00–FE | `04` | Keyboard status port, even; data is the next port. Stock software expects 04. |
+
 ### Cromemco bank select
 
 Cromemco; ports 40.

@@ -35,8 +35,14 @@ Newest first.
     window shade, the cursor and its blink, and CR/VT blanking as the
     switches set them; F2 changes its colour, F3 switches scanlines.
     Its three character sets were read from Motorola's data sheet;
-    LICENSES\VDM.txt (new) says where they come from. There is no VDM
-    keyboard yet. MON> LOG VDM shows vdm-display's log.
+    LICENSES\VDM.txt (new) says where they come from. MON> LOG VDM
+    shows vdm-display's log.
+  - The VDM card's parallel keyboard (VDM_KBD, on with the card;
+    VDM_KBD_PORT, default 04: status 04, data 05), as z80pack has it:
+    keys typed in the vdm-display window and keys typed at the cpmemu
+    console. The cursor keys send CUTER's codes (^W ^Z ^A ^S, Home ^N).
+    With the keyboard fitted, cpmemu does not fit its default console,
+    whose ports 02-05 would sit on 04/05; SIO_BACKEND keeps it.
   - docs\VIO_CARD.md (new) and a VIO section in GUIDE.md section 7. The
     profile editor lists the VIO with the graphics cards. MON> LOG VIO
     shows vio-display's log.

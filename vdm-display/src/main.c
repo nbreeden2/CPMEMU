@@ -19,6 +19,8 @@
  *                      control (0 show, 1 show-crvt, 2 blank-crvt,
  *                      3 cursor-only), 6-7 ROM (0 6574, 1 6575, 2 6576)
  *   03 FRAME  len 2+n  u16 offset into screen RAM, n bytes
+ * and display -> card:
+ *   81 KEY    len 1    u8 a key typed in this window
  *
  * The picture (VDM1_CARD.md sections 2.2, 2.4, 7.2): screen row y shows
  * memory line (B + y - F) mod 16 for y >= F; rows above F are dark. A
@@ -33,12 +35,22 @@
  * Settings (this program's own, VDM1_CARD.md section 7.2): F2 changes the
  * colour (white, green, amber), F3 switches the scanline effect, F1 shows
  * the keys in the title bar. They are kept in vdm-display.settings beside
- * the program.
+ * the program. Other keys are left for the VDM keyboard.
+ *
+ * Keyboard: the window is the parallel keyboard on the VDM card
+ * (VDM_KBD, ports 04/05; VDM1_CARD.md section 7.3). Text goes as typed;
+ * Enter = 0D, Backspace = 08, Tab = 09, Esc = 1B, Delete = 7F,
+ * Ctrl+letter = 01-1A, Ctrl+[ \ ] ^ _ = 1B-1F, and CUTER's cursor codes:
+ * Up = 17 (^W), Down = 1A (^Z), Left = 01 (^A), Right = 13 (^S),
+ * Home = 0E (^N).
  *
  * Options: PORT, -v (log messages), -k/--keep (stay open when cpmemu
  * goes), --dump FILE (write the picture as a BMP at exit, for tests; a
  * blinking cursor is drawn in its "on" half; also leaves the saved window
- * place and settings alone).
+ * place and settings alone), --type KEYS (for tests: once cpmemu
+ * connects, type KEYS through the same event handlers a real keyboard
+ * uses; {enter} {bs} {tab} {esc} {del} {up} {down} {left} {right} {home}
+ * and {ctrl-X} name keys, other characters are typed as text).
  */
 
 #ifdef _WIN32
@@ -64,6 +76,7 @@
 #define MSG_RESET      0x01
 #define MSG_MODE       0x02
 #define MSG_FRAME      0x03
+#define MSG_KEY        0x81
 
 #define RAM_SIZE       1024
 #define COLS           64
@@ -377,6 +390,100 @@ static int handle_msg(uint8_t cmd, const uint8_t *p, uint16_t len) {
     }
 }
 
+/* ------------------------------------------------------------ keys */
+
+static SOCKET g_csock = INVALID_SOCKET;   /* the emulator, when connected */
+static const char *g_type = NULL;         /* --type KEYS, sent once on connect */
+
+static void send_key(uint8_t k) {
+    if (g_csock == INVALID_SOCKET) return;   /* nobody to type into */
+    uint8_t m[5] = { WIRE_MAGIC, MSG_KEY, 1, 0, k };
+    send(g_csock, (const char *)m, (int)sizeof m, 0);   /* 5 bytes: fits */
+    if (g_verbose) printf("VDM: key %02X\n", k);
+}
+
+/* A key press that is not text: the codes in the header comment.
+ * Returns 1 if it sent something. */
+static int key_down(const SDL_KeyboardEvent *k) {
+    SDL_Keymod m = k->mod;
+    int ctrl = (m & SDL_KMOD_CTRL) != 0;
+    int alt  = (m & SDL_KMOD_ALT) != 0;     /* AltGr = Ctrl+Alt: leave it to text */
+    switch (k->key) {
+    case SDLK_RETURN: case SDLK_KP_ENTER: send_key(0x0D); return 1;
+    case SDLK_BACKSPACE: send_key(0x08); return 1;
+    case SDLK_TAB:       send_key(0x09); return 1;
+    case SDLK_ESCAPE:    send_key(0x1B); return 1;
+    case SDLK_DELETE:    send_key(0x7F); return 1;
+    case SDLK_UP:        send_key(0x17); return 1;   /* CUTER: ^W */
+    case SDLK_DOWN:      send_key(0x1A); return 1;   /* ^Z */
+    case SDLK_LEFT:      send_key(0x01); return 1;   /* ^A */
+    case SDLK_RIGHT:     send_key(0x13); return 1;   /* ^S */
+    case SDLK_HOME:      send_key(0x0E); return 1;   /* ^N */
+    default: break;
+    }
+    if (ctrl && !alt) {
+        SDL_Keycode c = k->key;
+        if (c >= 'a' && c <= 'z') { send_key((uint8_t)(c - 'a' + 1)); return 1; }
+        switch (c) {
+        case '[':  send_key(0x1B); return 1;
+        case '\\': send_key(0x1C); return 1;
+        case ']':  send_key(0x1D); return 1;
+        case '6':  send_key(0x1E); return 1;   /* Ctrl+^ on US layouts */
+        case '-':  send_key(0x1F); return 1;   /* Ctrl+_ */
+        case '2':  send_key(0x00); return 1;   /* Ctrl+@ */
+        default: break;
+        }
+    }
+    return 0;
+}
+
+/* --type: turn KEYS into SDL events and queue them, so the test drives
+ * key_down and the text path exactly as typing would. */
+static void push_typed(const char *keys) {
+    static const struct { const char *name; SDL_Keycode key; } NAMED[] = {
+        { "enter", SDLK_RETURN }, { "bs", SDLK_BACKSPACE }, { "tab", SDLK_TAB },
+        { "esc", SDLK_ESCAPE },   { "del", SDLK_DELETE },   { "up", SDLK_UP },
+        { "down", SDLK_DOWN },    { "left", SDLK_LEFT },    { "right", SDLK_RIGHT },
+        { "home", SDLK_HOME },
+    };
+    static char text[2][256];          /* text events point into these */
+    int nt = 0;
+    for (const char *p = keys; *p; ) {
+        SDL_Event ev;
+        SDL_zero(ev);
+        if (*p == '{') {
+            const char *e = strchr(p, '}');
+            if (!e) break;
+            char name[16];
+            size_t n = (size_t)(e - p - 1);
+            if (n >= sizeof name) n = sizeof name - 1;
+            memcpy(name, p + 1, n);
+            name[n] = 0;
+            ev.type = SDL_EVENT_KEY_DOWN;
+            if (strncmp(name, "ctrl-", 5) == 0 && name[5]) {
+                ev.key.key = (SDL_Keycode)(unsigned char)name[5];
+                ev.key.mod = SDL_KMOD_LCTRL;
+            } else {
+                for (size_t i = 0; i < sizeof NAMED / sizeof NAMED[0]; i++)
+                    if (strcmp(name, NAMED[i].name) == 0) ev.key.key = NAMED[i].key;
+            }
+            SDL_PushEvent(&ev);
+            p = e + 1;
+        } else {
+            /* A run of plain characters is one text event, as SDL sends. */
+            char *t = text[nt++ & 1];
+            size_t n = 0;
+            while (p[n] && p[n] != '{' && n < 255) n++;
+            memcpy(t, p, n);
+            t[n] = 0;
+            ev.type = SDL_EVENT_TEXT_INPUT;
+            ev.text.text = t;
+            SDL_PushEvent(&ev);
+            p += n;
+        }
+    }
+}
+
 /* ------------------------------------------------------------ main */
 
 static void try_attach_parent_console(void) {
@@ -404,6 +511,8 @@ int main(int argc, char **argv) {
             g_keep = 1;
         } else if (strcmp(argv[i], "--dump") == 0 && i + 1 < argc) {
             g_dump = argv[++i];
+        } else if (strcmp(argv[i], "--type") == 0 && i + 1 < argc) {
+            g_type = argv[++i];
         } else {
             int pn = atoi(argv[i]);
             if (pn > 0 && pn <= 65535) port = (uint16_t)pn;
@@ -431,6 +540,7 @@ int main(int argc, char **argv) {
     }
     SDL_SetWindowAspectRatio(win, (float)TEX_W / TEX_H, (float)TEX_W / TEX_H);
     SDL_SetWindowMinimumSize(win, TEX_W / 4, TEX_H / 4);
+    SDL_StartTextInput(win);          /* text events for the VDM keyboard */
 
     static winpos_t wp;
     char wpkey[8];
@@ -465,7 +575,6 @@ int main(int argc, char **argv) {
 
     static uint8_t acc[16384];
     size_t acc_len = 0;
-    SOCKET csock = INVALID_SOCKET;
     int connected = 0;
     int running = 1;
     int blink_shown = -1;             /* blink half last drawn */
@@ -476,6 +585,8 @@ int main(int argc, char **argv) {
             if (ev.type == SDL_EVENT_QUIT) {
                 running = 0;
             } else if (ev.type == SDL_EVENT_KEY_DOWN) {
+                /* F-keys are this window's own; everything else is the
+                 * VDM keyboard's, so Esc does not close the window. */
                 if (ev.key.key == SDLK_F1) {
                     note(win, connected, "F2 colour (%s), F3 scanlines (%s)",
                          COLOURS[g_colour].name, g_scanlines ? "on" : "off");
@@ -491,6 +602,15 @@ int main(int argc, char **argv) {
                     g_dirty = 1;
                     note(win, connected, "scanlines %s (F3 switches them)",
                          g_scanlines ? "on" : "off");
+                } else {
+                    key_down(&ev.key);
+                }
+            } else if (ev.type == SDL_EVENT_TEXT_INPUT) {
+                /* Typed text, one byte per ASCII character; anything
+                 * outside 7-bit ASCII has no keyboard code. */
+                for (const char *t = ev.text.text; *t; t++) {
+                    unsigned char ch = (unsigned char)*t;
+                    if (ch >= 0x20 && ch < 0x7F) send_key(ch);
                 }
             }
         }
@@ -500,27 +620,28 @@ int main(int argc, char **argv) {
             update_title(win, connected);
         }
 
-        if (csock == INVALID_SOCKET) {
-            csock = accept(lsock, NULL, NULL);
-            if (csock != INVALID_SOCKET) {
-                sock_set_nonblock(csock);
+        if (g_csock == INVALID_SOCKET) {
+            g_csock = accept(lsock, NULL, NULL);
+            if (g_csock != INVALID_SOCKET) {
+                sock_set_nonblock(g_csock);
                 acc_len = 0;
                 connected = 1;
                 printf("emulator connected\n");
                 update_title(win, 1);
+                if (g_type) { push_typed(g_type); g_type = NULL; }
             }
         }
 
-        if (csock != INVALID_SOCKET) {
+        if (g_csock != INVALID_SOCKET) {
             for (;;) {
                 if (acc_len >= sizeof acc) break;
-                int rc = recv(csock, (char *)acc + acc_len,
+                int rc = recv(g_csock, (char *)acc + acc_len,
                               (int)(sizeof acc - acc_len), 0);
                 if (rc > 0) {
                     acc_len += (size_t)rc;
                 } else if (rc == 0) {
-                    closesocket(csock);
-                    csock = INVALID_SOCKET;
+                    closesocket(g_csock);
+                    g_csock = INVALID_SOCKET;
                     connected = 0;
                     if (g_keep) {
                         printf("emulator closed - window kept (--keep)\n");
@@ -533,8 +654,8 @@ int main(int argc, char **argv) {
                 } else {
                     int err = WSAGetLastError();
                     if (err == WSAEWOULDBLOCK) break;
-                    closesocket(csock);
-                    csock = INVALID_SOCKET;
+                    closesocket(g_csock);
+                    g_csock = INVALID_SOCKET;
                     connected = 0;
                     fprintf(stderr, "recv error: %d - exiting\n", err);
                     running = 0;
@@ -579,7 +700,7 @@ int main(int argc, char **argv) {
     }
 
     int rc = g_dump ? dump_bmp(g_dump) : 0;
-    if (csock != INVALID_SOCKET) closesocket(csock);
+    if (g_csock != INVALID_SOCKET) closesocket(g_csock);
     closesocket(lsock);
     SDL_DestroyTexture(tex);
     SDL_DestroyRenderer(ren);

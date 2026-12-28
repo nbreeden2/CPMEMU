@@ -235,6 +235,8 @@ typedef struct {
     int       vdm_cursor;          /* 0 steady, 1 blink, 2 off */
     int       vdm_control;         /* 0 show, 1 show-crvt, 2 blank-crvt, 3 cursor-only */
     int       vdm_charset;         /* 0 6574, 1 6575, 2 6576 */
+    int       vdm_kbd;             /* parallel keyboard on the card, default on */
+    uint8_t   vdm_kbd_port;        /* its status port, even; data = +1 */
     char     *vdm_host;            /* NULL => no vdm-display */
     uint16_t  vdm_port_tcp;        /* 0    => default 13759  */
     /* Absolute host path to the .unpacked disk-image tree the running

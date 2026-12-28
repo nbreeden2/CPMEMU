@@ -14,7 +14,7 @@ the plan.
 ## Use
 
 ```
-vdm-display [PORT] [-v] [-k|--keep] [--dump FILE]
+vdm-display [PORT] [-v] [-k|--keep] [--dump FILE] [--type KEYS]
 ```
 
 In a profile: `VDM = on`, `VDM_HOST = 127.0.0.1`, and
@@ -22,12 +22,18 @@ In a profile: `VDM = on`, `VDM_HOST = 127.0.0.1`, and
 are the card's keys (`VDM_VIDEO`, `VDM_CURSOR`, `VDM_CONTROL`,
 `VDM_CHARSET`), not window settings.
 
-In the window: **F1** shows the keys, **F2** changes the colour (white,
-green, amber), **F3** switches the scanline effect. They are remembered
-in `vdm-display.settings` beside the program.
+The window is also the keyboard on the VDM card (`VDM_KBD`, ports
+04/05). Text goes as typed; Enter sends 0D, Backspace 08, Tab 09, Esc
+1B, Delete 7F, Ctrl+letter the control code. The cursor keys send
+CUTER's codes: Up ^W, Down ^Z, Left ^A, Right ^S, Home ^N.
+
+The F-keys belong to the window: **F1** shows them, **F2** changes the
+colour (white, green, amber), **F3** switches the scanline effect. They
+are remembered in `vdm-display.settings` beside the program.
 
 For tests, `--dump FILE` writes the picture as a 576 x 208 BMP when
-cpmemu goes.
+cpmemu goes, and `--type KEYS` types KEYS once cpmemu connects
+(`{enter}`, `{up}`, `{ctrl-c}` and so on name keys).
 
 ## Build
 

@@ -680,6 +680,13 @@ void io_init(void) {
             sio88_init((uint8_t)card_desc_effective_base(d_sio88, i), a, b,
                        c->cha_baud, c->chb_baud);
         }
+    } else if (g_config.vdm_enabled && g_config.vdm_kbd &&
+               !g_config.sio_backend_spec) {
+        /* The VDM card's keyboard is the machine's console keyboard
+         * (VDM1_CARD.md section 8): no default console, whose ports
+         * 02-05 would sit on the keyboard's 04/05. The cpmemu console
+         * still types into the keyboard and reaches MON>. A profile that
+         * wants the default console too names it with SIO_BACKEND. */
     } else if (!spec_is_explicitly_off(g_config.sio_backend_spec)) {
         /* Placeholder path. Absent key falls back to the host-console
          * CMD backend so the emulator always boots with a working

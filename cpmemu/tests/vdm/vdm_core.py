@@ -30,6 +30,7 @@ def write_prof(name, body):
         f.write(body)
 
 BASE = """ROM = ../rom/memon80.hex
+VDM_KBD = off
 CPU_SPEED = 2
 SIO2 = on
 [SIO2]

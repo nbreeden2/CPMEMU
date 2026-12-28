@@ -513,6 +513,8 @@ static int card_installed(const card_desc_t *d, int i) {
             if (uart_installed("SIO2", k) || uart_installed("SIO88", k)) return 0;
         if (g_config.tuart0a_enabled || g_config.tuart1a_enabled ||
             g_config.tuart1b_enabled) return 0;
+        if (g_config.vdm_enabled && g_config.vdm_kbd &&
+            !g_config.sio_backend_spec) return 0;     /* io.c: the VDM keyboard */
         return !spec_explicit_off(g_config.sio_backend_spec);
     }
     if (!strcmp(id, "FIF"))      return g_config.fif_enabled;
@@ -527,6 +529,7 @@ static int card_installed(const card_desc_t *d, int i) {
     if (!strcmp(id, "SDI"))      return g_config.sdi_enabled;
     if (!strcmp(id, "VIO"))      return g_config.vio_enabled;
     if (!strcmp(id, "VDM"))      return g_config.vdm_enabled;
+    if (!strcmp(id, "VDM_KBD"))  return g_config.vdm_enabled && g_config.vdm_kbd;
     if (!strcmp(id, "CROMEMCO_BANK")) return g_config.cromemco_bank_enabled;
     if (!strcmp(id, "MMU"))      return g_config.mmu_enabled && !g_config.cromemco_bank_enabled;
     if (!strcmp(id, "RTC"))      return g_config.rtc_enabled;
