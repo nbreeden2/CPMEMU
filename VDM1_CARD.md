@@ -1,12 +1,13 @@
 # Processor Technology VDM-1 Video Card - Spec and Design
 
-Status: **DRAFT** (2026-12-28). No code yet. The doc also covers a
-second card the VDM machine wants, the **CUTS cassette interface**
-(section 5). Section 13 lists the
-questions for Neil; until they are answered, the choices marked
-**(proposed)** are my recommendations, not decisions. Items marked
-**[VERIFY]** are still to be checked against the schematic, z80pack
-or the period software.
+Status: **DRAFT, questions answered** (2026-12-28). No code yet. The
+doc also covers a second card the VDM machine wants, the **CUTS
+cassette interface** (section 5). Neil answered the questions in
+section 13 on 2026-12-28; the choices they settle are now marked
+**(decided)**. The few marked **(proposed)** were not asked on their
+own and may still change during the work. There is no real VDM-1 to
+test against, so items marked **[VERIFY]** are settled from MAN, the
+schematic, z80pack and the period software as each phase reaches them.
 
 Companion documents: [VIO_CARD.md](VIO_CARD.md) (the IMSAI VIO, the
 closest relative: a memory-mapped text card with a window and a
@@ -21,6 +22,7 @@ Sources, kept in `VDM\` (untracked, like `VIO\` and `Digitalker\`):
 | MAN | `manual\vdm1-revE.pdf`, *VDM-1 Video Display Module* (Processor Technology, (c) 1976, Rev E, sixth printing) | 111 pages, scanned with a rough text layer (`manual\vdm1.txt`). Port and address map (Fig. 2-11), switch options (Table 3-1), theory of operation (section III), the three character ROMs (Fig. 3-1A/B/C). The main hardware source. From deramp.com |
 | SCH | `manual\vdm1-revE-schematic.pdf`, `manual\vdm1-errata.pdf` | Rev E schematic, Rev A-D errata. Not read yet |
 | PE | `manual\vdm1-review-PE-1976.pdf` | *Popular Electronics* review, Oct 1976 |
+| MOT | `MCM657x.pdf`, Motorola data sheet DS 9330 R1, *MCM6570-MCM6579 row select character generators* ((c) 1975) | Fig. 18-20: the MCM6574, MCM6575 and MCM6576 patterns, dot by dot. Read by machine into `charsets\mcm657x.json` (see `charsets\README.txt`); the 6574 reading matches z80pack's table on all 128 characters |
 | ZP | z80pack `iodevices/proctec-vdm.c`, `proctec-vdm.h`, `proctec-vdm-charset.h` | Udo Munk's VDM-1 emulation (2017), MIT licence. The character ROM (MCM6574) was "taken from the manual". Full clone in `zp-src\` |
 | ZPA | z80pack `altairsim`: `cpm22vdm`, `cpm14vdm`, `conf/system.conf` (MEMORY 10), `srcsim/simio.c`, `srcsim/simmem.h` | z80pack's Altair with a VDM: Tarbell FDC, CUTER ROM, keyboard on ports 04/05 |
 | ZPT | z80pack `iodevices/tarbell_fdc.c` | Tarbell 1011D single-density FDC with its 32-byte boot ROM, MIT licence |
@@ -89,12 +91,13 @@ Each displayed row shows the next memory line, wrapping from line 15 to
 line 0. So screen row *y* shows memory line (B + *y* - F) mod 16 for
 *y* >= F, and black for *y* < F, where F is bits 7-4 and B is bits 3-0.
 
-This follows MAN 2.7.4: changing F moves the picture up and down "with a
-black area above it", and "the first line on display, regardless of its
+This follows MAN 2.7.4 **(decided)**: changing F moves the picture up
+and down "with a black area above it", and "the first line on display,
+regardless of its
 vertical position on the screen, should remain the same". z80pack shows
 memory line (B + *y*) mod 16 instead, so with F not zero it draws a
 different line at the top of the picture. All the software in section
-10 writes F = 0, where the two agree.
+11 writes F = 0, where the two agree.
 
 Writing the port is the only way to scroll. CUTER scrolls by writing a
 new B after each line feed at the bottom.
@@ -131,10 +134,22 @@ III-1).
 **The character ROM** (IC4) takes the low seven bits of the RAM byte:
 128 characters, the full ASCII set with lower case, plus the control
 characters. Three ROMs were offered (MAN Fig. 3-1A/B/C): MCM6574,
-MCM6575 and MCM6576. They differ in the shapes for the control codes and
-in some details; lower-case letters with descenders are drawn three
-lines lower. z80pack carries the 6574 patterns as 128 cells of 9 x 13
-dots. The 6574 is the ROM used in MAN's test figures.
+MCM6575 and MCM6576. All three have the same letters and digits; they
+differ in codes 00-1F and in up to four symbols:
+
+| ROM | Codes 00-1F | Other differences |
+|---|---|---|
+| MCM6574 | Graphics symbols (boxes, arrows, a clock face and others) | `#` at 23, `^` at 5E, `~` at 7E; `{` (7B) has three-dot ends |
+| MCM6575 | Two-letter control-code names in small letters (NU, SH, SX, EX ...) | `{` has two-dot ends; the rest as the 6574 |
+| MCM6576 | The 6574's graphics symbols | A pound sign at 23, an up-arrow at 5E, an overline at 7E; `{` has two-dot ends |
+
+In all three, seven characters with descenders are drawn three lines
+lower: `,` `;` g j p q y (2C, 3B, 67, 6A, 70, 71, 79). z80pack carries
+only the 6574, as 128 cells of 9 x 13 dots. The 6574 is the ROM used in
+MAN's test figures, and the emulator's default. The emulator offers all
+three with the `VDM_CHARSET` key **(decided)**; the patterns come from
+the Motorola data sheet (MOT), read by machine and checked against
+z80pack's 6574 dot for dot.
 
 **Bit 7** of the RAM byte is not sent to the ROM. It is the **cursor**:
 when set, the character cell is shown in inverse video (MAN III-4, I-1
@@ -160,7 +175,7 @@ treats codes 80-9F (control codes with the cursor bit set) the same way.
 Software used this to clear the end of a line or of the screen by
 writing one byte.
 
-MAN's final test settings, and the emulator's defaults **(proposed)**,
+MAN's final test settings, and the emulator's defaults **(decided)**,
 are SW2, SW3, SW5 and SW6 on: normal video, a steady cursor, control
 characters shown and no CR/VT blanking. That is the picture z80pack
 draws.
@@ -246,9 +261,9 @@ the choices.
 
 ---
 
-## 4. Which machine (the main open question)
+## 4. Which machine
 
-**Option T - the z80pack machine (proposed).** Add a small **Tarbell
+**Option T - the z80pack machine (decided).** Add a small **Tarbell
 1011D** card (z80pack's `tarbell_fdc.c` is about 500 lines, MIT) and
 ship CUTER-MITS, so `cpm22-vdm.dsk` and `cpm14-vdm.dsk` boot **as they
 are**, as the VIO decision did with z80pack's disks. A new profile,
@@ -272,7 +287,7 @@ new hand-made CP/M, and no CP/M console on the VDM.
 keyboard) work under either option and can be tested from MON> with
 `DE`/`OU`. The choice between T and F can wait until phase 4.
 
-My recommendation is T, with C's order: build the card, window and
+**Decided 2026-12-28: T, in C's order**: build the card, window and
 keyboard first, then the Tarbell card and the profile.
 
 ---
@@ -382,7 +397,7 @@ address, spares; SMAN "File Header") and the data in blocks, each with a
 check byte. Reading, CUTER looks for at least ten nulls followed by the
 sync byte, so a tape is a stream of bytes with gaps between files.
 
-The emulation works at the level of **bytes, not sound** **(proposed)**:
+The emulation works at the level of **bytes, not sound** **(decided)**:
 the UART sees what CUTER would see after the modem has done its work.
 A tape image is the byte stream plus where the gaps and carrier are,
 which is what the Solace **.SVT** format holds (SVT). It is plain text:
@@ -400,7 +415,7 @@ which is what the Solace **.SVT** format holds (SVT). It is plain text:
 
 The Sol software archive at sol20.org keeps its tapes as .SVT files,
 and Solace and MAME both read them, so this is the format with a corpus
-**(proposed)**. A WAV reader and writer (real Kansas City audio, for a
+**(decided)**. A WAV reader and writer (real Kansas City audio, for a
 real recorder or an archive of recordings) is possible later; it is not
 in this plan (section 12, limits).
 
@@ -427,7 +442,7 @@ CUTER with Processor Technology's own tape settings (TDR 40h, TFE 08h,
 TOE 10h, active high, no `CMA`) at the CUTS port, and everything else of
 Udo Munk's MITS changes kept (VDM at C8/CC00, keyboard at 04/05, the
 88-SIO and 88-2SIO pseudo ports). That is about six changed lines in
-`cuter-mits.asm` **(proposed)**. The source is assembled with z80pack's
+`cuter-mits.asm` **(decided)**. The source is assembled with z80pack's
 own z80asm (MIT, in the clone), and the result is shipped as
 `rom\cuter-vdm.hex`, with the changed source beside it as
 `rom\cuter-vdm.asm`. The profile loads that instead of `cuter-mits.hex`.
@@ -456,18 +471,18 @@ to 0 for one byte-time. While a recording motor runs with nothing
 written, carrier is recorded (the UART's idle tone). Whether the tape is
 playing or recording is the cassette recorder's PLAY or REC button:
 `MON> TAPE n RECORD` arms it, as Solace's REC button does, and a tape
-marked `READONLY` refuses **(proposed)**. Without REC armed, bytes
+marked `READONLY` refuses **(decided)**. Without REC armed, bytes
 written to the data port go nowhere, which is what a real CUTS does
 with its recorder on PLAY.
 
 **Speed.** `CUTS_SPEED = real` (default) moves the tape at 1200 or
 300 bps of emulated time, so an 8K BASIC takes over a minute, as it
 did. `CUTS_SPEED = fast` delivers the next byte as soon as the program
-has read the last one, as Solace's "Fast" does **(proposed)**.
+has read the last one, as Solace's "Fast" does **(decided)**.
 
 **Images.** A tape is loaded into memory when mounted. A tape changed by
 recording is written back to its file when it is ejected, when another
-tape is mounted, or when cpmemu exits **(proposed)**; Solace instead
+tape is mounted, or when cpmemu exits **(decided)**; Solace instead
 asks the user to save. A new blank tape is made with `TAPE n NEW file`.
 
 **MON> commands** **(proposed)**:
@@ -510,7 +525,7 @@ are the file's, as disk images are for disk cards **(proposed)**.
 | Where | What | Status |
 |---|---|---|
 | Ours, made with `TAPE n NEW` and CUTER's SAVE | Tapes saved from the emulator | Always |
-| sol20.org "Virtual Media" | Processor Technology and third-party Sol tapes as .SVT: BASIC/5, Extended BASIC, the assembler, games | Not shipped; licence unknown **[VERIFY]**; section 13 asks |
+| sol20.org "Virtual Media" | Processor Technology and third-party Sol tapes as .SVT: BASIC/5, Extended BASIC, the assembler, games | Not shipped **(decided)**: GUIDE.md points to the archive |
 | A small test tape | Made by the test suite from a .HEX file (an `F` line), saved and read back through CUTER | Ships with the tests |
 
 Programs written for a Sol call SOLOS at C000 too, and CUTER answers
@@ -539,7 +554,7 @@ bit 1 and 1s elsewhere.
 - STATUS stays 1 for 0.375 seconds after the write (the middle of MAN's
   0.25-0.5 s), measured in **emulated** time: CPU cycles at the
   configured CLOCK, or host time when the CPU runs unthrottled
-  **(proposed)**.
+  **(decided)**.
 - SCAN ADVANCE reads 1 for the part of each 64 us scan past the right
   margin. With no beam to follow, it is worked out from the CPU cycle
   count: 1 for 38 of every 102 character periods **(proposed)**.
@@ -547,7 +562,7 @@ bit 1 and 1s elsewhere.
 **Switches.** `VDM_VIDEO`, `VDM_CURSOR` and `VDM_CONTROL` (section 8)
 stand for SW1-SW6. They are board hardware, so they are CNF keys and
 are sent to vdm-display in the MODE message, not kept as window
-settings **(proposed)**.
+settings **(decided)**. So is `VDM_CHARSET`, the ROM in the socket.
 
 **Frames.** As in the VIO: on the card's tick it sends the changed run
 of the 1K to vdm-display, at most 30 times a second, with a full
@@ -556,7 +571,7 @@ compare each second. A MODE message goes when the port byte changes.
 **Keyboard.** The card also carries an optional parallel keyboard
 (section 7.3) on `VDM_KBD_PORT` (default 04: status 04, data 05).
 z80pack puts it on a separate 88-PIO; here it is part of the VDM card
-so one switch fits the whole "VDM terminal" **(proposed)**. It can be
+so one switch fits the whole "VDM terminal" **(decided)**. It can be
 turned off (`VDM_KBD = off`) for a machine whose keyboard comes another
 way.
 
@@ -569,11 +584,12 @@ vectored-interrupt jumper, the analogue video.
 
 A new SDL3 companion, `vdm-display.exe`, made from vio-display: the
 same wire layout, window handling, settings file and test hooks, with
-the VDM's own drawing **(proposed)**. It listens on **TCP 13759**
-**(proposed)**: 13758 is vio-display, 13759 is unused. cpmemu connects
-to it. It opens where it was last left (`common/winpos.h`).
+the VDM's own drawing; a separate program, not one shared with
+vio-display **(decided)**. It listens on **TCP 13759** **(decided)**:
+13758 is vio-display, 13759 is unused. cpmemu connects to it. It
+opens where it was last left (`common/winpos.h`).
 
-### 6.1 Messages
+### 7.1 Messages
 
 Each message is a 4-byte header and `len` payload bytes: `u8 'D'`
 (magic), `u8 cmd`, `u16 len` (little-endian).
@@ -581,13 +597,13 @@ Each message is a 4-byte header and `len` payload bytes: `u8 'D'`
 | Cmd | Direction | Name | Payload |
 |---|---|---|---|
 | 01 | card -> display | RESET | none |
-| 02 | card -> display | MODE | `u8 port byte`, `u8 switches` (bits 0-1 video, 2-3 cursor, 4-5 control, as in section 8) |
+| 02 | card -> display | MODE | `u8 port byte`, `u8 switches` (bits 0-1 video, 2-3 cursor, 4-5 control, as in section 8; bits 6-7 the character ROM: 0 = 6574, 1 = 6575, 2 = 6576) |
 | 03 | card -> display | FRAME | `u16 offset` (from the base), then bytes |
 | 81 | display -> card | KEY | `u8` key typed |
 
 On connect the card sends RESET, MODE and the whole 1K.
 
-### 6.2 Drawing
+### 7.2 Drawing
 
 The display draws 16 rows of 64 cells, each 9 dots x 13 scans: 576 x 208.
 On a real monitor that picture is a little wider than it is tall, so
@@ -596,7 +612,7 @@ texture **(proposed)**. The window opens at 864 x 780 and keeps that
 shape when resized.
 
 For each cell: the window shade (rows above F) is black; the
-character's 12 ROM lines come from the 6574 patterns below a blank
+character's 12 ROM lines come from the chosen ROM's patterns below a blank
 spacer line; bit 7 inverts the cell if the cursor switch allows it,
 and the blink makes it alternate every 0.25 seconds (a 0.5 s period);
 control characters and CR/VT blanking follow the control switch; then
@@ -607,12 +623,12 @@ F2 cycles white on dark grey (z80pack's 48,48,48), green and amber; F3
 switches scanlines; F1 shows both in the title bar. They are kept in
 `vdm-display.settings` beside the program.
 
-### 6.3 Keys
+### 7.3 Keys
 
 The VDM keyboard is a parallel ASCII keyboard. Text input goes as typed.
 Enter sends CR (0D), Backspace 08, Tab 09, Esc 1B, Delete 7F,
 Ctrl+letter the control code. The cursor keys send CUTER's codes:
-^W up, ^Z down, ^A left, ^S right, Home ^N **(proposed)**. F-keys belong
+^W up, ^Z down, ^A left, ^S right, Home ^N **(decided)**. F-keys belong
 to the window; every other key goes to the machine.
 
 **Command line**, as vio-display: `vdm-display [PORT] [-v] [-k|--keep]
@@ -629,6 +645,7 @@ to the window; every other key goes to the machine.
 | `VDM_PORT` | hex, multiple of 4 | `C8` | The port (ADDRESS SELECT) |
 | `VDM_VIDEO` | normal / reverse / off | normal | SW1-SW2 |
 | `VDM_CURSOR` | steady / blink / off | steady | SW3-SW4: what bit 7 does |
+| `VDM_CHARSET` | 6574 / 6575 / 6576 | 6574 | The character ROM (IC4), section 2.4 |
 | `VDM_CONTROL` | show / show-crvt / blank-crvt / cursor-only | show | SW5-SW6. `show`: control characters shown, no CR/VT blanking (On/On). `show-crvt`: shown, CR/VT blanking (On/Off). `blank-crvt`: control characters blank, CR/VT blanking (Off/On). `cursor-only`: only cursor blocks (Off/Off) |
 | `VDM_KBD` | on / off | on | The parallel keyboard on the card |
 | `VDM_KBD_PORT` | hex | `04` | Keyboard status port; data is the next port |
@@ -636,7 +653,7 @@ to the window; every other key goes to the machine.
 | `VDM_PORT_TCP` | TCP port | `13759` | Where vdm-display listens |
 | `VDM_AUTOSTART` | on / off | off | Start vdm-display with cpmemu |
 
-**Keyboard sources: both (proposed)**, as for the VIO. Keys typed in the
+**Keyboard sources: both (decided)**, as for the VIO. Keys typed in the
 vdm-display window and keys typed at the cpmemu console reach the
 keyboard port, so headless tests can type through the control port. As
 with the VIO, the console is not copied into a queue: the keyboard
@@ -706,7 +723,7 @@ card resends RESET, MODE and the whole buffer.
 
 | Where | What | Status |
 |---|---|---|
-| z80pack `cuter-mits.asm` | CUTER 1.3 for MITS cards (VDM, keyboard 04/05, 88-ACR tape) | The source of our `cuter-vdm.hex` (section 5.4); licence in section 13 |
+| z80pack `cuter-mits.asm` | CUTER 1.3 for MITS cards (VDM, keyboard 04/05, 88-ACR tape) | The source of our `cuter-vdm.hex` (section 5.4); shipped with a credit file (section 13, item 12) |
 | z80pack `cpm22-vdm.dsk` | CP/M 2.2, 48K, Tarbell BIOS with VDM console through CUTER; BIOS, BOOT, FORMAT, COPY sources; WM (WordMaster), MICRO80, SURVEY, KSCOPE | Option T, as it is |
 | z80pack `cpm14-vdm.dsk` | CP/M 1.4, 48K, the same machine; boots from z80pack's external Tarbell boot ROM at FC00 (`bootromt.hex`) **[VERIFY]** whether it also boots from the on-card ROM | Option T, as it is |
 | z80pack `vdm-stuff.dsk` | PONG, LIFE, LIFE8, TARGET, CHASE, DEFLECT (each .ASM, .PRN, .HEX, .COM) and PCL-DSII.COM | Both options |
@@ -746,64 +763,54 @@ Notes on the games, from their source:
 
 ---
 
-## 13. Questions for Neil
+## 13. Decisions (answered by Neil, 2026-12-28)
 
-1. **Real VDM-1 board:** do you have one, or plan to reproduce it? If
-   not, [VERIFY] items are settled from MAN, the schematic, z80pack and
-   the period software.
-2. **Which machine** (section 4): T (Tarbell card + CUTER, the z80pack
-   disks as they are), F (a VDM on an existing machine with a new small
-   CP/M), or C (card first, decide at phase 4)? Proposed: T, built in
-   C's order.
-3. **Character ROMs:** only the MCM6574 (z80pack's, from the manual),
-   or also the 6575 and 6576, transcribed dot by dot from MAN Fig. 3-1B/C
-   and chosen with a `VDM_CHARSET` key? Proposed: 6574 only.
-4. **Switches SW1-SW6 as CNF keys** (section 8), not window settings?
-   Proposed: yes, they are board hardware.
-5. **Status bits** (STATUS and SCAN ADVANCE, section 2.3), which
-   z80pack leaves out: model them? Proposed: yes.
-6. **Scrolling with F not zero:** follow MAN (the first displayed row
-   shows line B) rather than z80pack (B + F)? Proposed: MAN.
-7. **The keyboard on the VDM card** (`VDM_KBD`, ports 04/05), rather than
-   a separate 88-PIO card? Proposed: yes.
-8. **Keyboard sources:** both the window and the cpmemu console, as for
-   the VIO? Proposed: yes.
-9. **Cursor keys** sent as CUTER's codes (^W ^Z ^A ^S, Home ^N)?
-   Proposed: yes.
-10. **TCP 13759** for vdm-display? Proposed: yes.
-11. **A separate vdm-display** made from vio-display, rather than one
-    program that draws either card? Proposed: separate, as every card so
-    far has its own window.
-12. **Shipping CUTER** (c) 1977 Software Technology Corp., "all
-    rights reserved", as changed by Udo Munk and then by us for CUTS
-    (`cuter-vdm.hex` and its source): ship it with a credit file in the
-    IMSAI.txt style (defunct company, posterity, removal contact), as
-    z80pack does? The z80pack disks would be credited the same way.
-13. **MCP tools in the first release:** `vdm_text` (16 lines of text, the
-    port byte, the cursor cells) and `vdm_screenshot` (a PNG), as for the
-    VIO? Proposed: yes.
+The questions this draft asked, and the answers. Each one is reflected
+in the section it names.
 
-**The CUTS card (section 5).** Settled 2026-12-28: CUTS is added, as
-its own card, and the Tarbell is still needed beside it (a cassette
-cannot boot CP/M).
+1. **Real VDM-1 board:** none. [VERIFY] items are settled from MAN, the
+   schematic, z80pack and the period software.
+2. **Which machine** (section 4): **T** (Tarbell card + CUTER, the
+   z80pack disks as they are), built in C's order.
+3. **Character ROMs:** **all three**, MCM6574, 6575 and 6576, chosen
+   with `VDM_CHARSET` (default 6574). Neil supplied the Motorola data
+   sheet (MOT); its pattern figures were read by machine into
+   `VDM\charsets\mcm657x.json`. The 6574 reading matches z80pack's
+   table on all 128 characters, and the 6575 and 6576 were checked by
+   eye against the scan (section 2.4).
+4. **Switches SW1-SW6 as CNF keys** (section 8), not window settings:
+   yes.
+5. **Status bits** (STATUS and SCAN ADVANCE, section 2.3): modelled.
+6. **Scrolling with F not zero:** follow **MAN** (section 2.2).
+7. **The keyboard on the VDM card** (`VDM_KBD`, ports 04/05), not a
+   separate 88-PIO card: yes.
+8. **Keyboard sources:** both the vdm-display window and the cpmemu
+   console.
+9. **Cursor keys** send CUTER's codes (^W ^Z ^A ^S, Home ^N): yes.
+10. **TCP 13759** for vdm-display: yes.
+11. **A separate vdm-display**, made from vio-display: yes.
+12. **Shipping CUTER** (c) 1977 Software Technology Corp., as changed by
+    Udo Munk and then by us for CUTS (`cuter-vdm.hex` and its source),
+    with a credit file in the IMSAI.txt style; the z80pack disks are
+    credited the same way: yes.
+13. **MCP tools in the first release:** `vdm_text` and
+    `vdm_screenshot`: yes.
 
-14. **CUTS port:** **decided 2026-12-28: 06/07** in the `altair-vdm`
-    profile, so the z80pack CP/M disk keeps its F8 Tarbell (section 5.3).
-15. **Our own CUTER build** (`cuter-vdm.hex`: CUTS status bits at the CUTS
-    port, the rest as CUTER-MITS), assembled with z80pack's z80asm?
-    Proposed: yes.
-16. **Bytes, not sound:** tapes as Solace .SVT files, with WAV left for
-    later? Proposed: yes.
-17. **PLAY and REC as recorder buttons** (`TAPE n RECORD`), not recording
-    whenever a program writes? Proposed: buttons, as on a real recorder
-    and in Solace.
-18. **Tape speed:** real 1200/300 bps by default, with `CUTS_SPEED =
-    fast` to skip the wait? Proposed: yes.
-19. **Writing tapes back:** automatically on eject, remount and exit,
-    rather than Solace's explicit save? Proposed: automatically.
-20. **The sol20.org tapes:** ship any (BASIC/5, Extended BASIC, games)
-    with credit, or point to the archive only? Proposed: point to it,
-    unless the licence is clear.
+**The CUTS card (section 5).** CUTS is added as its own card, and the
+Tarbell is still needed beside it (a cassette cannot boot CP/M).
+
+14. **CUTS port:** 06/07 in the `altair-vdm` profile, so the z80pack
+    CP/M disk keeps its F8 Tarbell (section 5.3).
+15. **Our own CUTER build** (`cuter-vdm.hex`), assembled with z80pack's
+    z80asm: yes.
+16. **Bytes, not sound:** tapes are Solace .SVT files; WAV is left for
+    later.
+17. **PLAY and REC as recorder buttons** (`TAPE n RECORD`): as proposed.
+18. **Tape speed:** real 1200/300 bps by default, `CUTS_SPEED = fast` to
+    skip the wait: yes.
+19. **Writing tapes back:** automatic, on eject, remount and exit.
+20. **The sol20.org tapes:** not shipped; GUIDE.md points to the
+    archive.
 
 
 ---
@@ -811,12 +818,14 @@ cannot boot CP/M).
 ## 14. Phases (proposed)
 
 1. **Card core.** Keys `VDM`, `VDM_BASE`, `VDM_PORT`, the three switch
-   keys; the memory watch, the port latch, the status bits, the MON>
+   keys and `VDM_CHARSET`; the memory watch, the port latch, the status bits, the MON>
    CARDS line, the `card_desc.c` text, the snapshot section.
    `tests/vdm/vdm_core.py` writes screen RAM and the port from MON> and
    the control port, and checks STATUS timing and the snapshot.
-2. **vdm-display.** The window (from vio-display), the 6574 character
-   set from z80pack (credit in `packaging/licenses/`), scrolling and the
+2. **vdm-display.** The window (from vio-display), the three character
+   sets (6574, 6575, 6576) generated into a C header from
+   `VDM\charsets\mcm657x.json` (the Motorola data sheet; credit in
+   `packaging/licenses/`), the MODE message's ROM bits, scrolling and the
    window shade, the cursor and its blink, the switch options with CR/VT
    blanking, the wire protocol, `VDM_HOST`, `VDM_PORT_TCP`,
    `VDM_AUTOSTART`, the companion entry, F1-F3 settings, packaging.
