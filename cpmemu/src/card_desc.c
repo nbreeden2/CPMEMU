@@ -463,6 +463,26 @@ static const key_desc_t vdmkbd_keys[] = {
           "Keyboard status port, even; data is the next port. Stock software expects 04."),
 };
 
+/* ---- Processor Technology CUTS cassette interface (VDM1_CARD.md 5) --- */
+static const card_inst_t cuts_inst[] = { { "CUTS", 0xFA, NULL } };
+static const port_role_t cuts_ports[] = {
+    { 0x00, 0, PR_RW, 0, 0, "UART status (in: TBRE, DR, OE, FE) / control (out: motors, speed)" },
+    { 0x01, 0, PR_RW, 0, 0, "data (in: the byte read; out: the byte to record)" },
+};
+static const key_desc_t cuts_keys[] = {
+    KBOOL("CUTS", "off", KF_ENABLE,
+          "Install the CUTS cassette interface: two tape units, Solace .SVT tapes."),
+    KHEX8("CUTS_PORT", "FA", 0x00, 0xFE,
+          "Status / control port, even; data is the next port. Processor Technology software expects FA; altair-vdm uses 06 (the Tarbell is at F8-FC)."),
+    { "CUTS_SPEED", KT_ENUM, "real", "real|fast", 0, 0, 0, NULL,
+      "Tape speed: real 1200 or 300 bps in emulated time, or fast (the next byte as soon as the program has read the last)." },
+    KSTR("CUTS_TAPE1", KT_STRING, NULL, 0,
+         "Tape in unit 1 at start: an .SVT file (a bare name is looked for in CUTS_TAPES), or none."),
+    KSTR("CUTS_TAPE2", KT_STRING, NULL, 0, "Tape in unit 2 at start (as CUTS_TAPE1)."),
+    KSTR("CUTS_TAPES", KT_PATH, NULL, KF_REL_CNF,
+         "Folder for bare tape names (default: tapes, beside cpmemu)."),
+};
+
 static const key_desc_t vio_keys[] = {
     KBOOL("VIO", "off", KF_ENABLE,
           "Install the VIO: screen RAM at VIO_BASE, firmware ROM 2K above it."),
@@ -560,6 +580,10 @@ static const card_desc_t g_cards[] = {
       "", "Part of the VDM card, on with it unless VDM_KBD = off: a parallel ASCII "
           "keyboard as z80pack fits on an 88-PIO. Keys come from the vdm-display "
           "window and the cpmemu console." },
+    { "CUTS", "Processor Technology CUTS cassette", "Processor Technology", "ProcTech CUTS",
+      DECODE_FULL, 2, NULL, CARD_ARRAYS(cuts_inst, cuts_ports, cuts_keys),
+      "", "Two ports: status / control, then data. Bytes, not sound: tapes are "
+          "Solace .SVT files, recorded and played with MON> TAPE." },
     { "CROMEMCO_BANK", "Cromemco bank select", "Cromemco", "Cromemco bank",
       DECODE_FULL, 0, "cromemco-bank",
       CARD_ARRAYS(cbank_inst, cbank_ports, cbank_keys),

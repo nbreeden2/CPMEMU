@@ -68,7 +68,9 @@
         Names = @(
             # IMSAI / Altair
             'memon80.hex', 'basic4k.hex', 'basic8k.hex', 'basic8k-Edited.hex',
-            'xybasic.hex', 'mpu-a-rom.hex', 'viofm1.hex', 'cuter-mits.hex',
+            'xybasic.hex', 'mpu-a-rom.hex', 'viofm1.hex',
+            # CUTER for the VDM machine (with CUTS) and its source
+            'cuter-vdm.hex', 'cuter-vdm.asm',
             'FDCBOOT-FF00.hex', 'FDCBOOT-F800.HEX',
             # Cromemco: RDOS boot ROMs (16FDC), MBC, Z-1 chassis monitors
             'rdos252.hex', 'rdos0308.hex', 'rdos0312.hex', 'rdos1.hex',
@@ -116,6 +118,13 @@
     #     output area (gitignored), so the corpus is a local, un-versioned set.
     Disks = @{
         From = 'dist/Disks'
+    }
+
+    # --- CUTS cassette tapes folder -> tapes/ (just its README; tapes are
+    #     made there with MON> TAPE n NEW)
+    Tapes = @{
+        From = 'packaging/tapes'
+        Names = @('README.txt')
     }
 
     # --- sound-player cartridges -> carts/

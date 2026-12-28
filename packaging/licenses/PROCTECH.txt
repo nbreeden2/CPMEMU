@@ -3,8 +3,10 @@ CPMEMU - CUTER, the Tarbell boot ROM and the VDM disks
 
 The altair-vdm and altair-vdm14 profiles are z80pack's VDM machines: an
 Altair 8800 with a Processor Technology VDM-1 screen and a Tarbell 1011D
-floppy controller. Their ROM and disks come from z80pack
-(https://github.com/udo-munk/z80pack), unchanged.
+floppy controller; altair-vdm adds a Processor Technology CUTS cassette
+interface. Their disks come from z80pack
+(https://github.com/udo-munk/z80pack), unchanged; CUTER is z80pack's,
+changed for the CUTS card.
 
 CUTER and the programs on the VDM disks are here for posterity only. They
 are believed to be free to share. However, if you claim and can show
@@ -16,12 +18,16 @@ retrotechreboot@gmail.com
 CUTER
 -----
 
-  rom\cuter-mits.hex  CUTER 1.3, Copyright (C) 1977 Software Technology
-                      Corp., San Mateo, CA, the monitor Processor
+  rom\cuter-vdm.hex   CUTER 1.3, Copyright (C) 1977 Software Technology
+  rom\cuter-vdm.asm   Corp., San Mateo, CA, the monitor Processor
                       Technology shipped for the Sol-20 and the VDM-1.
-                      This copy was modified by Udo Munk in 2017 to use
-                      MITS cards in an Altair 8800 (z80pack's
-                      altairsim\roms\cuter-mits.asm).
+                      Modified by Udo Munk in 2017 to use MITS cards in
+                      an Altair 8800 (z80pack's altairsim\roms\
+                      cuter-mits.asm), and by CPMEMU in 2026 to use a
+                      CUTS tape card at ports 06/07 (its status bits,
+                      active high). The changed lines are marked
+                      *CPMEMU* in cuter-vdm.asm, which assembles with
+                      z80pack's z80asm (MIT): z80asm -8 -fh cuter-vdm.asm
 
 The Tarbell boot ROM
 --------------------

@@ -1,14 +1,17 @@
 # Processor Technology VDM-1 Video Card - Spec and Design
 
-Status: **phases 1 (card core), 2 (vdm-display), 3 (keyboard) and 4
-(the machine) done** (2026-12-28): `cpmemu/src/proctec_vdm.c`,
-`cpmemu/src/tarbell.c`, `vdm-display/`, keys `VDM`, `VDM_BASE`,
+Status: **phases 1 (card core), 2 (vdm-display), 3 (keyboard), 4
+(the machine) and 5 (CUTS) done** (2026-12-28): `cpmemu/src/proctec_vdm.c`,
+`cpmemu/src/tarbell.c`, `cpmemu/src/proctec_cuts.c`, `vdm-display/`,
+`rom/cuter-vdm.asm`, keys `VDM`, `VDM_BASE`,
 `VDM_PORT`, `VDM_VIDEO`, `VDM_CURSOR`, `VDM_CONTROL`, `VDM_CHARSET`,
 `VDM_KBD`, `VDM_KBD_PORT`, `VDM_HOST`, `VDM_PORT_TCP`, `VDM_AUTOSTART`,
 `TARBELL`, `TARBELL_BASE`, `TARBELL_ROM`, `TARBELL_DISKS_DIR`,
-`TARBELL_DRIVE_A..D`, profiles `altair-vdm` and `altair-vdm14`, tests
-`cpmemu/tests/vdm/vdm_core.py`, `vdm_picture.py`, `vdm_keys.py` and
-`vdm_boot.py`. Phases 5-6 are not started. The
+`TARBELL_DRIVE_A..D`, `CUTS`, `CUTS_PORT`, `CUTS_SPEED`,
+`CUTS_TAPE1`, `CUTS_TAPE2`, `CUTS_TAPES`, profiles `altair-vdm` and
+`altair-vdm14`, tests `cpmemu/tests/vdm/vdm_core.py`, `vdm_picture.py`,
+`vdm_keys.py`, `vdm_boot.py` and `cuts_tape.py`. Phase 6 is not
+started. The
 doc also covers a second card the VDM machine wants, the **CUTS
 cassette interface** (section 5). Neil answered the questions in
 section 13 on 2026-12-28; the choices they settle are now marked
@@ -471,6 +474,12 @@ own z80asm (MIT, in the clone), and the result is shipped as
 `rom\cuter-vdm.hex`, with the changed source beside it as
 `rom\cuter-vdm.asm`. The profile loads that instead of `cuter-mits.hex`.
 
+As built (phase 5): five changed lines, marked `*CPMEMU*` - TDR 40h,
+TFE 08h, TOE 10h, and no `CMA` before the TDR and TTBE tests; the ports
+stay 06/07. Unchanged, the source rebuilds z80pack's `cuter-mits.hex`
+byte for byte (`z80asm -8 -fh -l`), which is how the build was checked.
+`cuter-mits.hex` is no longer shipped.
+
 ### 5.5 Emulation design
 
 A new card, `proctec_cuts.c`.
@@ -527,6 +536,33 @@ screen. disk-display could show the tape counters later.
 **Not modelled:** the audio (levels, AGC, the 5 V digital output
 jumper), rates above 1200 (CMAN 3.4 mentions pads for up to 9600 but
 gives no wiring), and the wait state.
+
+**As built (phase 5).**
+
+- The MON> commands are as proposed, with `TAPE n` for one unit; the
+  shortest form is `TAP`. The control port has `tape.state` and
+  `tape.load`, `tape.new`, `tape.eject`, `tape.rewind`, `tape.pos`,
+  `tape.play`, `tape.record`, each returning the state.
+- `CUTS_TAPES` defaults to the `tapes` folder beside cpmemu, which is
+  `..\tapes` from the profiles in both the build and the package. A
+  name without an extension gets `.svt`.
+- Both motors on: unit 1 feeds the UART (as proposed).
+- A byte recorded at one speed and read at the other arrives as one
+  garbage byte (never a null) with FE set, so CUTER never finds a leader.
+- While recording, the tape moves in time in both speed modes, so the
+  carrier CUTER records during its motor-start delay is on the tape
+  however it is read back. Fast only makes the transmitter always ready.
+- CUTER writes 00 to the latch when it stops a tape, so the speed bit
+  (and MON> TAPE's speed line) shows 300 only while a 300 bps tape runs.
+- An `H` line makes 50 nulls (as CUTER writes), 01, the 16-byte header
+  and its check byte; an `F` line (Intel .HEX or Solace .ENT) makes the
+  data in blocks of 256 with check bytes, as CUTER writes them. Real
+  archive tapes (checked on sol20.org's PILOT tape) hold the data blocks
+  and their check bytes in `D` lines after the `H`, so a tape is just its
+  byte stream. cpmemu writes tapes back as `D`, `C`, `S` and `B` lines
+  (short carrier as `MM`), keeping the `L` label lines and `READONLY`.
+- `NEW` refuses a file that exists. Recording over part of a tape
+  replaces just that stretch; a byte cut at either edge becomes carrier.
 
 ### 5.6 Configuration
 
@@ -752,9 +788,10 @@ The machine starts at CUTER's `>` prompt, where GET, SAVE, CAT and
 XEQ use the cassette in unit 1. Drive A is `cpm22-vdm.dsk`, drive B
 `vdm-stuff.dsk`.
 
-As built (phase 4), `cpmemu/profiles/altair-vdm.cnf` is this without
-the CUTS lines (phase 5 adds them) and with z80pack's `cuter-mits.hex`;
-the drives are `TARBELL_DISKS_DIR = ..\disks\TARBELL`,
+As built, `cpmemu/profiles/altair-vdm.cnf` is this, with the CP-A
+(`CPA = on`) for CUTER's switches, `CUTS_SPEED = real` and
+`CUTS_TAPE1/2 = none`; phase 4 shipped it without the CUTS lines and
+with z80pack's `cuter-mits.hex`. The drives are `TARBELL_DISKS_DIR = ..\disks\TARBELL`,
 `TARBELL_DRIVE_A = cpm22-vdm.dsk`, `TARBELL_DRIVE_B = vdm-stuff.dsk` in
 `TARBELL.disks.cnf`. `altair-vdm14.cnf` is the CP/M 1.4 machine of
 section 3 (`TARBELL14.disks.cnf`, drive A `cpm14-vdm.dsk`).
@@ -913,13 +950,18 @@ Tarbell is still needed beside it (a cassette cannot boot CP/M).
    and LIFE; MON> TARBELL MOUNT/UNMOUNT/DIR and the rewritten
    `TARBELL.disks.cnf`; `TARBELL_ROM = off`; and a second disk
    controller turning the Tarbell off.
-5. **CUTS.** The card (`proctec_cuts.c`: ports, UART, latch, two units,
+5. **CUTS. Done 2026-12-28.** The card (`proctec_cuts.c`: ports, UART, latch, two units,
    real and fast speed, PLAY/REC), the .SVT reader and writer, the
    `TAPE` MON> commands and `tape.*` control-port methods, the CUTS keys,
    the snapshot section, `cuter-vdm.hex` and its source, the `tapes\`
    folder, `card_desc.c`. `tests/vdm/cuts_tape.py` SAVEs a block through
    CUTER to a new tape, GETs it back and compares, at 1200 and 300, and
    checks a speed mismatch fails.
+   As built (5.4, 5.5): `cuts_tape.py` also runs fast mode (4K, a
+   second file after the first, recording over the start), a hand-made
+   tape (`H` + `F` with an Intel .HEX), CAT and Ctrl-@, CUTS_TAPE1, the
+   written-back .SVT, NEW/LOAD/RECORD refusals, RESET stopping the motor
+   and a snapshot keeping tape and position.
 6. **Finish.** A `vdm.state` control-port method, the MCP tools
    `vdm_text` and `vdm_screenshot`, `tests/vdm/vdm_mcp.py` (text, a save
    and restore round trip, the screenshot against vdm-display's own

@@ -249,6 +249,14 @@ typedef struct {
     uint8_t   vdm_kbd_port;        /* its status port, even; data = +1 */
     char     *vdm_host;            /* NULL => no vdm-display */
     uint16_t  vdm_port_tcp;        /* 0    => default 13759  */
+    /* Processor Technology CUTS cassette interface (VDM1_CARD.md
+     * section 5): status / control at cuts_port, data at +1. Tapes are
+     * Solace .SVT files; a bare name is looked for in cuts_tapes_dir. */
+    int       cuts_enabled;
+    uint8_t   cuts_port;           /* even, factory FA */
+    int       cuts_fast;           /* CUTS_SPEED = fast */
+    char     *cuts_tape[2];        /* CUTS_TAPE1/2 at start (NULL = none) */
+    char     *cuts_tapes_dir;      /* NULL => <exe_dir>/tapes */
     /* Absolute host path to the .unpacked disk-image tree the running
      * fdcServer is using. Set from DISKS_ROOT in the CNF; defaults to
      * <exe_dir>/disks when the key is absent (matches the standard

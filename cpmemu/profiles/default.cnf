@@ -468,6 +468,22 @@ FRONTPANEL_AUTOSTART = on
 # Keyboard status port, even; data is the next port. Stock software expects 04.  [hex 00-FE]
 # VDM_KBD_PORT = 04
 
+# ===== Processor Technology CUTS cassette (Processor Technology) =====
+# Ports: FA-FB (moves with the base)
+# Two ports: status / control, then data. Bytes, not sound: tapes are Solace .SVT files, recorded and played with MON> TAPE.
+# Install the CUTS cassette interface: two tape units, Solace .SVT tapes.  [on | off]
+# CUTS = on
+# Status / control port, even; data is the next port. Processor Technology software expects FA; altair-vdm uses 06 (the Tarbell is at F8-FC).  [hex 00-FE]
+# CUTS_PORT = FA
+# Tape speed: real 1200 or 300 bps in emulated time, or fast (the next byte as soon as the program has read the last).  [real | fast]
+# CUTS_SPEED = real
+# Tape in unit 1 at start: an .SVT file (a bare name is looked for in CUTS_TAPES), or none.  [text]
+# CUTS_TAPE1 =
+# Tape in unit 2 at start (as CUTS_TAPE1).  [text]
+# CUTS_TAPE2 =
+# Folder for bare tape names (default: tapes, beside cpmemu).  [path, relative to this file]
+# CUTS_TAPES =
+
 # ===== Cromemco bank select (Cromemco) =====
 # Ports: 40
 # Cromemco one-hot banking on 40h + C000-DFFF boot-ROM overlay (replaces MMU).  [on | off]

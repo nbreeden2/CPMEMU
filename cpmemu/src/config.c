@@ -253,6 +253,9 @@ void config_free(void) {
     free(g_config.vio_rom_path);
     free(g_config.vio_host);
     free(g_config.vdm_host);
+    free(g_config.cuts_tape[0]);
+    free(g_config.cuts_tape[1]);
+    free(g_config.cuts_tapes_dir);
     free(g_config.d7a_host);
     free(g_config.sound_host);
     free(g_config.sound_cart);
@@ -519,6 +522,7 @@ int config_instance_base(const char *name) {
     if (_stricmp(name, "VDM") == 0)        return g_config.vdm_port;
     if (_stricmp(name, "VDM_KBD") == 0)    return g_config.vdm_kbd_port;
     if (_stricmp(name, "TARBELL") == 0)    return g_config.tarbell_base;
+    if (_stricmp(name, "CUTS") == 0)       return g_config.cuts_port;
     return -1;
 }
 
@@ -597,6 +601,9 @@ int config_load(const char *path) {
     g_config.vdm_kbd_port    = 0x04;     /* z80pack's 88-PIO at 04/05 */
     g_config.vdm_host        = NULL;     /* no vdm-display unless VDM_HOST set */
     g_config.vdm_port_tcp    = 0;        /* card code falls back to 13759 */
+    g_config.cuts_enabled    = 0;        /* off by default; opt-in via CUTS=on */
+    g_config.cuts_port       = 0xFA;     /* the factory setting (CMAN III-1) */
+    g_config.cuts_fast       = 0;        /* real 1200 / 300 bps */
     g_config.d7a_enabled     = 0;        /* off by default; opt-in via CNF */
     g_config.d7a_port_base   = 0x18;     /* cromemcosim default wiring */
     g_config.d7a_host        = NULL;     /* card code falls back to 127.0.0.1 */
@@ -1175,6 +1182,25 @@ static int parse_one(const char *path, int depth) {
                 had_error = 1; continue;
             }
             g_config.vdm_port_tcp = (uint16_t)p;
+        } else if (ieq(key, "CUTS_PORT")) {
+            if (!parse_card_base("CUTS", key, val, path, lineno,
+                                 &g_config.cuts_port)) {
+                had_error = 1; continue;
+            }
+        } else if (ieq(key, "CUTS_SPEED")) {
+            if      (ieq(val, "real")) g_config.cuts_fast = 0;
+            else if (ieq(val, "fast")) g_config.cuts_fast = 1;
+            else {
+                cfg_err(path, lineno, "bad CUTS_SPEED '%s' (use real or fast)\n", val);
+                had_error = 1; continue;
+            }
+        } else if (ieq(key, "CUTS_TAPE1") || ieq(key, "CUTS_TAPE2")) {
+            int idx = key[9] - '1';
+            free(g_config.cuts_tape[idx]);
+            g_config.cuts_tape[idx] = ieq(val, "none") ? NULL : dup_str(val);
+        } else if (ieq(key, "CUTS_TAPES")) {
+            free(g_config.cuts_tapes_dir);
+            g_config.cuts_tapes_dir = resolve_path(path, val);
         } else if (ieq(key, "VIO_HOST")) {
             /* IPv4 dotted-quad for the external vio-display process. */
             free(g_config.vio_host);
@@ -1402,6 +1428,7 @@ static int parse_one(const char *path, int depth) {
                    ieq(key, "CFDC")    || ieq(key, "WDI")   ||
                    ieq(key, "SDI")     || ieq(key, "VIO")   ||
                    ieq(key, "VDM")     || ieq(key, "TARBELL") ||
+                   ieq(key, "CUTS")    ||
                    ieq(key, "CROMEMCO_BANK") ||
                    ieq(key, "D7A")) {
             int v;
@@ -1425,6 +1452,7 @@ static int parse_one(const char *path, int depth) {
             else if (ieq(key, "VIO"))     g_config.vio_enabled     = v;
             else if (ieq(key, "VDM"))     g_config.vdm_enabled     = v;
             else if (ieq(key, "TARBELL")) g_config.tarbell_enabled = v;
+            else if (ieq(key, "CUTS"))    g_config.cuts_enabled    = v;
             else if (ieq(key, "CROMEMCO_BANK")) g_config.cromemco_bank_enabled = v;
             else                          g_config.d7a_enabled     = v;
 

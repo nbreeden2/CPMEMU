@@ -54,13 +54,25 @@ Newest first.
     with the others (FIF, DCDD, CFDC).
   - New profiles altair-vdm and altair-vdm14, z80pack's VDM machines: an
     Altair 8800 with the VDM-1, its keyboard and the Tarbell. altair-vdm
-    has CUTER in ROM at C000 (rom\cuter-mits.hex, new) and starts at its
+    has CUTER in ROM at C000 (rom\cuter-vdm.hex, new) and starts at its
     > prompt; RESET and GO at MON> boot 48K CP/M 2.2, which uses the VDM
     window as its console. altair-vdm14 has no CUTER and boots CP/M 1.4
     by itself. Their disks, in disks\TARBELL, are z80pack's as they
     come: CP/M 2.2, CP/M 1.4, and vdm-stuff (LIFE, PONG, TARGET, CHASE,
     DEFLECT ...). LICENSES\PROCTECH.txt (new) says where CUTER and the
     disks come from.
+  - Processor Technology CUTS cassette interface (CUTS, CUTS_PORT,
+    factory FA): two tape units, 1200 and 300 bps, tapes as Solace .SVT
+    files in the new tapes folder (CUTS_TAPES; CUTS_TAPE1/2 load one at
+    start). The tape moves at its real speed in emulated time;
+    CUTS_SPEED = fast hands over each byte at once. MON> TAPE (TAP)
+    loads, makes, winds and ejects tapes and presses PLAY or REC, and the
+    control port has tape.state, tape.load, tape.new, tape.eject,
+    tape.rewind, tape.pos, tape.play and tape.record. A tape recorded on
+    is written back to its file when it is ejected or replaced, in a
+    snapshot and at exit. altair-vdm has the CUTS at 06/07 and CUTER
+    built for it (rom\cuter-vdm.hex, with its source cuter-vdm.asm), so
+    CUTER's SAVE, GET, XEQ and CAT work.
   - docs\VIO_CARD.md (new) and a VIO section in GUIDE.md section 7. The
     profile editor lists the VIO with the graphics cards. MON> LOG VIO
     shows vio-display's log.

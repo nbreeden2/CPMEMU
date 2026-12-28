@@ -222,7 +222,7 @@ boot code — at the `MON>` prompt, `GO <addr>` *is* the front-panel operation
 | `imsai-sdi` | IMSAI 8080 · FIF **+ SDI** + two 48KTP boards + APU, PXSHOW and pictures on the hard disk `I:` | `disks\FIF\` (`diskmap-sdi.json`) | `GO F800` then `BO`; cpmemu starts `sdi-display.exe` itself |
 | `imsai-vio` | IMSAI 8080 · FIF **+ VIO** video board; boots from the MPU-A ROM at D800 (the VIO's firmware is at F800, where MEMON/80 would be); 54K CP/M uses the VIO window as its console | `disks\FIF\VIO\` (`diskmap-vio.json`): A: CP/M, B: VIO games, C: VBASIC, D: IMDOS 2.02 | boots by itself to `A>` on the VIO screen; cpmemu starts `vio-display.exe` itself |
 | `altair` | MITS Altair 8800 · **88-DCDD** | `disks\DCDD\` | `GO F800` (ALTMON) then `*BOOT` |
-| `altair-vdm` | Altair 8800 · **Tarbell 1011D + VDM-1** screen and keyboard; CUTER in ROM at C000; 48K CP/M 2.2 uses the VDM window as its console (z80pack's VDM machine) | `disks\TARBELL\`: A: CP/M 2.2, B: VDM games | starts in CUTER (`>` on the VDM); `RESET` then `GO` boots CP/M from the Tarbell ROM; cpmemu starts `vdm-display.exe` itself |
+| `altair-vdm` | Altair 8800 · **Tarbell 1011D + VDM-1** screen and keyboard + **CUTS** cassette; CUTER in ROM at C000; 48K CP/M 2.2 uses the VDM window as its console (z80pack's VDM machine) | `disks\TARBELL\`: A: CP/M 2.2, B: VDM games; tapes in `tapes\` | starts in CUTER (`>` on the VDM); `RESET` then `GO` boots CP/M from the Tarbell ROM; cpmemu starts `vdm-display.exe` itself |
 | `altair-vdm14` | Altair 8800 · Tarbell 1011D + VDM-1, **no CUTER**, CP/M 1.4 | `disks\TARBELL\`: A: CP/M 1.4, B: VDM games | boots by itself from the Tarbell ROM; answer `HOW MANY DISKS?` with `2` |
 | `altair63k` | Altair 8800, 63 K build · 88-DCDD | `disks\DCDD\` | `GO FF00` (CDBL direct) |
 | `altair8mb` | Altair 8800, 56 K CP/M for the FDC+ **8 MB drive** · 88-DCDD (8 MB on A:/B:, floppy on C:) | `disks\DCDD\` | `GO F800` (ALTMON) then `*BOOT`; prompt is `A0>` |
@@ -656,6 +656,37 @@ MON> TARBELL UNMOUNT B              unmount
 Mounts persist in the profile's `TARBELL.disks.cnf` (`TARBELL14.disks.cnf`
 for `altair-vdm14`), as for the CFDC below. Only one disk controller is
 on at a time: FIF, DCDD, CFDC and TARBELL (the last one enabled wins).
+
+### CUTS cassette tapes
+
+The Processor Technology **CUTS** (`CUTS = on`) is a cassette interface
+with two tape units, the tapes CUTER's GET, SAVE, XEQ and CAT use. Its
+two ports are status/control and data (`CUTS_PORT`, factory FA; the
+`altair-vdm` profile puts it at 06/07, clear of the Tarbell). Tapes are
+**Solace .SVT** files, the byte stream the card would read off the tape
+(no audio); a bare name is looked for in `CUTS_TAPES`, by default the
+`tapes` folder beside cpmemu. The recorders are worked from `MON>`:
+
+```
+MON> TAPE                    both units: tape, position, motor, PLAY or REC
+MON> TAPE 1 NEW mytape       a new blank tape, tapes\mytape.svt
+MON> TAPE 1 RECORD           press REC (TAPE 1 PLAY releases it)
+CUTER> SAVE NAME 1000 1FFF   write memory to tape 1
+MON> TAPE 1 PLAY             then TAPE 1 REWIND
+CUTER> GET NAME              read it back; CAT lists a tape
+```
+
+The tape moves at its real speed, 1200 bps or 300 bps (CUTER's `SET
+TAPE 1`), in emulated time: an 8K program takes over a minute, as it
+did. `CUTS_SPEED = fast` hands the program each byte as soon as it has
+read the last. A file recorded at one speed reads as noise at the other.
+A tape recorded on is written back to its file when it is ejected,
+replaced, saved in a snapshot or when cpmemu exits. A tape with a
+`READONLY` line (or a read-only file) is write-protected. Ctrl-@ stops a
+CUTER tape command. Processor Technology's own tapes are kept as .SVT
+files on the Sol-20 archive's Virtual Media page (www.sol20.org); they
+are not shipped, but load as they are. Details:
+[VDM1_CARD.md](VDM1_CARD.md) section 5.
 
 ### Cromemco 16FDC floppy controller
 
@@ -1314,6 +1345,20 @@ Part of the VDM card, on with it unless VDM_KBD = off: a parallel ASCII keyboard
 |-----|--------|---------|---------|
 | `VDM_KBD` | on / off | `on` | The VDM card's parallel keyboard (needs VDM = on). |
 | `VDM_KBD_PORT` | hex 00–FE | `04` | Keyboard status port, even; data is the next port. Stock software expects 04. |
+
+### Processor Technology CUTS cassette
+
+Processor Technology; ports FA-FB.
+Two ports: status / control, then data. Bytes, not sound: tapes are Solace .SVT files, recorded and played with MON&gt; TAPE.
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `CUTS` | on / off | `off` | Install the CUTS cassette interface: two tape units, Solace .SVT tapes. |
+| `CUTS_PORT` | hex 00–FE | `FA` | Status / control port, even; data is the next port. Processor Technology software expects FA; altair-vdm uses 06 (the Tarbell is at F8-FC). |
+| `CUTS_SPEED` | `real` / `fast` | `real` | Tape speed: real 1200 or 300 bps in emulated time, or fast (the next byte as soon as the program has read the last). |
+| `CUTS_TAPE1` | text | none | Tape in unit 1 at start: an .SVT file (a bare name is looked for in CUTS_TAPES), or none. |
+| `CUTS_TAPE2` | text | none | Tape in unit 2 at start (as CUTS_TAPE1). |
+| `CUTS_TAPES` | path (relative to the .cnf) | none | Folder for bare tape names (default: tapes, beside cpmemu). |
 
 ### Cromemco bank select
 

@@ -532,6 +532,7 @@ static int card_installed(const card_desc_t *d, int i) {
     if (!strcmp(id, "VIO"))      return g_config.vio_enabled;
     if (!strcmp(id, "VDM"))      return g_config.vdm_enabled;
     if (!strcmp(id, "VDM_KBD"))  return g_config.vdm_enabled && g_config.vdm_kbd;
+    if (!strcmp(id, "CUTS"))     return g_config.cuts_enabled;
     if (!strcmp(id, "CROMEMCO_BANK")) return g_config.cromemco_bank_enabled;
     if (!strcmp(id, "MMU"))      return g_config.mmu_enabled && !g_config.cromemco_bank_enabled;
     if (!strcmp(id, "RTC"))      return g_config.rtc_enabled;

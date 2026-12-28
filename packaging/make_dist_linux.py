@@ -266,6 +266,7 @@ def main() -> int:
     rom_from, roms = names(man, "Roms")
     prof_from, profs = names(man, "Profiles")
     cart_from, carts = names(man, "Carts")
+    tape_from, tapes = names(man, "Tapes")
     doc_from, docs = names(man, "Docs")
     pm_from, pms = names(man, "ProgramManuals")
     disks_from = REPO / value(psd1_block(man, "Disks"), "From")
@@ -275,6 +276,7 @@ def main() -> int:
     want = [s for s, _ in files] + [s for s, _ in dirs]
     want += [REPO / rom_from / n for n in roms] + [REPO / prof_from / n for n in profs]
     want += [REPO / cart_from / n for n in carts] + [REPO / doc_from / n for n in docs]
+    want += [REPO / tape_from / n for n in tapes]
     want += [REPO / pm_from / n for n in pms]
     want += [disks_from / "FIF/diskmap.json", REPO / "packaging/md2html.py"]
     missing = [str(p.relative_to(REPO)) if p.is_relative_to(REPO) else str(p)
@@ -314,6 +316,8 @@ def main() -> int:
     shutil.copytree(disks_from, stage / "disks", symlinks=False)
     for n in carts:
         shutil.copytree(REPO / cart_from / n, stage / "carts" / n)
+    for n in tapes:
+        put(REPO / tape_from / n, f"tapes/{n}")
     print("Staging docs...")
     for n in docs:
         put(REPO / doc_from / n, f"docs/{n}")

@@ -1,14 +1,15 @@
 # Profile: altair-vdm
 #
 # MITS Altair 8800 with a Processor Technology VDM-1 screen and its
-# parallel keyboard, a Tarbell 1011D floppy controller and CUTER in ROM at
-# C000: z80pack's VDM machine (VDM1_CARD.md). cpmemu starts the VDM window
-# itself:
+# parallel keyboard, a Tarbell 1011D floppy controller, a CUTS cassette
+# interface and CUTER in ROM at C000: z80pack's VDM machine, with CUTS for
+# CUTER's tapes (VDM1_CARD.md). cpmemu starts the VDM window itself:
 #     cpmemu --profile altair-vdm
 # The machine starts in CUTER. RESET then runs the Tarbell boot ROM, which
 # boots CP/M from drive A; CP/M uses the VDM window as its console through
 # CUTER. Drives (disks\TARBELL\, z80pack's disks as they are): A: CP/M 2.2,
-# B: vdm-stuff (the VDM games and their source).
+# B: vdm-stuff (the VDM games and their source). Tapes are Solace .SVT
+# files in tapes\ (MON> TAPE); CUTER's GET, SAVE, XEQ and CAT use them.
 
 #: **************************************************************
 #: * altair-vdm - Altair 8800 with a ProcTech VDM-1 screen
@@ -20,6 +21,10 @@
 #: * Drives: A: CP/M 2.2, B: VDM games
 #: *   A> B:LIFE         (the game of Life)
 #: * CUTER's cursor keys: ^W up, ^Z down, ^A left, ^S right, ^N home
+#: * Tapes (CUTS): at MON>  TAPE 1 NEW mytape   then  TAPE 1 RECORD
+#: *   CUTER> SAVE NAME 1000 1FFF    saves memory to tape 1
+#: *   MON> TAPE 1 PLAY  and  TAPE 1 REWIND,  then  CUTER> GET NAME
+#: *   CUTER> CAT  lists a tape;  <Ctrl>@ stops a tape command
 #: * CP/M 1.4 is the altair-vdm14 profile (it needs no CUTER).
 #: * To return to the MON> prompt press: <Ctrl>\  (cpmemu window)
 #: * To exit CPMEMU type QUIT at MON>
@@ -30,7 +35,7 @@
 #: * WELCOME at MON> shows this text again.
 #: **************************************************************
 
-ROM       = ../rom/cuter-mits.hex
+ROM       = ../rom/cuter-vdm.hex     # CUTER for the VDM, with CUTS at 06/07
 CPU_SPEED = 2
 AUTOSTART = C000
 
@@ -40,8 +45,15 @@ FIF     = off       # port FD         - IMSAI FIF disk (internal | fdcserver | o
 TARBELL = on        # ports F8-FC     - Tarbell 1011D floppy (boot ROM at 0000)
 VDM     = on        # CC00-CFFF, C8   - ProcTech VDM-1 (+ keyboard 04-05)
 #> vdm-display.exe 13759
+CUTS    = on        # ports 06-07     - ProcTech CUTS cassette (2 units)
 CPA     = on        # port FF         - the sense switches CUTER reads
 SWITCHES = 00       # CUTER: VDM screen out, VDM keyboard in
+
+# CUTS: off FA/FB, which sit inside the Tarbell's F8-FC (VDM1_CARD.md 5.3).
+CUTS_PORT  = 06
+CUTS_SPEED = real   # 1200 or 300 bps as it was; fast skips the wait
+CUTS_TAPE1 = none
+CUTS_TAPE2 = none
 
 # VDM window: where vdm-display listens, and start it with cpmemu.
 VDM_HOST      = 127.0.0.1

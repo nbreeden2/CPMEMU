@@ -16,6 +16,7 @@
 #include "disk_activity.h"
 #include "disk_timing.h"
 #include "speed_meter.h"
+#include "proctec_cuts.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -129,6 +130,14 @@ static char *m_disk_disks_root (const char *p, int pl, char *e, size_t es);
 static char *m_disk_timing_get (const char *p, int pl, char *e, size_t es);
 static char *m_disk_timing_set (const char *p, int pl, char *e, size_t es);
 static char *m_disk_activity   (const char *p, int pl, char *e, size_t es);
+static char *m_tape_state      (const char *p, int pl, char *e, size_t es);
+static char *m_tape_load       (const char *p, int pl, char *e, size_t es);
+static char *m_tape_new        (const char *p, int pl, char *e, size_t es);
+static char *m_tape_eject      (const char *p, int pl, char *e, size_t es);
+static char *m_tape_rewind     (const char *p, int pl, char *e, size_t es);
+static char *m_tape_pos        (const char *p, int pl, char *e, size_t es);
+static char *m_tape_play       (const char *p, int pl, char *e, size_t es);
+static char *m_tape_record     (const char *p, int pl, char *e, size_t es);
 
 static const struct {
     const char *name;
@@ -163,6 +172,14 @@ static const struct {
     {"disk.timing.get",     m_disk_timing_get},
     {"disk.timing.set",     m_disk_timing_set},
     {"disk.activity",       m_disk_activity},
+    {"tape.state",          m_tape_state},
+    {"tape.load",           m_tape_load},
+    {"tape.new",            m_tape_new},
+    {"tape.eject",          m_tape_eject},
+    {"tape.rewind",         m_tape_rewind},
+    {"tape.pos",            m_tape_pos},
+    {"tape.play",           m_tape_play},
+    {"tape.record",         m_tape_record},
     {NULL, NULL}
 };
 
@@ -1239,6 +1256,70 @@ static char *m_disk_timing_set(const char *p, int pl, char *e, size_t es) {
     }
     return m_disk_timing_get(p, pl, e, es);
 }
+
+/* ----- CUTS cassette units (VDM1_CARD.md 5.5) --------------------------- */
+
+/* {"speed":1200,"fast":false,"status":"A7","units":[{"unit":1,"file":...,
+ * "path":...,"pos":s,"length":s,"motor":b,"record":b,"changed":b,
+ * "readonly":b}, ...]} - file and path are null with no tape. */
+static char *m_tape_state(const char *p, int pl, char *e, size_t es) {
+    (void)p; (void)pl;
+    if (!cuts_installed()) { snprintf(e, es, "no CUTS card (CUTS = off)"); return NULL; }
+    size_t cap = 600 + 4 * 2 * (2 * MAX_PATH + 4);
+    char *out = (char *)malloc(cap);
+    if (!out) { snprintf(e, es, "oom"); return NULL; }
+    int o = snprintf(out, cap, "{\"speed\":%d,\"fast\":%s,\"status\":\"%02X\",\"units\":[",
+                     cuts_speed300() ? 300 : 1200, cuts_fast() ? "true" : "false",
+                     cuts_status_byte());
+    for (int u = 1; u <= CUTS_UNITS; u++) {
+        cuts_info_t in;
+        cuts_info(u, &in);
+        char nm[2 * MAX_PATH + 4], pa[2 * MAX_PATH + 4];
+        if (in.name) { json_escape(in.name, nm, sizeof nm); json_escape(in.path, pa, sizeof pa); }
+        o += snprintf(out + o, cap - (size_t)o,
+                      "%s{\"unit\":%d,\"file\":%s%s%s,\"path\":%s%s%s,\"pos\":%.3f,"
+                      "\"length\":%.3f,\"motor\":%s,\"record\":%s,\"changed\":%s,"
+                      "\"readonly\":%s}",
+                      u > 1 ? "," : "", u,
+                      in.name ? "\"" : "", in.name ? nm : "null", in.name ? "\"" : "",
+                      in.name ? "\"" : "", in.name ? pa : "null", in.name ? "\"" : "",
+                      in.pos_s, in.len_s, in.motor ? "true" : "false",
+                      in.rec ? "true" : "false", in.changed ? "true" : "false",
+                      in.readonly ? "true" : "false");
+    }
+    snprintf(out + o, cap - (size_t)o, "]}");
+    return out;
+}
+
+/* {"unit":1, ...}: run one recorder operation, then return tape.state. */
+static char *tape_op(const char *p, int pl, char *e, size_t es, const char *op,
+                     const char *argkey) {
+    long unit = 0;
+    if (!js_get_int(p, pl, "unit", &unit)) { snprintf(e, es, "unit (1 or 2) required"); return NULL; }
+    char arg[2 * MAX_PATH] = "";
+    if (argkey && !strcmp(argkey, "secs")) {
+        int v = js_find_key(p, 0, pl, "secs");
+        if (v < 0) { snprintf(e, es, "secs required"); return NULL; }
+        int k = 0;
+        while (v < pl && k < 40 && (isdigit((unsigned char)p[v]) || p[v] == '.' ||
+                                    p[v] == '-' || p[v] == 'e' || p[v] == 'E' || p[v] == '+'))
+            arg[k++] = p[v++];
+        arg[k] = 0;
+    } else if (argkey && !js_get_str(p, pl, argkey, arg, (int)sizeof arg)) {
+        snprintf(e, es, "%s required", argkey);
+        return NULL;
+    }
+    if (cuts_tape_op((int)unit, op, arg, e, es) != 0) return NULL;
+    return m_tape_state(p, pl, e, es);
+}
+
+static char *m_tape_load  (const char *p, int pl, char *e, size_t es) { return tape_op(p, pl, e, es, "LOAD", "file"); }
+static char *m_tape_new   (const char *p, int pl, char *e, size_t es) { return tape_op(p, pl, e, es, "NEW", "file"); }
+static char *m_tape_eject (const char *p, int pl, char *e, size_t es) { return tape_op(p, pl, e, es, "EJECT", NULL); }
+static char *m_tape_rewind(const char *p, int pl, char *e, size_t es) { return tape_op(p, pl, e, es, "REWIND", NULL); }
+static char *m_tape_pos   (const char *p, int pl, char *e, size_t es) { return tape_op(p, pl, e, es, "POS", "secs"); }
+static char *m_tape_play  (const char *p, int pl, char *e, size_t es) { return tape_op(p, pl, e, es, "PLAY", NULL); }
+static char *m_tape_record(const char *p, int pl, char *e, size_t es) { return tape_op(p, pl, e, es, "RECORD", NULL); }
 
 /* {"n":16} -> the newest n (max 256) accesses, oldest first. */
 static char *m_disk_activity(const char *p, int pl, char *e, size_t es) {

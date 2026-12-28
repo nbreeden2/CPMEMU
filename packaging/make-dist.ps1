@@ -96,6 +96,9 @@ if (-not (Test-Path $disksFrom)) {
 foreach ($n in $Man.Carts.Names) {
     if (-not (Test-Path (Src "$($Man.Carts.From)/$n"))) { $missing.Add("$($Man.Carts.From)/$n") }
 }
+foreach ($n in $Man.Tapes.Names) {
+    if (-not (Test-Path (Src "$($Man.Tapes.From)/$n"))) { $missing.Add("$($Man.Tapes.From)/$n") }
+}
 foreach ($n in $Man.Docs.Names) {
     if (-not (Test-Path (Src "$($Man.Docs.From)/$n"))) { $missing.Add("$($Man.Docs.From)/$n") }
 }
@@ -250,6 +253,9 @@ foreach ($n in $Man.Carts.Names) {
     Copy-Item -LiteralPath (Src "$($Man.Carts.From)/$n") -Destination (Dst "carts/$n") -Recurse -Force
     $copied++
 }
+
+# --- Tapes -----------------------------------------------------------------
+foreach ($n in $Man.Tapes.Names) { Copy-One (Src "$($Man.Tapes.From)/$n") (Dst "tapes/$n") }
 
 # --- Docs ------------------------------------------------------------------
 Write-Host "Staging docs..."

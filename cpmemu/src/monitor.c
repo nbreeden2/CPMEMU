@@ -16,6 +16,7 @@
 #include "dcdd.h"
 #include "cromemco_fdc_card.h"
 #include "tarbell.h"
+#include "proctec_cuts.h"
 #include "fif_local_glue.h"
 #include "disk_activity.h"
 #include "disk_timing.h"
@@ -2522,6 +2523,60 @@ static int wrap_dcdd   (const char *p) { cmd_dcdd(p);       return MON_CONTINUE;
 static int wrap_fif    (const char *p) { cmd_fif(p);        return MON_CONTINUE; }
 static int wrap_cfdc   (const char *p) { cmd_cfdc(p);       return MON_CONTINUE; }
 static int wrap_tarbell(const char *p) { cmd_tarbell(p);    return MON_CONTINUE; }
+
+/* MON> TAPE - the CUTS card's two cassette recorders (VDM1_CARD.md 5.5). */
+static void tape_show_unit(int unit) {
+    cuts_info_t in;
+    cuts_info(unit, &in);
+    if (!in.name) {
+        mon_printf("  unit %d: empty%s\r\n", unit, in.motor ? "  motor on" : "");
+        return;
+    }
+    mon_printf("  unit %d: %s  %.1f s of %.1f s  motor %s  %s%s%s\r\n", unit,
+               in.name, in.pos_s, in.len_s, in.motor ? "on " : "off",
+               in.rec ? "REC" : "PLAY", in.changed ? "  changed" : "",
+               in.readonly ? "  write-protected" : "");
+}
+
+static void cmd_tape(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p == 0) {
+        const char *dir = cuts_tapes_dir();
+        if (dir) mon_printf("  tapes dir=%s\r\n", dir);
+        for (int u = 1; u <= CUTS_UNITS; u++) tape_show_unit(u);
+        mon_printf("  speed %d bps%s, UART status %02X\r\n",
+                   cuts_speed300() ? 300 : 1200, cuts_fast() ? " (fast)" : " (real)",
+                   cuts_status_byte());
+        return;
+    }
+    if ((*p != '1' && *p != '2') || (p[1] && p[1] != ' ' && p[1] != '\t')) {
+        mon_puts("usage: TAPE [1|2 LOAD file | NEW file | EJECT | REWIND | POS secs | PLAY | RECORD]\r\n");
+        return;
+    }
+    int unit = *p++ - '0';
+    while (*p == ' ' || *p == '\t') p++;
+    if (!*p) { tape_show_unit(unit); return; }
+    char op[16];
+    int n = 0;
+    while (*p && *p != ' ' && *p != '\t' && n < (int)sizeof op - 1)
+        op[n++] = (char)toupper((unsigned char)*p++);
+    op[n] = 0;
+    while (*p == ' ' || *p == '\t') p++;
+    char arg[512];
+    int an = 0;
+    while (*p && an < (int)sizeof arg - 1) arg[an++] = *p++;
+    while (an > 0 && (arg[an-1] == ' ' || arg[an-1] == '\t' || arg[an-1] == '\r' ||
+                      arg[an-1] == '\n')) an--;
+    arg[an] = 0;
+    char err[700];
+    if (cuts_tape_op(unit, op, arg, err, sizeof err) != 0) {
+        mon_printf("TAPE %s failed: %s\r\n", op, err);
+        return;
+    }
+    tape_show_unit(unit);
+}
+
+static int wrap_tape(const char *p) { cmd_tape(p); return MON_CONTINUE; }
 static int wrap_apu    (const char *p) { cmd_apu(p);        return MON_CONTINUE; }
 
 /* DISK [n] - the disk activity record (DISK_DISPLAY.md section 11): each
@@ -2565,6 +2620,7 @@ static int wrap_timing(const char *p) {
 static int avail_dcdd(void)         { return g_config.dcdd_enabled; }
 static int avail_cfdc(void)         { return g_config.cfdc_enabled; }
 static int avail_tarbell(void)      { return g_config.tarbell_enabled; }
+static int avail_cuts(void)         { return g_config.cuts_enabled; }
 static int avail_disk(void)         { return da_any_registered(); }
 static int avail_fif_internal(void) {
     return g_config.fif_enabled &&
@@ -2658,6 +2714,7 @@ static const cmd_entry_t CMDS[] = {
     { "DCDD",     2, wrap_dcdd,      "DCDD [DIR | letter | MOUNT x file | UNMOUNT x]", "list images / show / mount / unmount DCDD drives", G_SYS, avail_dcdd },
     { "FIF",      3, wrap_fif,       "FIF [DIR | letter | MOUNT x file | UNMOUNT x]",  "list images / show / mount / unmount FIF drives",  G_SYS, avail_fif_internal },
     { "CFDC",     2, wrap_cfdc,      "CFDC [DIR | letter | MOUNT x file | UNMOUNT x]", "list images / show / mount / unmount 16FDC drives", G_SYS, avail_cfdc },
+    { "TAPE",     3, wrap_tape,      "TAPE [n LOAD f | NEW f | EJECT | REWIND | POS s | PLAY | RECORD]", "the CUTS cassette units: show, load, record, wind", G_SYS, avail_cuts },
     { "TARBELL",  3, wrap_tarbell,   "TARBELL [DIR | letter | MOUNT x file | UNMOUNT x]", "list images / show / mount / unmount Tarbell drives", G_SYS, avail_tarbell },
     { "DISK",     4, wrap_disk,      "DISK [n]",                               "disk drives, totals and the last n (16) accesses", G_SYS, avail_disk },
     { "TIMING",   2, wrap_timing,    "TIMING [ON|OFF]",                        "real-drive disk timing for the FIF: show, or switch it", G_SYS, avail_disk },

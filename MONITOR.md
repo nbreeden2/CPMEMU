@@ -1816,6 +1816,45 @@ MON> TARBELL
   drive D: <unmounted>
 ```
 
+#### `TAPE` - CUTS cassette tapes
+
+```
+TAPE                       both units: tape, position, motor, PLAY or REC
+TAPE n                     one unit (n = 1 or 2)
+TAPE n LOAD <file>         put a tape in unit n, rewound
+TAPE n NEW <file>          put a new blank tape in unit n (the file must not exist)
+TAPE n EJECT               take the tape out (written back if recorded on)
+TAPE n REWIND              wind to the start
+TAPE n POS <secs>          wind to a time, in seconds
+TAPE n PLAY                the recorder's PLAY button (releases REC)
+TAPE n RECORD              the REC button (refused for a write-protected tape)
+```
+
+The two recorders on the Processor Technology CUTS card of the
+`altair-vdm` profile. The shortest form is `TAP`. **Only appears in
+`HELP` and is accepted when the card is enabled** (`CUTS = on`).
+
+A `<file>` without a folder is looked for in `CUTS_TAPES` (by default
+the `tapes` folder beside cpmemu), and `.svt` is added when it has no
+extension. The tape moves only while the card has that unit's motor on;
+`REWIND` and `POS` wind it by hand. With REC pressed and the motor on,
+the tape that passes the head is recorded over. A tape recorded on is
+written back to its file on `EJECT`, on the next `LOAD`/`NEW`, in a
+snapshot and when cpmemu exits. The speed line shows the card's speed
+latch, which CUTER sets only while a tape runs.
+
+```
+MON> TAPE 1 NEW mytape
+  unit 1: mytape  0.0 s of 0.0 s  motor off  PLAY
+MON> TAPE 1 RECORD
+  unit 1: mytape  0.0 s of 0.0 s  motor off  REC
+MON> TAPE
+  tapes dir=...\tapes
+  unit 1: mytape  8.7 s of 8.7 s  motor off  REC  changed
+  unit 2: empty
+  speed 1200 bps (real), UART status A7
+```
+
 #### `SAVE` / `RESTORE` — snapshot CPU + RAM to/from a folder
 
 ```
@@ -2157,6 +2196,7 @@ command never runs.
 | `DCDD` | `[DC]` | `DC`, `DC DIR`, `DC x`, `DC MOUNT x file`, `DC UNMOUNT x` | DCDD floppy list-images / mount / unmount / status (shown only when the DCDD card is enabled) |
 | `FIF` | `[FIF]` | `FIF`, `FIF DIR`, `FIF x`, `FIF MOUNT x file`, `FIF UNMOUNT x` | Internal FIF disk list-images / mount / unmount / status (shown only when `FIF = internal`) |
 | `CFDC` | `[CF]` | `CFDC`, `CFDC DIR`, `CFDC x`, `CFDC MOUNT x file`, `CFDC UNMOUNT x` | Cromemco 16FDC list-images / mount / unmount / status; persists to `CFDC.disks.cnf` (shown only when `CFDC = on`) |
+| `TAPE` | `[TAP]` | `TAP`, `TAP n`, `TAP n LOAD file`, `TAP n NEW file`, `TAP n EJECT`, `TAP n REWIND`, `TAP n POS s`, `TAP n PLAY`, `TAP n RECORD` | CUTS cassette units: show / load / record / wind (shown only when `CUTS = on`) |
 | `TARBELL` | `[TAR]` | `TAR`, `TAR DIR`, `TAR x`, `TAR MOUNT x file`, `TAR UNMOUNT x` | Tarbell 1011D list-images / mount / unmount / status; persists to `TARBELL.disks.cnf` (shown only when `TARBELL = on`) |
 | `DISK` | `[DISK]` | `DISK`, `DISK n` | Disk controllers' drives, head positions, the last n (16) sector accesses and totals |
 | `TIMING` | `[TI]` | `TI`, `TI ON`, `TI OFF` | Show / switch real-drive disk timing (IMSAI FIF with `FIF = internal` only) |
