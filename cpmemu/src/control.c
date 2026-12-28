@@ -9,6 +9,7 @@
 #include "config.h"
 #include "dazzler.h"
 #include "imsai_vio.h"
+#include "proctec_vdm.h"
 #include "monitor.h"
 #include "snapshot.h"
 #include "machine.h"
@@ -120,6 +121,7 @@ static char *m_bp_list         (const char *p, int pl, char *e, size_t es);
 static char *m_console_input   (const char *p, int pl, char *e, size_t es);
 static char *m_dazzler_state   (const char *p, int pl, char *e, size_t es);
 static char *m_vio_state       (const char *p, int pl, char *e, size_t es);
+static char *m_vdm_state       (const char *p, int pl, char *e, size_t es);
 static char *m_events_subscribe(const char *p, int pl, char *e, size_t es);
 static char *m_events_unsubscribe(const char *p, int pl, char *e, size_t es);
 static char *m_emulator_version(const char *p, int pl, char *e, size_t es);
@@ -162,6 +164,7 @@ static const struct {
     {"console.input",       m_console_input},
     {"dazzler.state",       m_dazzler_state},
     {"vio.state",           m_vio_state},
+    {"vdm.state",           m_vdm_state},
     {"events.subscribe",    m_events_subscribe},
     {"events.unsubscribe",  m_events_unsubscribe},
     {"emulator.version",    m_emulator_version},
@@ -1069,6 +1072,30 @@ static char *m_vio_state(const char *p, int pl, char *e, size_t es) {
         (unsigned)g_mem[(uint16_t)(base + 0x781)]);
     static const char hex[] = "0123456789abcdef";
     for (int i = 0; i < 2048; i++) {
+        uint8_t b = g_mem[(uint16_t)(base + i)];
+        out[off++] = hex[b >> 4];
+        out[off++] = hex[b & 0xF];
+    }
+    off += snprintf(out + off, cap - off, "\"}");
+    return out;
+}
+
+/* The VDM-1's 1K of screen RAM with the port byte (F high nibble, B low)
+ * and the switches as proctec_vdm_switches() packs them, for the MCP
+ * tools vdm_text and vdm_screenshot. */
+static char *m_vdm_state(const char *p, int pl, char *e, size_t es) {
+    (void)p; (void)pl;
+    if (!proctec_vdm_installed()) { snprintf(e, es, "no VDM-1 card fitted (VDM = on)"); return NULL; }
+    uint16_t base = proctec_vdm_base();
+    size_t cap = 1024 * 2 + 128;
+    char *out = (char *)malloc(cap);
+    if (!out) { snprintf(e, es, "oom"); return NULL; }
+    int off = snprintf(out, cap,
+        "{\"base\":%u,\"port\":%u,\"port_byte\":%u,\"switches\":%u,\"ram\":\"",
+        (unsigned)base, (unsigned)proctec_vdm_port(),
+        (unsigned)proctec_vdm_port_byte(), (unsigned)proctec_vdm_switches());
+    static const char hex[] = "0123456789abcdef";
+    for (int i = 0; i < 1024; i++) {
         uint8_t b = g_mem[(uint16_t)(base + i)];
         out[off++] = hex[b >> 4];
         out[off++] = hex[b & 0xF];

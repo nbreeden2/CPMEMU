@@ -1598,6 +1598,166 @@ async def vio_screenshot(scale: int = 1) -> Image:
     return Image(data=png, format="png")
 
 
+# ---- ProcTech VDM-1 (VDM1_CARD.md) -------------------------------------
+# Like the VIO: the 1K screen is in cpmemu's memory (CC00 by default), so
+# the bridge draws it from vdm.state with vdm-display's own character
+# ROMs, by the same rules as vdm-display (and tests/vdm/vdm_picture.py).
+
+_VDM_CHARSET_H = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              "..", "..", "vdm-display", "src", "vdm_charset.h")
+_vdm_cs = None
+_VDM_VIDEO = ("normal", "reverse", "off", "off")
+_VDM_CURSOR = ("steady", "blink", "off", "off")
+_VDM_CONTROL = ("show", "show-crvt", "blank-crvt", "cursor-only")
+_VDM_ROM = ("6574", "6575", "6576", "6576")
+
+
+def _vdm_charset():
+    """3 ROMs (6574, 6575, 6576) x 128 glyphs x 12 rows; bit 6 of each
+    row byte is the leftmost of the 7 glyph dots."""
+    global _vdm_cs
+    if _vdm_cs is None:
+        rows = re.findall(r"\{ (0x[0-9A-Fa-f]{2}(?:, 0x[0-9A-Fa-f]{2}){11}) \}",
+                          open(_VDM_CHARSET_H, encoding="utf-8").read())
+        if len(rows) != 384:
+            raise RuntimeError(f"{_VDM_CHARSET_H}: found {len(rows)} glyphs, want 384")
+        rows = [[int(v, 16) for v in r.split(", ")] for r in rows]
+        _vdm_cs = [rows[i * 128:(i + 1) * 128] for i in range(3)]
+    return _vdm_cs
+
+
+def _vdm_screen(state: dict):
+    """The 16 screen rows top to bottom. A row under the window shade is
+    None; otherwise (memory line, [(code, bit7, glyph shown, blank) x
+    64]); a blank cell is dark, bit 7 or not.
+    Row y >= F shows memory line (B + y - F) mod 16 (F, B = the port
+    byte's high and low nibbles). With the control switch off 'show', a
+    CR blanks the rest of its line and a VT the rest of the screen, from
+    the next cell; 'blank-crvt' hides every control character's glyph,
+    'cursor-only' every glyph."""
+    ram = bytes.fromhex(state.get("ram", ""))
+    ram = ram + bytes(1024 - len(ram))
+    sw = int(state.get("switches", 0))
+    ctl = (sw >> 4) & 3
+    pb = int(state.get("port_byte", 0)) & 0xFF
+    f, b = pb >> 4, pb & 15
+    rows, vt_seen = [], False
+    for y in range(16):
+        if y < f:
+            rows.append(None)
+            continue
+        line = (b + y - f) % 16
+        blank, cells = vt_seen, []
+        for x in range(64):
+            byte = ram[line * 64 + x]
+            code = byte & 0x7F
+            is_ctrl = (code & 0x60) == 0
+            shown = not blank and not (ctl == 3 or (ctl == 2 and is_ctrl))
+            cells.append((code, byte >> 7, shown, blank))
+            if ctl != 0 and is_ctrl:
+                if code == 0x0D:
+                    blank = True
+                elif code == 0x0B:
+                    blank = vt_seen = True
+        rows.append((line, cells))
+    return rows
+
+
+@mcp.tool()
+async def vdm_text() -> dict:
+    """Read the Processor Technology VDM-1 screen as text: 16 strings of
+    up to 64 characters, top to bottom as the screen shows them (the
+    port byte's start line and window shade applied, so a scrolled
+    screen reads in order). Printable characters come out as themselves;
+    a control character's glyph is '#' (or ' ' if hidden by the control
+    switch); a row under the window shade, or blanked by a CR or VT, is
+    empty. 'memory_lines' gives the memory line (0-15) each screen row
+    shows (-1 under the shade). 'marked' lists the (row, col) of
+    characters with bit 7 set - shown inverted, which is how CUTER and
+    most VDM software draw the cursor, unless the cursor switch is off.
+    Also returns the port byte and the switches. Needs VDM = on in the
+    running profile. For the picture, use vdm_screenshot."""
+    await ensure_connected()
+    state = await client.rpc("vdm.state")
+    sw = int(state.get("switches", 0))
+    pb = int(state.get("port_byte", 0)) & 0xFF
+    cs = _vdm_charset()[min((sw >> 6) & 3, 2)]
+    video = _VDM_VIDEO[sw & 3]
+    lines, mem_lines, marked = [], [], []
+    for y, row in enumerate(_vdm_screen(state)):
+        if row is None:
+            lines.append("")
+            mem_lines.append(-1)
+            continue
+        line, cells = row
+        mem_lines.append(line)
+        out = []
+        for x, (code, bit7, shown, _) in enumerate(cells):
+            if bit7:
+                marked.append([y, x])
+            if video == "off" or not shown:
+                out.append(" ")
+            elif 0x20 <= code < 0x7F:
+                out.append(chr(code))
+            else:
+                out.append("#" if any(cs[code]) else " ")
+        lines.append("".join(out).rstrip())
+    return {
+        "port_byte": f"{pb:02X}",
+        "start_line": pb & 15,
+        "shade_rows": pb >> 4,
+        "video": video,
+        "cursor": _VDM_CURSOR[(sw >> 2) & 3],
+        "control": _VDM_CONTROL[(sw >> 4) & 3],
+        "charset": _VDM_ROM[(sw >> 6) & 3],
+        "memory_lines": mem_lines,
+        "marked": marked,
+        "text": lines,
+    }
+
+
+@mcp.tool()
+async def vdm_screenshot(scale: int = 1) -> Image:
+    """Render the Processor Technology VDM-1 screen as a PNG and return it
+    as an image in the conversation. The picture is 576 x 416: 64 x 16
+    cells of 9 x 13 dots (7 x 12 glyph dots), each scan line drawn twice
+    so the shape is near the TV's 4:3. White on dark grey, as
+    vdm-display's default; the switches apply (reverse video, video off
+    = black, the bit-7 cursor inverted in its on phase, CR/VT blanking).
+    Rows under the window shade are blank (background colour). Drawn from cpmemu's memory, so
+    vdm-display need not be running. `scale` is a nearest-neighbour
+    multiplier. Needs VDM = on."""
+    await ensure_connected()
+    state = await client.rpc("vdm.state")
+    sw = int(state.get("switches", 0))
+    W, H = 576, 416
+    fg, bg = b"\xff\xff\xff\xff", b"\x30\x30\x30\xff"
+    if _VDM_VIDEO[sw & 3] == "reverse":
+        fg, bg = bg, fg
+    if _VDM_VIDEO[sw & 3] == "off":
+        out = bytearray(b"\x00\x00\x00\xff" * (W * H))
+    else:
+        out = bytearray(bg * (W * H))
+        cs = _vdm_charset()[min((sw >> 6) & 3, 2)]
+        inv_on = _VDM_CURSOR[(sw >> 2) & 3] != "off"
+        for y, row in enumerate(_vdm_screen(state)):
+            if row is None:
+                continue
+            for x, (code, bit7, shown, blank) in enumerate(row[1]):
+                inv = bit7 and inv_on and not blank
+                for sy in range(13):
+                    bits = cs[code][sy - 1] if (shown and sy) else 0
+                    line = bytearray()
+                    for sx in range(9):
+                        d = sx < 7 and (bits >> (6 - sx)) & 1 == 1
+                        line += fg if (d ^ inv) else bg
+                    for yy in range(2):
+                        pos = ((y * 13 + sy) * 2 + yy) * W * 4 + x * 9 * 4
+                        out[pos:pos + 36] = line
+    png = _encode_png(W, H, bytes(out), scale=max(1, int(scale)))
+    return Image(data=png, format="png")
+
+
 @mcp.tool()
 async def tek_screenshot(timeout_s: float = 8.0) -> Image:
     """Capture the current tek-display storage-tube screen as a PNG and

@@ -32,6 +32,7 @@ first-class function calls:
 | `disk_activity` | disk access totals and the newest n sector accesses |
 | `dazzler_snapshot`, `dazzler_screenshot` | grab a framebuffer (raw or rendered PNG) for visual tests |
 | `vio_text`, `vio_screenshot` | the IMSAI VIO screen as text (rows, mode, firmware cursor, reversed cells) or as a PNG; drawn from cpmemu's memory, so vio-display need not run |
+| `vdm_text`, `vdm_screenshot` | the ProcTech VDM-1 screen as text (16 rows in screen order with the scroll and window shade applied, the switches, the bit-7 cursor cells) or as a PNG; drawn from cpmemu's memory, so vdm-display need not run |
 | `tek_screenshot` | the tek-display storage tube as a PNG |
 | `monitor_state`, `monitor_break`, `monitor_command`, `monitor_exit` | streaming MON> session — see [MON> sessions](#mon-sessions) below |
 | `emulator_version` | meta / health check |

@@ -24,7 +24,7 @@ Newest first.
     they come: A: CP/M, B: games (PACMAN, ALIENS, CRAWL ...), C: VBASIC
     and its games, D: IMDOS 2.02. LICENSES\IMSAI.txt (new) says what is
     IMSAI's and where the disks come from.
-  - Processor Technology VDM-1 card (VDM1_CARD.md), first part:
+  - Processor Technology VDM-1 card (VDM1_CARD.md):
     VDM = on fits the board's 1K screen memory at CC00 (VDM_BASE) and
     its port at C8 (VDM_PORT; the board answers C8-CB). The port takes
     the scroll byte and reads the two status bits, STATUS (0.375 s
@@ -73,6 +73,9 @@ Newest first.
     snapshot and at exit. altair-vdm has the CUTS at 06/07 and CUTER
     built for it (rom\cuter-vdm.hex, with its source cuter-vdm.asm), so
     CUTER's SAVE, GET, XEQ and CAT work.
+  - The control port has vdm.state: the VDM's screen memory, its
+    scroll byte and its switches.
+  - docs\VDM1_CARD.md (new) and a VDM-1 section in GUIDE.md section 7.
   - docs\VIO_CARD.md (new) and a VIO section in GUIDE.md section 7. The
     profile editor lists the VIO with the graphics cards. MON> LOG VIO
     shows vio-display's log.

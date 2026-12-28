@@ -1,7 +1,7 @@
 # Processor Technology VDM-1 Video Card - Spec and Design
 
-Status: **phases 1 (card core), 2 (vdm-display), 3 (keyboard), 4
-(the machine) and 5 (CUTS) done** (2026-12-28): `cpmemu/src/proctec_vdm.c`,
+Status: **all six phases done** (2026-12-28): card core, vdm-display,
+keyboard, the machine, CUTS and the MCP tools: `cpmemu/src/proctec_vdm.c`,
 `cpmemu/src/tarbell.c`, `cpmemu/src/proctec_cuts.c`, `vdm-display/`,
 `rom/cuter-vdm.asm`, keys `VDM`, `VDM_BASE`,
 `VDM_PORT`, `VDM_VIDEO`, `VDM_CURSOR`, `VDM_CONTROL`, `VDM_CHARSET`,
@@ -10,8 +10,9 @@ Status: **phases 1 (card core), 2 (vdm-display), 3 (keyboard), 4
 `TARBELL_DRIVE_A..D`, `CUTS`, `CUTS_PORT`, `CUTS_SPEED`,
 `CUTS_TAPE1`, `CUTS_TAPE2`, `CUTS_TAPES`, profiles `altair-vdm` and
 `altair-vdm14`, tests `cpmemu/tests/vdm/vdm_core.py`, `vdm_picture.py`,
-`vdm_keys.py`, `vdm_boot.py` and `cuts_tape.py`. Phase 6 is not
-started. The
+`vdm_keys.py`, `vdm_boot.py`, `cuts_tape.py` and `vdm_mcp.py`; the
+control-port method `vdm.state` and the MCP tools `vdm_text` and
+`vdm_screenshot`. The
 doc also covers a second card the VDM machine wants, the **CUTS
 cassette interface** (section 5). Neil answered the questions in
 section 13 on 2026-12-28; the choices they settle are now marked
@@ -962,10 +963,23 @@ Tarbell is still needed beside it (a cassette cannot boot CP/M).
    tape (`H` + `F` with an Intel .HEX), CAT and Ctrl-@, CUTS_TAPE1, the
    written-back .SVT, NEW/LOAD/RECORD refusals, RESET stopping the motor
    and a snapshot keeping tape and position.
-6. **Finish.** A `vdm.state` control-port method, the MCP tools
+6. **Finish. Done 2026-12-28.** A `vdm.state` control-port method, the MCP tools
    `vdm_text` and `vdm_screenshot`, `tests/vdm/vdm_mcp.py` (text, a save
    and restore round trip, the screenshot against vdm-display's own
    picture), and the docs: GUIDE.md, COMPANIONS.md, the mcp-bridge
    README, the profile editor, Appendix B (port 13759), CUTS and the
    tape commands in GUIDE.md and MONITOR.md, and VDM1_CARD.md in the
    package's `docs\`.
+   As built: `vdm.state` returns `base`, `port`, `port_byte`,
+   `switches` (packed as in the MODE message) and `ram` (1K as hex).
+   `vdm_text` gives the 16 rows in screen order (start line and window
+   shade applied, CR/VT blanking and the control switch too), the
+   memory line behind each row, the bit-7 cells as `marked`, and the
+   switches by name. `vdm_screenshot` is 576 x 416 (vdm-display's
+   576 x 208 with each scan drawn twice). `vdm_mcp.py` boots altair-vdm
+   to CP/M, runs DIR twice so the screen scrolls and checks the text
+   reads in order with the cursor on the B> row; saves, scribbles on
+   the screen and port byte, restores; and compares a poked screen
+   (shade, start line, control characters, bit 7) with vdm-display's
+   dump dot for dot. The profile editor needed nothing new. The tape
+   (CUTS) has control-port methods but no MCP tools.

@@ -871,6 +871,44 @@ cpmemu with a message. The ready profile does it all:
 
 Deep dive: [VIO_CARD.md](VIO_CARD.md).
 
+### Processor Technology VDM-1 (64x16 text video)
+
+The **VDM-1** is a memory-mapped video board: 16 lines of 64 characters
+from 1K of screen RAM at CC00, with one port (C8) that sets the first
+line shown and how many lines at the top are blanked (the "window
+shade"); software scrolls by moving the first line instead of copying
+the screen. Bit 7 of a character shows it inverted, which is how CUTER
+draws its cursor. Switches on the real board choose reverse video, a
+blinking cursor, how control characters show and the character ROM;
+here they are `VDM_VIDEO`, `VDM_CURSOR`, `VDM_CONTROL` and `VDM_CHARSET`
+(Appendix A). The card's parallel keyboard (`VDM_KBD`, ports 04/05) is
+on with it:
+
+```ini
+VDM           = on
+VDM_HOST      = 127.0.0.1
+VDM_PORT_TCP  = 13759           ; default
+VDM_AUTOSTART = on              ; cpmemu starts vdm-display.exe itself
+```
+
+Keys typed in the `vdm-display.exe` window go to the VDM keyboard, and
+so do keys typed in the cpmemu window. The arrow keys send CUTER's
+cursor codes (^W up, ^Z down, ^A left, ^S right, Home ^N). In the
+window, F1 shows the keys, F2 changes the colour (white, green, amber)
+and F3 switches scanlines.
+
+The ready profiles are z80pack's VDM machines, an Altair 8800 with the
+Tarbell 1011D floppy controller (section 6):
+
+- `--profile altair-vdm`: starts in CUTER, at its `>` prompt on the VDM
+  screen. At `MON>`, `RESET` then `GO` boots CP/M 2.2 from the Tarbell.
+  B: has the VDM games (`B:LIFE`, PONG, TARGET, CHASE, DEFLECT). The
+  CUTS cassette is fitted for CUTER's tape commands (section 6).
+- `--profile altair-vdm14`: no CUTER; CP/M 1.4 boots by itself and asks
+  `HOW MANY DISKS?` (answer `2`).
+
+Deep dive: [VDM1_CARD.md](VDM1_CARD.md).
+
 ### Sound card
 
 ```ini
@@ -1055,6 +1093,7 @@ Two companions can bridge to **real** equipment:
 | Cromemco D+7A I/O | [D7A_CARD.md](D7A_CARD.md) |
 | Cromemco SDI colour graphics | [SDI_CARD.md](SDI_CARD.md) |
 | IMSAI VIO text and block-graphics video | [VIO_CARD.md](VIO_CARD.md) |
+| Processor Technology VDM-1 video, Tarbell 1011D, CUTS cassette | [VDM1_CARD.md](VDM1_CARD.md) |
 | Tektronix 4010/4014 | [TEK_DISPLAY.md](TEK_DISPLAY.md) |
 | Sound card | [SOUND_CARD.md](SOUND_CARD.md) |
 | Modem card | [MODEM_CARD.md](MODEM_CARD.md) |
