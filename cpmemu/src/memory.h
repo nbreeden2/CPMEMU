@@ -76,6 +76,12 @@ extern uint8_t *g_48ktp_page;
  * tracking never sees it) and clears it after streaming the frame. */
 extern uint8_t g_48ktp_dirty;
 
+/* Tarbell 1011D boot ROM (tarbell.c). While non-NULL, reads of 0000-001F
+ * return these 32 bytes instead of RAM (writes still go to RAM), and the
+ * first read of any address above 001F switches the ROM off, as on the
+ * board. The card sets it again at power-on and reset. */
+extern const uint8_t *g_tarbell_rom;
+
 static inline int mem_is_rom(uint16_t addr) {
     return (g_rom_bits[addr >> 3] >> (addr & 7)) & 1;
 }
@@ -85,6 +91,10 @@ static inline int mem_is_protected(uint16_t addr) {
 }
 
 static inline uint8_t mem_read(uint16_t addr) {
+    if (g_tarbell_rom) {
+        if (addr < 0x0020) return g_tarbell_rom[addr];
+        g_tarbell_rom = 0;
+    }
     /* 48KTP video RAM banked into 0x4000-0xFFFF hides everything there
      * (main memory, banks, ROM) - matches the real board. The low 16K
      * always falls through to normal memory (common). */

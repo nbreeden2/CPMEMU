@@ -231,17 +231,18 @@ int tooling_dump_schema(void) {
         printf("      ]\n    }%s\n", c + 1 < card_desc_count() ? "," : "");
     }
     printf("  ],\n  \"rules\": [\n");
-    printf("    {\"kind\": \"exclusive\", \"cards\": [\"FIF\", \"DCDD\", \"CFDC\"], "
+    printf("    {\"kind\": \"exclusive\", \"cards\": [\"FIF\", \"DCDD\", \"CFDC\", \"TARBELL\"], "
            "\"note\": \"one disk controller at a time; the last one enabled wins\"},\n");
     printf("    {\"kind\": \"requires\", \"card\": \"SOUND_MIDI\", \"needs\": \"SOUND\"},\n");
     printf("    {\"kind\": \"replaces\", \"card\": \"CROMEMCO_BANK\", \"replaces\": \"MMU\", "
            "\"note\": \"both use port 40h; CROMEMCO_BANK wins\"},\n");
     printf("    {\"kind\": \"suppressed_by\", \"card\": \"SIO\", "
-           "\"by\": [\"SIO2\", \"SIO88\", \"TUART\"], "
-           "\"note\": \"the legacy console only installs when no serial card does\"},\n");
+           "\"by\": [\"SIO2\", \"SIO88\", \"TUART\", \"VDM_KBD\"], "
+           "\"note\": \"the legacy console only installs when no serial card (or "
+           "VDM keyboard, unless SIO_BACKEND is set) does\"},\n");
     printf("    {\"kind\": \"global_only\", \"key\": \"CON_AUX\"},\n");
     printf("    {\"kind\": \"needs_internal_disk\", \"card\": \"DISKVIEW\", "
-           "\"note\": \"only with FIF = internal, DCDD or CFDC; the dry-run's "
+           "\"note\": \"only with FIF = internal, DCDD, CFDC or TARBELL; the dry-run's "
            "\\\"blocked\\\" list gives the reason for a given profile\"},\n");
     printf("    {\"kind\": \"base_required\", \"instances\": "
            "[\"SIO2C\", \"SIO2D\", \"SIO88C\", \"SIO88D\"]}\n");
@@ -524,6 +525,7 @@ static int card_installed(const card_desc_t *d, int i) {
         return g_config.diskview_enabled && !config_diskview_blocked();
     if (!strcmp(id, "DCDD"))     return g_config.dcdd_enabled;
     if (!strcmp(id, "CFDC"))     return g_config.cfdc_enabled;
+    if (!strcmp(id, "TARBELL"))  return g_config.tarbell_enabled;
     if (!strcmp(id, "WDI"))      return g_config.wdi_enabled;
     if (!strcmp(id, "DAZZLER"))  return g_config.dazzler_enabled;
     if (!strcmp(id, "SDI"))      return g_config.sdi_enabled;
@@ -935,6 +937,9 @@ int tooling_dry_run(const char *cnf_path, int is_profile) {
     if (g_config.vdm_enabled)
         MEM(g_config.vdm_base, g_config.vdm_base + 0x03FF,
             "ProcTech VDM-1 screen RAM (16 lines of 64)");
+    if (g_config.tarbell_enabled && g_config.tarbell_rom)
+        MEM(0x0000, 0x001F,
+            "Tarbell 1011D boot ROM (after power-on and reset, until a read above 001F)");
     if (g_config.mmu_enabled && !g_config.cromemco_bank_enabled)
         MEM(0x0000, 0xFFFF, "Z80pack MMU: banks selected by OUT 40h (binary)");
 #undef MEM

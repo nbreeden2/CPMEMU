@@ -10,6 +10,7 @@
 #include "config.h"
 #include "cromemco_sdi.h"
 #include "imsai_vio.h"
+#include "tarbell.h"
 #include "trace.h"
 
 #include <stdio.h>
@@ -28,8 +29,17 @@ uint16_t machine_poweron_pc(void) {
     return g_config.has_autostart ? g_config.autostart : 0x0000;
 }
 
+/* Where a reset (not power-on) starts. A Tarbell boot ROM takes the
+ * reset: its PROM answers at 0000, so the power-on jump (AUTOSTART)
+ * applies at power-on only, as in z80pack with -R (VDM1_CARD.md
+ * section 3). */
+uint16_t machine_reset_pc(void) {
+    return tarbell_rom_fitted() ? 0x0000 : machine_poweron_pc();
+}
+
 void machine_reset(int ext_clear) {
-    cpu_reset(machine_poweron_pc());
+    tarbell_rom_arm();              /* reset shows the boot ROM again */
+    cpu_reset(machine_reset_pc());
     if (ext_clear) s100_reset_all();
     trace_printf("MACHINE: reset%s, PC=%04X", ext_clear ? " + cards" : "", cpu.pc);
 }

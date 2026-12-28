@@ -28,6 +28,7 @@
 #include "card_desc.h"
 #include "imsai_vio.h"
 #include "proctec_vdm.h"
+#include "tarbell.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -746,6 +747,10 @@ void io_init(void) {
     } else {
         log_status("cfdc: disabled by config\n");
     }
+
+    /* Tarbell 1011D (VDM1_CARD.md phase 4): ports F8-FC and the boot ROM
+     * at 0000. Installs whenever TARBELL = on, drives or not. */
+    if (g_config.tarbell_enabled) tarbell_init();
 
     /* Cromemco WDI-II hard-disk controller (ports E0-EF). Off by
      * default; opt-in via WDI=on. Shares the FDC's disks directory:

@@ -1,0 +1,53 @@
+# Profile: altair-vdm
+#
+# MITS Altair 8800 with a Processor Technology VDM-1 screen and its
+# parallel keyboard, a Tarbell 1011D floppy controller and CUTER in ROM at
+# C000: z80pack's VDM machine (VDM1_CARD.md). cpmemu starts the VDM window
+# itself:
+#     cpmemu --profile altair-vdm
+# The machine starts in CUTER. RESET then runs the Tarbell boot ROM, which
+# boots CP/M from drive A; CP/M uses the VDM window as its console through
+# CUTER. Drives (disks\TARBELL\, z80pack's disks as they are): A: CP/M 2.2,
+# B: vdm-stuff (the VDM games and their source).
+
+#: **************************************************************
+#: * altair-vdm - Altair 8800 with a ProcTech VDM-1 screen
+#: *
+#: * Type in the VDM window (the cpmemu window types there too).
+#: * The machine starts in CUTER, at its > prompt.
+#: * To boot CP/M: press <Ctrl>\ in the cpmemu window, then at MON>
+#: *   RESET     then   GO
+#: * Drives: A: CP/M 2.2, B: VDM games
+#: *   A> B:LIFE         (the game of Life)
+#: * CUTER's cursor keys: ^W up, ^Z down, ^A left, ^S right, ^N home
+#: * CP/M 1.4 is the altair-vdm14 profile (it needs no CUTER).
+#: * To return to the MON> prompt press: <Ctrl>\  (cpmemu window)
+#: * To exit CPMEMU type QUIT at MON>
+#: *   (on Windows <Ctrl><Break> also works)
+#: * Monitor help at the MON> prompt:
+#: *   Type HELP
+#: *   Press <F1> - it is context sensitive: CARDS<F1>
+#: * WELCOME at MON> shows this text again.
+#: **************************************************************
+
+ROM       = ../rom/cuter-mits.hex
+CPU_SPEED = 2
+AUTOSTART = C000
+
+# ----- S-100 cards (all default OFF; this profile enables what it needs) -----
+# Disk controllers FIF / DCDD / CFDC / TARBELL are mutually exclusive.
+FIF     = off       # port FD         - IMSAI FIF disk (internal | fdcserver | off)
+TARBELL = on        # ports F8-FC     - Tarbell 1011D floppy (boot ROM at 0000)
+VDM     = on        # CC00-CFFF, C8   - ProcTech VDM-1 (+ keyboard 04-05)
+#> vdm-display.exe 13759
+CPA     = on        # port FF         - the sense switches CUTER reads
+SWITCHES = 00       # CUTER: VDM screen out, VDM keyboard in
+
+# VDM window: where vdm-display listens, and start it with cpmemu.
+VDM_HOST      = 127.0.0.1
+VDM_PORT_TCP  = 13759
+VDM_AUTOSTART = on
+
+# Tarbell drive mounts (a dedicated include so MON> TARBELL MOUNT can
+# rewrite it).
+INCLUDE TARBELL.disks.cnf

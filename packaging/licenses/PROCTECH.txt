@@ -1,0 +1,47 @@
+CPMEMU - CUTER, the Tarbell boot ROM and the VDM disks
+======================================================
+
+The altair-vdm and altair-vdm14 profiles are z80pack's VDM machines: an
+Altair 8800 with a Processor Technology VDM-1 screen and a Tarbell 1011D
+floppy controller. Their ROM and disks come from z80pack
+(https://github.com/udo-munk/z80pack), unchanged.
+
+CUTER and the programs on the VDM disks are here for posterity only. They
+are believed to be free to share. However, if you claim and can show
+clear ownership of any of the documents and programs supplied in this
+emulator and are unhappy with their storage and distribution here, please
+contact me for their removal:
+retrotechreboot@gmail.com
+
+CUTER
+-----
+
+  rom\cuter-mits.hex  CUTER 1.3, Copyright (C) 1977 Software Technology
+                      Corp., San Mateo, CA, the monitor Processor
+                      Technology shipped for the Sol-20 and the VDM-1.
+                      This copy was modified by Udo Munk in 2017 to use
+                      MITS cards in an Altair 8800 (z80pack's
+                      altairsim\roms\cuter-mits.asm).
+
+The Tarbell boot ROM
+--------------------
+
+  The 32-byte boot ROM the Tarbell 1011D shows at 0000 is built into
+  cpmemu. Its bytes are z80pack's, and cpmemu's model of the card follows
+  z80pack's tarbell_fdc.c (Copyright (C) 2014-2019 Udo Munk, bug fixes by
+  Mike Douglas), both under z80pack's MIT licence, printed in VDM.txt.
+
+The VDM disks
+-------------
+
+  disks\TARBELL\ holds three 8-inch disk images as they come with z80pack:
+
+  cpm22-vdm.dsk  Tarbell 48K CP/M 2.2 for the VDM machine.
+  cpm14-vdm.dsk  Tarbell 48K CP/M 1.4 of 2-15-78, VDM version.
+  vdm-stuff.dsk  Programs of the period for the VDM-1: LIFE, LIFE8, CHASE,
+                 PONG, TARGET, DEFLECT, PCL-DSII, with their source.
+
+  CP/M itself is Digital Research's (see CPM.txt). The VDM BIOS on the
+  CP/M disks is z80pack's (Udo Munk, MIT licence, printed in VDM.txt).
+  The other programs belong to their authors. They are shipped as found,
+  for historical and educational use in this non-commercial package.

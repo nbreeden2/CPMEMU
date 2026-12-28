@@ -1,0 +1,47 @@
+# Profile: altair-vdm14
+#
+# z80pack's other VDM machine: an Altair 8800 with a Processor Technology
+# VDM-1 screen and its parallel keyboard and a Tarbell 1011D floppy
+# controller, but no CUTER (VDM1_CARD.md). Tarbell's CP/M 1.4 loads itself
+# over C000-C27F, where the altair-vdm profile has CUTER's ROM, so it runs
+# here, on a machine with RAM up to the VDM's screen at CC00.
+#     cpmemu --profile altair-vdm14
+# The machine starts in the Tarbell boot ROM at 0000, which boots CP/M 1.4
+# from drive A. Drives (disks\TARBELL\, z80pack's disks as they are):
+# A: CP/M 1.4, B: vdm-stuff (the VDM games and their source).
+
+#: **************************************************************
+#: * altair-vdm14 - Altair 8800, VDM-1 screen, CP/M 1.4
+#: *
+#: * Type in the VDM window (the cpmemu window types there too).
+#: * CP/M asks HOW MANY DISKS? - type 2 and press <Enter>.
+#: * Drives: A: CP/M 1.4, B: VDM games
+#: *   A> B:   then   B> LIFE     (the game of Life)
+#: * To return to the MON> prompt press: <Ctrl>\  (cpmemu window)
+#: * RESET then GO at MON> boots CP/M again.
+#: * To exit CPMEMU type QUIT at MON>
+#: *   (on Windows <Ctrl><Break> also works)
+#: * Monitor help at the MON> prompt:
+#: *   Type HELP
+#: *   Press <F1> - it is context sensitive: CARDS<F1>
+#: * WELCOME at MON> shows this text again.
+#: **************************************************************
+
+CPU_SPEED = 2
+AUTOSTART = 0000
+
+# ----- S-100 cards (all default OFF; this profile enables what it needs) -----
+# Disk controllers FIF / DCDD / CFDC / TARBELL are mutually exclusive.
+FIF     = off       # port FD         - IMSAI FIF disk (internal | fdcserver | off)
+TARBELL = on        # ports F8-FC     - Tarbell 1011D floppy (boot ROM at 0000)
+VDM     = on        # CC00-CFFF, C8   - ProcTech VDM-1 (+ keyboard 04-05)
+#> vdm-display.exe 13759
+
+# VDM window: where vdm-display listens, and start it with cpmemu.
+VDM_HOST      = 127.0.0.1
+VDM_PORT_TCP  = 13759
+VDM_AUTOSTART = on
+
+# Tarbell drive mounts (a dedicated include so MON> TARBELL MOUNT can
+# rewrite it).
+INCLUDE TARBELL14.disks.cnf

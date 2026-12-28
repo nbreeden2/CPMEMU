@@ -182,7 +182,7 @@ void da_report(void (*out)(const char *s), int n) {
     char line[200];
     init_once();
     if (!da_any_registered()) {
-        out("No disk activity to show: needs FIF = internal, DCDD or CFDC.\r\n");
+        out("No disk activity to show: needs FIF = internal, DCDD, CFDC or TARBELL.\r\n");
         return;
     }
 

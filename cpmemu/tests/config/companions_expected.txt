@@ -1,3 +1,7 @@
+== altair-vdm.cnf (exit 0)
+vdm-display.exe 13759                                autostart
+== altair-vdm14.cnf (exit 0)
+vdm-display.exe 13759                                autostart
 == altair.cnf (exit 0)
 frontpanel-display.exe --port 13785                  autostart
 == altair63k.cnf (exit 0)

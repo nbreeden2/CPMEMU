@@ -11,6 +11,9 @@ void     machine_set_rom(const char *path);
 
 /* The power-on jump: AUTOSTART if set, else 0000. Every reset uses it. */
 uint16_t machine_poweron_pc(void);
+/* Where a reset (not power-on) starts: machine_poweron_pc(), or 0000 with
+ * a Tarbell boot ROM fitted. */
+uint16_t machine_reset_pc(void);
 
 /* RESET: CPU to the power-on jump; ext_clear also resets every card
  * (the CP-A's EXT CLR, MON> RESET). Memory is untouched. */

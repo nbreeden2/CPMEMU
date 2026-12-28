@@ -420,7 +420,7 @@ static void on_switch(int id, int pos) {
             P.datout = 0x00;
         } else if (g_reset_held) {
             g_reset_held = 0;
-            cpu_reset(machine_poweron_pc());
+            cpu_reset(machine_reset_pc());
         }
         break;
     case PSW_EXAMINE:

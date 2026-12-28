@@ -115,7 +115,7 @@ MON> LOG SOUND 50
 - `DAZZLER_DISPLAY`, `SDI_HOST`, `VIO_HOST` and `VDM_HOST` have no default. Without them the card
   has no display, so there is nothing to start.
 - The disk activity display needs a disk controller run inside cpmemu
-  (`FIF = internal`, DCDD or CFDC). With `FIF = fdcserver` or no
+  (`FIF = internal`, DCDD, CFDC or TARBELL). With `FIF = fdcserver` or no
   controller it can't be started. See [DISK_DISPLAY.md](DISK_DISPLAY.md).
 - The front panel window follows `FRONTPANEL`, not `CPA`. `CPA` is the
   IMSAI CP-A card on port FF; `FRONTPANEL` turns on the graphical panel

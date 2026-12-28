@@ -207,7 +207,7 @@ static const key_desc_t frontpanel_keys[] = {
 static const card_inst_t diskview_inst[] = { { "DISKVIEW", 0x00, NULL } };
 static const key_desc_t diskview_keys[] = {
     KBOOL("DISKVIEW", "off", KF_ENABLE,
-          "Connect to disk-display and show what the disks are doing. Needs FIF = internal, DCDD or CFDC."),
+          "Connect to disk-display and show what the disks are doing. Needs FIF = internal, DCDD, CFDC or TARBELL."),
     KSTR("DISKVIEW_DISPLAY", KT_HOSTPORT, "127.0.0.1:13795", 0,
          "disk-display address."),
     KBOOL("DISKVIEW_AUTOSTART", "off", 0, AUTOSTART_HELP("disk-display")),
@@ -248,6 +248,28 @@ static const key_desc_t cfdc_keys[] = {
     KSTR("CFDC_DRIVE_B", KT_STRING, NULL, 0, "Drive B image (in CFDC_DISKS_DIR)."),
     KSTR("CFDC_DRIVE_C", KT_STRING, NULL, 0, "Drive C image (in CFDC_DISKS_DIR)."),
     KSTR("CFDC_DRIVE_D", KT_STRING, NULL, 0, "Drive D image (in CFDC_DISKS_DIR)."),
+};
+
+/* ---- Tarbell 1011D floppy controller (VDM1_CARD.md phase 4) ---------- */
+static const card_inst_t tarbell_inst[] = { { "TARBELL", 0xF8, NULL } };
+static const port_role_t tarbell_ports[] = {
+    { 0x00, 0, PR_RW, 0, 0, "FD1771 status / command" },
+    { 0x01, 0, PR_RW, 0, 0, "track" },
+    { 0x02, 0, PR_RW, 0, 0, "sector" },
+    { 0x03, 0, PR_RW, 0, 0, "data" },
+    { 0x04, 0, PR_RW, 0, 0, "wait (in: bit 7 = data request) / drive select (out)" },
+};
+static const key_desc_t tarbell_keys[] = {
+    KBOOL("TARBELL", "off", KF_ENABLE, "Install the Tarbell 1011D floppy controller."),
+    KHEX8("TARBELL_BASE", "F8", 0x00, 0xF8,
+          "The ports, a multiple of 8 (base to base+4). Stock software expects F8."),
+    KBOOL("TARBELL_ROM", "on", 0,
+          "The boot ROM: shows at 0000-001F after power-on and reset, until a read above 001F. With it, RESET starts at 0000, not AUTOSTART."),
+    KSTR("TARBELL_DISKS_DIR", KT_PATH, NULL, KF_REL_CNF, "Folder of the .dsk images (8-inch SSSD, 256256 bytes)."),
+    KSTR("TARBELL_DRIVE_A", KT_STRING, NULL, 0, "Drive A image in TARBELL_DISKS_DIR. MON> TARBELL mounts are saved to a file that holds only TARBELL disk keys, e.g. TARBELL.disks.cnf."),
+    KSTR("TARBELL_DRIVE_B", KT_STRING, NULL, 0, "Drive B image (in TARBELL_DISKS_DIR)."),
+    KSTR("TARBELL_DRIVE_C", KT_STRING, NULL, 0, "Drive C image (in TARBELL_DISKS_DIR)."),
+    KSTR("TARBELL_DRIVE_D", KT_STRING, NULL, 0, "Drive D image (in TARBELL_DISKS_DIR)."),
 };
 
 /* ---- Cromemco WDI-II ------------------------------------------------- */
@@ -501,13 +523,17 @@ static const card_desc_t g_cards[] = {
       DECODE_NONE, 0, NULL,
       diskview_inst, N(diskview_inst), NO_PORTS, diskview_keys, N(diskview_keys),
       "", "Drives, head and sector activity in disk-display. Only with FIF = internal, "
-          "DCDD or CFDC: with FIF = fdcserver use fdcServer's own window." },
+          "DCDD, CFDC or TARBELL: with FIF = fdcserver use fdcServer's own window." },
     { "DCDD", "MITS 88-DCDD floppy controller", "MITS", "Altair 88-DCDD",
       DECODE_FULL, 0, NULL, CARD_ARRAYS(dcdd_inst, dcdd_ports, dcdd_keys),
       "", "Port 08 is also SIO-2 card 1's control port." },
     { "CFDC", "Cromemco 16FDC floppy controller", "Cromemco", "Cromemco 16FDC",
       DECODE_FULL, 0, NULL, CARD_ARRAYS(cfdc_inst, cfdc_ports, cfdc_keys),
       "", "Port 04 sits in SIO-2 block 00-0F." },
+    { "TARBELL", "Tarbell 1011D floppy controller", "Tarbell", "Tarbell 1011D",
+      DECODE_FULL, 8, NULL, CARD_ARRAYS(tarbell_inst, tarbell_ports, tarbell_keys),
+      "", "Single-density 8-inch (FD1771), as in z80pack's VDM machine. One "
+          "disk controller at a time (FIF, DCDD, CFDC, TARBELL)." },
     { "WDI", "Cromemco WDI-II hard-disk controller", "Cromemco", "Cromemco WDI-II",
       DECODE_BLOCK16, 0, NULL, CARD_ARRAYS(wdi_inst, wdi_ports, wdi_keys),
       "decode: Neil 2026-11-13", "Coexists with any floppy controller." },

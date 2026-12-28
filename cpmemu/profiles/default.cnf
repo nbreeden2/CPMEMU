@@ -323,8 +323,8 @@ FRONTPANEL = on
 FRONTPANEL_AUTOSTART = on
 
 # ===== Disk activity display =====
-# Drives, head and sector activity in disk-display. Only with FIF = internal, DCDD or CFDC: with FIF = fdcserver use fdcServer's own window.
-# Connect to disk-display and show what the disks are doing. Needs FIF = internal, DCDD or CFDC.  [on | off]
+# Drives, head and sector activity in disk-display. Only with FIF = internal, DCDD, CFDC or TARBELL: with FIF = fdcserver use fdcServer's own window.
+# Connect to disk-display and show what the disks are doing. Needs FIF = internal, DCDD, CFDC or TARBELL.  [on | off]
 # DISKVIEW = on
 # disk-display address.  [host:port]
 # DISKVIEW_DISPLAY = 127.0.0.1:13795
@@ -364,6 +364,26 @@ FRONTPANEL_AUTOSTART = on
 # CFDC_DRIVE_C =
 # Drive D image (in CFDC_DISKS_DIR).  [text]
 # CFDC_DRIVE_D =
+
+# ===== Tarbell 1011D floppy controller (Tarbell) =====
+# Ports: F8-FC (moves with the base)
+# Single-density 8-inch (FD1771), as in z80pack's VDM machine. One disk controller at a time (FIF, DCDD, CFDC, TARBELL).
+# Install the Tarbell 1011D floppy controller.  [on | off]
+# TARBELL = on
+# The ports, a multiple of 8 (base to base+4). Stock software expects F8.  [hex 00-F8]
+# TARBELL_BASE = F8
+# The boot ROM: shows at 0000-001F after power-on and reset, until a read above 001F. With it, RESET starts at 0000, not AUTOSTART.  [on | off]
+# TARBELL_ROM = on
+# Folder of the .dsk images (8-inch SSSD, 256256 bytes).  [path, relative to this file]
+# TARBELL_DISKS_DIR =
+# Drive A image in TARBELL_DISKS_DIR. MON> TARBELL mounts are saved to a file that holds only TARBELL disk keys, e.g. TARBELL.disks.cnf.  [text]
+# TARBELL_DRIVE_A =
+# Drive B image (in TARBELL_DISKS_DIR).  [text]
+# TARBELL_DRIVE_B =
+# Drive C image (in TARBELL_DISKS_DIR).  [text]
+# TARBELL_DRIVE_C =
+# Drive D image (in TARBELL_DISKS_DIR).  [text]
+# TARBELL_DRIVE_D =
 
 # ===== Cromemco WDI-II hard-disk controller (Cromemco) =====
 # Ports: E0-EF

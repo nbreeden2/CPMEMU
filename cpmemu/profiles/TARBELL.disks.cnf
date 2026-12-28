@@ -1,0 +1,7 @@
+# Tarbell 1011D disk mount state - written by cpmemu's MON> TARBELL
+# commands. Comments and layout are lost on the next MOUNT/UNMOUNT.
+# DRIVE_* values are bare filenames inside TARBELL_DISKS_DIR.
+
+TARBELL_DISKS_DIR = ..\disks\TARBELL
+TARBELL_DRIVE_A   = cpm22-vdm.dsk
+TARBELL_DRIVE_B   = vdm-stuff.dsk

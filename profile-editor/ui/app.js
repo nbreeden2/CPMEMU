@@ -67,7 +67,7 @@ const S = {
 const GROUPS = [
   ["System", ["SYSTEM"]],
   ["Serial", ["SIO2", "SIO88", "TUART", "SIO"]],
-  ["Disk", ["FIF", "DCDD", "CFDC", "WDI", "DISKVIEW"]],
+  ["Disk", ["FIF", "DCDD", "CFDC", "TARBELL", "WDI", "DISKVIEW"]],
   ["Graphics, sound and I/O", ["DAZZLER", "SDI", "VIO", "VDM", "D7A", "SOUND", "SOUND_MIDI", "APU", "PTR300"]],
   ["Front panel, memory and clock", ["CPA", "CROMEMCO_BANK", "MMU", "RTC"]],
 ];

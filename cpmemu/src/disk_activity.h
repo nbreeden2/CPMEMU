@@ -12,7 +12,7 @@
 #include <stdint.h>
 
 /* Controllers. */
-enum { DA_FIF = 0, DA_DCDD, DA_CFDC, DA_WDI, DA_NCTRL };
+enum { DA_FIF = 0, DA_DCDD, DA_CFDC, DA_WDI, DA_TARBELL, DA_NCTRL };
 
 /* Operations. */
 enum { DA_READ = 1, DA_WRITE = 2, DA_FORMAT = 3 };

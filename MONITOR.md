@@ -1784,6 +1784,38 @@ MON> CFDC MOUNT B cdos236_8.dsk
   (warm-boot with Ctrl-C at the OS prompt to re-read)
 ```
 
+#### `TARBELL` - Tarbell 1011D floppy controller
+
+```
+TARBELL                    list all 4 drives (A B C D) + the disks dir
+TARBELL DIR                list the mountable images in the disks dir
+TARBELL x                  show one drive (x = A B C D)
+TARBELL MOUNT x <file>     mount <file> (a bare filename) on drive x
+TARBELL UNMOUNT x          unmount drive x
+```
+
+Runtime mount management for the Tarbell 1011D of the `altair-vdm` and
+`altair-vdm14` profiles, the same as `CFDC`. The shortest form is `TAR`.
+**Only appears in `HELP` and is accepted when the card is enabled**
+(`TARBELL = on`); otherwise typing it returns `?`.
+
+`MOUNT` takes a bare filename in `TARBELL_DISKS_DIR`; the card opens the
+image for each sector, so a swap takes effect at once. Mounts persist in
+the profile's dedicated `TARBELL.disks.cnf` (`TARBELL14.disks.cnf` for
+`altair-vdm14`), which every `MOUNT`/`UNMOUNT` rewrites. Warm-boot
+(Ctrl-C at the `A>` prompt) after changing a disk CP/M has already used.
+
+With the `altair-vdm` profile:
+
+```
+MON> TARBELL
+  disks dir=...\profiles\..\disks\TARBELL
+  drive A: cpm22-vdm.dsk
+  drive B: vdm-stuff.dsk
+  drive C: <unmounted>
+  drive D: <unmounted>
+```
+
 #### `SAVE` / `RESTORE` — snapshot CPU + RAM to/from a folder
 
 ```
@@ -2125,6 +2157,7 @@ command never runs.
 | `DCDD` | `[DC]` | `DC`, `DC DIR`, `DC x`, `DC MOUNT x file`, `DC UNMOUNT x` | DCDD floppy list-images / mount / unmount / status (shown only when the DCDD card is enabled) |
 | `FIF` | `[FIF]` | `FIF`, `FIF DIR`, `FIF x`, `FIF MOUNT x file`, `FIF UNMOUNT x` | Internal FIF disk list-images / mount / unmount / status (shown only when `FIF = internal`) |
 | `CFDC` | `[CF]` | `CFDC`, `CFDC DIR`, `CFDC x`, `CFDC MOUNT x file`, `CFDC UNMOUNT x` | Cromemco 16FDC list-images / mount / unmount / status; persists to `CFDC.disks.cnf` (shown only when `CFDC = on`) |
+| `TARBELL` | `[TAR]` | `TAR`, `TAR DIR`, `TAR x`, `TAR MOUNT x file`, `TAR UNMOUNT x` | Tarbell 1011D list-images / mount / unmount / status; persists to `TARBELL.disks.cnf` (shown only when `TARBELL = on`) |
 | `DISK` | `[DISK]` | `DISK`, `DISK n` | Disk controllers' drives, head positions, the last n (16) sector accesses and totals |
 | `TIMING` | `[TI]` | `TI`, `TI ON`, `TI OFF` | Show / switch real-drive disk timing (IMSAI FIF with `FIF = internal` only) |
 | `SAVE` | `[SA]` | `SA folder` | Snapshot CPU + RAM to folder |

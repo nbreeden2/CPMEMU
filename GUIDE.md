@@ -209,8 +209,8 @@ the command that starts each one by hand, or why one can't start. The
 
 ### Machine profiles and how to boot each
 
-The shipped profiles cover three different machines across three disk
-controllers. Because these are real front panels, "booting" means run the
+The shipped profiles cover IMSAI, Altair and Cromemco machines across
+four floppy controllers. Because these are real front panels, "booting" means run the
 boot code — at the `MON>` prompt, `GO <addr>` *is* the front-panel operation
 (set the Address switches, EXAMINE, RUN, consolidated into one command).
 
@@ -222,6 +222,8 @@ boot code — at the `MON>` prompt, `GO <addr>` *is* the front-panel operation
 | `imsai-sdi` | IMSAI 8080 · FIF **+ SDI** + two 48KTP boards + APU, PXSHOW and pictures on the hard disk `I:` | `disks\FIF\` (`diskmap-sdi.json`) | `GO F800` then `BO`; cpmemu starts `sdi-display.exe` itself |
 | `imsai-vio` | IMSAI 8080 · FIF **+ VIO** video board; boots from the MPU-A ROM at D800 (the VIO's firmware is at F800, where MEMON/80 would be); 54K CP/M uses the VIO window as its console | `disks\FIF\VIO\` (`diskmap-vio.json`): A: CP/M, B: VIO games, C: VBASIC, D: IMDOS 2.02 | boots by itself to `A>` on the VIO screen; cpmemu starts `vio-display.exe` itself |
 | `altair` | MITS Altair 8800 · **88-DCDD** | `disks\DCDD\` | `GO F800` (ALTMON) then `*BOOT` |
+| `altair-vdm` | Altair 8800 · **Tarbell 1011D + VDM-1** screen and keyboard; CUTER in ROM at C000; 48K CP/M 2.2 uses the VDM window as its console (z80pack's VDM machine) | `disks\TARBELL\`: A: CP/M 2.2, B: VDM games | starts in CUTER (`>` on the VDM); `RESET` then `GO` boots CP/M from the Tarbell ROM; cpmemu starts `vdm-display.exe` itself |
+| `altair-vdm14` | Altair 8800 · Tarbell 1011D + VDM-1, **no CUTER**, CP/M 1.4 | `disks\TARBELL\`: A: CP/M 1.4, B: VDM games | boots by itself from the Tarbell ROM; answer `HOW MANY DISKS?` with `2` |
 | `altair63k` | Altair 8800, 63 K build · 88-DCDD | `disks\DCDD\` | `GO FF00` (CDBL direct) |
 | `altair8mb` | Altair 8800, 56 K CP/M for the FDC+ **8 MB drive** · 88-DCDD (8 MB on A:/B:, floppy on C:) | `disks\DCDD\` | `GO F800` (ALTMON) then `*BOOT`; prompt is `A0>` |
 | `cromemco` | Cromemco System Two/Three · **16FDC** | `disks\CFDC\` | `GO C000`, then press Return (RDOS → CP/M 2.2) |
@@ -627,6 +629,33 @@ Boot them with the FDC+ 8Mb CP/M (`CPM22-8MB-56K.DSK`), which expects
 8 MB images on A:/B: and normal 77-track floppies on C:/D:. Z80pack's raw 8 MB
 HDD format is a different thing and isn't used here. Deep dive:
 [ALTAIR_FDC.md](ALTAIR_FDC.md).
+
+### Tarbell 1011D floppy controller
+
+The **Tarbell 1011D** (`TARBELL`) is a single-density 8-inch controller
+(FD1771) at ports F8-FC, the disk of z80pack's VDM machine (the
+`altair-vdm` and `altair-vdm14` profiles). Its disks are 256,256-byte
+`.dsk` images (77 tracks x 26 sectors x 128 bytes) in `TARBELL_DISKS_DIR`;
+each `TARBELL_DRIVE_A..D` is a bare filename there. A file the host will
+not let cpmemu write (read-only) is a write-protected disk.
+
+The card's 32-byte boot ROM shows at 0000-001F after power-on and every
+reset, until the CPU reads above 001F; it loads track 0 sector 1 of drive
+A and runs it. With the ROM fitted (`TARBELL_ROM = on`, the default),
+`RESET` at `MON>` restarts at 0000, so the next `GO` boots from the disk;
+power-on still starts at `AUTOSTART`. `TARBELL_ROM = off` leaves 0000 as
+RAM and `RESET` goes to `AUTOSTART`.
+
+```
+MON> TARBELL                        list all 4 drives + the disks dir
+MON> TARBELL DIR                    list mountable images in the folder
+MON> TARBELL MOUNT B vdm-stuff.dsk  mount an image on a drive
+MON> TARBELL UNMOUNT B              unmount
+```
+
+Mounts persist in the profile's `TARBELL.disks.cnf` (`TARBELL14.disks.cnf`
+for `altair-vdm14`), as for the CFDC below. Only one disk controller is
+on at a time: FIF, DCDD, CFDC and TARBELL (the last one enabled wins).
 
 ### Cromemco 16FDC floppy controller
 
@@ -1156,11 +1185,11 @@ Lights and switches in frontpanel-display; start the display first.
 
 ### Disk activity display
 
-Drives, head and sector activity in disk-display. Only with FIF = internal, DCDD or CFDC: with FIF = fdcserver use fdcServer's own window.
+Drives, head and sector activity in disk-display. Only with FIF = internal, DCDD, CFDC or TARBELL: with FIF = fdcserver use fdcServer's own window.
 
 | Key | Values | Default | Meaning |
 |-----|--------|---------|---------|
-| `DISKVIEW` | on / off | `off` | Connect to disk-display and show what the disks are doing. Needs FIF = internal, DCDD or CFDC. |
+| `DISKVIEW` | on / off | `off` | Connect to disk-display and show what the disks are doing. Needs FIF = internal, DCDD, CFDC or TARBELL. |
 | `DISKVIEW_DISPLAY` | host:port | `127.0.0.1:13795` | disk-display address. |
 | `DISKVIEW_AUTOSTART` | on / off | `off` | Start disk-display with cpmemu (only when its host is this machine). |
 
@@ -1192,6 +1221,22 @@ Port 04 sits in SIO-2 block 00-0F.
 | `CFDC_DRIVE_B` | text | none | Drive B image (in CFDC_DISKS_DIR). |
 | `CFDC_DRIVE_C` | text | none | Drive C image (in CFDC_DISKS_DIR). |
 | `CFDC_DRIVE_D` | text | none | Drive D image (in CFDC_DISKS_DIR). |
+
+### Tarbell 1011D floppy controller
+
+Tarbell; ports F8-FC.
+Single-density 8-inch (FD1771), as in z80pack's VDM machine. One disk controller at a time (FIF, DCDD, CFDC, TARBELL).
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `TARBELL` | on / off | `off` | Install the Tarbell 1011D floppy controller. |
+| `TARBELL_BASE` | hex 00–F8 | `F8` | The ports, a multiple of 8 (base to base+4). Stock software expects F8. |
+| `TARBELL_ROM` | on / off | `on` | The boot ROM: shows at 0000-001F after power-on and reset, until a read above 001F. With it, RESET starts at 0000, not AUTOSTART. |
+| `TARBELL_DISKS_DIR` | path (relative to the .cnf) | none | Folder of the .dsk images (8-inch SSSD, 256256 bytes). |
+| `TARBELL_DRIVE_A` | text | none | Drive A image in TARBELL_DISKS_DIR. MON&gt; TARBELL mounts are saved to a file that holds only TARBELL disk keys, e.g. TARBELL.disks.cnf. |
+| `TARBELL_DRIVE_B` | text | none | Drive B image (in TARBELL_DISKS_DIR). |
+| `TARBELL_DRIVE_C` | text | none | Drive C image (in TARBELL_DISKS_DIR). |
+| `TARBELL_DRIVE_D` | text | none | Drive D image (in TARBELL_DISKS_DIR). |
 
 ### Cromemco WDI-II hard-disk controller
 

@@ -245,6 +245,9 @@ void config_free(void) {
     free(g_config.cfdc_disks_dir);
     for (int i = 0; i < 4; i++) free(g_config.cfdc_drive_path[i]);
     free(g_config.cfdc_state_file);
+    free(g_config.tarbell_disks_dir);
+    for (int i = 0; i < 4; i++) free(g_config.tarbell_drive_path[i]);
+    free(g_config.tarbell_state_file);
     free(g_config.wdi_disks_dir);
     free(g_config.sdi_host);
     free(g_config.vio_rom_path);
@@ -305,13 +308,14 @@ static int parse_one(const char *path, int depth);
  * (left on only by a legacy default); those are dropped silently, while
  * overriding an explicitly-enabled controller prints a warning. */
 static int g_disk_seq;
-static int g_fif_order, g_dcdd_order, g_cfdc_order;
+static int g_fif_order, g_dcdd_order, g_cfdc_order, g_tarbell_order;
 
 static void resolve_disk_controllers(void) {
     struct { const char *name; int *en; int order; } c[] = {
         { "FIF",  &g_config.fif_enabled,  g_fif_order  },
         { "DCDD", &g_config.dcdd_enabled, g_dcdd_order },
         { "CFDC", &g_config.cfdc_enabled, g_cfdc_order },
+        { "TARBELL", &g_config.tarbell_enabled, g_tarbell_order },
     };
     const int n = (int)(sizeof c / sizeof c[0]);
 
@@ -514,6 +518,7 @@ int config_instance_base(const char *name) {
     if (_stricmp(name, "PTR300") == 0)     return g_config.ptr300_port;
     if (_stricmp(name, "VDM") == 0)        return g_config.vdm_port;
     if (_stricmp(name, "VDM_KBD") == 0)    return g_config.vdm_kbd_port;
+    if (_stricmp(name, "TARBELL") == 0)    return g_config.tarbell_base;
     return -1;
 }
 
@@ -541,7 +546,7 @@ int config_load(const char *path) {
     g_config.frontpanel_fps     = 30;
     g_config.tuart0a_enabled = g_config.tuart1a_enabled = g_config.tuart1b_enabled = 0;
     g_disk_seq = 0;
-    g_fif_order = g_dcdd_order = g_cfdc_order = 0;
+    g_fif_order = g_dcdd_order = g_cfdc_order = g_tarbell_order = 0;
     g_config.fif_enabled     = 0;        /* off unless a FIF = line picks a backend */
     g_config.fif_specified   = 0;
     g_config.fif_backend     = FIF_BACKEND_INTERNAL; /* meaningful once specified */
@@ -568,6 +573,9 @@ int config_load(const char *path) {
     }
     g_config.dazzler_base_set = 0;
     g_config.cfdc_enabled    = 0;
+    g_config.tarbell_enabled = 0;        /* off by default; opt-in via TARBELL=on */
+    g_config.tarbell_base    = 0xF8;
+    g_config.tarbell_rom     = 1;        /* the boot PROM is fitted */
     g_config.wdi_enabled     = 0;        /* off by default; opt-in via WDI=on */
     g_config.sdi_enabled     = 0;        /* off by default; opt-in via SDI=on */
     g_config.sdi_host        = NULL;     /* no external display unless SDI_HOST set */
@@ -621,11 +629,12 @@ int config_load(const char *path) {
  * so the profile editor can grey the card out before it is switched on. */
 const char *config_diskview_blocked(void) {
     int fif_int = g_config.fif_enabled && g_config.fif_backend == FIF_BACKEND_INTERNAL;
-    if (fif_int || g_config.dcdd_enabled || g_config.cfdc_enabled || g_config.wdi_enabled)
+    if (fif_int || g_config.dcdd_enabled || g_config.cfdc_enabled || g_config.wdi_enabled ||
+        g_config.tarbell_enabled)
         return NULL;
     if (g_config.fif_enabled)
         return "FIF = fdcserver: use fdcServer's own window and Timing switch";
-    return "no disk controller (it needs FIF = internal, DCDD or CFDC)";
+    return "no disk controller (it needs FIF = internal, DCDD, CFDC or TARBELL)";
 }
 
 /* 10.1: FIF timing is cpmemu's only with FIF = internal. */
@@ -662,6 +671,7 @@ static int parse_one(const char *path, int depth) {
      * has any DCDD content. */
     int file_dcdd_keys = 0;
     int file_cfdc_keys = 0;
+    int file_tarbell_keys = 0;
     int file_other_keys = 0;
 
     /* Active INI section as a key prefix (e.g. "SIO2_"). Empty when
@@ -797,6 +807,10 @@ static int parse_one(const char *path, int depth) {
                    ieq(key, "CFDC_DRIVE_B") || ieq(key, "CFDC_DRIVE_C") ||
                    ieq(key, "CFDC_DRIVE_D")) {
             file_cfdc_keys++;
+        } else if (ieq(key, "TARBELL_DISKS_DIR") || ieq(key, "TARBELL_DRIVE_A") ||
+                   ieq(key, "TARBELL_DRIVE_B") || ieq(key, "TARBELL_DRIVE_C") ||
+                   ieq(key, "TARBELL_DRIVE_D")) {
+            file_tarbell_keys++;
         } else {
             file_other_keys++;
         }
@@ -1040,6 +1054,25 @@ static int parse_one(const char *path, int depth) {
              * disks/ folder, not the CWD's parent. */
             free(g_config.cfdc_disks_dir);
             g_config.cfdc_disks_dir = resolve_path(path, val);
+        } else if (ieq(key, "TARBELL_DISKS_DIR")) {
+            free(g_config.tarbell_disks_dir);
+            g_config.tarbell_disks_dir = resolve_path(path, val);
+        } else if (ieq(key, "TARBELL_DRIVE_A") || ieq(key, "TARBELL_DRIVE_B") ||
+                   ieq(key, "TARBELL_DRIVE_C") || ieq(key, "TARBELL_DRIVE_D")) {
+            int idx = (int)(toupper((unsigned char)key[14]) - 'A');
+            free(g_config.tarbell_drive_path[idx]);
+            g_config.tarbell_drive_path[idx] = dup_str(val);
+        } else if (ieq(key, "TARBELL_BASE")) {
+            if (!parse_card_base("TARBELL", key, val, path, lineno,
+                                 &g_config.tarbell_base)) {
+                had_error = 1; continue;
+            }
+        } else if (ieq(key, "TARBELL_ROM")) {
+            if (parse_on_off(val, &g_config.tarbell_rom) != 0) {
+                cfg_err(path, lineno, "bad TARBELL_ROM '%s' "
+                        "(use on/off, yes/no, true/false, 1/0)\n", val);
+                had_error = 1; continue;
+            }
         } else if (ieq(key, "WDI_DISKS_DIR")) {
             free(g_config.wdi_disks_dir);
             g_config.wdi_disks_dir = resolve_path(path, val);
@@ -1368,7 +1401,7 @@ static int parse_one(const char *path, int depth) {
                    ieq(key, "PTR300")  ||
                    ieq(key, "CFDC")    || ieq(key, "WDI")   ||
                    ieq(key, "SDI")     || ieq(key, "VIO")   ||
-                   ieq(key, "VDM")     ||
+                   ieq(key, "VDM")     || ieq(key, "TARBELL") ||
                    ieq(key, "CROMEMCO_BANK") ||
                    ieq(key, "D7A")) {
             int v;
@@ -1391,12 +1424,14 @@ static int parse_one(const char *path, int depth) {
             else if (ieq(key, "SDI"))     g_config.sdi_enabled     = v;
             else if (ieq(key, "VIO"))     g_config.vio_enabled     = v;
             else if (ieq(key, "VDM"))     g_config.vdm_enabled     = v;
+            else if (ieq(key, "TARBELL")) g_config.tarbell_enabled = v;
             else if (ieq(key, "CROMEMCO_BANK")) g_config.cromemco_bank_enabled = v;
             else                          g_config.d7a_enabled     = v;
 
             /* Record parse order for the disk controllers (exclusivity). */
             if      (ieq(key, "DCDD")) g_dcdd_order = v ? ++g_disk_seq : 0;
             else if (ieq(key, "CFDC")) g_cfdc_order = v ? ++g_disk_seq : 0;
+            else if (ieq(key, "TARBELL")) g_tarbell_order = v ? ++g_disk_seq : 0;
         } else {
             cfg_err(path, lineno, "unknown key '%s'\n", key);
             had_error = 1;
@@ -1414,7 +1449,8 @@ static int parse_one(const char *path, int depth) {
      * with [DCDD] + ROM= + [SIO88] together), persistence stays
      * disabled - we won't risk clobbering the other content on
      * a wholesale rewrite. Last DCDD-pure file wins. */
-    if (file_dcdd_keys > 0 && file_other_keys == 0 && file_cfdc_keys == 0) {
+    if (file_dcdd_keys > 0 && file_other_keys == 0 && file_cfdc_keys == 0 &&
+        file_tarbell_keys == 0) {
         free(g_config.dcdd_state_file);
         g_config.dcdd_state_file = dup_str(path);
     } else if (file_dcdd_keys > 0) {
@@ -1427,7 +1463,8 @@ static int parse_one(const char *path, int depth) {
 
     /* Same rule for CFDC: only a file that is nothing but CFDC disk keys
      * becomes the MON> CFDC persistence target. */
-    if (file_cfdc_keys > 0 && file_other_keys == 0 && file_dcdd_keys == 0) {
+    if (file_cfdc_keys > 0 && file_other_keys == 0 && file_dcdd_keys == 0 &&
+        file_tarbell_keys == 0) {
         free(g_config.cfdc_state_file);
         g_config.cfdc_state_file = dup_str(path);
     } else if (file_cfdc_keys > 0) {
@@ -1436,6 +1473,20 @@ static int parse_one(const char *path, int depth) {
                 "MON> CFDC persistence disabled for this file (move "
                 "CFDC_DISKS_DIR / CFDC_DRIVE_* into a dedicated "
                 "CFDC.disks.cnf and INCLUDE it from this file).\n", path);
+    }
+
+    /* And for the Tarbell: a TARBELL.disks.cnf of nothing but its disk
+     * keys is what MON> TARBELL rewrites. */
+    if (file_tarbell_keys > 0 && file_other_keys == 0 && file_dcdd_keys == 0 &&
+        file_cfdc_keys == 0) {
+        free(g_config.tarbell_state_file);
+        g_config.tarbell_state_file = dup_str(path);
+    } else if (file_tarbell_keys > 0) {
+        cfg_note(0, path,
+                "'%s' mixes Tarbell disk keys with other config; "
+                "MON> TARBELL persistence disabled for this file (move "
+                "TARBELL_DISKS_DIR / TARBELL_DRIVE_* into a dedicated "
+                "TARBELL.disks.cnf and INCLUDE it from this file).\n", path);
     }
 
     return had_error ? -1 : 0;

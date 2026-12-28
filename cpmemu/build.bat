@@ -76,7 +76,7 @@ rem catering to the union of both cards' needs.
 cl /nologo /W3 /O2 /D_CRT_SECURE_NO_WARNINGS /DFIF_LOCAL ^
    /I src\cromemco_fdc /I src\cromemco_tuart /I src\cromemco_wdi /I ..\fifc /I ..\common ^
    /Fe:build\cpmemu.exe /Fo:build\\ ^
-   src\main.c src\cpu.c src\memory.c src\io.c src\tty_win.c src\hex.c src\fif.c src\trace.c src\monitor.c src\docs_open_win.c src\speed_meter.c src\config.c src\bp.c src\bpio.c src\disasm.c src\s100.c src\card_desc.c src\tooling.c src\companions.c src\autostart_win.c src\bglog.c src\dazzler.c src\panel.c src\diskview.c src\machine.c src\control.c src\serial_cmd.c src\serial_tcp.c src\serial_com_win.c src\serial_file.c src\serial_modem.c src\serial_midi_win.c src\midi_parse.c src\sio2.c src\sio88.c src\ptr300.c src\sound.c src\sound_midi.c src\rtc.c src\dcdd.c src\disk_activity.c src\disk_timing.c src\am9511_card.c src\snapshot.c src\am9511\am9511.c src\am9511\floatcnv.c src\am9511\ova.c src\cromemco_tuart_card.c src\cromemco_tuart\cromemco-tu-art.c src\cromemco_tuart\cromemco-hal.c src\cromemco_fdc_card.c src\cromemco_fdc\cromemco-fdc.c src\cromemco_fdc\cromemco-fdc-stubs.c src\cromemco_d7a_card.c src\cromemco_sdi.c src\imsai_vio.c src\proctec_vdm.c src\cromemco_wdi_card.c src\cromemco_wdi\cromemco-wdi.c ^
+   src\main.c src\cpu.c src\memory.c src\io.c src\tty_win.c src\hex.c src\fif.c src\trace.c src\monitor.c src\docs_open_win.c src\speed_meter.c src\config.c src\bp.c src\bpio.c src\disasm.c src\s100.c src\card_desc.c src\tooling.c src\companions.c src\autostart_win.c src\bglog.c src\dazzler.c src\panel.c src\diskview.c src\machine.c src\control.c src\serial_cmd.c src\serial_tcp.c src\serial_com_win.c src\serial_file.c src\serial_modem.c src\serial_midi_win.c src\midi_parse.c src\sio2.c src\sio88.c src\ptr300.c src\sound.c src\sound_midi.c src\rtc.c src\dcdd.c src\disk_activity.c src\disk_timing.c src\am9511_card.c src\snapshot.c src\am9511\am9511.c src\am9511\floatcnv.c src\am9511\ova.c src\cromemco_tuart_card.c src\cromemco_tuart\cromemco-tu-art.c src\cromemco_tuart\cromemco-hal.c src\cromemco_fdc_card.c src\cromemco_fdc\cromemco-fdc.c src\cromemco_fdc\cromemco-fdc-stubs.c src\cromemco_d7a_card.c src\cromemco_sdi.c src\imsai_vio.c src\proctec_vdm.c src\tarbell.c src\cromemco_wdi_card.c src\cromemco_wdi\cromemco-wdi.c ^
    ..\fifc\fif_geom.c ..\fifc\fif_disk.c ..\fifc\fif_image.c ..\fifc\fif_directory.c ..\fifc\fif_dirfs.c ..\fifc\fif_diskmap.c ..\fifc\fif_local_glue.c ^
    /link kernel32.lib user32.lib ws2_32.lib winmm.lib shell32.lib shlwapi.lib
 
@@ -130,13 +130,13 @@ if %RC% equ 0 (
             if not exist build\rom\%%~nxR copy /Y %%R build\rom\%%~nxR >NUL
         )
     )
-    rem Seed the IMSAI FIF, Cromemco 16FDC/WDI and Altair 88-DCDD disk sets
+    rem Seed the IMSAI FIF, Cromemco 16FDC/WDI, Altair 88-DCDD and Tarbell disk sets
     rem from the curated corpus the packager ships (dist\Disks\, local-only),
     rem so the profiles find ..\disks\FIF\diskmap.json (quiet, panel, dazzler
     rem ...), ..\disks\CFDC (cromemco/cdos/cromix/z1) and ..\disks\DCDD
-    rem (altair). First build only: an existing folder is never touched (the
+    rem (altair), ..\disks\TARBELL (altair-vdm). First build only: an existing folder is never touched (the
     rem images are writable and hold the user's work).
-    for %%D in (FIF CFDC DCDD) do (
+    for %%D in (FIF CFDC DCDD TARBELL) do (
         if exist ..\dist\Disks\%%D if not exist build\disks\%%D (
             xcopy /E /I /Q /Y ..\dist\Disks\%%D build\disks\%%D >NUL
             echo Seeded build\disks\%%D from dist\Disks\%%D

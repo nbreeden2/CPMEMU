@@ -166,6 +166,16 @@ typedef struct {
     int       cfdc_enabled;
     char     *cfdc_disks_dir;
     char     *cfdc_drive_path[4];
+    /* Tarbell 1011D floppy controller (tarbell.c). TARBELL = on fits it
+     * at tarbell_base (F8-FC); TARBELL_ROM its boot ROM at 0000. Images
+     * are TARBELL_DRIVE_A..D, bare names inside TARBELL_DISKS_DIR. One of
+     * the disk controllers only one of which may be on. */
+    int       tarbell_enabled;
+    uint8_t   tarbell_base;
+    int       tarbell_rom;
+    char     *tarbell_disks_dir;
+    char     *tarbell_drive_path[4];
+    char     *tarbell_state_file;  /* the TARBELL.disks.cnf MON> TARBELL rewrites */
     /* Cromemco WDI-II hard-disk controller (ports E0-EF). WDI=on
      * installs it; the images are hd0.hdd..hd2.hdd inside WDI_DISKS_DIR,
      * which defaults to the FDC's CFDC_DISKS_DIR when unset (a real

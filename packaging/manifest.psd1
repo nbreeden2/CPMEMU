@@ -68,7 +68,7 @@
         Names = @(
             # IMSAI / Altair
             'memon80.hex', 'basic4k.hex', 'basic8k.hex', 'basic8k-Edited.hex',
-            'xybasic.hex', 'mpu-a-rom.hex', 'viofm1.hex',
+            'xybasic.hex', 'mpu-a-rom.hex', 'viofm1.hex', 'cuter-mits.hex',
             'FDCBOOT-FF00.hex', 'FDCBOOT-F800.HEX',
             # Cromemco: RDOS boot ROMs (16FDC), MBC, Z-1 chassis monitors
             'rdos252.hex', 'rdos0308.hex', 'rdos0312.hex', 'rdos1.hex',
@@ -96,6 +96,7 @@
             'DCDD.disks.cnf', 'DCDD.disks-63k.cnf', 'DCDD.disks-8mb.cnf',
             'cromemco.cnf', 'cdos.cnf', 'cdos-sdi.cnf', 'cromix.cnf', 'cromemco-sdi.cnf', 'z1.cnf',
             'imsai-sdi.cnf', 'imsai-vio.cnf', 'Christmas.cnf',
+            'altair-vdm.cnf', 'altair-vdm14.cnf', 'TARBELL.disks.cnf', 'TARBELL14.disks.cnf',
             'CFDC.disks.cnf', 'CFDC.disks-cdos.cnf', 'CFDC.disks-cdos-sdi.cnf', 'CFDC.disks-cromix.cnf',
             'CFDC.disks-sdi.cnf'
         )
@@ -108,6 +109,8 @@
     #                                          IMSAI/Cromemco format; used as-is)
     #       dist\Disks\DCDD\  -> disks\DCDD\  (Altair 88-DCDD .dsk - a DIFFERENT
     #                                          on-disk format; do not cross them)
+    #       dist\Disks\TARBELL\ -> disks\TARBELL\ (Tarbell 1011D 8-inch .dsk,
+    #                                          z80pack's VDM disks as they come)
     #     CPMEMU.CNF's FIF_DISKMAP points at disks\FIF\diskmap.json; the DCDD
     #     profiles' PATH= points at disks\DCDD\. NOTE: dist\ is the packager's
     #     output area (gitignored), so the corpus is a local, un-versioned set.

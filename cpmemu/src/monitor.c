@@ -15,6 +15,7 @@
 #include "serial_modem.h"
 #include "dcdd.h"
 #include "cromemco_fdc_card.h"
+#include "tarbell.h"
 #include "fif_local_glue.h"
 #include "disk_activity.h"
 #include "disk_timing.h"
@@ -2241,6 +2242,80 @@ static void cmd_cfdc(const char *p) {
     mon_puts("usage: CFDC [DIR | letter | MOUNT x file | UNMOUNT x]\r\n");
 }
 
+/* Tarbell 1011D disk status and mounts - as MON> CFDC.
+ *   TARBELL                       list the 4 drives + disks dir
+ *   TARBELL DIR                   list mountable images in the disks dir
+ *   TARBELL <letter>              show one drive
+ *   TARBELL MOUNT <letter> <file> mount a bare filename on a drive
+ *   TARBELL UNMOUNT <letter>      unmount a drive
+ * Mounts persist through a dedicated TARBELL.disks.cnf. The card opens the
+ * image for every sector, so a mount takes effect at once; CP/M caches the
+ * directory, so warm-boot (Ctrl-C at A>) after a swap. */
+static void tarbell_show_drive(int idx) {
+    const char *fn = tarbell_drive(idx);
+    if (fn) mon_printf("  drive %c: %s\r\n", 'A' + idx, fn);
+    else    mon_printf("  drive %c: <unmounted>\r\n", 'A' + idx);
+}
+
+static void cmd_tarbell(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p == 0) {
+        const char *dir = tarbell_disks_dir();
+        if (dir) mon_printf("  disks dir=%s\r\n", dir);
+        for (int i = 0; i < TARBELL_NUM_DRIVES; i++) tarbell_show_drive(i);
+        return;
+    }
+    char tok[32];
+    int n = 0;
+    while (*p && *p != ' ' && *p != '\t' && n < (int)sizeof tok - 1)
+        tok[n++] = (char)toupper((unsigned char)*p++);
+    tok[n] = 0;
+    while (*p == ' ' || *p == '\t') p++;
+
+    if (strcmp(tok, "DIR") == 0) { list_disk_images(tarbell_disks_dir(), "TARBELL"); return; }
+    if (n == 1 && tok[0] >= 'A' && tok[0] < 'A' + TARBELL_NUM_DRIVES) {
+        if (*p) { mon_puts("?\r\n"); return; }
+        tarbell_show_drive(tok[0] - 'A');
+        return;
+    }
+    if (strcmp(tok, "MOUNT") == 0 || strcmp(tok, "UNMOUNT") == 0) {
+        int mount = tok[0] == 'M';
+        const char *use = mount ? "usage: TARBELL MOUNT <A|B|C|D> <file>\r\n"
+                                : "usage: TARBELL UNMOUNT <A|B|C|D>\r\n";
+        if (!*p) { mon_puts(use); return; }
+        char letter = (char)toupper((unsigned char)*p);
+        if (letter < 'A' || letter >= 'A' + TARBELL_NUM_DRIVES) { mon_puts("?\r\n"); return; }
+        p++;
+        while (*p == ' ' || *p == '\t') p++;
+        char err[300];
+        if (mount) {
+            if (!*p) { mon_puts(use); return; }
+            char file[512];
+            int flen = 0;
+            while (*p && flen < (int)sizeof file - 1) file[flen++] = *p++;
+            while (flen > 0 && (file[flen-1] == ' ' || file[flen-1] == '\t' ||
+                                file[flen-1] == '\r' || file[flen-1] == '\n')) flen--;
+            file[flen] = 0;
+            if (tarbell_mount(letter - 'A', file, err, sizeof err) != 0) {
+                mon_printf("MOUNT failed: %s\r\n", err);
+                return;
+            }
+            tarbell_show_drive(letter - 'A');
+        } else {
+            if (*p) { mon_puts("?\r\n"); return; }
+            if (tarbell_unmount(letter - 'A', err, sizeof err) != 0) {
+                mon_printf("UNMOUNT failed: %s\r\n", err);
+                return;
+            }
+            mon_printf("  drive %c: <unmounted>\r\n", letter);
+        }
+        tarbell_persist();
+        mon_puts("  (warm-boot with Ctrl-C at the A> prompt to re-read)\r\n");
+        return;
+    }
+    mon_puts("usage: TARBELL [DIR | letter | MOUNT x file | UNMOUNT x]\r\n");
+}
+
 /* Am9511 APU status. Shows the chip's status register decoded into
  * the flag set the datasheet documents (busy, sign of top of stack,
  * top is zero, carry/borrow from MSB) plus the error code field.
@@ -2446,6 +2521,7 @@ static int wrap_modem  (const char *p) { cmd_modem(p);      return MON_CONTINUE;
 static int wrap_dcdd   (const char *p) { cmd_dcdd(p);       return MON_CONTINUE; }
 static int wrap_fif    (const char *p) { cmd_fif(p);        return MON_CONTINUE; }
 static int wrap_cfdc   (const char *p) { cmd_cfdc(p);       return MON_CONTINUE; }
+static int wrap_tarbell(const char *p) { cmd_tarbell(p);    return MON_CONTINUE; }
 static int wrap_apu    (const char *p) { cmd_apu(p);        return MON_CONTINUE; }
 
 /* DISK [n] - the disk activity record (DISK_DISPLAY.md section 11): each
@@ -2488,6 +2564,7 @@ static int wrap_timing(const char *p) {
  * returns 0 is hidden from HELP and not dispatchable; NULL avail = always on. */
 static int avail_dcdd(void)         { return g_config.dcdd_enabled; }
 static int avail_cfdc(void)         { return g_config.cfdc_enabled; }
+static int avail_tarbell(void)      { return g_config.tarbell_enabled; }
 static int avail_disk(void)         { return da_any_registered(); }
 static int avail_fif_internal(void) {
     return g_config.fif_enabled &&
@@ -2581,6 +2658,7 @@ static const cmd_entry_t CMDS[] = {
     { "DCDD",     2, wrap_dcdd,      "DCDD [DIR | letter | MOUNT x file | UNMOUNT x]", "list images / show / mount / unmount DCDD drives", G_SYS, avail_dcdd },
     { "FIF",      3, wrap_fif,       "FIF [DIR | letter | MOUNT x file | UNMOUNT x]",  "list images / show / mount / unmount FIF drives",  G_SYS, avail_fif_internal },
     { "CFDC",     2, wrap_cfdc,      "CFDC [DIR | letter | MOUNT x file | UNMOUNT x]", "list images / show / mount / unmount 16FDC drives", G_SYS, avail_cfdc },
+    { "TARBELL",  3, wrap_tarbell,   "TARBELL [DIR | letter | MOUNT x file | UNMOUNT x]", "list images / show / mount / unmount Tarbell drives", G_SYS, avail_tarbell },
     { "DISK",     4, wrap_disk,      "DISK [n]",                               "disk drives, totals and the last n (16) accesses", G_SYS, avail_disk },
     { "TIMING",   2, wrap_timing,    "TIMING [ON|OFF]",                        "real-drive disk timing for the FIF: show, or switch it", G_SYS, avail_disk },
     { "APU",      3, wrap_apu,       "APU",                                    "show Am9511 APU status (flags, error code)", G_SYS  },

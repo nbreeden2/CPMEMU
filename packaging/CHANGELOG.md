@@ -43,6 +43,24 @@ Newest first.
     console. The cursor keys send CUTER's codes (^W ^Z ^A ^S, Home ^N).
     With the keyboard fitted, cpmemu does not fit its default console,
     whose ports 02-05 would sit on 04/05; SIO_BACKEND keeps it.
+  - Tarbell 1011D floppy controller (TARBELL, ports F8-FC; TARBELL_BASE),
+    single-density 8-inch .dsk images in TARBELL_DISKS_DIR on
+    TARBELL_DRIVE_A..D. Its 32-byte boot ROM shows at 0000 after
+    power-on and reset until the CPU reads above 001F (TARBELL_ROM = off
+    leaves it out). With the ROM fitted, RESET starts at 0000, not at
+    AUTOSTART, so RESET then GO at MON> boots from the disk. MON> TARBELL
+    (TAR) lists, mounts and unmounts drives and keeps the mounts in
+    TARBELL.disks.cnf. It is the fourth disk controller that cannot be on
+    with the others (FIF, DCDD, CFDC).
+  - New profiles altair-vdm and altair-vdm14, z80pack's VDM machines: an
+    Altair 8800 with the VDM-1, its keyboard and the Tarbell. altair-vdm
+    has CUTER in ROM at C000 (rom\cuter-mits.hex, new) and starts at its
+    > prompt; RESET and GO at MON> boot 48K CP/M 2.2, which uses the VDM
+    window as its console. altair-vdm14 has no CUTER and boots CP/M 1.4
+    by itself. Their disks, in disks\TARBELL, are z80pack's as they
+    come: CP/M 2.2, CP/M 1.4, and vdm-stuff (LIFE, PONG, TARGET, CHASE,
+    DEFLECT ...). LICENSES\PROCTECH.txt (new) says where CUTER and the
+    disks come from.
   - docs\VIO_CARD.md (new) and a VIO section in GUIDE.md section 7. The
     profile editor lists the VIO with the graphics cards. MON> LOG VIO
     shows vio-display's log.

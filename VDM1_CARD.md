@@ -1,11 +1,14 @@
 # Processor Technology VDM-1 Video Card - Spec and Design
 
-Status: **phases 1 (card core), 2 (vdm-display) and 3 (keyboard)
-done** (2026-12-28): `cpmemu/src/proctec_vdm.c`, `vdm-display/`, keys
-`VDM`, `VDM_BASE`, `VDM_PORT`, `VDM_VIDEO`, `VDM_CURSOR`, `VDM_CONTROL`,
-`VDM_CHARSET`, `VDM_KBD`, `VDM_KBD_PORT`, `VDM_HOST`, `VDM_PORT_TCP`,
-`VDM_AUTOSTART`, tests `cpmemu/tests/vdm/vdm_core.py`, `vdm_picture.py`
-and `vdm_keys.py`. Phases 4-6 are not started. The
+Status: **phases 1 (card core), 2 (vdm-display), 3 (keyboard) and 4
+(the machine) done** (2026-12-28): `cpmemu/src/proctec_vdm.c`,
+`cpmemu/src/tarbell.c`, `vdm-display/`, keys `VDM`, `VDM_BASE`,
+`VDM_PORT`, `VDM_VIDEO`, `VDM_CURSOR`, `VDM_CONTROL`, `VDM_CHARSET`,
+`VDM_KBD`, `VDM_KBD_PORT`, `VDM_HOST`, `VDM_PORT_TCP`, `VDM_AUTOSTART`,
+`TARBELL`, `TARBELL_BASE`, `TARBELL_ROM`, `TARBELL_DISKS_DIR`,
+`TARBELL_DRIVE_A..D`, profiles `altair-vdm` and `altair-vdm14`, tests
+`cpmemu/tests/vdm/vdm_core.py`, `vdm_picture.py`, `vdm_keys.py` and
+`vdm_boot.py`. Phases 5-6 are not started. The
 doc also covers a second card the VDM machine wants, the **CUTS
 cassette interface** (section 5). Neil answered the questions in
 section 13 on 2026-12-28; the choices they settle are now marked
@@ -252,15 +255,31 @@ VDM stays dark. Its only use of the tape port at start is `OUT 06`
 (turn the tapes off), which is harmless with no tape card fitted.
 
 **Booting, as z80pack does it.** The machine starts at C000. CUTER
-clears the screen and shows its `>` prompt on the VDM. `EX 0` (CUTER's
-EXEC command) jumps to the Tarbell ROM, which boots CP/M from drive A.
-The BIOS prints its sign-on through CUTER, and from then on the VDM is
-CON: and the parallel keyboard is the console keyboard.
+clears the screen and shows its `>` prompt on the VDM. The front
+panel's RESET then starts the CPU at 0000, where the Tarbell ROM shows,
+and the ROM boots CP/M from drive A. (This doc first said `EX 0`, CUTER's
+EXEC command, does it. It does not: CUTER's own fetches above 001F have
+already switched the ROM off, so 0000 is RAM by then. z80pack's `-R`
+starts at the CUTER ROM and RESET goes to 0000.) The BIOS prints its
+sign-on through CUTER, and from then on the VDM is CON: and the parallel
+keyboard is the console keyboard.
 
-**cpmemu has no Tarbell controller today.** Its disk controllers are
-FIF, the 88-DCDD, the Cromemco floppy controllers and the WDI, and none
-of the z80pack
-VDM disks boots on them. And every stock cpmemu CP/M is bigger than
+As built: power-on starts at `AUTOSTART`; with the Tarbell ROM fitted,
+RESET (MON> `RESET`, the panel's RESET, `cpu.reset`) starts at 0000
+instead (`machine_reset_pc`), so MON> `RESET` then `GO` boots CP/M. CUTER
+reads its sense switches, so the profile also fits the CP-A (`CPA = on`,
+`SWITCHES = 00`).
+
+**CP/M 1.4 needs a machine without CUTER.** The boot sector of
+`cpm14-vdm.dsk` loads 51 sectors at A900-C27F, over CUTER's ROM at C000,
+and its BIOS drives the VDM itself. z80pack runs it on its default
+memory map, with no CUTER. So it has a profile of its own,
+`altair-vdm14`: no ROM key, `AUTOSTART = 0000`, RAM up to CC00. It boots
+by itself from the Tarbell ROM and asks `HOW MANY DISKS?`.
+
+**cpmemu had no Tarbell controller** (before phase 4). Its disk
+controllers were FIF, the 88-DCDD, the Cromemco floppy controllers and
+the WDI, and none of the z80pack VDM disks boots on them. And every stock cpmemu CP/M is bigger than
 51K, so it would sit on top of the VDM's RAM at CC00. Section 4 sets out
 the choices.
 
@@ -707,10 +726,11 @@ prints its usual "ports 04-05 decoded by" warning at start-up.
 
 ```
 #: Altair 8800 with a VDM-1 screen, a parallel keyboard and a
-#: Tarbell floppy. Type in the VDM window. At CUTER's > prompt type
-#: EX 0 to boot CP/M. QUIT at MON> leaves.
+#: Tarbell floppy. Type in the VDM window. At MON> type RESET then
+#: GO to boot CP/M. QUIT at MON> leaves.
 ROM       = ../rom/cuter-vdm.hex    # CUTER for VDM + CUTS (section 5.4)
 AUTOSTART = C000
+CPA       = on      # the sense switches CUTER reads
 SWITCHES  = 00      # CUTER: VDM out, keyboard in
 
 TARBELL = on        # ports F8-FC     - Tarbell 1011D floppy (boot ROM at 0000)
@@ -730,9 +750,14 @@ INCLUDE TARBELL.disks.cnf
 
 The machine starts at CUTER's `>` prompt, where GET, SAVE, CAT and
 XEQ use the cassette in unit 1. Drive A is `cpm22-vdm.dsk`, drive B
-`vdm-stuff.dsk`. Exact keys,
-including how the Tarbell card names its disks, follow GUIDE.md when the
-profile is written.
+`vdm-stuff.dsk`.
+
+As built (phase 4), `cpmemu/profiles/altair-vdm.cnf` is this without
+the CUTS lines (phase 5 adds them) and with z80pack's `cuter-mits.hex`;
+the drives are `TARBELL_DISKS_DIR = ..\disks\TARBELL`,
+`TARBELL_DRIVE_A = cpm22-vdm.dsk`, `TARBELL_DRIVE_B = vdm-stuff.dsk` in
+`TARBELL.disks.cnf`. `altair-vdm14.cnf` is the CP/M 1.4 machine of
+section 3 (`TARBELL14.disks.cnf`, drive A `cpm14-vdm.dsk`).
 
 ---
 
@@ -756,7 +781,7 @@ card resends RESET, MODE and the whole buffer.
 |---|---|---|
 | z80pack `cuter-mits.asm` | CUTER 1.3 for MITS cards (VDM, keyboard 04/05, 88-ACR tape) | The source of our `cuter-vdm.hex` (section 5.4); shipped with a credit file (section 13, item 12) |
 | z80pack `cpm22-vdm.dsk` | CP/M 2.2, 48K, Tarbell BIOS with VDM console through CUTER; BIOS, BOOT, FORMAT, COPY sources; WM (WordMaster), MICRO80, SURVEY, KSCOPE | Option T, as it is |
-| z80pack `cpm14-vdm.dsk` | CP/M 1.4, 48K, the same machine; boots from z80pack's external Tarbell boot ROM at FC00 (`bootromt.hex`) **[VERIFY]** whether it also boots from the on-card ROM | Option T, as it is |
+| z80pack `cpm14-vdm.dsk` | CP/M 1.4, 48K; loads over C000-C27F, so not on the CUTER machine. Boots from the on-card ROM (checked in phase 4) | `altair-vdm14`, as it is |
 | z80pack `vdm-stuff.dsk` | PONG, LIFE, LIFE8, TARGET, CHASE, DEFLECT (each .ASM, .PRN, .HEX, .COM) and PCL-DSII.COM | Both options |
 
 Notes on the games, from their source:
@@ -872,7 +897,7 @@ Tarbell is still needed beside it (a cassette cannot boot CP/M).
    `tests/vdm/vdm_keys.py` types through the window and the console and
    reads both back on port 05, and checks RESET, `VDM_KBD = off`, a moved
    and an odd `VDM_KBD_PORT`, and the default console rule.
-4. **The machine (option T).** The Tarbell 1011D card (ports F8-FC, the
+4. **The machine (option T). Done 2026-12-28.** The Tarbell 1011D card (ports F8-FC, the
    boot ROM shadow at 0000-001F, the disk-controller exclusivity, MON>
    mount commands), CUTER in `rom\` (z80pack's `cuter-mits.hex` until
    phase 5 replaces it with `cuter-vdm.hex`), the `altair-vdm` profile, the
@@ -880,6 +905,14 @@ Tarbell is still needed beside it (a cassette cannot boot CP/M).
    profile in the shipped list and the GUIDE.md profile table.
    `tests/vdm/vdm_boot.py` boots CUTER, types `EX 0`, reaches A> on the
    VDM screen, runs DIR and starts LIFE and PONG from drive B.
+   As built: RESET goes to 0000 with the ROM fitted
+   (section 3; `EX 0` does not boot), `TARBELL_ROM`, MON> `TARBELL`
+   (`TAR`), the second profile `altair-vdm14` for CP/M 1.4, the credit
+   file `packaging/licenses/PROCTECH.txt`. `vdm_boot.py` boots CUTER,
+   then RESET + GO to A>, DIR B: and PONG on 2.2; CP/M 1.4 to A>, DIR B:
+   and LIFE; MON> TARBELL MOUNT/UNMOUNT/DIR and the rewritten
+   `TARBELL.disks.cnf`; `TARBELL_ROM = off`; and a second disk
+   controller turning the Tarbell off.
 5. **CUTS.** The card (`proctec_cuts.c`: ports, UART, latch, two units,
    real and fast speed, PLAY/REC), the .SVT reader and writer, the
    `TAPE` MON> commands and `tape.*` control-port methods, the CUTS keys,
