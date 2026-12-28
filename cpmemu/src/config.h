@@ -225,6 +225,16 @@ typedef struct {
     char     *vio_rom_path;
     char     *vio_host;            /* NULL => no vio-display */
     uint16_t  vio_port_tcp;        /* 0    => default 13758  */
+    /* Processor Technology VDM-1 video board (VDM1_CARD.md): 1K screen
+     * RAM at vdm_base, one port (four, partly decoded) at vdm_port. The
+     * four switch keys use the MODE-message codes (proctec_vdm.h). */
+    int       vdm_enabled;
+    uint16_t  vdm_base;            /* 1K boundary, default CC00 */
+    uint8_t   vdm_port;            /* multiple of 4, default C8 */
+    int       vdm_video;           /* 0 normal, 1 reverse, 2 off */
+    int       vdm_cursor;          /* 0 steady, 1 blink, 2 off */
+    int       vdm_control;         /* 0 show, 1 show-crvt, 2 blank-crvt, 3 cursor-only */
+    int       vdm_charset;         /* 0 6574, 1 6575, 2 6576 */
     /* Absolute host path to the .unpacked disk-image tree the running
      * fdcServer is using. Set from DISKS_ROOT in the CNF; defaults to
      * <exe_dir>/disks when the key is absent (matches the standard

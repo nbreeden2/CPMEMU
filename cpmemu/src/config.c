@@ -511,6 +511,7 @@ int config_instance_base(const char *name) {
     if (_stricmp(name, "SOUND") == 0)      return g_config.sound_port;
     if (_stricmp(name, "SOUND_MIDI") == 0) return g_config.sound_midi_port;
     if (_stricmp(name, "PTR300") == 0)     return g_config.ptr300_port;
+    if (_stricmp(name, "VDM") == 0)        return g_config.vdm_port;
     return -1;
 }
 
@@ -575,6 +576,13 @@ int config_load(const char *path) {
     g_config.vio_rom_path    = NULL;     /* NULL = <exe_dir>/rom/viofm1.hex */
     g_config.vio_host        = NULL;     /* no vio-display unless VIO_HOST set */
     g_config.vio_port_tcp    = 0;        /* card code falls back to 13758 */
+    g_config.vdm_enabled     = 0;        /* off by default; opt-in via VDM=on */
+    g_config.vdm_base        = 0xCC00;   /* the "standard" settings (MAN) */
+    g_config.vdm_port        = 0xC8;
+    g_config.vdm_video       = 0;        /* MAN's test settings: SW2, SW3, */
+    g_config.vdm_cursor      = 0;        /* SW5, SW6 on */
+    g_config.vdm_control     = 0;
+    g_config.vdm_charset     = 0;        /* MCM6574 */
     g_config.d7a_enabled     = 0;        /* off by default; opt-in via CNF */
     g_config.d7a_port_base   = 0x18;     /* cromemcosim default wiring */
     g_config.d7a_host        = NULL;     /* card code falls back to 127.0.0.1 */
@@ -1055,6 +1063,56 @@ static int parse_one(const char *path, int depth) {
                 had_error = 1; continue;
             }
             g_config.vio_base = a;
+        } else if (ieq(key, "VDM_BASE")) {
+            uint16_t a;
+            if (!parse_hex16(val, &a) || (a & 0x03FF)) {
+                cfg_err(path, lineno, "bad VDM_BASE '%s' "
+                        "(a 1K boundary: 0000, 0400, ... FC00)\n", val);
+                had_error = 1; continue;
+            }
+            g_config.vdm_base = a;
+        } else if (ieq(key, "VDM_PORT")) {
+            if (!parse_card_base("VDM", key, val, path, lineno,
+                                 &g_config.vdm_port)) {
+                had_error = 1; continue;
+            }
+        } else if (ieq(key, "VDM_VIDEO")) {
+            if      (ieq(val, "normal"))  g_config.vdm_video = 0;
+            else if (ieq(val, "reverse")) g_config.vdm_video = 1;
+            else if (ieq(val, "off"))     g_config.vdm_video = 2;
+            else {
+                cfg_err(path, lineno, "bad VDM_VIDEO '%s' "
+                        "(use normal, reverse or off)\n", val);
+                had_error = 1; continue;
+            }
+        } else if (ieq(key, "VDM_CURSOR")) {
+            if      (ieq(val, "steady")) g_config.vdm_cursor = 0;
+            else if (ieq(val, "blink"))  g_config.vdm_cursor = 1;
+            else if (ieq(val, "off"))    g_config.vdm_cursor = 2;
+            else {
+                cfg_err(path, lineno, "bad VDM_CURSOR '%s' "
+                        "(use steady, blink or off)\n", val);
+                had_error = 1; continue;
+            }
+        } else if (ieq(key, "VDM_CONTROL")) {
+            if      (ieq(val, "show"))        g_config.vdm_control = 0;
+            else if (ieq(val, "show-crvt"))   g_config.vdm_control = 1;
+            else if (ieq(val, "blank-crvt"))  g_config.vdm_control = 2;
+            else if (ieq(val, "cursor-only")) g_config.vdm_control = 3;
+            else {
+                cfg_err(path, lineno, "bad VDM_CONTROL '%s' "
+                        "(use show, show-crvt, blank-crvt or cursor-only)\n", val);
+                had_error = 1; continue;
+            }
+        } else if (ieq(key, "VDM_CHARSET")) {
+            if      (ieq(val, "6574")) g_config.vdm_charset = 0;
+            else if (ieq(val, "6575")) g_config.vdm_charset = 1;
+            else if (ieq(val, "6576")) g_config.vdm_charset = 2;
+            else {
+                cfg_err(path, lineno, "bad VDM_CHARSET '%s' "
+                        "(use 6574, 6575 or 6576)\n", val);
+                had_error = 1; continue;
+            }
         } else if (ieq(key, "VIO_HOST")) {
             /* IPv4 dotted-quad for the external vio-display process. */
             free(g_config.vio_host);
@@ -1281,6 +1339,7 @@ static int parse_one(const char *path, int depth) {
                    ieq(key, "PTR300")  ||
                    ieq(key, "CFDC")    || ieq(key, "WDI")   ||
                    ieq(key, "SDI")     || ieq(key, "VIO")   ||
+                   ieq(key, "VDM")     ||
                    ieq(key, "CROMEMCO_BANK") ||
                    ieq(key, "D7A")) {
             int v;
@@ -1302,6 +1361,7 @@ static int parse_one(const char *path, int depth) {
             else if (ieq(key, "WDI"))     g_config.wdi_enabled     = v;
             else if (ieq(key, "SDI"))     g_config.sdi_enabled     = v;
             else if (ieq(key, "VIO"))     g_config.vio_enabled     = v;
+            else if (ieq(key, "VDM"))     g_config.vdm_enabled     = v;
             else if (ieq(key, "CROMEMCO_BANK")) g_config.cromemco_bank_enabled = v;
             else                          g_config.d7a_enabled     = v;
 

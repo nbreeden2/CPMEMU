@@ -24,6 +24,14 @@ Newest first.
     they come: A: CP/M, B: games (PACMAN, ALIENS, CRAWL ...), C: VBASIC
     and its games, D: IMDOS 2.02. LICENSES\IMSAI.txt (new) says what is
     IMSAI's and where the disks come from.
+  - Processor Technology VDM-1 card (VDM1_CARD.md), first part:
+    VDM = on fits the board's 1K screen memory at CC00 (VDM_BASE) and
+    its port at C8 (VDM_PORT; the board answers C8-CB). The port takes
+    the scroll byte and reads the two status bits, STATUS (0.375 s
+    after each OUT) and SCAN ADVANCE. VDM_VIDEO, VDM_CURSOR and
+    VDM_CONTROL stand for the board's switches, VDM_CHARSET for its
+    character ROM (6574, 6575 or 6576). There is no VDM window or
+    keyboard yet.
   - docs\VIO_CARD.md (new) and a VIO section in GUIDE.md section 7. The
     profile editor lists the VIO with the graphics cards. MON> LOG VIO
     shows vio-display's log.

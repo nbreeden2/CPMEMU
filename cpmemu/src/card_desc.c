@@ -399,6 +399,29 @@ static const key_desc_t mmu_keys[] = {
 
 /* ---- IMSAI VIO video board (VIO_CARD.md) ---------------------------- */
 static const card_inst_t vio_inst[] = { { "VIO", 0x00, NULL } };
+/* ---- Processor Technology VDM-1 video board (VDM1_CARD.md) --------- */
+static const card_inst_t vdm_inst[] = { { "VDM", 0xC8, NULL } };
+static const port_role_t vdm_ports[] = {
+    { 0x00, 4, PR_RW, 0, 0,
+      "scroll byte (out: rows from F, line B first) / status (in: STATUS, SCAN ADVANCE)" },
+};
+static const key_desc_t vdm_keys[] = {
+    KBOOL("VDM", "off", KF_ENABLE,
+          "Install the VDM-1: 1K screen RAM at VDM_BASE, one port at VDM_PORT."),
+    { "VDM_BASE", KT_HEX16, "CC00", NULL, 0, 0xFC00, 0, NULL,
+      "Screen RAM address, a 1K boundary (ADDRESS SELECT). Stock software expects CC00." },
+    KHEX8("VDM_PORT", "C8", 0x00, 0xFC,
+          "The port, a multiple of 4 (the board answers all four). Stock software expects C8."),
+    { "VDM_VIDEO", KT_ENUM, "normal", "normal|reverse|off", 0, 0, 0, NULL,
+      "Switches SW1-SW2: white on black, black on white, or no picture." },
+    { "VDM_CURSOR", KT_ENUM, "steady", "steady|blink|off", 0, 0, 0, NULL,
+      "Switches SW3-SW4: what bit 7 of a character does (an inverse cell)." },
+    { "VDM_CONTROL", KT_ENUM, "show", "show|show-crvt|blank-crvt|cursor-only", 0, 0, 0, NULL,
+      "Switches SW5-SW6: control characters shown or blank, CR/VT blanking, or cursor blocks only." },
+    { "VDM_CHARSET", KT_ENUM, "6574", "6574|6575|6576", 0, 0, 0, NULL,
+      "The character ROM (IC4): MCM6574, MCM6575 or MCM6576." },
+};
+
 static const key_desc_t vio_keys[] = {
     KBOOL("VIO", "off", KF_ENABLE,
           "Install the VIO: screen RAM at VIO_BASE, firmware ROM 2K above it."),
@@ -483,6 +506,10 @@ static const card_desc_t g_cards[] = {
       vio_inst, N(vio_inst), NO_PORTS, vio_keys, N(vio_keys),
       "", "Memory only, no ports: 4K block, screen RAM then firmware ROM. "
           "Keyboard: a serial channel set to vio: (stock: SIO2 CHB, ports 04/05)." },
+    { "VDM", "Processor Technology VDM-1 video", "Processor Technology", "ProcTech VDM-1",
+      DECODE_BLOCK4, 4, NULL, CARD_ARRAYS(vdm_inst, vdm_ports, vdm_keys),
+      "", "1K screen RAM at CC00 and one port, C8, which the board answers at "
+          "C8-CB. Stock software expects CC00 and C8." },
     { "CROMEMCO_BANK", "Cromemco bank select", "Cromemco", "Cromemco bank",
       DECODE_FULL, 0, "cromemco-bank",
       CARD_ARRAYS(cbank_inst, cbank_ports, cbank_keys),

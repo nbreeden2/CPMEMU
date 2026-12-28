@@ -415,6 +415,25 @@ FRONTPANEL_AUTOSTART = on
 # Start vio-display with cpmemu (needs VIO_HOST on this machine).  [on | off]
 # VIO_AUTOSTART = off
 
+# ===== Processor Technology VDM-1 video (Processor Technology) =====
+# Ports: C8-CB (moves with the base)
+# Decodes a 4-port block.
+# 1K screen RAM at CC00 and one port, C8, which the board answers at C8-CB. Stock software expects CC00 and C8.
+# Install the VDM-1: 1K screen RAM at VDM_BASE, one port at VDM_PORT.  [on | off]
+# VDM = on
+# Screen RAM address, a 1K boundary (ADDRESS SELECT). Stock software expects CC00.  [hex 0000-FFFF]
+# VDM_BASE = CC00
+# The port, a multiple of 4 (the board answers all four). Stock software expects C8.  [hex 00-FC]
+# VDM_PORT = C8
+# Switches SW1-SW2: white on black, black on white, or no picture.  [normal | reverse | off]
+# VDM_VIDEO = normal
+# Switches SW3-SW4: what bit 7 of a character does (an inverse cell).  [steady | blink | off]
+# VDM_CURSOR = steady
+# Switches SW5-SW6: control characters shown or blank, CR/VT blanking, or cursor blocks only.  [show | show-crvt | blank-crvt | cursor-only]
+# VDM_CONTROL = show
+# The character ROM (IC4): MCM6574, MCM6575 or MCM6576.  [6574 | 6575 | 6576]
+# VDM_CHARSET = 6574
+
 # ===== Cromemco bank select (Cromemco) =====
 # Ports: 40
 # Cromemco one-hot banking on 40h + C000-DFFF boot-ROM overlay (replaces MMU).  [on | off]

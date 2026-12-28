@@ -1242,6 +1242,21 @@ Memory only, no ports: 4K block, screen RAM then firmware ROM. Keyboard: a seria
 | `VIO_PORT_TCP` | 1–65535 | `13758` | vio-display TCP port. |
 | `VIO_AUTOSTART` | on / off | `off` | Start vio-display with cpmemu (needs VIO_HOST on this machine). |
 
+### Processor Technology VDM-1 video
+
+Processor Technology; ports C8-CB; decodes a 4-port block.
+1K screen RAM at CC00 and one port, C8, which the board answers at C8-CB. Stock software expects CC00 and C8.
+
+| Key | Values | Default | Meaning |
+|-----|--------|---------|---------|
+| `VDM` | on / off | `off` | Install the VDM-1: 1K screen RAM at VDM_BASE, one port at VDM_PORT. |
+| `VDM_BASE` | hex 0000–FFFF | `CC00` | Screen RAM address, a 1K boundary (ADDRESS SELECT). Stock software expects CC00. |
+| `VDM_PORT` | hex 00–FC | `C8` | The port, a multiple of 4 (the board answers all four). Stock software expects C8. |
+| `VDM_VIDEO` | `normal` / `reverse` / `off` | `normal` | Switches SW1-SW2: white on black, black on white, or no picture. |
+| `VDM_CURSOR` | `steady` / `blink` / `off` | `steady` | Switches SW3-SW4: what bit 7 of a character does (an inverse cell). |
+| `VDM_CONTROL` | `show` / `show-crvt` / `blank-crvt` / `cursor-only` | `show` | Switches SW5-SW6: control characters shown or blank, CR/VT blanking, or cursor blocks only. |
+| `VDM_CHARSET` | `6574` / `6575` / `6576` | `6574` | The character ROM (IC4): MCM6574, MCM6575 or MCM6576. |
+
 ### Cromemco bank select
 
 Cromemco; ports 40.

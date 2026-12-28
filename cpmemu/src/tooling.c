@@ -526,6 +526,7 @@ static int card_installed(const card_desc_t *d, int i) {
     if (!strcmp(id, "DAZZLER"))  return g_config.dazzler_enabled;
     if (!strcmp(id, "SDI"))      return g_config.sdi_enabled;
     if (!strcmp(id, "VIO"))      return g_config.vio_enabled;
+    if (!strcmp(id, "VDM"))      return g_config.vdm_enabled;
     if (!strcmp(id, "CROMEMCO_BANK")) return g_config.cromemco_bank_enabled;
     if (!strcmp(id, "MMU"))      return g_config.mmu_enabled && !g_config.cromemco_bank_enabled;
     if (!strcmp(id, "RTC"))      return g_config.rtc_enabled;
@@ -928,6 +929,9 @@ int tooling_dry_run(const char *cnf_path, int is_profile) {
         MEM(g_config.vio_base + 0x0800, g_config.vio_base + 0x0FFF,
             "IMSAI VIO firmware ROM (VIO_ROM)");
     }
+    if (g_config.vdm_enabled)
+        MEM(g_config.vdm_base, g_config.vdm_base + 0x03FF,
+            "ProcTech VDM-1 screen RAM (16 lines of 64)");
     if (g_config.mmu_enabled && !g_config.cromemco_bank_enabled)
         MEM(0x0000, 0xFFFF, "Z80pack MMU: banks selected by OUT 40h (binary)");
 #undef MEM

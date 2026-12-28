@@ -1,6 +1,9 @@
 # Processor Technology VDM-1 Video Card - Spec and Design
 
-Status: **DRAFT, questions answered** (2026-12-28). No code yet. The
+Status: **phase 1 (card core) done** (2026-12-28):
+`cpmemu/src/proctec_vdm.c`, keys `VDM`, `VDM_BASE`, `VDM_PORT`,
+`VDM_VIDEO`, `VDM_CURSOR`, `VDM_CONTROL`, `VDM_CHARSET`, test
+`cpmemu/tests/vdm/vdm_core.py`. Phases 2-6 are not started. The
 doc also covers a second card the VDM machine wants, the **CUTS
 cassette interface** (section 5). Neil answered the questions in
 section 13 on 2026-12-28; the choices they settle are now marked
@@ -62,7 +65,7 @@ section 3.1.8).
 | Address | Size | What |
 |---|---|---|
 | CC00-CFFF | 1K | Screen RAM, eight 1 x 1024 bit RAMs (IC41-IC48). 16 lines of 64 characters, line by line |
-| Port C8 | 1 | Output: the scroll and blanking byte (2.2). Input: two status bits (2.3) |
+| Port C8 (C8-CB) | 1 | Output: the scroll and blanking byte (2.2). Input: two status bits (2.3). IC29 compares only A2-A7, so the board answers all four ports C8-CB; cpmemu claims all four |
 
 Both are set by the ADDRESS SELECT jumpers into one 74LS85 comparator
 (IC29), which compares A10-A15: for memory, with SINP and SOUT low, it
@@ -556,8 +559,9 @@ bit 1 and 1s elsewhere.
   configured CLOCK, or host time when the CPU runs unthrottled
   **(decided)**.
 - SCAN ADVANCE reads 1 for the part of each 64 us scan past the right
-  margin. With no beam to follow, it is worked out from the CPU cycle
-  count: 1 for 38 of every 102 character periods **(proposed)**.
+  margin. With no beam to follow, it is worked out from the same
+  emulated time (the character clock, 14.318 MHz / 9): 1 for 38 of
+  every 102 character periods **(proposed)**.
 
 **Switches.** `VDM_VIDEO`, `VDM_CURSOR` and `VDM_CONTROL` (section 8)
 stand for SW1-SW6. They are board hardware, so they are CNF keys and
@@ -757,7 +761,6 @@ Notes on the games, from their source:
 - **The 50 Hz change** is not modelled; the picture is the same.
 - **Only one VDM-1.** Period software ran two boards at different
   addresses; that would need a second card instance and window.
-- **Only the MCM6574 ROM**, unless decision 3 adds the others.
 - **CUTS works on bytes, not sound.** No WAV tapes, no audio levels or
   AGC, no rates above 1200 bps (section 5.5).
 
@@ -817,11 +820,15 @@ Tarbell is still needed beside it (a cassette cannot boot CP/M).
 
 ## 14. Phases (proposed)
 
-1. **Card core.** Keys `VDM`, `VDM_BASE`, `VDM_PORT`, the three switch
-   keys and `VDM_CHARSET`; the memory watch, the port latch, the status bits, the MON>
-   CARDS line, the `card_desc.c` text, the snapshot section.
-   `tests/vdm/vdm_core.py` writes screen RAM and the port from MON> and
-   the control port, and checks STATUS timing and the snapshot.
+1. **Card core. Done 2026-12-28.** Keys `VDM`, `VDM_BASE`, `VDM_PORT`,
+   the three switch keys and `VDM_CHARSET` (`VDM_HOST`, `VDM_PORT_TCP`
+   and `VDM_AUTOSTART` come with phase 2, the keyboard keys with phase
+   3); the memory watch, the port latch on C8-CB, the status bits, the
+   MON> CARDS line, the `card_desc.c` text, the snapshot section.
+   `tests/vdm/vdm_core.py` refuses bad keys, writes screen RAM and the
+   port from MON> and the control port, checks RESET, runs a program at
+   CPU_SPEED = 2 that times STATUS (0.375 s of emulated time) and
+   samples SCAN ADVANCE (about 38/102), and round-trips a snapshot.
 2. **vdm-display.** The window (from vio-display), the three character
    sets (6574, 6575, 6576) generated into a C header from
    `VDM\charsets\mcm657x.json` (the Motorola data sheet; credit in

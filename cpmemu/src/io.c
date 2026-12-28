@@ -27,6 +27,7 @@
 #include "trace.h"
 #include "card_desc.h"
 #include "imsai_vio.h"
+#include "proctec_vdm.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -764,6 +765,10 @@ void io_init(void) {
         cromemco_sdi_card_init(g_config.sdi_host, g_config.sdi_port_tcp,
                                g_config.sdi_48ktp);
     }
+
+    /* Processor Technology VDM-1 (VDM1_CARD.md): 1K screen RAM at
+     * VDM_BASE, port VDM_PORT (C8-CB). Off by default. */
+    if (g_config.vdm_enabled) proctec_vdm_init();
 
     if (g_config.fif_enabled) {
         s100_register(&fif_card, fif_ports, sizeof fif_ports, 0, 0);
