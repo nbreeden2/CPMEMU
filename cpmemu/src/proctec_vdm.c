@@ -12,19 +12,34 @@
  *                 the 102 character periods of each 64 us line.
  *
  * Both run on emulated time: cpu.cycles at CPU_SPEED, or the host clock
- * when the CPU runs unthrottled (VDM1_CARD.md section 6). */
+ * when the CPU runs unthrottled (VDM1_CARD.md section 6).
+ *
+ * The picture is drawn by vdm-display (VDM1_CARD.md section 7). cpmemu
+ * connects to it at VDM_HOST:VDM_PORT_TCP and retries every second, so
+ * either may start first. Messages are a 4-byte header, u8 'D', u8 cmd,
+ * u16 len (little-endian), then len bytes:
+ *   01 RESET  card -> display  none
+ *   02 MODE   card -> display  u8 port byte, u8 switches (proctec_vdm.h)
+ *   03 FRAME  card -> display  u16 offset from the board's base, bytes
+ * At most 30 times a second the card compares screen RAM with what the
+ * display last got and sends the changed run. */
 
 #include "proctec_vdm.h"
 #include "s100.h"
 #include "cpu.h"
 #include "config.h"
 #include "trace.h"
+#include "memory.h"
+#include "bglog.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #endif
 #include "plat.h"
 
@@ -39,6 +54,15 @@
 /* Character clock: 14.31818 MHz dot clock / 9 dots = 1.590909 MHz. */
 #define CHAR_HZ        1590909.0
 
+#define VDM_WIRE_MAGIC 'D'
+#define VDM_MSG_RESET  0x01
+#define VDM_MSG_MODE   0x02
+#define VDM_MSG_FRAME  0x03
+#define VDM_FRAME_MS   33           /* at most ~30 updates a second */
+#define VDM_FULL_MS    1000         /* compare all of screen RAM at least this often */
+#define VDM_SEND_STALL_MS 15000
+#define VDM_DEFAULT_TCP 13759
+
 static struct {
     int      installed;
     uint16_t base;
@@ -51,6 +75,19 @@ static struct {
     int      status_armed;
     int      status_mhz;
     uint64_t status_at_us;
+
+    /* vdm-display link. host NULL = no display configured. */
+    char    *host;
+    uint16_t port_tcp;
+    SOCKET   sock;
+    int      connected;
+    int      warned_unreach;
+    DWORD    last_reconnect_ms;
+    DWORD    last_frame_ms;
+    DWORD    last_full_ms;
+    int      mode_sent;             /* -1 = the display has no MODE yet */
+    uint8_t  shadow[VDM_RAM_SIZE];  /* what the display holds */
+    int      shadow_valid;
 } vdm;
 
 int      proctec_vdm_installed(void) { return vdm.installed; }
@@ -137,6 +174,195 @@ static uint8_t vdm_port_in(uint8_t port) {
     return (uint8_t)(0xFC | (scan_advance_bit() << 1) | status_bit());
 }
 
+/* ----------------------------------------------------------- display */
+
+static void close_socket(void) {
+    if (vdm.sock != INVALID_SOCKET) {
+        closesocket(vdm.sock);
+        vdm.sock = INVALID_SOCKET;
+    }
+    vdm.connected = 0;
+}
+
+/* Drain what the display sent (nothing is expected yet: KEY comes with
+ * the keyboard, phase 3). 0 = fine, -1 = link gone. */
+static int read_display(void) {
+    uint8_t buf[64];
+    for (;;) {
+        int rc = recv(vdm.sock, (char *)buf, (int)sizeof buf, 0);
+        if (rc == 0) return -1;
+        if (rc < 0) return WSAGetLastError() == WSAEWOULDBLOCK ? 0 : -1;
+    }
+}
+
+static void warn_unreach(void) {
+    if (!vdm.warned_unreach) {
+        bglog("vdm: cannot reach display at %s:%d (will retry)\n",
+              vdm.host, vdm.port_tcp);
+        vdm.warned_unreach = 1;
+    }
+}
+
+/* Non-blocking connect, finished by poll_connect on a later tick, so the
+ * CPU never waits for the display (as the VIO, SDI and Dazzler do). */
+static void start_connect(void) {
+    static int wsa_inited = 0;
+    if (!wsa_inited) {
+        WSADATA wsa;
+        if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return;
+        wsa_inited = 1;
+    }
+    vdm.sock = socket(AF_INET, SOCK_STREAM, 0);
+    if (vdm.sock == INVALID_SOCKET) return;
+    u_long nb = 1;
+    ioctlsocket(vdm.sock, FIONBIO, &nb);
+
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof addr);
+    addr.sin_family = AF_INET;
+    addr.sin_port   = htons(vdm.port_tcp);
+    if (inet_pton(AF_INET, vdm.host, &addr.sin_addr) != 1) {
+        if (!vdm.warned_unreach) {
+            fprintf(stderr, "vdm: invalid VDM_HOST '%s' (use dotted-quad IPv4)\n",
+                    vdm.host);
+            vdm.warned_unreach = 1;
+        }
+        close_socket();
+        return;
+    }
+    if (connect(vdm.sock, (struct sockaddr *)&addr, sizeof addr) == 0) {
+        vdm.connected = 1;
+        return;
+    }
+    if (WSAGetLastError() == WSAEWOULDBLOCK) return;
+    warn_unreach();
+    close_socket();
+}
+
+static void poll_connect(void) {
+    fd_set wr, ex;
+    FD_ZERO(&wr); FD_ZERO(&ex);
+    FD_SET(vdm.sock, &wr); FD_SET(vdm.sock, &ex);
+    struct timeval tv = {0, 0};
+    if (select(PLAT_NFDS(vdm.sock), NULL, &wr, &ex, &tv) <= 0) return;
+    if (FD_ISSET(vdm.sock, &wr) && !FD_ISSET(vdm.sock, &ex)) {
+        int err = 0;
+        socklen_t len = (socklen_t)sizeof err;
+        if (getsockopt(vdm.sock, SOL_SOCKET, SO_ERROR, (char *)&err, &len) == 0 &&
+            err == 0) {
+            vdm.connected = 1;
+            return;
+        }
+    }
+    warn_unreach();
+    close_socket();
+}
+
+/* A display busy in a window move or resize stops reading; wait for it
+ * rather than dropping the link mid-message (see the SDI card). */
+static int wait_writable(void) {
+    fd_set wr, ex;
+    FD_ZERO(&wr); FD_ZERO(&ex);
+    FD_SET(vdm.sock, &wr); FD_SET(vdm.sock, &ex);
+    struct timeval tv = { VDM_SEND_STALL_MS / 1000, (VDM_SEND_STALL_MS % 1000) * 1000 };
+    int n = select(PLAT_NFDS(vdm.sock), NULL, &wr, &ex, &tv);
+    if (n <= 0 || FD_ISSET(vdm.sock, &ex)) return 0;
+    return FD_ISSET(vdm.sock, &wr) ? 1 : 0;
+}
+
+/* One message: header + payload in a single write. 0 = sent. */
+static int send_msg(uint8_t cmd, const uint8_t *payload, int len) {
+    static uint8_t buf[4 + 2 + VDM_RAM_SIZE];
+    if (len < 0 || len > (int)sizeof buf - 4) return -1;
+    buf[0] = VDM_WIRE_MAGIC;
+    buf[1] = cmd;
+    buf[2] = (uint8_t)(len & 0xFF);
+    buf[3] = (uint8_t)(len >> 8);
+    if (len) memcpy(buf + 4, payload, (size_t)len);
+    int total = 4 + len, off = 0;
+    while (off < total) {
+        int rc = send(vdm.sock, (const char *)buf + off, total - off, 0);
+        if (rc == SOCKET_ERROR) {
+            if (WSAGetLastError() == WSAEWOULDBLOCK && wait_writable()) continue;
+            trace_printf("VDM: send failed, dropping display");
+            return -1;
+        }
+        off += rc;
+    }
+    return 0;
+}
+
+/* Send the run of screen bytes that differ from the shadow, all 1K when
+ * the shadow is not valid (a new display). 0 = fine. */
+static int send_changes(void) {
+    uint8_t now[VDM_RAM_SIZE];
+    for (int i = 0; i < VDM_RAM_SIZE; i++)
+        now[i] = g_mem[(uint16_t)(vdm.base + i)];   /* the card's own RAM, as the VIO */
+    int first = 0, last = VDM_RAM_SIZE - 1;
+    if (vdm.shadow_valid) {
+        while (first < VDM_RAM_SIZE && now[first] == vdm.shadow[first]) first++;
+        if (first == VDM_RAM_SIZE) return 0;
+        while (now[last] == vdm.shadow[last]) last--;
+    }
+    int n = last - first + 1;
+    uint8_t p[2 + VDM_RAM_SIZE];
+    p[0] = (uint8_t)(first & 0xFF);
+    p[1] = (uint8_t)(first >> 8);
+    memcpy(p + 2, now + first, (size_t)n);
+    if (send_msg(VDM_MSG_FRAME, p, 2 + n) != 0) return -1;
+    memcpy(vdm.shadow + first, now + first, (size_t)n);
+    vdm.shadow_valid = 1;
+    return 0;
+}
+
+static void vdm_tick(void) {
+    if (!vdm.host) return;
+    DWORD now = GetTickCount();
+
+    if (!vdm.connected) {
+        if (vdm.sock != INVALID_SOCKET) poll_connect();
+        if (vdm.sock == INVALID_SOCKET && now - vdm.last_reconnect_ms >= 1000) {
+            vdm.last_reconnect_ms = now;
+            start_connect();
+        }
+        if (!vdm.connected) return;
+        /* New display: it holds nothing, so send everything. */
+        vdm.warned_unreach = 0;
+        vdm.shadow_valid = 0;
+        vdm.mode_sent = -1;
+        vdm.last_frame_ms = now - VDM_FRAME_MS;
+        if (send_msg(VDM_MSG_RESET, NULL, 0) != 0) { close_socket(); return; }
+        bglog_info("vdm: display connected at %s:%d\n", vdm.host, vdm.port_tcp);
+    }
+
+    if (read_display() != 0) {
+        bglog_info("vdm: display closed\n");
+        close_socket();
+        return;
+    }
+
+    if (now - vdm.last_frame_ms < VDM_FRAME_MS) return;
+    vdm.last_frame_ms = now;
+
+    int mode = (vdm.latch << 8) | vdm.switches;
+    if (vdm.mode_sent != mode) {
+        uint8_t m[2] = { vdm.latch, vdm.switches };
+        if (send_msg(VDM_MSG_MODE, m, 2) != 0) { close_socket(); return; }
+        vdm.mode_sent = mode;
+    }
+    /* Writes the watch cannot see (DMA, a restore) are caught by the
+     * regular full compare; with nothing changed it sends nothing. */
+    if (vdm.dirty || !vdm.shadow_valid || now - vdm.last_full_ms >= VDM_FULL_MS) {
+        vdm.dirty = 0;
+        vdm.last_full_ms = now;
+        if (send_changes() != 0) { close_socket(); return; }
+    }
+}
+
+static void vdm_shutdown(void) {
+    close_socket();
+}
+
 /* RESET clears the STATUS one-shot; the port latches IC31/IC32 have no
  * reset line [VERIFY], so the scroll byte stays. Screen RAM keeps its
  * contents. */
@@ -145,14 +371,21 @@ static void vdm_reset(void) {
 }
 
 static const char *vdm_status_line(void) {
-    static char buf[200];
+    static char buf[260];
+    char disp[64];
     uint8_t l = vdm.latch, s = vdm.switches;
+    if (!vdm.host)
+        snprintf(disp, sizeof disp, "none");
+    else
+        snprintf(disp, sizeof disp, "%s:%d %s", vdm.host, vdm.port_tcp,
+                 vdm.connected ? "connected" : "not connected");
     snprintf(buf, sizeof buf,
              "%04X-%04X screen, port %02X-%02X = %02X (row %d, line %d)  "
-             "video %s, cursor %s, control %s, ROM %s",
+             "video %s, cursor %s, control %s, ROM %s  display: %s",
              vdm.base, vdm.base + VDM_RAM_SIZE - 1,
              vdm.port, vdm.port + VDM_NPORTS - 1, l, l >> 4, l & 0x0F,
-             video_name(s), cursor_name(s), control_name(s), charset_name(s));
+             video_name(s), cursor_name(s), control_name(s), charset_name(s),
+             disp);
     return buf;
 }
 
@@ -183,6 +416,8 @@ static void vdm_deserialize(FILE *f) {
     vdm.latch = (uint8_t)l;
     vdm.status_armed = 0;
     vdm.dirty = 1;
+    vdm.shadow_valid = 0;          /* restored RAM: resend the screen */
+    vdm.mode_sent = -1;
     uint16_t base = (uint16_t)(b0 | (b1 << 8));
     if (base != vdm.base || (uint8_t)p != vdm.port || (uint8_t)s != vdm.switches)
         fprintf(stderr, "vdm: snapshot was saved with VDM_BASE %04X, VDM_PORT "
@@ -194,6 +429,8 @@ static void vdm_deserialize(FILE *f) {
 static s100_card_t vdm_card = {
     .name        = "ProcTech VDM-1",
     .reset       = vdm_reset,
+    .shutdown    = vdm_shutdown,
+    .tick        = vdm_tick,
     .port_in     = vdm_port_in,
     .port_out    = vdm_port_out,
     .mem_write   = vdm_mem_write,
@@ -206,6 +443,8 @@ static s100_card_t vdm_card = {
 
 void proctec_vdm_init(void) {
     memset(&vdm, 0, sizeof vdm);
+    vdm.sock = INVALID_SOCKET;
+    vdm.mode_sent = -1;
     vdm.base = g_config.vdm_base;
     vdm.port = g_config.vdm_port;
     vdm.switches = (uint8_t)((g_config.vdm_video & 3) |
@@ -218,10 +457,18 @@ void proctec_vdm_init(void) {
     for (int i = 0; i < VDM_NPORTS; i++) ports[i] = (uint8_t)(vdm.port + i);
     s100_register(&vdm_card, ports, VDM_NPORTS, vdm.base, VDM_RAM_SIZE);
     vdm.installed = 1;
+    if (g_config.vdm_host && g_config.vdm_host[0]) {
+        vdm.host = _strdup(g_config.vdm_host);
+        vdm.port_tcp = g_config.vdm_port_tcp ? g_config.vdm_port_tcp : VDM_DEFAULT_TCP;
+    }
     log_status("vdm: screen %04X-%04X, port %02X-%02X, video %s, cursor %s, "
                "control %s, ROM %s\n",
                vdm.base, vdm.base + VDM_RAM_SIZE - 1, vdm.port,
                vdm.port + VDM_NPORTS - 1, video_name(vdm.switches),
                cursor_name(vdm.switches), control_name(vdm.switches),
                charset_name(vdm.switches));
+    if (vdm.host)
+        log_status("vdm: display target %s:%d\n", vdm.host, vdm.port_tcp);
+    else
+        log_status("vdm: no display configured (VDM_HOST)\n");
 }

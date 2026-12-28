@@ -98,7 +98,7 @@ one folder:
 | `GameNight.bat` | `cpmemu --profile GameNight` (the graphics + sound showcase) |
 | `Christmas.bat` | `cpmemu --profile Christmas` (the Christmas cards with Christmas music) |
 | `profile-editor.exe` | the profile editor (§4) |
-| `dazzler-display.exe`, `sdi-display.exe`, `vio-display.exe`, `tek-display.exe`, `d7a-player.exe`, `sound-player.exe`, `frontpanel-display.exe`, `disk-display.exe` | the companion programs (§7) |
+| `dazzler-display.exe`, `sdi-display.exe`, `vio-display.exe`, `vdm-display.exe`, `tek-display.exe`, `d7a-player.exe`, `sound-player.exe`, `frontpanel-display.exe`, `disk-display.exe` | the companion programs (§7) |
 | `pxsconv.exe` | makes Cromemco SDI pictures (`.PXS`) from ordinary pictures ([SDI_CARD.md §10](SDI_CARD.md#10-pictures-pxshow-pxsconv-and-pxs-files)) |
 | `profiles\` | the machine profiles (§3) |
 | `disks\` | the disk images: `FIF\`, `DCDD\`, `CFDC\` (§6) |
@@ -1256,6 +1256,9 @@ Processor Technology; ports C8-CB; decodes a 4-port block.
 | `VDM_CURSOR` | `steady` / `blink` / `off` | `steady` | Switches SW3-SW4: what bit 7 of a character does (an inverse cell). |
 | `VDM_CONTROL` | `show` / `show-crvt` / `blank-crvt` / `cursor-only` | `show` | Switches SW5-SW6: control characters shown or blank, CR/VT blanking, or cursor blocks only. |
 | `VDM_CHARSET` | `6574` / `6575` / `6576` | `6574` | The character ROM (IC4): MCM6574, MCM6575 or MCM6576. |
+| `VDM_HOST` | IPv4 host | none | vdm-display host (unset = no display). |
+| `VDM_PORT_TCP` | 1–65535 | `13759` | vdm-display TCP port. |
+| `VDM_AUTOSTART` | on / off | `off` | Start vdm-display with cpmemu (needs VDM_HOST on this machine). |
 
 ### Cromemco bank select
 
@@ -1354,6 +1357,7 @@ Ports 41-42.
 | 13752 | sdi-display |
 | 13753 | d7a-player |
 | 13758 | vio-display (the VIO keyboard comes back on the same link) |
+| 13759 | vdm-display |
 | 13760 | cpmemu control port (JSON-RPC) |
 | 13770 | tek-display / serial-over-TCP wire |
 | 13785 | frontpanel-display |

@@ -433,6 +433,12 @@ FRONTPANEL_AUTOSTART = on
 # VDM_CONTROL = show
 # The character ROM (IC4): MCM6574, MCM6575 or MCM6576.  [6574 | 6575 | 6576]
 # VDM_CHARSET = 6574
+# vdm-display host (unset = no display).  [IPv4 host]
+# VDM_HOST =
+# vdm-display TCP port.  [1-65535]
+# VDM_PORT_TCP = 13759
+# Start vdm-display with cpmemu (needs VDM_HOST on this machine).  [on | off]
+# VDM_AUTOSTART = off
 
 # ===== Cromemco bank select (Cromemco) =====
 # Ports: 40

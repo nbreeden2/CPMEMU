@@ -235,6 +235,8 @@ typedef struct {
     int       vdm_cursor;          /* 0 steady, 1 blink, 2 off */
     int       vdm_control;         /* 0 show, 1 show-crvt, 2 blank-crvt, 3 cursor-only */
     int       vdm_charset;         /* 0 6574, 1 6575, 2 6576 */
+    char     *vdm_host;            /* NULL => no vdm-display */
+    uint16_t  vdm_port_tcp;        /* 0    => default 13759  */
     /* Absolute host path to the .unpacked disk-image tree the running
      * fdcServer is using. Set from DISKS_ROOT in the CNF; defaults to
      * <exe_dir>/disks when the key is absent (matches the standard
@@ -348,6 +350,7 @@ typedef struct {
     int       dazzler_autostart;
     int       sdi_autostart;
     int       vio_autostart;
+    int       vdm_autostart;
     int       d7a_autostart;
     int       sound_autostart;
     int       frontpanel_autostart;

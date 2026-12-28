@@ -1,9 +1,11 @@
 # Processor Technology VDM-1 Video Card - Spec and Design
 
-Status: **phase 1 (card core) done** (2026-12-28):
-`cpmemu/src/proctec_vdm.c`, keys `VDM`, `VDM_BASE`, `VDM_PORT`,
-`VDM_VIDEO`, `VDM_CURSOR`, `VDM_CONTROL`, `VDM_CHARSET`, test
-`cpmemu/tests/vdm/vdm_core.py`. Phases 2-6 are not started. The
+Status: **phases 1 (card core) and 2 (vdm-display) done**
+(2026-12-28): `cpmemu/src/proctec_vdm.c`, `vdm-display/`, keys `VDM`,
+`VDM_BASE`, `VDM_PORT`, `VDM_VIDEO`, `VDM_CURSOR`, `VDM_CONTROL`,
+`VDM_CHARSET`, `VDM_HOST`, `VDM_PORT_TCP`, `VDM_AUTOSTART`, tests
+`cpmemu/tests/vdm/vdm_core.py` and `vdm_picture.py`. Phases 3-6 are not
+started. The
 doc also covers a second card the VDM machine wants, the **CUTS
 cassette interface** (section 5). Neil answered the questions in
 section 13 on 2026-12-28; the choices they settle are now marked
@@ -615,12 +617,22 @@ each dot is drawn 2 wide and each scan 5 rows high: a 1152 x 1040
 texture **(proposed)**. The window opens at 864 x 780 and keeps that
 shape when resized.
 
-For each cell: the window shade (rows above F) is black; the
+For each cell: the window shade (rows above F) is dark; the
 character's 12 ROM lines come from the chosen ROM's patterns below a blank
 spacer line; bit 7 inverts the cell if the cursor switch allows it,
 and the blink makes it alternate every 0.25 seconds (a 0.5 s period);
 control characters and CR/VT blanking follow the control switch; then
 the video switch decides white on black, black on white, or nothing.
+
+As built, where MAN leaves the detail open **[VERIFY]**:
+
+- The inverted cell is the whole 9 x 13 cell, the spacer line and the
+  two dark columns included, so a cursor on a space is a solid block.
+- CR/VT blanking starts with the cell after the CR or VT and blanks
+  everything there, a bit-7 cursor block too.
+- Reverse video swaps lit and dark over the whole picture, so the window
+  shade and the blanked cells are light.
+- Video off draws black, not the dark background colour.
 
 Colours and the scanline effect are window settings, as in vio-display:
 F2 cycles white on dark grey (z80pack's 48,48,48), green and amber; F3
@@ -829,7 +841,7 @@ Tarbell is still needed beside it (a cassette cannot boot CP/M).
    port from MON> and the control port, checks RESET, runs a program at
    CPU_SPEED = 2 that times STATUS (0.375 s of emulated time) and
    samples SCAN ADVANCE (about 38/102), and round-trips a snapshot.
-2. **vdm-display.** The window (from vio-display), the three character
+2. **vdm-display. Done 2026-12-28.** The window (from vio-display), the three character
    sets (6574, 6575, 6576) generated into a C header from
    `VDM\charsets\mcm657x.json` (the Motorola data sheet; credit in
    `packaging/licenses/`), the MODE message's ROM bits, scrolling and the
@@ -837,7 +849,8 @@ Tarbell is still needed beside it (a cassette cannot boot CP/M).
    blanking, the wire protocol, `VDM_HOST`, `VDM_PORT_TCP`,
    `VDM_AUTOSTART`, the companion entry, F1-F3 settings, packaging.
    `tests/vdm/vdm_picture.py` compares every dot of a set of pictures
-   with its own model.
+   with its own model: 12 cases (scroll and wrap, each control and
+   cursor switch, reverse, video off, the 6575 and 6576).
 3. **Keyboard.** `VDM_KBD`, `VDM_KBD_PORT`, the KEY message, the console
    merge, the key codes and `--type KEYS`. `tests/vdm/vdm_keys.py` types
    through the window and the console and reads both back on port 05.

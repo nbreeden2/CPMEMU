@@ -156,6 +156,7 @@ if(CPMEMU_DISPLAYS)
     display_target(dazzler-display src/main.c)
     display_target(sdi-display src/main.c)
     display_target(vio-display src/main.c)
+    display_target(vdm-display src/main.c)
     display_target(disk-display src/main.c)
     display_target(d7a-player src/main.c)
     display_target(frontpanel-display src/main.c src/fp_compat.c

@@ -30,8 +30,13 @@ Newest first.
     the scroll byte and reads the two status bits, STATUS (0.375 s
     after each OUT) and SCAN ADVANCE. VDM_VIDEO, VDM_CURSOR and
     VDM_CONTROL stand for the board's switches, VDM_CHARSET for its
-    character ROM (6574, 6575 or 6576). There is no VDM window or
-    keyboard yet.
+    character ROM (6574, 6575 or 6576). The new vdm-display window
+    shows the screen (VDM_HOST, VDM_PORT_TCP, VDM_AUTOSTART), with the
+    window shade, the cursor and its blink, and CR/VT blanking as the
+    switches set them; F2 changes its colour, F3 switches scanlines.
+    Its three character sets were read from Motorola's data sheet;
+    LICENSES\VDM.txt (new) says where they come from. There is no VDM
+    keyboard yet. MON> LOG VDM shows vdm-display's log.
   - docs\VIO_CARD.md (new) and a VIO section in GUIDE.md section 7. The
     profile editor lists the VIO with the graphics cards. MON> LOG VIO
     shows vio-display's log.

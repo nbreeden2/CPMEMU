@@ -9,6 +9,7 @@ the package. Files in this folder:
   SDL3.txt        - SDL3.dll (zlib license)
   frontpanel.txt  - frontpanel-display's panel library and artwork (z80pack)
   VIO.txt         - vio-display's IMSAI VIO character ROM (z80pack)
+  VDM.txt         - vdm-display's MCM6574/6575/6576 character ROMs
   stb.txt         - stb_image / stb_image_write inside pxsconv (public domain)
   PICTURES.txt    - the SDI pictures on the disks (Christmas cards: public
                     domain, publicdomainpictures.net)

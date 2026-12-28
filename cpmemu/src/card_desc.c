@@ -420,6 +420,11 @@ static const key_desc_t vdm_keys[] = {
       "Switches SW5-SW6: control characters shown or blank, CR/VT blanking, or cursor blocks only." },
     { "VDM_CHARSET", KT_ENUM, "6574", "6574|6575|6576", 0, 0, 0, NULL,
       "The character ROM (IC4): MCM6574, MCM6575 or MCM6576." },
+    { "VDM_HOST", KT_HOST, NULL, NULL, 0, 0, 0, NULL,
+      "vdm-display host (unset = no display).", "127.0.0.1" },
+    KINT("VDM_PORT_TCP", "13759", 1, 65535, "vdm-display TCP port."),
+    KBOOL("VDM_AUTOSTART", "off", 0,
+          "Start vdm-display with cpmemu (needs VDM_HOST on this machine)."),
 };
 
 static const key_desc_t vio_keys[] = {

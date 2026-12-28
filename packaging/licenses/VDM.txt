@@ -1,0 +1,42 @@
+vdm-display - Motorola MCM6574 / MCM6575 / MCM6576 character ROMs
+=================================================================
+
+vdm-display draws the screen of the Processor Technology VDM-1 video board.
+The board's character generator is a Motorola MCM657x ROM; VDM_CHARSET picks
+one of three. The dot patterns of all three (7 x 9 dots each, 128 characters)
+were read by CPMEMU from the character tables printed in Motorola's data
+sheet "8192-Bit Read Only Memories - Row Select Character Generators"
+(MCM6570 series, DS 9330 R1, figures 18, 19 and 20). CPMEMU stores
+them one byte per row of dots. The rest of vdm-display is CPMEMU's own
+work; see CPMEMU.txt.
+
+The MCM6574 reading was checked against z80pack's VDM-1 character table
+(https://github.com/udo-munk/z80pack, Udo Munk), and the two agree for all
+128 characters. No z80pack code or data is copied into vdm-display; its
+terms are given here because the check used it:
+
+z80pack (MIT licence)
+---------------------
+
+   Copyright (c) 1987-2025 Udo Munk and others
+
+   Permission is hereby granted, free of charge, to any person
+   obtaining a copy of this software and associated documentation
+   files (the "Software"), to deal in the Software without
+   restriction, including without limitation the rights to use,
+   copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the
+   Software is furnished to do so, subject to the following
+   conditions:
+
+   The above copyright notice and this permission notice shall be
+   included in all copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+   EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+   OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+   NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+   HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+   WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+   FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+   OTHER DEALINGS IN THE SOFTWARE.
