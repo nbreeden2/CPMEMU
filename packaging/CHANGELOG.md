@@ -3,7 +3,7 @@ CPMEMU changelog
 
 Newest first.
 
-## 2.02 - not released yet
+## 2.02 - 2026-12-29
 
   - rom/viofm1.hex, the IMSAI VIO firmware, is now plain Intel HEX. The
     copy shipped since 1.0 began with an assembler symbol table and
