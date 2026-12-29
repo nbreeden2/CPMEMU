@@ -20,10 +20,11 @@ Newest first.
     reading that channel.
   - New profile imsai-vio: an IMSAI 8080 with the VIO, booting from the
     MPU-A ROM at D800 to a 54K CP/M that uses the VIO window as its
-    console. Its disks, in disks\FIF\VIO, are z80pack's VIO disks as
-    they come: A: CP/M, B: games (PACMAN, ALIENS, CRAWL ...), C: VBASIC
-    and its games, D: IMDOS 2.02. LICENSES\IMSAI.txt (new) says what is
-    IMSAI's and where the disks come from.
+    console, with the IMSAI front panel. Its disks, in disks\FIF\VIO,
+    are z80pack's VIO disks as they come: A: CP/M, B: games (PACMAN,
+    ALIENS, CRAWL ...), C: VBASIC and its games, D: IMDOS 2.02.
+    LICENSES\IMSAI.txt (new) says what is IMSAI's and where the disks
+    come from.
   - Processor Technology VDM-1 card (VDM1_CARD.md):
     VDM = on fits the board's 1K screen memory at CC00 (VDM_BASE) and
     its port at C8 (VDM_PORT; the board answers C8-CB). The port takes

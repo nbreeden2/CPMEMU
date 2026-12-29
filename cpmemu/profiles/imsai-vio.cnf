@@ -45,6 +45,9 @@ FIF     = internal  # port FD         - IMSAI FIF disk (internal | fdcserver | o
 VIO     = on        # F000-FFFF       - IMSAI VIO video (screen + firmware)
 #> vio-display.exe 13758
 SIO2    = on        # ports 02-05     - IMSAI SIO-2 (A = console, B = VIO keyboard)
+FRONTPANEL = on
+#> frontpanel-display.exe --port 13785
+FRONTPANEL_AUTOSTART = on
 
 # VIO window: where vio-display listens, and start it with cpmemu.
 VIO_HOST      = 127.0.0.1
