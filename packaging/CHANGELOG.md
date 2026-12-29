@@ -8,7 +8,7 @@ Newest first.
   - rom/viofm1.hex, the IMSAI VIO firmware, is now plain Intel HEX. The
     copy shipped since 1.0 began with an assembler symbol table and
     could not be loaded.
-  - IMSAI VIO card (VIO_CARD.md), not finished: VIO = on fits the
+  - IMSAI VIO card (VIO_CARD.md): VIO = on fits the
     board's screen memory at F000 and its firmware at F800; VIO_BASE and
     VIO_ROM set them. A ROM = image inside the VIO's addresses (MEMON/80
     at F800) stops cpmemu with a message: a VIO machine boots from
@@ -73,6 +73,13 @@ Newest first.
     snapshot and at exit. altair-vdm has the CUTS at 06/07 and CUTER
     built for it (rom\cuter-vdm.hex, with its source cuter-vdm.asm), so
     CUTER's SAVE, GET, XEQ and CAT work.
+  - altair-vdm and altair-vdm14 also fit the graphical Altair front
+    panel and the Cromemco Dazzler, for KSCOPE (a kaleidoscope) on
+    drive A. VDM_KBD_BACKSPACE = del (new) makes the VDM keyboard's
+    Backspace send DEL; altair-vdm14 sets it, as CP/M 1.4 erases only
+    with DEL. Both profiles run at 4 MHz (CPU_SPEED = 4).
+  - The control port has vio.state: the VIO's screen memory, its
+    mode latch and the firmware's cursor.
   - The control port has vdm.state: the VDM's screen memory, its
     scroll byte and its switches.
   - docs\VDM1_CARD.md (new) and a VDM-1 section in GUIDE.md section 7.

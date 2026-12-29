@@ -20,6 +20,7 @@
 #: *   RESET     then   GO
 #: * Drives: A: CP/M 2.2, B: VDM games
 #: *   A> B:LIFE         (the game of Life)
+#: *   A> KSCOPE         (kaleidoscope on the Dazzler; a key stops it)
 #: * CUTER's cursor keys: ^W up, ^Z down, ^A left, ^S right, ^N home
 #: * Tapes (CUTS): at MON>  TAPE 1 NEW mytape   then  TAPE 1 RECORD
 #: *   CUTER> SAVE NAME 1000 1FFF    saves memory to tape 1
@@ -36,7 +37,7 @@
 #: **************************************************************
 
 ROM       = ../rom/cuter-vdm.hex     # CUTER for the VDM, with CUTS at 06/07
-CPU_SPEED = 2
+CPU_SPEED = 4
 AUTOSTART = C000
 
 # ----- S-100 cards (all default OFF; this profile enables what it needs) -----
@@ -59,6 +60,20 @@ CUTS_TAPE2 = none
 VDM_HOST      = 127.0.0.1
 VDM_PORT_TCP  = 13759
 VDM_AUTOSTART = on
+
+# Graphical Altair 8800 front panel (FRONT_PANEL.md):
+# cpmemu opens its window itself (FRONTPANEL_AUTOSTART).
+FRONTPANEL = on
+#> frontpanel-display.exe --port 13785
+FRONTPANEL_AUTOSTART = on
+FRONTPANEL_MODEL     = altair
+
+# Cromemco Dazzler (KSCOPE on drive A draws on it). cpmemu opens the
+# dazzler-display window itself.
+DAZZLER           = on        # ports 0E, 0F
+#> dazzler-display.exe 13750
+DAZZLER_DISPLAY   = 127.0.0.1:13750
+DAZZLER_AUTOSTART = on
 
 # Tarbell drive mounts (a dedicated include so MON> TARBELL MOUNT can
 # rewrite it).

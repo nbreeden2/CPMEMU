@@ -222,8 +222,8 @@ boot code — at the `MON>` prompt, `GO <addr>` *is* the front-panel operation
 | `imsai-sdi` | IMSAI 8080 · FIF **+ SDI** + two 48KTP boards + APU, PXSHOW and pictures on the hard disk `I:` | `disks\FIF\` (`diskmap-sdi.json`) | `GO F800` then `BO`; cpmemu starts `sdi-display.exe` itself |
 | `imsai-vio` | IMSAI 8080 · FIF **+ VIO** video board; boots from the MPU-A ROM at D800 (the VIO's firmware is at F800, where MEMON/80 would be); 54K CP/M uses the VIO window as its console | `disks\FIF\VIO\` (`diskmap-vio.json`): A: CP/M, B: VIO games, C: VBASIC, D: IMDOS 2.02 | boots by itself to `A>` on the VIO screen; cpmemu starts `vio-display.exe` itself |
 | `altair` | MITS Altair 8800 · **88-DCDD** | `disks\DCDD\` | `GO F800` (ALTMON) then `*BOOT` |
-| `altair-vdm` | Altair 8800 · **Tarbell 1011D + VDM-1** screen and keyboard + **CUTS** cassette; CUTER in ROM at C000; 48K CP/M 2.2 uses the VDM window as its console (z80pack's VDM machine) | `disks\TARBELL\`: A: CP/M 2.2, B: VDM games; tapes in `tapes\` | starts in CUTER (`>` on the VDM); `RESET` then `GO` boots CP/M from the Tarbell ROM; cpmemu starts `vdm-display.exe` itself |
-| `altair-vdm14` | Altair 8800 · Tarbell 1011D + VDM-1, **no CUTER**, CP/M 1.4 | `disks\TARBELL\`: A: CP/M 1.4, B: VDM games | boots by itself from the Tarbell ROM; answer `HOW MANY DISKS?` with `2` |
+| `altair-vdm` | Altair 8800 · **Tarbell 1011D + VDM-1** screen and keyboard + **CUTS** cassette; CUTER in ROM at C000; 48K CP/M 2.2 uses the VDM window as its console (z80pack's VDM machine) | `disks\TARBELL\`: A: CP/M 2.2, B: VDM games; tapes in `tapes\` | starts in CUTER (`>` on the VDM); `RESET` then `GO` boots CP/M from the Tarbell ROM; cpmemu starts `vdm-display.exe`, the Altair front panel and `dazzler-display.exe` (for `KSCOPE`) itself |
+| `altair-vdm14` | Altair 8800 · Tarbell 1011D + VDM-1, **no CUTER**, CP/M 1.4 | `disks\TARBELL\`: A: CP/M 1.4, B: VDM games | boots by itself from the Tarbell ROM; answer `HOW MANY DISKS?` with `2`; Backspace sends DEL, which CP/M 1.4 needs (`VDM_KBD_BACKSPACE = del`); front panel and Dazzler as altair-vdm |
 | `altair63k` | Altair 8800, 63 K build · 88-DCDD | `disks\DCDD\` | `GO FF00` (CDBL direct) |
 | `altair8mb` | Altair 8800, 56 K CP/M for the FDC+ **8 MB drive** · 88-DCDD (8 MB on A:/B:, floppy on C:) | `disks\DCDD\` | `GO F800` (ALTMON) then `*BOOT`; prompt is `A0>` |
 | `cromemco` | Cromemco System Two/Three · **16FDC** | `disks\CFDC\` | `GO C000`, then press Return (RDOS → CP/M 2.2) |
@@ -1384,6 +1384,7 @@ Part of the VDM card, on with it unless VDM_KBD = off: a parallel ASCII keyboard
 |-----|--------|---------|---------|
 | `VDM_KBD` | on / off | `on` | The VDM card's parallel keyboard (needs VDM = on). |
 | `VDM_KBD_PORT` | hex 00–FE | `04` | Keyboard status port, even; data is the next port. Stock software expects 04. |
+| `VDM_KBD_BACKSPACE` | `bs` / `del` | `bs` | What the Backspace key sends: bs (08, ^H) or del (7F, which CP/M 1.4 needs to erase). |
 
 ### Processor Technology CUTS cassette
 

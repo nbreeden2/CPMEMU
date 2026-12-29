@@ -461,6 +461,8 @@ static const key_desc_t vdmkbd_keys[] = {
           "The VDM card's parallel keyboard (needs VDM = on)."),
     KHEX8("VDM_KBD_PORT", "04", 0x00, 0xFE,
           "Keyboard status port, even; data is the next port. Stock software expects 04."),
+    { "VDM_KBD_BACKSPACE", KT_ENUM, "bs", "bs|del", 0, 0, 0, NULL,
+      "What the Backspace key sends: bs (08, ^H) or del (7F, which CP/M 1.4 needs to erase)." },
 };
 
 /* ---- Processor Technology CUTS cassette interface (VDM1_CARD.md 5) --- */

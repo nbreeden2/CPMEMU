@@ -109,6 +109,7 @@ static struct {
 
     /* The parallel keyboard. */
     int      kbd;                   /* fitted (VDM_KBD) */
+    int      kbd_bs_del;            /* VDM_KBD_BACKSPACE = del */
     uint8_t  kbd_port;              /* status; data is the next port */
     uint8_t  kq[VDM_KQ_SIZE];       /* keys from the window */
     int      kq_head, kq_tail;      /* empty when equal */
@@ -223,15 +224,24 @@ static int kbd_ready(void) {
     return vdm.kq_head != vdm.kq_tail || tty_rx_ready();
 }
 
-static uint8_t kbd_port_in(uint8_t port) {
-    if (port == vdm.kbd_port)
-        return kbd_ready() ? 0x00 : 0x01;
+static uint8_t kbd_key(void) {
     if (vdm.kq_head != vdm.kq_tail) {
         uint8_t k = vdm.kq[vdm.kq_tail];
         vdm.kq_tail = (vdm.kq_tail + 1) % VDM_KQ_SIZE;
         return k;
     }
     return tty_rx_ready() ? tty_rx() : 0x00;
+}
+
+static uint8_t kbd_port_in(uint8_t port) {
+    if (port == vdm.kbd_port)
+        return kbd_ready() ? 0x00 : 0x01;
+    uint8_t k = kbd_key();
+    /* VDM_KBD_BACKSPACE = del: a keyboard wired to send DEL for the
+     * Backspace key, as CP/M 1.4's line editing wants (it has no ^H). */
+    if (k == 0x08 && vdm.kbd_bs_del)
+        k = 0x7F;
+    return k;
 }
 
 static void kbd_port_out(uint8_t port, uint8_t val) {
@@ -550,6 +560,7 @@ void proctec_vdm_init(void) {
     if (g_config.vdm_kbd) {
         vdm.kbd = 1;
         vdm.kbd_port = g_config.vdm_kbd_port;
+        vdm.kbd_bs_del = g_config.vdm_kbd_bs_del;
         uint8_t kp[2] = { vdm.kbd_port, (uint8_t)(vdm.kbd_port + 1) };
         s100_register(&kbd_card, kp, 2, 0, 0);
     }

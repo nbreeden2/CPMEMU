@@ -108,7 +108,9 @@ def case_1200():
         check(ts > 5.0, "1200: real speed - 370 bytes plus CUTER's start delay take over 5 s")
         check("ERROR" not in vb.screen(c), "1200: no ERROR on the screen")
         st = unit1(c)
-        check(st["changed"] and st["length"] > 6.0, "1200: the tape is changed and about 7 s long")
+        # CUTER times its carrier lead-in with a CPU loop: about 5 s at
+        # altair-vdm's 4 MHz (7 s at 2 MHz).
+        check(st["changed"] and st["length"] > 4.0, "1200: the tape is changed and about 5 s long")
         t = vb.mon(c, "TAPE")
         check("unit 1: t1200" in t and "PLAY" in t and "changed" in t,
               "MON> TAPE shows the tape, PLAY and changed")

@@ -599,6 +599,7 @@ int config_load(const char *path) {
     g_config.vdm_charset     = 0;        /* MCM6574 */
     g_config.vdm_kbd         = 1;        /* the keyboard comes with the card */
     g_config.vdm_kbd_port    = 0x04;     /* z80pack's 88-PIO at 04/05 */
+    g_config.vdm_kbd_bs_del  = 0;        /* Backspace sends 08 */
     g_config.vdm_host        = NULL;     /* no vdm-display unless VDM_HOST set */
     g_config.vdm_port_tcp    = 0;        /* card code falls back to 13759 */
     g_config.cuts_enabled    = 0;        /* off by default; opt-in via CUTS=on */
@@ -1126,6 +1127,13 @@ static int parse_one(const char *path, int depth) {
         } else if (ieq(key, "VDM_KBD_PORT")) {
             if (!parse_card_base("VDM_KBD", key, val, path, lineno,
                                  &g_config.vdm_kbd_port)) {
+                had_error = 1; continue;
+            }
+        } else if (ieq(key, "VDM_KBD_BACKSPACE")) {
+            if      (ieq(val, "bs"))  g_config.vdm_kbd_bs_del = 0;
+            else if (ieq(val, "del")) g_config.vdm_kbd_bs_del = 1;
+            else {
+                cfg_err(path, lineno, "bad VDM_KBD_BACKSPACE '%s' (use bs or del)\n", val);
                 had_error = 1; continue;
             }
         } else if (ieq(key, "VDM_KBD")) {

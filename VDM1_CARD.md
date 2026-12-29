@@ -5,7 +5,7 @@ keyboard, the machine, CUTS and the MCP tools: `cpmemu/src/proctec_vdm.c`,
 `cpmemu/src/tarbell.c`, `cpmemu/src/proctec_cuts.c`, `vdm-display/`,
 `rom/cuter-vdm.asm`, keys `VDM`, `VDM_BASE`,
 `VDM_PORT`, `VDM_VIDEO`, `VDM_CURSOR`, `VDM_CONTROL`, `VDM_CHARSET`,
-`VDM_KBD`, `VDM_KBD_PORT`, `VDM_HOST`, `VDM_PORT_TCP`, `VDM_AUTOSTART`,
+`VDM_KBD`, `VDM_KBD_PORT`, `VDM_KBD_BACKSPACE`, `VDM_HOST`, `VDM_PORT_TCP`, `VDM_AUTOSTART`,
 `TARBELL`, `TARBELL_BASE`, `TARBELL_ROM`, `TARBELL_DISKS_DIR`,
 `TARBELL_DRIVE_A..D`, `CUTS`, `CUTS_PORT`, `CUTS_SPEED`,
 `CUTS_TAPE1`, `CUTS_TAPE2`, `CUTS_TAPES`, profiles `altair-vdm` and
@@ -643,6 +643,9 @@ the VDM's; it is fitted when `VDM = on` and `VDM_KBD` is on. The status
 port reads 00 with a key ready and 01 without (bit 0 active low; the
 other bits read 0, as in z80pack). The data port takes the key and reads
 00 when there is none. Writes to either port are ignored.
+`VDM_KBD_BACKSPACE = del` (added 2026-12-29) makes the Backspace key read
+as DEL (7F) instead of ^H (08), as a keyboard wired that way would: CP/M
+1.4 erases only with DEL. `altair-vdm14` sets it; the default is `bs`.
 
 **Not modelled** (section 12): the access streak, the wait state, the
 vectored-interrupt jumper, the analogue video.
@@ -728,6 +731,7 @@ to the window; every other key goes to the machine.
 | `VDM_CONTROL` | show / show-crvt / blank-crvt / cursor-only | show | SW5-SW6. `show`: control characters shown, no CR/VT blanking (On/On). `show-crvt`: shown, CR/VT blanking (On/Off). `blank-crvt`: control characters blank, CR/VT blanking (Off/On). `cursor-only`: only cursor blocks (Off/Off) |
 | `VDM_KBD` | on / off | on | The parallel keyboard on the card |
 | `VDM_KBD_PORT` | hex, even | `04` | Keyboard status port; data is the next port |
+| `VDM_KBD_BACKSPACE` | `bs` / `del` | `bs` | What Backspace sends: 08 (^H) or 7F (DEL) |
 | `VDM_HOST` | host | `127.0.0.1` | Where vdm-display runs |
 | `VDM_PORT_TCP` | TCP port | `13759` | Where vdm-display listens |
 | `VDM_AUTOSTART` | on / off | off | Start vdm-display with cpmemu |
@@ -795,7 +799,12 @@ As built, `cpmemu/profiles/altair-vdm.cnf` is this, with the CP-A
 with z80pack's `cuter-mits.hex`. The drives are `TARBELL_DISKS_DIR = ..\disks\TARBELL`,
 `TARBELL_DRIVE_A = cpm22-vdm.dsk`, `TARBELL_DRIVE_B = vdm-stuff.dsk` in
 `TARBELL.disks.cnf`. `altair-vdm14.cnf` is the CP/M 1.4 machine of
-section 3 (`TARBELL14.disks.cnf`, drive A `cpm14-vdm.dsk`).
+section 3 (`TARBELL14.disks.cnf`, drive A `cpm14-vdm.dsk`), with
+`VDM_KBD_BACKSPACE = del`. Since 2026-12-29 both profiles also fit the
+graphical Altair front panel and the Cromemco Dazzler (ports 0E/0F),
+for `KSCOPE` on drive A of both CP/M disks, a z80pack kaleidoscope that
+draws on the Dazzler. They run at `CPU_SPEED = 4` (was 2), so KSCOPE
+draws at a useful pace.
 
 ---
 
@@ -853,6 +862,15 @@ Notes on the games, from their source:
   addresses; that would need a second card instance and window.
 - **CUTS works on bytes, not sound.** No WAV tapes, no audio levels or
   AGC, no rates above 1200 bps (section 5.5).
+- **The S-100 CLOCK is always 2 MHz.** The real CUTS derives its bit
+  clock from bus CLOCK (pin 49), which the S-100 spec fixes at 2 MHz.
+  An 8080 CPU card keeps it at 2 MHz, but some Z80 cards put 4 MHz on
+  it; there CUTS runs at 2400/600 bps, and tapes recorded at 2 MHz do not
+  read back (the SIO-2's UARTs double their baud rate the same way).
+  cpmemu keeps 1200/300 bps whatever `CPU_SPEED` is, as a CPU card
+  that holds CLOCK at 2 MHz would. Only CUTER's CPU-timed lead-in
+  follows `CPU_SPEED` (about 5 s at 4 MHz, 7 s at 2 MHz). (Noted by
+  Neil, 2026-12-29.)
 
 ---
 

@@ -1,7 +1,11 @@
 == altair-vdm.cnf (exit 0)
+dazzler-display.exe 13750                            autostart
 vdm-display.exe 13759                                autostart
+frontpanel-display.exe --port 13785                  autostart
 == altair-vdm14.cnf (exit 0)
+dazzler-display.exe 13750                            autostart
 vdm-display.exe 13759                                autostart
+frontpanel-display.exe --port 13785                  autostart
 == altair.cnf (exit 0)
 frontpanel-display.exe --port 13785                  autostart
 == altair63k.cnf (exit 0)

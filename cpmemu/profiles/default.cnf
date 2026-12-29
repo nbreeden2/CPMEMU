@@ -467,6 +467,8 @@ FRONTPANEL_AUTOSTART = on
 # VDM_KBD = on
 # Keyboard status port, even; data is the next port. Stock software expects 04.  [hex 00-FE]
 # VDM_KBD_PORT = 04
+# What the Backspace key sends: bs (08, ^H) or del (7F, which CP/M 1.4 needs to erase).  [bs | del]
+# VDM_KBD_BACKSPACE = bs
 
 # ===== Processor Technology CUTS cassette (Processor Technology) =====
 # Ports: FA-FB (moves with the base)

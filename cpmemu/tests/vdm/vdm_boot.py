@@ -121,6 +121,20 @@ def mon(c, cmd):
     return out
 
 
+def kscope(c):
+    """Run KSCOPE (on drive A of both CP/M disks): it draws slowly into
+    the Dazzler picture at 0200-09FF, so some samples over a few seconds
+    differ; a key (CR) stops it back to the prompt."""
+    type_keys(c, "KSCOPE\r")
+    time.sleep(1)
+    seen = set()
+    for _ in range(8):
+        seen.add(c.rpc("memory.read", {"addr": 0x0200, "len": 0x800})["bytes"])
+        time.sleep(0.4)
+    c.send("\r")
+    return len(seen) > 1 and "DAZZLER KSCOPE" in screen(c)
+
+
 def case_altair_vdm():
     write_prof("_t_vdmboot", "altair-vdm")
     emu, c = start("_t_vdmboot")
@@ -131,6 +145,7 @@ def case_altair_vdm():
         check("Tarbell 1011D" in t and "F8-FC" in t, "CARDS lists the Tarbell at F8-FC")
         check("boot ROM off until reset" in t,
               "CARDS: CUTER running at C000 has switched the boot ROM off")
+        check("DAZZLER" in t, "CARDS lists the Dazzler")
         t = bs.mon_cmd(c, "TARBELL")
         check("drive A: cpm22-vdm.dsk" in t and "drive B: vdm-stuff.dsk" in t,
               "MON> TARBELL lists drives A and B")
@@ -152,7 +167,7 @@ def case_altair_vdm():
         s = screen(c)
         check(done and "LIFE" in s and "PONG" in s, "DIR B: lists the VDM games")
         type_keys(c, "PONG\r")
-        s = wait_screen(c, r"ENTER OPTION", 10)
+        s = wait_screen(c, r"ENTER OPTION \(S, W, P\)\?", 10)    # the whole line
         check("ENTER OPTION (S, W, P)?" in s, "PONG starts and asks for an option")
         type_keys(c, "S")
         s = wait_screen(c, r"-{64}", 5)
@@ -172,10 +187,12 @@ def case_altair_vdm14():
         type_keys(c, "2\r")
         s = wait_screen(c, r"A>", 10)
         check("A>" in s, "CP/M 1.4 reaches A>")
-        type_keys(c, "DIR B:\r")
+        check(kscope(c), "CP/M 1.4: KSCOPE draws in the Dazzler's memory at 0200")
+        wait_prompt(c, "A>", 10)
+        type_keys(c, "DIX\bR B:\r")             # Backspace = DEL here
         done = wait_prompt(c, "A>", 20)
         check(done and screen(c).count("B: ") >= 10 and "COM" in screen(c),
-              "CP/M 1.4: DIR B: lists the VDM games")
+              "CP/M 1.4: Backspace erases (VDM_KBD_BACKSPACE = del); DIR B: lists the games")
         type_keys(c, "B:\r")
         wait_prompt(c, "B>", 5)
         type_keys(c, "LIFE\r")

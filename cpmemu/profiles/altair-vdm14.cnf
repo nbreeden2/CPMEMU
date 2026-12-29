@@ -17,6 +17,8 @@
 #: * CP/M asks HOW MANY DISKS? - type 2 and press <Enter>.
 #: * Drives: A: CP/M 1.4, B: VDM games
 #: *   A> B:   then   B> LIFE     (the game of Life)
+#: *   A> KSCOPE         (kaleidoscope on the Dazzler; a key stops it)
+#: * <Backspace> sends DEL here, as CP/M 1.4 erases with DEL.
 #: * To return to the MON> prompt press: <Ctrl>\  (cpmemu window)
 #: * RESET then GO at MON> boots CP/M again.
 #: * To exit CPMEMU type QUIT at MON>
@@ -27,7 +29,7 @@
 #: * WELCOME at MON> shows this text again.
 #: **************************************************************
 
-CPU_SPEED = 2
+CPU_SPEED = 4
 AUTOSTART = 0000
 
 # ----- S-100 cards (all default OFF; this profile enables what it needs) -----
@@ -41,6 +43,23 @@ VDM     = on        # CC00-CFFF, C8   - ProcTech VDM-1 (+ keyboard 04-05)
 VDM_HOST      = 127.0.0.1
 VDM_PORT_TCP  = 13759
 VDM_AUTOSTART = on
+
+# CP/M 1.4 erases with DEL (7F) and has no ^H: the Backspace key sends DEL.
+VDM_KBD_BACKSPACE = del
+
+# Graphical Altair 8800 front panel (FRONT_PANEL.md):
+# cpmemu opens its window itself (FRONTPANEL_AUTOSTART).
+FRONTPANEL = on
+#> frontpanel-display.exe --port 13785
+FRONTPANEL_AUTOSTART = on
+FRONTPANEL_MODEL     = altair
+
+# Cromemco Dazzler (KSCOPE on drive A draws on it). cpmemu opens the
+# dazzler-display window itself.
+DAZZLER           = on        # ports 0E, 0F
+#> dazzler-display.exe 13750
+DAZZLER_DISPLAY   = 127.0.0.1:13750
+DAZZLER_AUTOSTART = on
 
 # Tarbell drive mounts (a dedicated include so MON> TARBELL MOUNT can
 # rewrite it).
