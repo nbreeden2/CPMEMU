@@ -10,8 +10,9 @@ Phase 2 (display programs and autostart) done 2026-12-18. Phase 3
 (serial ports) done 2026-12-18 (6.6); MIDI and the real-IMSAI serial test
 moved to phase 5 (decided 2026-12-18, see 6.7). Phase 4 (profile
 editor, package, docs) done 2026-12-18 (6.11, 7). Released as the
-1.7 Linux preview on 2026-12-19, tested under WSL only; phase 5 is
-next. Section 5
+1.7 Linux preview on 2026-12-19, tested under WSL only. Phase 5 is
+paused (Neil, 2026-12-29) until a real Linux machine is set up; see
+"Phase 5 machine" in section 10. Section 5
 records how the platform layer changed from the plan.
 
 ## Contents
@@ -563,6 +564,61 @@ Already checked by hand in WSL by Neil on 2026-12-18, from the package:
 SDI Tetris and SDIMAND, the Tek 4010, Dazzler Tetris, FIF mount and
 unmount at `MON>`, and the profile editor (browser opened by hand, as WSL
 has no `xdg-open`).
+
+### Phase 5 machine
+
+Paused on 2026-12-29 until a real Linux machine is ready. It will most
+likely be Neil's laptop (a later-generation Alienware AMD gaming laptop
+with a fresh Windows 11 install), from a USB stick or installed beside
+Windows, or this PC from a USB stick. Advice given then:
+
+1. **Try a USB stick on the laptop first.** It costs nothing and changes
+   nothing. Write Ubuntu 24.04 LTS (the current 24.04.x image, which
+   has the newer kernel for new hardware) to an 8 GB stick with Rufus,
+   boot from it and pick "Try Ubuntu". Check Wi-Fi, graphics, sound, the
+   touchpad, sleep and an external monitor. Wi-Fi and graphics are
+   where new gaming laptops most often fall short on Linux.
+2. **If that works, install Ubuntu beside Windows on the laptop.** It
+   gives phase 5 what it needs: a real Wayland desktop (the window
+   resize check), real speakers (MIDI, the panel clicks) and USB ports
+   (the serial adapter, when the IMSAI is back). Before installing:
+   - Have the BitLocker (Device Encryption) recovery key at hand. It is
+     usually on for a fresh Windows 11, and is kept in the Microsoft
+     account. Windows may ask for it after the disk is changed.
+   - Turn off Fast Startup in Windows. It leaves the Windows disk
+     half-hibernated and locked.
+   - If the laptop has a second M.2 SSD slot, put Linux on its own SSD
+     there: Windows stays untouched and the system is picked at boot.
+     Otherwise shrink the Windows partition and use the installer's
+     "Install Ubuntu alongside Windows".
+   - Leave Secure Boot on; Ubuntu boots with it.
+   - Back up first.
+3. **Don't install Linux beside Windows on this PC.** It is the
+   development machine. A USB stick for a look is fine.
+4. **Open: which graphics chip.** "Alienware AMD" may mean an AMD
+   processor with an NVIDIA graphics card. AMD Radeon graphics work out
+   of the box; NVIDIA needs its own driver, which Ubuntu offers but which
+   is more fiddly, more so under Wayland. The laptop's model number
+   settles it.
+
+When the machine is ready, phase 5 starts with step-by-step set-up
+instructions (USB stick, install, FluidSynth, then the checklist
+above), and then, in order:
+
+1. ALSA sequencer output for `midi:` in cpmemu (`serial_midi_posix.c`
+   is a stub today), loading libasound only when a `midi:` port is
+   used, so cpmemu still runs where ALSA is missing.
+2. sound-player on Linux: MIDI through `mido` and `python-rtmidi`, SID
+   through Ubuntu's `sidplayfp`; then into the Linux package.
+3. A test session on the real machine with the checklist above.
+4. Tek over a real serial link, once the IMSAI is available.
+
+Questions still open: whether `midi.sh` starts FluidSynth itself (it
+would be installed by the user, not shipped) or the docs only say how;
+whether to build a WSL kernel with the ALSA sequencer so MIDI can be
+tried in WSL first (about half a day); and whether the Linux
+sound-player ships as one ready-to-run program, as on Windows, or as a
+Python script that needs Python and two packages.
 
 ## 11. Risks
 
